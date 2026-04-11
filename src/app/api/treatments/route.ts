@@ -1,0 +1,271 @@
+// ============================================
+// API: /api/treatments - Lista y Creación de Tratamientos Médicos
+// ============================================
+// GET  - Listar tratamientos con filtros (active, disease, search).
+//        Incluye relaciones: treatmentPigeons → pigeon
+// POST - Crear tratamiento con validaciones de negocio:
+//        - Al menos una paloma o todo el palomar
+//        - Sin duplicados: misma enfermedad+medicamento para misma paloma simultáneamente
+//        - Fecha inicio <= fecha fin
+//        - Calcular duración automáticamente
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// GET /api/treatments - Listar tratamientos
+// Parámetros de query opcionales:
+//   - active: 'true'/'false' para filtrar activos/completados
+//   - disease: filtro por enfermedad
+//   - search: texto para buscar por enfermedad/medicamento
+// ============================================
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const active = searchParams.get('active');
+    const disease = searchParams.get('disease');
+    const search = searchParams.get('search');
+
+    const where: Record<string, unknown> = {};
+
+    // Filtrar por estado activo/completado
+    if (active === 'true') {
+      where.endDate = { gte: new Date() };
+    } else if (active === 'false') {
+      where.endDate = { lt: new Date() };
+    }
+
+    // Filtrar por enfermedad
+    if (disease) {
+      where.disease = disease;
+    }
+
+    // Búsqueda por enfermedad o medicamento
+    if (search && search.trim()) {
+      where.OR = [
+        { disease: { contains: search.trim() } },
+        { medication: { contains: search.trim() } },
+      ];
+    }
+
+    const treatments = await db.treatment.findMany({
+      where,
+      include: {
+        treatmentPigeons: {
+          include: {
+            pigeon: {
+              select: { id: true, name: true, color: true, sex: true, role: true },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Calcular progreso de cada tratamiento
+    const today = new Date();
+    const result = treatments.map((t) => {
+      const start = new Date(t.startDate);
+      const end = new Date(t.endDate);
+      const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+      const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+      const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+      const isActive = today >= start && today <= end;
+
+      return {
+        id: t.id,
+        disease: t.disease,
+        medication: t.medication,
+        dosage: t.dosage,
+        frequency: t.frequency,
+        startDate: t.startDate.toISOString(),
+        endDate: t.endDate.toISOString(),
+        duration: t.duration,
+        veterinarian: t.veterinarian,
+        observations: t.observations,
+        isAllLoft: t.isAllLoft,
+        createdAt: t.createdAt.toISOString(),
+        updatedAt: t.updatedAt.toISOString(),
+        progress,
+        isActive,
+        pigeonCount: t.isAllLoft ? -1 : t.treatmentPigeons.length, // -1 = todo el palomar
+        pigeons: t.treatmentPigeons.map((tp) => tp.pigeon),
+      };
+    });
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('Error al listar tratamientos:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener tratamientos' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// POST /api/treatments - Crear tratamiento
+// Body requerido:
+//   - disease: nombre de la enfermedad
+//   - medication: nombre del medicamento
+//   - dosage: dosis indicada
+//   - frequency: frecuencia de administración
+//   - startDate: fecha de inicio (ISO string)
+//   - endDate: fecha de fin (ISO string)
+//
+// Opcionales:
+//   - pigeonIds: array de IDs de palomas (requerido si !isAllLoft)
+//   - isAllLoft: boolean (true = se aplica a todo el palomar)
+//   - veterinarian: nombre del veterinario
+//   - observations: notas adicionales
+//
+// Validaciones:
+//   1. Al menos una paloma o todo el palomar
+//   2. startDate <= endDate
+//   3. No duplicados simultáneos de misma enfermedad+medicamento por paloma
+// ============================================
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const {
+      disease, medication, dosage, frequency, startDate, endDate,
+      pigeonIds, isAllLoft, veterinarian, observations,
+    } = body;
+
+    // Validaciones de campos requeridos
+    if (!disease?.trim()) return NextResponse.json({ error: 'La enfermedad es obligatoria' }, { status: 400 });
+    if (!medication?.trim()) return NextResponse.json({ error: 'El medicamento es obligatorio' }, { status: 400 });
+    if (!dosage?.trim()) return NextResponse.json({ error: 'La dosis es obligatoria' }, { status: 400 });
+    if (!frequency?.trim()) return NextResponse.json({ error: 'La frecuencia es obligatoria' }, { status: 400 });
+    if (!startDate) return NextResponse.json({ error: 'La fecha de inicio es obligatoria' }, { status: 400 });
+    if (!endDate) return NextResponse.json({ error: 'La fecha de fin es obligatoria' }, { status: 400 });
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    if (start > end) {
+      return NextResponse.json({ error: 'La fecha de inicio debe ser anterior o igual a la fecha de fin' }, { status: 400 });
+    }
+
+    // Verificar que al menos hay palomas seleccionadas o se aplica a todo el palomar
+    if (!isAllLoft && (!pigeonIds || pigeonIds.length === 0)) {
+      return NextResponse.json({ error: 'Selecciona al menos una paloma o marca "Todo el palomar"' }, { status: 400 });
+    }
+
+    // Buscar usuario
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json({ error: 'No se encontró usuario registrado' }, { status: 400 });
+    }
+
+    // Calcular duración en días
+    const duration = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+
+    // Verificar duplicados si se seleccionan palomas específicas
+    if (!isAllLoft && pigeonIds) {
+      // Buscar tratamientos activos que se superpongan con las mismas enfermedad+medicamento
+      const overlappingTreatments = await db.treatment.findMany({
+        where: {
+          disease: disease.trim(),
+          medication: medication.trim(),
+          // El rango de fechas se superpone
+          startDate: { lte: end },
+          endDate: { gte: start },
+          isAllLoft: false,
+          treatmentPigeons: {
+            some: {
+              pigeonId: { in: pigeonIds },
+            },
+          },
+        },
+        include: {
+          treatmentPigeons: {
+            where: { pigeonId: { in: pigeonIds } },
+            include: { pigeon: { select: { id: true, name: true } } },
+          },
+        },
+      });
+
+      if (overlappingTreatments.length > 0) {
+        const duplicateNames = overlappingTreatments
+          .flatMap((t) => t.treatmentPigeons)
+          .map((tp) => tp.pigeon.name);
+        return NextResponse.json(
+          { error: `Las siguientes palomas ya tienen un tratamiento activo de ${disease} con ${medication}: ${duplicateNames.join(', ')}` },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Crear el tratamiento
+    const treatment = await db.treatment.create({
+      data: {
+        userId: user.id,
+        disease: disease.trim(),
+        medication: medication.trim(),
+        dosage: dosage.trim(),
+        frequency: frequency.trim(),
+        startDate: start,
+        endDate: end,
+        duration,
+        veterinarian: veterinarian?.trim() || null,
+        observations: observations?.trim() || null,
+        isAllLoft: !!isAllLoft,
+        // Crear las relaciones con palomas si no es para todo el palomar
+        treatmentPigeons: !isAllLoft && pigeonIds
+          ? {
+              create: pigeonIds.map((pigeonId: string) => ({ pigeonId })),
+            }
+          : undefined,
+      },
+    });
+
+    // Si es para todo el palomar, registrar en historial de todas las palomas activas
+    if (isAllLoft) {
+      const activePigeons = await db.pigeon.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true },
+      });
+      await db.pigeonProfileHistory.createMany({
+        data: activePigeons.map((p) => ({
+          pigeonId: p.id,
+          module: 'TREATMENT',
+          action: 'CREATED',
+          summary: `Tratamiento de ${disease.trim()} con ${medication.trim()} (todo el palomar)`,
+          relatedId: treatment.id,
+          metadata: JSON.stringify({ treatmentId: treatment.id, disease: disease.trim(), medication: medication.trim() }),
+        })),
+      });
+    } else if (pigeonIds) {
+      // Registrar en historial de cada paloma seleccionada
+      await db.pigeonProfileHistory.createMany({
+        data: pigeonIds.map((pigeonId: string) => ({
+          pigeonId,
+          module: 'TREATMENT',
+          action: 'CREATED',
+          summary: `Tratamiento de ${disease.trim()} con ${medication.trim()}`,
+          relatedId: treatment.id,
+          metadata: JSON.stringify({ treatmentId: treatment.id, disease: disease.trim(), medication: medication.trim() }),
+        })),
+      });
+    }
+
+    return NextResponse.json(
+      {
+        ...treatment,
+        startDate: treatment.startDate.toISOString(),
+        endDate: treatment.endDate.toISOString(),
+        createdAt: treatment.createdAt.toISOString(),
+        updatedAt: treatment.updatedAt.toISOString(),
+        pigeonCount: isAllLoft ? -1 : pigeonIds?.length || 0,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('Error al crear tratamiento:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al crear el tratamiento' },
+      { status: 500 }
+    );
+  }
+}

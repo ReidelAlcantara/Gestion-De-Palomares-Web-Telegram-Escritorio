@@ -1,0 +1,192 @@
+// ============================================
+// STORE PRINCIPAL - PalomaGest (Zustand)
+// Almacén de estado global del cliente que gestiona:
+// - Navegación entre pantallas (SPA)
+// - Estado del drawer (menú lateral)
+// - Datos del usuario y preferencias
+// - Elementos seleccionados (paloma, reproducción)
+//
+// Se persiste en localStorage: userData, isRegistered, tipsCompleted
+// ============================================
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+
+// ============================================
+// Tipos de pantallas disponibles en la app
+// Cada pantalla es una "route" virtual del SPA
+// ============================================
+export type Screen =
+  | 'splash'
+  | 'tips'
+  | 'register'
+  | 'dashboard'
+  | 'mi-palomar'
+  | 'mi-palomar-add'
+  | 'mi-palomar-profile'
+  | 'reproduccion'
+  | 'reproduccion-add'
+  | 'reproduccion-detail'
+  | 'tratamientos'
+  | 'tratamientos-add'
+  | 'tratamientos-detail'
+  | 'capturas'
+  | 'capturas-add'
+  | 'capturas-detail'
+  | 'competiciones'
+  | 'compra-venta'
+  | 'compra-venta-add'
+  | 'estadisticas'
+  | 'configuracion'
+  | 'licencia';
+
+// ============================================
+// Datos del usuario almacenados localmente
+// Estos datos se muestran en el drawer y en el dashboard
+// ============================================
+interface UserData {
+  loftName: string | null;
+  username: string;
+  loftPhoto: string | null;
+  location: string | null;
+}
+
+// ============================================
+// Interfaz completa del estado de la aplicación
+// Define toda la estructura del store
+// ============================================
+interface AppState {
+  // --- Navegación ---
+  // Pantalla actual que se está mostrando
+  currentScreen: Screen;
+  // Pantalla anterior (para animación de retroceso)
+  previousScreen: Screen | null;
+  // Historial completo de navegación (para goBack)
+  navigationHistory: Screen[];
+  // Navegar a una pantalla específica
+  navigate: (screen: Screen) => void;
+  // Volver a la pantalla anterior
+  goBack: () => void;
+
+  // --- Drawer (menú lateral) ---
+  // Estado de apertura/cierre del drawer
+  isDrawerOpen: boolean;
+  toggleDrawer: () => void;
+  openDrawer: () => void;
+  closeDrawer: () => void;
+
+  // --- Estado del usuario ---
+  // Indica si el usuario ya completó el registro
+  isRegistered: boolean;
+  // Indica si el usuario ya completó los tips iniciales
+  tipsCompleted: boolean;
+  // Datos personales del usuario (nombre, palomar, ubicación, foto)
+  userData: UserData | null;
+  // Actualizar datos del usuario
+  setUserData: (data: Partial<UserData>) => void;
+  // Marcar como registrado
+  setRegistered: (val: boolean) => void;
+  // Marcar tips como completados
+  setTipsCompleted: (val: boolean) => void;
+
+  // --- Selección de elementos ---
+  // ID de la paloma actualmente seleccionada
+  selectedPigeonId: string | null;
+  setSelectedPigeonId: (id: string | null) => void;
+  // ID de la reproducción actualmente seleccionada
+  selectedBreedingId: string | null;
+  setSelectedBreedingId: (id: string | null) => void;
+  // ID del tratamiento actualmente seleccionado
+  selectedTreatmentId: string | null;
+  setSelectedTreatmentId: (id: string | null) => void;
+}
+
+// ============================================
+// STORE - Creación con Zustand + persist middleware
+// Solo se persisten los campos no volátiles:
+// isRegistered, tipsCompleted, userData
+// ============================================
+export const useAppStore = create<AppState>()(
+  persist(
+    (set, get) => ({
+      // --- Navegación ---
+      // Pantalla inicial: splash (pantalla de carga)
+      currentScreen: 'splash' as Screen,
+      previousScreen: null,
+      navigationHistory: ['splash'] as Screen[],
+
+      // Navegar a una nueva pantalla:
+      // 1. Guardar la pantalla actual como anterior
+      // 2. Agregar al historial
+      // 3. Actualizar la pantalla actual
+      navigate: (screen: Screen) => {
+        const { currentScreen, navigationHistory } = get();
+        set({
+          previousScreen: currentScreen,
+          currentScreen: screen,
+          navigationHistory: [...navigationHistory, screen],
+        });
+      },
+
+      // Volver a la pantalla anterior:
+      // 1. Remover la pantalla actual del historial
+      // 2. La nueva pantalla actual es la última del historial
+      goBack: () => {
+        const { navigationHistory } = get();
+        if (navigationHistory.length <= 1) return; // No hay a dónde volver
+        const newHistory = navigationHistory.slice(0, -1);
+        const previousScreen = newHistory[newHistory.length - 1];
+        set({
+          currentScreen: previousScreen,
+          previousScreen: get().currentScreen,
+          navigationHistory: newHistory,
+        });
+      },
+
+      // --- Drawer ---
+      isDrawerOpen: false,
+      toggleDrawer: () => set((state) => ({ isDrawerOpen: !state.isDrawerOpen })),
+      openDrawer: () => set({ isDrawerOpen: true }),
+      closeDrawer: () => set({ isDrawerOpen: false }),
+
+      // --- Estado del usuario ---
+      isRegistered: false,
+      tipsCompleted: false,
+      userData: null,
+
+      // Actualizar datos del usuario (merge parcial)
+      setUserData: (data: Partial<UserData>) => {
+        const currentData = get().userData;
+        set({
+          userData: {
+            loftName: currentData?.loftName ?? null,
+            username: currentData?.username ?? '',
+            loftPhoto: currentData?.loftPhoto ?? null,
+            location: currentData?.location ?? null,
+            ...data,
+          },
+        });
+      },
+
+      setRegistered: (val: boolean) => set({ isRegistered: val }),
+      setTipsCompleted: (val: boolean) => set({ tipsCompleted: val }),
+
+      // --- Selección de elementos ---
+      selectedPigeonId: null,
+      setSelectedPigeonId: (id: string | null) => set({ selectedPigeonId: id }),
+      selectedBreedingId: null,
+      setSelectedBreedingId: (id: string | null) => set({ selectedBreedingId: id }),
+      selectedTreatmentId: null,
+      setSelectedTreatmentId: (id: string | null) => set({ selectedTreatmentId: id }),
+    }),
+    {
+      // Nombre de la clave en localStorage
+      name: 'palomagest-storage',
+      // Solo persistir estos campos (no el estado de navegación ni drawer)
+      partialize: (state) => ({
+        isRegistered: state.isRegistered,
+        tipsCompleted: state.tipsCompleted,
+        userData: state.userData,
+      }),
+    }
+  )
+);

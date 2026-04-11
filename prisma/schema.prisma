@@ -1,0 +1,613 @@
+// ============================================
+// ESQUEMA PRISMA - PalomaGest
+// Aplicación de gestión de palomares (Telegram MiniApp)
+// Configurado para PostgreSQL (Neon) con tipos nativos
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// ENUMS NATIVOS DE POSTGRESQL
+// ============================================
+
+enum Sex {
+  MALE
+  FEMALE
+  UNDEFINED
+}
+
+enum PigeonRole {
+  SEDUCTOR
+  REPRODUCTOR
+  CORREDOR
+  CAPTURE
+  CHICK
+  UNDEFINED
+}
+
+enum PigeonStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum BajaType {
+  DEATH
+  LOSS
+  SALE
+}
+
+enum BreedingState {
+  CROSS_REGISTERED
+  EGGS_LAID
+  INCUBATING
+  CHICKS_BORN
+  COMPLETED
+  FAILED
+}
+
+enum TransactionType {
+  PURCHASE
+  SALE
+}
+
+enum ItemType {
+  PIGEON
+  ARTICLE
+}
+
+enum NotificationType {
+  BREEDING_EGG
+  BREEDING_HATCH
+  BREEDING_BAND
+  BREEDING_COLOR
+  BREEDING_SEX
+  BREEDING_COMPLETE
+  TREATMENT_START
+  TREATMENT_DAILY
+  TREATMENT_END
+  TREATMENT_MISSED
+  GENERAL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+enum TreatmentPlanType {
+  START_REMINDER
+  DAILY_REMINDER
+  END_NOTIFICATION
+  MISSED_ALERT
+}
+
+enum TreatmentPlanStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+enum ConfigurableListType {
+  PIGEON_COLORS
+  PIGEON_BREEDS
+  CUSTOM_ROLES
+  WEATHER_CONDITIONS
+  ARTICLE_CATEGORIES
+  DISEASES
+  MEDICATIONS
+}
+
+enum HistoryModule {
+  GENERAL
+  BREEDING
+  TREATMENT
+  CAPTURE
+  BAJA
+  REACTIVATION
+  PURCHASE
+  SALE
+}
+
+enum HistoryAction {
+  CREATED
+  UPDATED
+  DELETED
+  BAJA_DEATH
+  BAJA_LOSS
+  BAJA_SALE
+  RECOVERED
+  BORN
+}
+
+// ============================================
+// MODELO DE USUARIO (DUEÑO DEL PALOMAR)
+// Representa al usuario de Telegram que posee el palomar.
+// Almacena preferencias de tema, datos del palomar y
+// vinculación con Google para sincronización.
+// ============================================
+model User {
+  id            String    @id @default(cuid())
+  telegramId    String    @unique                         // ID de Telegram del usuario (único por plataforma)
+  username      String                                     // Nombre del usuario (requerido)
+  loftName      String?                                    // Nombre del palomar (opcional, configurable)
+  loftPhoto     String?                                    // URL de la foto del palomar (almacenada en Vercel Blob)
+  location      String?                                    // Ubicación geográfica del palomar
+  googleEmail   String?                                    // Email de Google vinculado para sincronización
+  googleToken   String?                                    // Token OAuth de Google para acceso a APIs
+  isDarkMode    Boolean   @default(false)                  // Preferencia de tema oscuro del usuario
+  reducedMotion Boolean   @default(false)                  // Preferencia de reducción de animaciones (accesibilidad)
+  tipsCompleted Boolean   @default(false)                  // Indica si el usuario completó los tips iniciales
+  createdAt     DateTime  @default(now())                  // Fecha de creación del registro
+  updatedAt     DateTime  @updatedAt                      // Fecha de última actualización
+
+  // Relaciones con otros modelos
+  pigeons           Pigeon[]                              // Palomas pertenecientes al palomar del usuario
+  breedings         Breeding[]                            // Reproducciones registradas por el usuario
+  treatments        Treatment[]                           // Tratamientos médicos creados por el usuario
+  captures          Capture[]                             // Capturas registradas por el usuario
+  transactions      Transaction[]                         // Transacciones (compras/ventas) del usuario
+  notifications     Notification[]                        // Notificaciones enviadas al usuario
+  licenses          License[]                             // Licencias asociadas al usuario
+  configurableLists ConfigurableList[]                   // Listas configurables personalizadas
+  monthlyStatistics MonthlyStatistics[]                   // Estadísticas mensuales del palomar
+
+  @@map("users")
+}
+
+// ============================================
+// MODELO DE PALOMA
+// Registro principal de cada paloma del palomar.
+// Incluye campos editables condicionalmente según edad:
+//   - colorEditableAt: el color puede editarse tras nacimiento + 15 días
+//   - sexEditableAt: el sexo puede determinarse/editarse tras nacimiento + 90 días
+//   - roleEditableAt: el rol puede asignarse/editarse tras nacimiento + 90 días
+// El campo status controla si la paloma está activa o dada de baja.
+// ============================================
+model Pigeon {
+  id              String       @id @default(cuid())
+  userId          String                                        // FK al usuario propietario (requerido)
+  name            String                                        // Nombre de la paloma (requerido, ej: "Campeón 1")
+  color           String                                        // Color de la paloma (requerido, de lista configurable)
+  breed           String?                                       // Raza de la paloma (opcional, de lista configurable)
+  sex             Sex          @default(UNDEFINED)                 // Sexo: MALE, FEMALE, UNDEFINED
+  birthDate       DateTime?                                     // Fecha de nacimiento (opcional, usada para calcular editableAt)
+  role            PigeonRole   @default(UNDEFINED)                 // Rol: SEDUCTOR, REPRODUCTOR, CORREDOR, CAPTURE, CHICK, UNDEFINED
+  motherId        String?                                       // FK a la paloma madre (auto-relación MotherChild)
+  fatherId        String?                                       // FK al paloma padre (auto-relación FatherChild)
+  photo           String?                                       // URL de la foto de la paloma (Vercel Blob)
+  observations    String?                                       // Observaciones libres del usuario
+  status          PigeonStatus @default(ACTIVE)                     // Estado: ACTIVE, INACTIVE
+  bajaType        BajaType?                                     // Tipo de baja: DEATH, LOSS, SALE (solo si status = INACTIVE)
+  bajaDate        DateTime?                                     // Fecha en que se registró la baja
+  bajaReason      String?                                       // Motivo/observaciones detalladas de la baja
+  birthBreedingId String?                                       // FK a la reproducción que produjo esta paloma
+  colorEditableAt DateTime?                                     // Fecha a partir de la cual el color es editable (nacimiento + 15 días)
+  sexEditableAt   DateTime?                                     // Fecha a partir de la cual el sexo es editable (nacimiento + 90 días)
+  roleEditableAt  DateTime?                                     // Fecha a partir de la cual el rol es editable (nacimiento + 90 días)
+  createdAt       DateTime     @default(now())                  // Fecha de creación del registro
+  updatedAt       DateTime     @updatedAt                      // Fecha de última actualización
+
+  // Relaciones
+  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)       // Propietario del palomar
+  mother                 Pigeon?               @relation("MotherChild", fields: [motherId], references: [id])        // Relación madre-hijo/a
+  father                 Pigeon?               @relation("FatherChild", fields: [fatherId], references: [id])        // Relación padre-hijo/a
+  children               Pigeon[]              @relation("MotherChild")                                              // Hijos/as de esta paloma (como madre)
+  sons                   Pigeon[]              @relation("FatherChild")                                              // Hijos/as de esta paloma (como padre)
+  birthBreeding          Breeding?             @relation("BirthBreeding", fields: [birthBreedingId], references: [id])  // Reproducción que produjo esta paloma
+  maleBreedings          Breeding[]            @relation("MaleBreeding")                                             // Reproducciones donde es macho reproductor
+  femaleBreedings        Breeding[]            @relation("FemaleBreeding")                                           // Reproducciones donde es hembra reproductora
+  maleFosterBreedings    Breeding[]            @relation("MaleFosterBreeding")                                       // Reproducciones donde es macho corredor (foster)
+  femaleFosterBreedings  Breeding[]            @relation("FemaleFosterBreeding")                                     // Reproducciones donde es hembra corredora (foster)
+  treatmentPigeons       TreatmentPigeon[]                                                                 // Asociaciones con tratamientos médicos
+  captures               Capture[]             @relation("Capturer")                                                // Capturas realizadas por esta paloma
+  profileHistory         PigeonProfileHistory[]                                                              // Historial permanente del perfil (NUNCA se elimina)
+  transactions           Transaction[]         @relation("PigeonTransaction")                                        // Transacciones donde esta paloma fue vendida/comprada
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])        // Búsqueda por propietario
+  @@index([status])        // Filtrado por estado (activo/inactivo)
+  @@index([role])          // Filtrado por rol
+  @@index([sex])           // Filtrado por sexo
+  @@index([motherId])      // Búsqueda de genealogía (madre)
+  @@index([fatherId])      // Búsqueda de genealogía (padre)
+  @@map("pigeons")
+}
+
+// ============================================
+// MODELO DE REPRODUCCIÓN (CRUCE)
+// Registra un cruce entre palomas macho y hembra.
+// Soporta el uso de corredores (foster) para incubar huevos.
+// El estado sigue un flujo: CRUCE → HUEVOS → INCUBANDO → PICHONES → COMPLETADA/FALLIDA
+// La fecha esperada de eclosión se calcula automáticamente
+// al registrar el segundo huevo (fecha segundo huevo + 17 días).
+// ============================================
+model Breeding {
+  id               String   @id @default(cuid())
+  userId           String                                     // FK al usuario propietario (requerido)
+  maleId           String                                     // FK al paloma macho reproductor (requerido)
+  femaleId         String                                     // FK a la paloma hembra reproductora (requerido)
+  firstEggDate     DateTime?                                  // Fecha del primer huevo puesto
+  secondEggDate    DateTime?                                  // Fecha del segundo huevo puesto
+  expectedHatchDate DateTime?                                 // Fecha esperada de eclosión (auto-calculada: segundo huevo + 17 días)
+  useFosters       Boolean   @default(false)                  // Indica si se usan palomas corredoras para incubar
+  fosterMaleId     String?                                    // FK al macho corredor (opcional, si useFosters = true)
+  fosterFemaleId   String?                                    // FK a la hembra corredora (opcional, si useFosters = true)
+  state            BreedingState    @default(CROSS_REGISTERED)    // Estado del cruce: CROSS_REGISTERED, EGGS_LAID, INCUBATING, CHICKS_BORN, COMPLETED, FAILED
+  notes            String?                                    // Notas y observaciones del usuario
+  failedReason     String?                                    // Motivo detallado si la reproducción falló
+  createdAt        DateTime  @default(now())                  // Fecha de creación del registro
+  updatedAt        DateTime  @updatedAt                      // Fecha de última actualización
+
+  // Relaciones
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)            // Propietario del palomar
+  male             Pigeon            @relation("MaleBreeding", fields: [maleId], references: [id])              // Paloma macho reproductora
+  female           Pigeon            @relation("FemaleBreeding", fields: [femaleId], references: [id])           // Paloma hembra reproductora
+  fosterMale       Pigeon?           @relation("MaleFosterBreeding", fields: [fosterMaleId], references: [id]) // Macho corredor (foster)
+  fosterFemale     Pigeon?           @relation("FemaleFosterBreeding", fields: [fosterFemaleId], references: [id]) // Hembra corredora (foster)
+  chicks           Pigeon[]          @relation("BirthBreeding")                                                  // Pichones nacidos de esta reproducción
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])        // Búsqueda por propietario
+  @@index([state])         // Filtrado por estado del cruce
+  @@index([maleId])        // Búsqueda por macho reproductor
+  @@index([femaleId])      // Búsqueda por hembra reproductora
+  @@map("breedings")
+}
+
+// ============================================
+// MODELO DE TRATAMIENTO MÉDICO
+// Registra un tratamiento médico para una o varias palomas.
+// Soporta dos modalidades:
+//   - Individual: se vinculan palomas específicas vía TreatmentPigeon
+//   - Palomar completo: isAllLoft = true, se aplica a todas las palomas activas
+// La duración se calcula automáticamente como (endDate - startDate) en días.
+// Cada tratamiento genera TreatmentPlans (recordatorios programados).
+// ============================================
+model Treatment {
+  id              String          @id @default(cuid())
+  userId          String                                     // FK al usuario propietario (requerido)
+  disease         String                                     // Nombre de la enfermedad/condición a tratar
+  medication      String                                     // Nombre del medicamento recetado
+  dosage          String                                     // Dosis indicada (ej: "5ml por paloma")
+  frequency       String                                     // Frecuencia de administración (ej: "cada 12h", "diario")
+  startDate       DateTime                                   // Fecha de inicio del tratamiento
+  endDate         DateTime                                   // Fecha de finalización del tratamiento
+  duration        Int                                        // Duración total en días (auto-calculada: endDate - startDate)
+  veterinarian    String?                                    // Nombre del veterinario que recetó (opcional)
+  observations    String?                                    // Observaciones adicionales del usuario
+  isAllLoft       Boolean      @default(false)               // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
+  createdAt       DateTime     @default(now())               // Fecha de creación del registro
+  updatedAt       DateTime     @updatedAt                    // Fecha de última actualización
+
+  // Relaciones
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario del palomar
+  treatmentPigeons TreatmentPigeon[]                                                         // Palomas asignadas a este tratamiento (si no es palomar completo)
+  plans           TreatmentPlan[]                                                            // Planes de notificación/recordatorio generados
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])        // Búsqueda por propietario
+  @@index([startDate])     // Filtrado por fecha de inicio
+  @@index([endDate])       // Filtrado por fecha de fin
+  @@map("treatments")
+}
+
+// ============================================
+// MODELO INTERMEDIO: TRATAMIENTO-PALOMA (Muchos a Muchos)
+// Tabla pivote que asocia palomas específicas a un tratamiento.
+// Solo se usa cuando isAllLoft = false en el Treatment.
+// Previene duplicados con @@unique([treatmentId, pigeonId]).
+// ============================================
+model TreatmentPigeon {
+  id           String    @id @default(cuid())
+  treatmentId  String                                        // FK al tratamiento (requerido)
+  pigeonId     String                                        // FK a la paloma (requerido)
+  createdAt    DateTime  @default(now())                     // Fecha de creación de la asociación
+
+  // Relaciones con cascada: al eliminar tratamiento o paloma, se elimina la asociación
+  treatment    Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  pigeon       Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([treatmentId, pigeonId])  // Prevenir duplicados: una paloma solo una vez por tratamiento
+  @@index([treatmentId])             // Búsqueda por tratamiento
+  @@index([pigeonId])                // Búsqueda por paloma
+  @@map("treatment_pigeons")
+}
+
+// ============================================
+// MODELO DE PLAN DE TRATAMIENTO (Notificaciones programadas)
+// Registros individuales de recordatorios y alertas generados
+// automáticamente a partir de un Treatment. Cada plan representa
+// un momento específico en el que se debe enviar una notificación:
+//   - Inicio del tratamiento
+//   - Dosis diaria (una por día de duración)
+//   - Fin del tratamiento
+//   - Alerta de dosis omitida (si no se marcó como administrada)
+// ============================================
+model TreatmentPlan {
+  id            String    @id @default(cuid())
+  treatmentId   String                                        // FK al tratamiento original (requerido)
+  plannedDate   DateTime                                     // Fecha programada para la notificación
+  plannedTime   String?                                      // Hora programada en formato HH:mm (opcional)
+  type          TreatmentPlanType @default(DAILY_REMINDER)     // Tipo: START_REMINDER, DAILY_REMINDER, END_NOTIFICATION, MISSED_ALERT
+  status        TreatmentPlanStatus @default(PENDING)          // Estado: PENDING, SENT, FAILED, CANCELLED
+  sentAt        DateTime?                                     // Fecha/hora real en que se envió la notificación (null si pendiente)
+  createdAt     DateTime  @default(now())                     // Fecha de creación del plan
+
+  // Relación con cascada: al eliminar el tratamiento, se eliminan sus planes
+  treatment     Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+
+  // Índices para optimizar consultas frecuentes
+  @@index([treatmentId])     // Búsqueda por tratamiento
+  @@index([plannedDate])     // Filtrado por fecha programada
+  @@index([status])          // Filtrado por estado (para job de envío)
+  @@map("treatment_plans")
+}
+
+// ============================================
+// MODELO DE CAPTURA
+// Registra una captura realizada por una paloma del palomar.
+// La captura es la acción de traer una paloma externa al palomar.
+// Se almacenan datos de la paloma capturada (no necesariamente registrada).
+// La fecha y hora, junto con las condiciones climáticas, permiten
+// analizar patrones de captura.
+// ============================================
+model Capture {
+  id                  String    @id @default(cuid())
+  userId              String                                        // FK al usuario propietario (requerido)
+  capturerPigeonId    String                                        // FK a la paloma que realizó la captura (requerido)
+  capturedName        String                                        // Nombre asignado a la paloma capturada
+  ringNumber          String?                                       // Número de anilla de la paloma capturada (si tiene)
+  capturedColor       String                                        // Color de la paloma capturada (requerido)
+  capturedSex         Sex       @default(UNDEFINED)                 // Sexo de la capturada: MALE, FEMALE, UNDEFINED
+  capturedBreed       String?                                       // Raza de la paloma capturada (si se identifica)
+  captureDate         DateTime                                      // Fecha de la captura (requerido)
+  captureTime         String?                                       // Hora de la captura en formato HH:mm (opcional)
+  weatherConditions   String?                                       // Condiciones climáticas durante la captura (de lista configurable)
+  observations        String?                                       // Observaciones adicionales del usuario
+  createdAt           DateTime  @default(now())                     // Fecha de creación del registro
+  updatedAt           DateTime  @updatedAt                         // Fecha de última actualización
+
+  // Relaciones
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)     // Propietario del palomar
+  capturerPigeon      Pigeon    @relation("Capturer", fields: [capturerPigeonId], references: [id])  // Paloma que capturó
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])            // Búsqueda por propietario
+  @@index([capturerPigeonId])  // Filtrado por paloma captora
+  @@index([captureDate])       // Filtrado por fecha de captura
+  @@map("captures")
+}
+
+// ============================================
+// MODELO DE TRANSACCIÓN (Compra/Venta)
+// Registra movimientos económicos del palomar:
+//   - PURCHASE (compras): dinero que sale, palomas o artículos que entran
+//   - SALE (ventas): dinero que entra, palomas o artículos que salen
+// Soporta dos tipos de ítems:
+//   - PIGEON: compra o venta de palomas (con datos específicos de la paloma)
+//   - ARTICLE: compra o venta de artículos para el palomar (comida, accesorios, etc.)
+// Las compras de palomas pueden crear automáticamente registros en Pigeon.
+// Las ventas de palomas registran la baja automática (bajaType = SALE).
+// ============================================
+model Transaction {
+  id                String    @id @default(cuid())
+  userId            String                                        // FK al usuario propietario (requerido)
+  type              TransactionType                               // Tipo: PURCHASE (compra), SALE (venta)
+  itemType          ItemType                                      // Tipo de ítem: PIGEON (paloma), ARTICLE (artículo)
+  // --- Campos específicos para transacciones de palomas ---
+  pigeonId          String?                                       // FK a la paloma existente (venta de paloma registrada)
+  pigeonName        String?                                       // Nombre de la paloma (para compra de nueva paloma)
+  pigeonColor       String?                                       // Color de la paloma (para compra)
+  pigeonSex         Sex?                                          // Sexo de la paloma: MALE, FEMALE, UNDEFINED (para compra)
+  pigeonRole        PigeonRole?                                   // Rol de la paloma (para compra)
+  pigeonBirthDate   DateTime?                                     // Fecha de nacimiento (para compra)
+  pigeonPhoto       String?                                       // Foto de la paloma (para compra, URL blob)
+  pigeonObservations String?                                      // Observaciones de la paloma (para compra)
+  // --- Campos específicos para transacciones de artículos ---
+  articleName       String?                                       // Nombre del artículo comprado/vendido
+  articleCategory   String?                                       // Categoría del artículo (de lista configurable)
+  articleDescription String?                                      // Descripción detallada del artículo
+  // --- Campos comunes ---
+  value             Decimal  @default(0) @db.Decimal(10, 2)        // Valor monetario de la transacción
+  contact           String?                                       // Contacto del vendedor/comprador
+  observations      String?                                       // Observaciones adicionales generales
+  createdAt         DateTime  @default(now())                     // Fecha de creación del registro
+  updatedAt         DateTime  @updatedAt                         // Fecha de última actualización
+
+  // Relaciones
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)         // Propietario del palomar
+  pigeon            Pigeon?   @relation("PigeonTransaction", fields: [pigeonId], references: [id])     // Paloma relacionada (si aplica)
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])        // Búsqueda por propietario
+  @@index([type])          // Filtrado por tipo (compra/venta)
+  @@index([itemType])      // Filtrado por tipo de ítem (paloma/artículo)
+  @@index([createdAt])     // Ordenamiento por fecha
+  @@map("transactions")
+}
+
+// ============================================
+// MODELO DE NOTIFICACIÓN
+// Registra las notificaciones enviadas al usuario a través de Telegram.
+// Las notificaciones se generan automáticamente por eventos del sistema:
+//   - Reproducción: huevos, eclosión, anillado, color, sexo, completada
+//   - Tratamientos: inicio, dosis diaria, fin, dosis omitida
+//   - Generales: mensajes informativos del sistema
+// El campo actionUrl permite deep links al módulo/paloma relevante.
+// El campo scheduledAt permite programar envíos futuros.
+// ============================================
+model Notification {
+  id            String    @id @default(cuid())
+  userId        String                                        // FK al usuario destinatario (requerido)
+  type          NotificationType                              // Tipo de notificación
+  title         String                                        // Título breve de la notificación
+  body          String                                        // Cuerpo del mensaje de la notificación
+  actionUrl     String?                                       // Deep link a módulo/paloma relevante (ej: /pigeon/abc123)
+  relatedId     String?                                       // ID del recurso relacionado (paloma, reproducción, tratamiento, etc.)
+  scheduledAt   DateTime?                                     // Fecha programada para envío (null = inmediata)
+  sentAt        DateTime?                                     // Fecha/hora real de envío (null si no enviada aún)
+  status        NotificationStatus @default(PENDING)          // Estado: PENDING, SENT, FAILED, CANCELLED
+  createdAt     DateTime  @default(now())                     // Fecha de creación del registro
+
+  // Relaciones
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Usuario destinatario
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId])        // Búsqueda por usuario
+  @@index([status])        // Filtrado por estado (para job de envío)
+  @@index([scheduledAt])   // Filtrado por fecha programada (para job de envío)
+  @@map("notifications")
+  // Tipos válidos para 'type':
+  // BREEDING_EGG, BREEDING_HATCH, BREEDING_BAND, BREEDING_COLOR,
+  // BREEDING_SEX, BREEDING_COMPLETE, TREATMENT_START, TREATMENT_DAILY,
+  // TREATMENT_END, TREATMENT_MISSED, GENERAL
+  // Estados válidos para 'status':
+  // PENDING, SENT, FAILED, CANCELLED
+}
+
+// ============================================
+// MODELO DE LICENCIA
+// Gestiona las licencias de uso de la aplicación PalomaGest.
+// Cada licencia tiene una clave única de 16 caracteres y puede
+// estar vinculada a máximo 2 dispositivos.
+// Si userId es null, la licencia aún no está activada por ningún usuario.
+// La licencia expira según expiresAt; si isActive = false, está desactivada.
+// ============================================
+model License {
+  id                String     @id @default(cuid())
+  userId            String?                                   // FK al usuario (null si no vinculada aún)
+  licenseKey        String     @unique                        // Clave de licencia única de 16 caracteres
+  deviceFingerprint String?                                  // Huella digital del dispositivo (hash SHA-256)
+  isActive          Boolean    @default(true)                 // ¿La licencia está activa?
+  expiresAt         DateTime                                  // Fecha de expiración de la licencia
+  activatedAt       DateTime   @default(now())                // Fecha en que se activó la licencia
+  createdAt         DateTime   @default(now())                // Fecha de creación del registro
+  updatedAt         DateTime   @updatedAt                     // Fecha de última actualización
+
+  // Relación opcional: la licencia puede existir sin estar vinculada a un usuario
+  user              User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // Índices para optimizar consultas frecuentes
+  @@index([licenseKey])    // Búsqueda por clave (validación)
+  @@index([isActive])      // Filtrado por estado activo
+  @@map("licenses")
+}
+
+// ============================================
+// MODELO DE LISTAS CONFIGURABLES
+// Permite al usuario personalizar las opciones desplegables de la app:
+//   - Colores de palomas
+//   - Razas de palomas
+//   - Roles personalizados
+//   - Condiciones climáticas
+//   - Categorías de artículos
+//   - Enfermedades personalizadas
+//   - Medicamentos personalizados
+// Cada usuario tiene su propio conjunto de opciones.
+// El campo sortOrder permite controlar el orden de visualización.
+// ============================================
+model ConfigurableList {
+  id        String    @id @default(cuid())
+  userId    String                                       // FK al usuario propietario (requerido)
+  listType  ConfigurableListType                              // Tipo de lista
+  value     String                                       // Valor del item (texto libre)
+  sortOrder Int       @default(0)                        // Orden de visualización (0 primero, ascendente)
+  createdAt DateTime  @default(now())                    // Fecha de creación del registro
+  updatedAt DateTime  @updatedAt                        // Fecha de última actualización
+
+  // Relaciones
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario
+
+  @@unique([userId, listType, value])  // Sin duplicados: un valor único por usuario y tipo de lista
+  @@index([userId])                    // Búsqueda por usuario
+  @@index([listType])                  // Filtrado por tipo de lista
+  @@map("configurable_lists")
+  // Tipos válidos para 'listType':
+  // PIGEON_COLORS, PIGEON_BREEDS, CUSTOM_ROLES, WEATHER_CONDITIONS,
+  // ARTICLE_CATEGORIES, DISEASES, MEDICATIONS
+}
+
+// ============================================
+// MODELO DE HISTORIAL DEL PERFIL DE PALOMA (CRÍTICO)
+// Registro permanente e inmutable de todos los eventos importantes
+// en la vida de una paloma. LOS REGISTROS NUNCA SE ELIMINAN ni se
+// actualizan. Solo se realizan operaciones INSERT.
+//
+// Esto permite reconstruir el historial completo de una paloma:
+// - Cuándo fue creada, modificada, dada de baja, recuperada
+// - Qué reproducciones participó
+// - Qué tratamientos recibió
+// - Qué capturas realizó
+// - Compras y ventas
+//
+// El campo metadata almacena datos adicionales en formato JSON
+// para reconstruir el estado previo/posterior a cada evento.
+// ============================================
+model PigeonProfileHistory {
+  id          String    @id @default(cuid())
+  pigeonId    String                                       // FK a la paloma (requerido)
+  module      HistoryModule                                 // Módulo de origen del evento
+  action      HistoryAction                                 // Tipo de acción realizada
+  summary     String                                       // Resumen legible del evento para mostrar al usuario
+  metadata    String?                                      // Datos adicionales en JSON (estado anterior/nuevo, detalles)
+  relatedId   String?                                      // ID del registro relacionado en el módulo de origen
+  createdAt   DateTime  @default(now())                    // Fecha del evento (inmutable en la práctica)
+
+  // Relación con cascada al eliminar la paloma (aunque normalmente no se eliminan palomas activas)
+  pigeon      Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  // Índices para optimizar consultas frecuentes
+  @@index([pigeonId])    // Búsqueda por paloma (historial completo)
+  @@index([module])      // Filtrado por módulo
+  @@index([createdAt])   // Ordenamiento cronológico
+  @@map("pigeon_profile_history")
+  // Módulos válidos para 'module':
+  // GENERAL, BREEDING, TREATMENT, CAPTURE, BAJA, REACTIVATION, PURCHASE, SALE
+  // Acciones válidas para 'action':
+  // CREATED, UPDATED, DELETED, BAJA_DEATH, BAJA_LOSS, BAJA_SALE,
+  // RECOVERED, BORN
+}
+
+// ============================================
+// MODELO DE ESTADÍSTICAS MENSUALES (SNAPSHOT)
+// Almacena un resumen estadístico mensual del palomar.
+// Se genera/recalcula al finalizar cada mes.
+// Permite comparar la evolución del palomar a lo largo del tiempo
+// sin necesidad de recalcular desde los datos brutos.
+// Solo existe un registro por usuario/año/mes (@@unique).
+// ============================================
+model MonthlyStatistics {
+  id                String    @id @default(cuid())
+  userId            String                                        // FK al usuario propietario (requerido)
+  year              Int                                           // Año del estadístico (ej: 2025)
+  month             Int                                           // Mes del estadístico (1-12)
+  totalPigeons      Int       @default(0)                         // Total de palomas al final del mes
+  activePigeons     Int       @default(0)                         // Palomas activas al final del mes
+  inactivePigeons   Int       @default(0)                         // Palomas dadas de baja al final del mes
+  totalCaptures     Int       @default(0)                         // Capturas realizadas en el mes
+  totalBreeding     Int       @default(0)                         // Reproducciones iniciadas en el mes
+  completedBreeding Int       @default(0)                         // Reproducciones completadas en el mes
+  totalTreatments   Int       @default(0)                         // Tratamientos iniciados en el mes
+  totalIncome       Decimal  @default(0) @db.Decimal(10, 2)    // Ingresos totales del mes (ventas)
+  totalExpenses     Decimal  @default(0) @db.Decimal(10, 2)    // Gastos totales del mes (compras)
+  createdAt         DateTime  @default(now())                     // Fecha de creación del registro
+  updatedAt         DateTime  @updatedAt                         // Fecha de última actualización
+
+  // Relaciones
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario del palomar
+
+  @@unique([userId, year, month])  // Solo un registro por usuario/mes/año
+  @@index([userId])                // Búsqueda por usuario
+  @@index([year])                  // Filtrado por año
+  @@index([month])                 // Filtrado por mes
+  @@map("monthly_statistics")
+}

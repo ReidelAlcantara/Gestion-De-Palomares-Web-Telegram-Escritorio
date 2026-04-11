@@ -1,0 +1,287 @@
+// ============================================
+// API: /api/captures - Lista y Creación de Capturas
+// ============================================
+// GET  - Listar capturas con filtros.
+//        Incluye la paloma captora y datos completos.
+//        Ordenado por fecha de captura descendente.
+// POST - Crear nueva captura.
+//        Auto-crea una paloma con rol CAPTURA en el palomar.
+//        Registra historial para la nueva paloma y la captora.
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// GET /api/captures - Listar todas las capturas
+// Parámetros de query opcionales:
+//   - search: texto para buscar por nombre de capturada o anilla
+//   - capturerId: ID de la paloma captora para filtrar
+//   - weather: condiciones climáticas exactas
+//   - from: fecha inicio (ISO string)
+//   - to: fecha fin (ISO string)
+// ============================================
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const search = searchParams.get('search');
+    const capturerId = searchParams.get('capturerId');
+    const weather = searchParams.get('weather');
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+
+    // Construir cláusula WHERE dinámica
+    const where: Record<string, unknown> = {};
+
+    if (search && search.trim()) {
+      // Búsqueda por nombre de la capturada o número de anilla
+      where.OR = [
+        { capturedName: { contains: search.trim() } },
+        { ringNumber: { contains: search.trim() } },
+      ];
+    }
+
+    if (capturerId) {
+      where.capturerPigeonId = capturerId;
+    }
+
+    if (weather) {
+      where.weatherConditions = weather;
+    }
+
+    // Filtro por rango de fechas
+    if (from || to) {
+      where.captureDate = {};
+      if (from) {
+        (where.captureDate as Record<string, unknown>).gte = new Date(from);
+      }
+      if (to) {
+        (where.captureDate as Record<string, unknown>).lte = new Date(to);
+      }
+    }
+
+    const captures = await db.capture.findMany({
+      where,
+      include: {
+        capturerPigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { captureDate: 'desc' },
+    });
+
+    return NextResponse.json(captures);
+  } catch (error) {
+    console.error('Error al listar capturas:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener las capturas' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// POST /api/captures - Crear nueva captura
+// Campos requeridos en el body:
+//   - capturerPigeonId: ID de la paloma que capturó (string)
+//   - capturedName: nombre de la paloma capturada (string)
+//   - capturedColor: color de la paloma capturada (string)
+//   - capturedSex: sexo 'MALE' | 'FEMALE' | 'UNDEFINED' (string)
+//   - captureDate: fecha de la captura (ISO string)
+//
+// Campos opcionales:
+//   - ringNumber: número de anilla
+//   - capturedBreed: raza de la capturada
+//   - captureTime: hora de la captura (HH:mm)
+//   - weatherConditions: condiciones climáticas
+//   - observations: observaciones
+//
+// Lógica:
+//   1. Crear registro Capture
+//   2. Auto-crear paloma con rol='Captura'
+//   3. Crear PigeonProfileHistory para la nueva paloma
+//   4. Crear PigeonProfileHistory para la paloma captora
+// ============================================
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+
+    // Validar campos requeridos
+    const {
+      capturerPigeonId,
+      capturedName,
+      capturedColor,
+      capturedSex,
+      captureDate,
+    } = body;
+
+    if (!capturerPigeonId) {
+      return NextResponse.json(
+        { error: 'Debes seleccionar la paloma captora' },
+        { status: 400 }
+      );
+    }
+    if (!capturedName || !capturedName.trim()) {
+      return NextResponse.json(
+        { error: 'El nombre de la paloma capturada es obligatorio' },
+        { status: 400 }
+      );
+    }
+    if (!capturedColor || !capturedColor.trim()) {
+      return NextResponse.json(
+        { error: 'El color de la paloma capturada es obligatorio' },
+        { status: 400 }
+      );
+    }
+    if (!capturedSex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(capturedSex)) {
+      return NextResponse.json(
+        { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
+        { status: 400 }
+      );
+    }
+    if (!captureDate) {
+      return NextResponse.json(
+        { error: 'La fecha de captura es obligatoria' },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que la paloma captora existe
+    const capturerPigeon = await db.pigeon.findUnique({
+      where: { id: capturerPigeonId },
+    });
+
+    if (!capturerPigeon) {
+      return NextResponse.json(
+        { error: 'La paloma captora no existe' },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que la paloma captora está activa
+    if (capturerPigeon.status !== 'ACTIVE') {
+      return NextResponse.json(
+        { error: 'La paloma captora no está activa' },
+        { status: 400 }
+      );
+    }
+
+    // Obtener el primer usuario registrado
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado' },
+        { status: 400 }
+      );
+    }
+
+    // Parsear la fecha de captura
+    const captureDateParsed = new Date(captureDate);
+
+    // 1. Crear el registro de captura
+    const capture = await db.capture.create({
+      data: {
+        userId: user.id,
+        capturerPigeonId,
+        capturedName: capturedName.trim(),
+        ringNumber: body.ringNumber?.trim() || null,
+        capturedColor: capturedColor.trim(),
+        capturedSex,
+        capturedBreed: body.capturedBreed?.trim() || null,
+        captureDate: captureDateParsed,
+        captureTime: body.captureTime || null,
+        weatherConditions: body.weatherConditions || null,
+        observations: body.observations?.trim() || null,
+      },
+      include: {
+        capturerPigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+          },
+        },
+      },
+    });
+
+    // 2. Auto-crear la paloma capturada con rol 'Captura'
+    const newPigeon = await db.pigeon.create({
+      data: {
+        userId: user.id,
+        name: capturedName.trim(),
+        color: capturedColor.trim(),
+        breed: body.capturedBreed?.trim() || null,
+        sex: capturedSex,
+        role: 'Captura',
+        birthDate: captureDateParsed,
+        status: 'ACTIVE',
+        // No hay restricciones de edición por edad para palomas capturadas
+        // ya que no son pichones nacidos en el palomar
+      },
+    });
+
+    // 3. Crear PigeonProfileHistory para la nueva paloma capturada
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId: newPigeon.id,
+        module: 'CAPTURE',
+        action: 'CREATED',
+        summary: `Paloma "${newPigeon.name}" capturada por "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString('es-ES')}`,
+        metadata: JSON.stringify({
+          captureId: capture.id,
+          capturedBy: capturerPigeon.name,
+          capturedColor: capturedColor.trim(),
+          capturedSex: capturedSex,
+          ringNumber: body.ringNumber?.trim() || null,
+          weatherConditions: body.weatherConditions || null,
+        }),
+        relatedId: capture.id,
+      },
+    });
+
+    // 4. Crear PigeonProfileHistory para la paloma captora
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId: capturerPigeonId,
+        module: 'CAPTURE',
+        action: 'CREATED',
+        summary: `Capturó a "${capturedName.trim()}" el ${captureDateParsed.toLocaleDateString('es-ES')}`,
+        metadata: JSON.stringify({
+          captureId: capture.id,
+          capturedName: capturedName.trim(),
+          capturedColor: capturedColor.trim(),
+          capturedSex: capturedSex,
+        }),
+        relatedId: capture.id,
+      },
+    });
+
+    return NextResponse.json(
+      {
+        ...capture,
+        captureDate: capture.captureDate.toISOString(),
+        createdAt: capture.createdAt.toISOString(),
+        updatedAt: capture.updatedAt.toISOString(),
+        // Incluir la paloma capturada creada para referencia
+        capturedPigeonId: newPigeon.id,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('Error al crear captura:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al crear la captura' },
+      { status: 500 }
+    );
+  }
+}

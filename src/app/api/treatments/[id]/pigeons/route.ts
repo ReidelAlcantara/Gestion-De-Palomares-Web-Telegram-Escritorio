@@ -1,0 +1,156 @@
+// ============================================
+// API: /api/treatments/[id]/pigeons - Gestión de Palomas en Tratamiento
+// ============================================
+// POST   - Agregar una paloma a un tratamiento existente
+//          Verifica duplicados antes de agregar
+// DELETE - Eliminar una paloma de un tratamiento
+//          Body: { pigeonId }
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// POST /api/treatments/[id]/pigeons - Agregar paloma a tratamiento
+// Body: { pigeonId: string }
+// ============================================
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: treatmentId } = await params;
+    const body = await request.json();
+    const { pigeonId } = body;
+
+    if (!pigeonId) {
+      return NextResponse.json({ error: 'El ID de la paloma es obligatorio' }, { status: 400 });
+    }
+
+    // Verificar que el tratamiento existe
+    const treatment = await db.treatment.findUnique({
+      where: { id: treatmentId },
+    });
+    if (!treatment) {
+      return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 });
+    }
+
+    // No agregar a tratamientos de palomar completo
+    if (treatment.isAllLoft) {
+      return NextResponse.json(
+        { error: 'No se pueden agregar palomas individuales a un tratamiento de todo el palomar' },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que la paloma existe
+    const pigeon = await db.pigeon.findUnique({ where: { id: pigeonId } });
+    if (!pigeon) {
+      return NextResponse.json({ error: 'Paloma no encontrada' }, { status: 404 });
+    }
+
+    // Verificar duplicado: misma paloma en este tratamiento
+    const existing = await db.treatmentPigeon.findUnique({
+      where: {
+        treatmentId_pigeonId: { treatmentId, pigeonId },
+      },
+    });
+    if (existing) {
+      return NextResponse.json({ error: 'Esta paloma ya está en este tratamiento' }, { status: 400 });
+    }
+
+    // Verificar duplicado de enfermedad+medicamento para la misma paloma en tratamientos que se superpongan
+    const overlapping = await db.treatment.findFirst({
+      where: {
+        disease: treatment.disease,
+        medication: treatment.medication,
+        startDate: { lte: treatment.endDate },
+        endDate: { gte: treatment.startDate },
+        id: { not: treatmentId },
+        treatmentPigeons: { some: { pigeonId } },
+      },
+    });
+    if (overlapping) {
+      return NextResponse.json(
+        { error: `"${pigeon.name}" ya tiene un tratamiento activo de ${treatment.disease} con ${treatment.medication}` },
+        { status: 400 }
+      );
+    }
+
+    // Agregar la paloma al tratamiento
+    await db.treatmentPigeon.create({
+      data: { treatmentId, pigeonId },
+    });
+
+    // Registrar en historial
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId,
+        module: 'TREATMENT',
+        action: 'CREATED',
+        summary: `Agregada a tratamiento de ${treatment.disease} con ${treatment.medication}`,
+        relatedId: treatmentId,
+        metadata: JSON.stringify({ treatmentId, disease: treatment.disease, medication: treatment.medication }),
+      },
+    });
+
+    return NextResponse.json({ message: `"${pigeon.name}" agregada al tratamiento exitosamente` });
+  } catch (error) {
+    console.error('Error al agregar paloma a tratamiento:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}
+
+// ============================================
+// DELETE /api/treatments/[id]/pigeons - Eliminar paloma de tratamiento
+// Body: { pigeonId: string }
+// ============================================
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: treatmentId } = await params;
+    const body = await request.json();
+    const { pigeonId } = body;
+
+    if (!pigeonId) {
+      return NextResponse.json({ error: 'El ID de la paloma es obligatorio' }, { status: 400 });
+    }
+
+    // Verificar que la asociación existe
+    const link = await db.treatmentPigeon.findUnique({
+      where: {
+        treatmentId_pigeonId: { treatmentId, pigeonId },
+      },
+    });
+    if (!link) {
+      return NextResponse.json({ error: 'La paloma no está en este tratamiento' }, { status: 404 });
+    }
+
+    // Eliminar la asociación
+    await db.treatmentPigeon.delete({
+      where: {
+        treatmentId_pigeonId: { treatmentId, pigeonId },
+      },
+    });
+
+    // Registrar en historial
+    const treatment = await db.treatment.findUnique({ where: { id: treatmentId } });
+    const pigeon = await db.pigeon.findUnique({ where: { id: pigeonId } });
+
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId,
+        module: 'TREATMENT',
+        action: 'DELETED',
+        summary: `Eliminada del tratamiento de ${treatment?.disease || 'desconocida'}`,
+        relatedId: treatmentId,
+      },
+    });
+
+    return NextResponse.json({ message: `"${pigeon?.name || 'Paloma'}" eliminada del tratamiento` });
+  } catch (error) {
+    console.error('Error al eliminar paloma de tratamiento:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}

@@ -1,0 +1,347 @@
+// ============================================
+// API: /api/breedings - Lista y Creación de Reproducciones
+// ============================================
+// GET  - Listar reproducciones con filtros (state, search).
+//        Incluye relaciones: male, female, fosterMale, fosterFemale, chicks.
+// POST - Crear reproducción con validaciones de negocio:
+//        - Macho debe ser MALE, hembra debe ser FEMALE
+//        - Ninguno puede estar en otra reproducción activa
+//        - Si usa corredores: no pueden ser los padres biológicos
+//        - Si usa corredores: padres biológicos quedan libres
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// Estados de reproducción activa (no terminada)
+// ============================================
+const ACTIVE_STATES = [
+  'CROSS_REGISTERED',
+  'EGGS_LAID',
+  'INCUBATING',
+  'CHICKS_BORN',
+];
+
+// ============================================
+// GET /api/breedings - Listar reproducciones
+// Parámetros de query opcionales:
+//   - state: estado exacto para filtrar
+//   - search: texto para buscar por nombre de macho/hembra
+// ============================================
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const state = searchParams.get('state');
+    const search = searchParams.get('search');
+
+    // Construir cláusula WHERE dinámica
+    const where: Record<string, unknown> = {};
+
+    if (state) {
+      where.state = state;
+    }
+
+    // Búsqueda por nombre del macho o la hembra
+    if (search && search.trim()) {
+      where.OR = [
+        { male: { name: { contains: search.trim() } } },
+        { female: { name: { contains: search.trim() } } },
+      ];
+    }
+
+    // Consultar reproducciones con todas sus relaciones
+    const breedings = await db.breeding.findMany({
+      where,
+      include: {
+        male: { select: { id: true, name: true, color: true, sex: true, role: true } },
+        female: { select: { id: true, name: true, color: true, sex: true, role: true } },
+        fosterMale: { select: { id: true, name: true, color: true, sex: true, role: true } },
+        fosterFemale: { select: { id: true, name: true, color: true, sex: true, role: true } },
+        chicks: {
+          select: { id: true, name: true, color: true, sex: true, role: true, birthDate: true, status: true },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Mapear resultados con fechas serializadas y conteo de pichones
+    const result = breedings.map((b) => ({
+      id: b.id,
+      maleId: b.maleId,
+      femaleId: b.femaleId,
+      firstEggDate: b.firstEggDate?.toISOString() ?? null,
+      secondEggDate: b.secondEggDate?.toISOString() ?? null,
+      expectedHatchDate: b.expectedHatchDate?.toISOString() ?? null,
+      useFosters: b.useFosters,
+      fosterMaleId: b.fosterMaleId,
+      fosterFemaleId: b.fosterFemaleId,
+      state: b.state,
+      notes: b.notes,
+      failedReason: b.failedReason,
+      createdAt: b.createdAt.toISOString(),
+      updatedAt: b.updatedAt.toISOString(),
+      male: b.male,
+      female: b.female,
+      fosterMale: b.fosterMale,
+      fosterFemale: b.fosterFemale,
+      chickCount: b.chicks.length,
+      chicks: b.chicks.map((c) => ({
+        ...c,
+        birthDate: c.birthDate?.toISOString() ?? null,
+      })),
+    }));
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('Error al listar reproducciones:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener reproducciones' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// POST /api/breedings - Crear nueva reproducción
+// Campos requeridos en el body:
+//   - maleId: ID del paloma macho (debe ser MALE)
+//   - femaleId: ID de la paloma hembra (debe ser FEMALE)
+//
+// Campos opcionales:
+//   - firstEggDate: fecha del primer huevo (ISO string)
+//   - secondEggDate: fecha del segundo huevo (ISO string)
+//   - useFosters: boolean para usar corredores
+//   - fosterMaleId: ID del macho corredor
+//   - fosterFemaleId: ID de la hembra corredora
+//   - notes: observaciones
+//
+// Reglas de validación:
+//   1. Macho debe ser MALE, hembra FEMALE
+//   2. Ninguno puede estar en reproducción activa
+//   3. Corredores no pueden ser los padres biológicos
+//   4. Si usa corredores, se calcula fecha esperada de eclosión
+// ============================================
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { maleId, femaleId, firstEggDate, secondEggDate, useFosters, fosterMaleId, fosterFemaleId, notes } = body;
+
+    // Validar campos requeridos
+    if (!maleId || !femaleId) {
+      return NextResponse.json(
+        { error: 'El macho y la hembra son obligatorios' },
+        { status: 400 }
+      );
+    }
+
+    if (maleId === femaleId) {
+      return NextResponse.json(
+        { error: 'El macho y la hembra no pueden ser la misma paloma' },
+        { status: 400 }
+      );
+    }
+
+    // Buscar el primer usuario existente (app de un solo usuario)
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado' },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que macho y hembra existen y tienen el sexo correcto
+    const male = await db.pigeon.findUnique({ where: { id: maleId } });
+    const female = await db.pigeon.findUnique({ where: { id: femaleId } });
+
+    if (!male) {
+      return NextResponse.json({ error: 'No se encontró la paloma macho' }, { status: 400 });
+    }
+    if (!female) {
+      return NextResponse.json({ error: 'No se encontró la paloma hembra' }, { status: 400 });
+    }
+    if (male.sex !== 'MALE') {
+      return NextResponse.json({ error: 'La paloma seleccionada como macho no es macho' }, { status: 400 });
+    }
+    if (female.sex !== 'FEMALE') {
+      return NextResponse.json({ error: 'La paloma seleccionada como hembra no es hembra' }, { status: 400 });
+    }
+    if (male.status !== 'ACTIVE') {
+      return NextResponse.json({ error: 'La paloma macho no está activa' }, { status: 400 });
+    }
+    if (female.status !== 'ACTIVE') {
+      return NextResponse.json({ error: 'La paloma hembra no está activa' }, { status: 400 });
+    }
+
+    // Verificar que macho no esté en otra reproducción activa
+    const maleActiveBreeding = await db.breeding.findFirst({
+      where: {
+        maleId,
+        state: { in: ACTIVE_STATES },
+      },
+    });
+    if (maleActiveBreeding) {
+      return NextResponse.json(
+        { error: `"${male.name}" ya está en una reproducción activa` },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que hembra no esté en otra reproducción activa
+    const femaleActiveBreeding = await db.breeding.findFirst({
+      where: {
+        femaleId,
+        state: { in: ACTIVE_STATES },
+      },
+    });
+    if (femaleActiveBreeding) {
+      return NextResponse.json(
+        { error: `"${female.name}" ya está en una reproducción activa` },
+        { status: 400 }
+      );
+    }
+
+    // Validar corredores si se usan
+    if (useFosters) {
+      // Los corredores no pueden ser los padres biológicos
+      if (fosterMaleId && fosterMaleId === maleId) {
+        return NextResponse.json(
+          { error: 'El macho corredor no puede ser el padre biológico' },
+          { status: 400 }
+        );
+      }
+      if (fosterFemaleId && fosterFemaleId === femaleId) {
+        return NextResponse.json(
+          { error: 'La hembra corredora no puede ser la madre biológica' },
+          { status: 400 }
+        );
+      }
+      if (fosterMaleId && fosterMaleId === fosterFemaleId) {
+        return NextResponse.json(
+          { error: 'El macho y la hembra corredores no pueden ser la misma paloma' },
+          { status: 400 }
+        );
+      }
+
+      // Verificar que los corredores existen y están activos
+      if (fosterMaleId) {
+        const fm = await db.pigeon.findUnique({ where: { id: fosterMaleId } });
+        if (!fm) return NextResponse.json({ error: 'No se encontró el macho corredor' }, { status: 400 });
+        if (fm.status !== 'ACTIVE') return NextResponse.json({ error: 'El macho corredor no está activo' }, { status: 400 });
+
+        // Verificar que no esté en otra reproducción activa como corredor o reproductor
+        const fmActive = await db.breeding.findFirst({
+          where: {
+            state: { in: ACTIVE_STATES },
+            OR: [
+              { maleId: fosterMaleId },
+              { femaleId: fosterMaleId },
+              { fosterMaleId: fosterMaleId },
+              { fosterFemaleId: fosterMaleId },
+            ],
+          },
+        });
+        if (fmActive) {
+          return NextResponse.json(
+            { error: `"${fm.name}" ya está ocupada en otra reproducción` },
+            { status: 400 }
+          );
+        }
+      }
+
+      if (fosterFemaleId) {
+        const ff = await db.pigeon.findUnique({ where: { id: fosterFemaleId } });
+        if (!ff) return NextResponse.json({ error: 'No se encontró la hembra corredora' }, { status: 400 });
+        if (ff.status !== 'ACTIVE') return NextResponse.json({ error: 'La hembra corredora no está activa' }, { status: 400 });
+
+        const ffActive = await db.breeding.findFirst({
+          where: {
+            state: { in: ACTIVE_STATES },
+            OR: [
+              { maleId: fosterFemaleId },
+              { femaleId: fosterFemaleId },
+              { fosterMaleId: fosterFemaleId },
+              { fosterFemaleId: fosterFemaleId },
+            ],
+          },
+        });
+        if (ffActive) {
+          return NextResponse.json(
+            { error: `"${ff.name}" ya está ocupada en otra reproducción` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    // Calcular fecha esperada de eclosión si hay segundo huevo
+    let expectedHatchDate: Date | null = null;
+    if (secondEggDate) {
+      const secondEgg = new Date(secondEggDate);
+      // Eclosión esperada: segundo huevo + 17 días
+      expectedHatchDate = new Date(secondEgg.getTime() + 17 * 24 * 60 * 60 * 1000);
+    }
+
+    // Determinar estado inicial: si ya tiene huevos, EGGS_LAID; si no, CROSS_REGISTERED
+    const initialState = (firstEggDate || secondEggDate) ? 'EGGS_LAID' : 'CROSS_REGISTERED';
+
+    // Crear la reproducción
+    const breeding = await db.breeding.create({
+      data: {
+        userId: user.id,
+        maleId,
+        femaleId,
+        firstEggDate: firstEggDate ? new Date(firstEggDate) : null,
+        secondEggDate: secondEggDate ? new Date(secondEggDate) : null,
+        expectedHatchDate,
+        useFosters: !!useFosters,
+        fosterMaleId: useFosters ? (fosterMaleId || null) : null,
+        fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
+        state: initialState,
+        notes: notes?.trim() || null,
+      },
+    });
+
+    // Registrar en el historial de perfil de macho y hembra
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId: maleId,
+        module: 'BREEDING',
+        action: 'CREATED',
+        summary: `Reproducción registrada con ${female.name} (ID: ${breeding.id})`,
+        relatedId: breeding.id,
+        metadata: JSON.stringify({ breedingId: breeding.id, partnerName: female.name }),
+      },
+    });
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId: femaleId,
+        module: 'BREEDING',
+        action: 'CREATED',
+        summary: `Reproducción registrada con ${male.name} (ID: ${breeding.id})`,
+        relatedId: breeding.id,
+        metadata: JSON.stringify({ breedingId: breeding.id, partnerName: male.name }),
+      },
+    });
+
+    return NextResponse.json(
+      {
+        id: breeding.id,
+        ...breeding,
+        firstEggDate: breeding.firstEggDate?.toISOString() ?? null,
+        secondEggDate: breeding.secondEggDate?.toISOString() ?? null,
+        expectedHatchDate: breeding.expectedHatchDate?.toISOString() ?? null,
+        createdAt: breeding.createdAt.toISOString(),
+        updatedAt: breeding.updatedAt.toISOString(),
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('Error al crear reproducción:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al crear la reproducción' },
+      { status: 500 }
+    );
+  }
+}

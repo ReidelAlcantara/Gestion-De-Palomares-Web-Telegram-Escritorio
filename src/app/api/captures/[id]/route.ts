@@ -1,0 +1,209 @@
+// ============================================
+// API: /api/captures/[id] - Detalle, Edición y Eliminación de Capturas
+// ============================================
+// GET    - Obtener detalle de una captura por ID
+// PUT    - Actualizar datos de una captura (observaciones, condiciones, etc.)
+// DELETE - Eliminar una captura (no elimina la paloma capturada ya registrada)
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// GET /api/captures/[id] - Obtener detalle de captura
+// Incluye la paloma captora con sus datos principales
+// ============================================
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+
+    const capture = await db.capture.findUnique({
+      where: { id },
+      include: {
+        capturerPigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!capture) {
+      return NextResponse.json(
+        { error: 'Captura no encontrada' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(capture);
+  } catch (error) {
+    console.error('Error al obtener captura:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// PUT /api/captures/[id] - Actualizar captura
+// Campos editables:
+//   - capturedName, capturedColor, capturedSex, capturedBreed
+//   - captureDate, captureTime, weatherConditions
+//   - ringNumber, observations
+// Nota: No se permite cambiar la paloma captora después de creada
+// ============================================
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const body = await request.json();
+
+    // Verificar que la captura existe
+    const existingCapture = await db.capture.findUnique({
+      where: { id },
+    });
+
+    if (!existingCapture) {
+      return NextResponse.json(
+        { error: 'Captura no encontrada' },
+        { status: 404 }
+      );
+    }
+
+    // Construir datos de actualización (solo campos permitidos)
+    const updateData: Record<string, unknown> = {};
+
+    if (body.capturedName !== undefined) {
+      if (!body.capturedName.trim()) {
+        return NextResponse.json(
+          { error: 'El nombre de la capturada es obligatorio' },
+          { status: 400 }
+        );
+      }
+      updateData.capturedName = body.capturedName.trim();
+    }
+
+    if (body.capturedColor !== undefined) {
+      if (!body.capturedColor.trim()) {
+        return NextResponse.json(
+          { error: 'El color es obligatorio' },
+          { status: 400 }
+        );
+      }
+      updateData.capturedColor = body.capturedColor.trim();
+    }
+
+    if (body.capturedSex !== undefined) {
+      if (!['MALE', 'FEMALE', 'UNDEFINED'].includes(body.capturedSex)) {
+        return NextResponse.json(
+          { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
+          { status: 400 }
+        );
+      }
+      updateData.capturedSex = body.capturedSex;
+    }
+
+    if (body.capturedBreed !== undefined) {
+      updateData.capturedBreed = body.capturedBreed?.trim() || null;
+    }
+
+    if (body.captureDate !== undefined) {
+      updateData.captureDate = new Date(body.captureDate);
+    }
+
+    if (body.captureTime !== undefined) {
+      updateData.captureTime = body.captureTime || null;
+    }
+
+    if (body.weatherConditions !== undefined) {
+      updateData.weatherConditions = body.weatherConditions || null;
+    }
+
+    if (body.ringNumber !== undefined) {
+      updateData.ringNumber = body.ringNumber?.trim() || null;
+    }
+
+    if (body.observations !== undefined) {
+      updateData.observations = body.observations?.trim() || null;
+    }
+
+    // Actualizar la captura
+    const updatedCapture = await db.capture.update({
+      where: { id },
+      data: updateData,
+      include: {
+        capturerPigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+          },
+        },
+      },
+    });
+
+    return NextResponse.json(updatedCapture);
+  } catch (error) {
+    console.error('Error al actualizar captura:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al actualizar la captura' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// DELETE /api/captures/[id] - Eliminar captura
+// Nota: No se elimina la paloma capturada que ya fue
+// registrada en el palomar. Solo se elimina el registro
+// de la captura.
+// ============================================
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+
+    // Verificar que la captura existe
+    const existingCapture = await db.capture.findUnique({
+      where: { id },
+    });
+
+    if (!existingCapture) {
+      return NextResponse.json(
+        { error: 'Captura no encontrada' },
+        { status: 404 }
+      );
+    }
+
+    // Eliminar el registro de captura
+    await db.capture.delete({
+      where: { id },
+    });
+
+    return NextResponse.json({
+      message: 'Captura eliminada correctamente',
+    });
+  } catch (error) {
+    console.error('Error al eliminar captura:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al eliminar la captura' },
+      { status: 500 }
+    );
+  }
+}

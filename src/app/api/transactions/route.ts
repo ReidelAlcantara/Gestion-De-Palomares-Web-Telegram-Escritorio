@@ -1,0 +1,364 @@
+// ============================================
+// API: /api/transactions - Lista y Creación de Transacciones
+// ============================================
+// GET  - Listar transacciones con filtros (tipo, item, fecha).
+//        Incluye relación con paloma si aplica.
+//        Ordenado por fecha de creación descendente.
+// POST - Crear transacción con lógica compleja:
+//        - COMPRA + PALOMA: crea nueva paloma y la vincula
+//        - COMPRA + ARTÍCULO: solo crea transacción
+//        - VENTA + PALOMA: marca paloma como INACTIVA (baja por venta)
+//        - VENTA + ARTÍCULO: solo crea transacción
+//        Crea PigeonProfileHistory cuando aplica
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// GET /api/transactions - Listar transacciones
+// Parámetros de query opcionales:
+//   - type: 'PURCHASE' o 'SALE'
+//   - itemType: 'PIGEON' o 'ARTICLE'
+//   - from: fecha inicio (ISO string)
+//   - to: fecha fin (ISO string)
+//   - search: texto para buscar por nombre
+// ============================================
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type');
+    const itemType = searchParams.get('itemType');
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    const search = searchParams.get('search');
+
+    const where: Record<string, unknown> = {};
+
+    if (type) {
+      where.type = type;
+    }
+
+    if (itemType) {
+      where.itemType = itemType;
+    }
+
+    // Filtro por rango de fechas
+    if (from || to) {
+      where.createdAt = {};
+      if (from) {
+        (where.createdAt as Record<string, unknown>).gte = new Date(from);
+      }
+      if (to) {
+        (where.createdAt as Record<string, unknown>).lte = new Date(to);
+      }
+    }
+
+    // Búsqueda por nombre de artículo o paloma
+    if (search && search.trim()) {
+      where.OR = [
+        { pigeonName: { contains: search.trim() } },
+        { articleName: { contains: search.trim() } },
+      ];
+    }
+
+    const transactions = await db.transaction.findMany({
+      where,
+      include: {
+        pigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return NextResponse.json(transactions);
+  } catch (error) {
+    console.error('Error al listar transacciones:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener transacciones' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// POST /api/transactions - Crear transacción
+// Campos requeridos en el body:
+//   - type: 'PURCHASE' o 'SALE'
+//   - itemType: 'PIGEON' o 'ARTICLE'
+//   - value: valor monetario (número)
+//
+// Lógica por combinación tipo + item:
+//   COMPRA + PALOMA:
+//     - pigeonName, pigeonColor, pigeonSex, pigeonRole (requeridos)
+//     - pigeonBirthDate, pigeonPhoto, pigeonObservations (opcionales)
+//     - Se crea la paloma en el palomar automáticamente
+//   COMPRA + ARTÍCULO:
+//     - articleName (requerido)
+//     - articleDescription, articleCategory (opcionales)
+//   VENTA + PALOMA:
+//     - pigeonId (requerido, ID de paloma existente)
+//     - La paloma se marca como INACTIVA con bajaType='SALE'
+//   VENTA + ARTÍCULO:
+//     - articleName (requerido)
+//
+// Campos comunes opcionales:
+//   - contact: contacto del vendedor/comprador
+//   - observations: observaciones
+// ============================================
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+
+    // Validar campos requeridos comunes
+    const { type, itemType, value } = body;
+
+    if (!type || !['PURCHASE', 'SALE'].includes(type)) {
+      return NextResponse.json(
+        { error: 'El tipo de transacción debe ser PURCHASE o SALE' },
+        { status: 400 }
+      );
+    }
+
+    if (!itemType || !['PIGEON', 'ARTICLE'].includes(itemType)) {
+      return NextResponse.json(
+        { error: 'El tipo de ítem debe ser PIGEON o ARTICLE' },
+        { status: 400 }
+      );
+    }
+
+    if (value === undefined || value === null || isNaN(Number(value)) || Number(value) < 0) {
+      return NextResponse.json(
+        { error: 'El valor de la transacción es obligatorio y debe ser positivo' },
+        { status: 400 }
+      );
+    }
+
+    // Obtener el primer usuario registrado
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado' },
+        { status: 400 }
+      );
+    }
+
+    let pigeonId: string | null = null;
+
+    // ============================================
+    // COMPRA DE PALOMA: Crear paloma nueva en el palomar
+    // ============================================
+    if (type === 'PURCHASE' && itemType === 'PIGEON') {
+      if (!body.pigeonName?.trim()) {
+        return NextResponse.json(
+          { error: 'El nombre de la paloma es obligatorio' },
+          { status: 400 }
+        );
+      }
+      if (!body.pigeonColor?.trim()) {
+        return NextResponse.json(
+          { error: 'El color de la paloma es obligatorio' },
+          { status: 400 }
+        );
+      }
+      if (!body.pigeonSex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(body.pigeonSex)) {
+        return NextResponse.json(
+          { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
+          { status: 400 }
+        );
+      }
+      if (!body.pigeonRole?.trim()) {
+        return NextResponse.json(
+          { error: 'El rol de la paloma es obligatorio' },
+          { status: 400 }
+        );
+      }
+
+      // Crear la paloma comprada
+      const newPigeon = await db.pigeon.create({
+        data: {
+          userId: user.id,
+          name: body.pigeonName.trim(),
+          color: body.pigeonColor.trim(),
+          breed: body.pigeonBreed?.trim() || null,
+          sex: body.pigeonSex,
+          role: body.pigeonRole.trim(),
+          birthDate: body.pigeonBirthDate ? new Date(body.pigeonBirthDate) : null,
+          photo: body.pigeonPhoto || null,
+          observations: body.pigeonObservations?.trim() || null,
+          status: 'ACTIVE',
+        },
+      });
+
+      pigeonId = newPigeon.id;
+
+      // Historial permanente: la paloma fue adquirida por compra
+      await db.pigeonProfileHistory.create({
+        data: {
+          pigeonId: newPigeon.id,
+          module: 'PURCHASE',
+          action: 'CREATED',
+          summary: `Paloma "${newPigeon.name}" adquirida por compra ($${Number(value).toFixed(2)})`,
+          metadata: JSON.stringify({
+            transactionType: 'PURCHASE',
+            value: Number(value),
+            contact: body.contact || null,
+          }),
+        },
+      });
+    }
+
+    // ============================================
+    // VENTA DE PALOMA: Marcar como INACTIVA (baja por venta)
+    // ============================================
+    if (type === 'SALE' && itemType === 'PIGEON') {
+      if (!body.pigeonId) {
+        return NextResponse.json(
+          { error: 'Debes seleccionar la paloma a vender' },
+          { status: 400 }
+        );
+      }
+
+      // Verificar que la paloma existe y está activa
+      const existingPigeon = await db.pigeon.findUnique({
+        where: { id: body.pigeonId },
+      });
+
+      if (!existingPigeon) {
+        return NextResponse.json(
+          { error: 'La paloma no existe' },
+          { status: 400 }
+        );
+      }
+
+      if (existingPigeon.status !== 'ACTIVE') {
+        return NextResponse.json(
+          { error: 'La paloma no está activa, no puede ser vendida' },
+          { status: 400 }
+        );
+      }
+
+      // Marcar como INACTIVA con baja por venta
+      await db.pigeon.update({
+        where: { id: body.pigeonId },
+        data: {
+          status: 'INACTIVE',
+          bajaType: 'SALE',
+          bajaDate: new Date(),
+          bajaReason: body.observations?.trim() || 'Venta registrada',
+        },
+      });
+
+      pigeonId = body.pigeonId;
+
+      // Historial permanente: la paloma fue vendida
+      await db.pigeonProfileHistory.create({
+        data: {
+          pigeonId: body.pigeonId,
+          module: 'SALE',
+          action: 'BAJA_SALE',
+          summary: `Paloma "${existingPigeon.name}" vendida por $${Number(value).toFixed(2)}`,
+          metadata: JSON.stringify({
+            transactionType: 'SALE',
+            value: Number(value),
+            contact: body.contact || null,
+            buyerContact: body.contact || null,
+          }),
+        },
+      });
+    }
+
+    // ============================================
+    // COMPRA DE ARTÍCULO: Validar nombre
+    // ============================================
+    if (type === 'PURCHASE' && itemType === 'ARTICLE') {
+      if (!body.articleName?.trim()) {
+        return NextResponse.json(
+          { error: 'El nombre del artículo es obligatorio' },
+          { status: 400 }
+        );
+      }
+    }
+
+    // ============================================
+    // VENTA DE ARTÍCULO: Validar nombre
+    // ============================================
+    if (type === 'SALE' && itemType === 'ARTICLE') {
+      if (!body.articleName?.trim()) {
+        return NextResponse.json(
+          { error: 'El nombre del artículo es obligatorio' },
+          { status: 400 }
+        );
+      }
+    }
+
+    // ============================================
+    // Crear la transacción en la base de datos
+    // ============================================
+    const transaction = await db.transaction.create({
+      data: {
+        userId: user.id,
+        type,
+        itemType,
+        // Datos de paloma
+        pigeonId: pigeonId,
+        pigeonName: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonName?.trim() : null,
+        pigeonColor: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonColor?.trim() : null,
+        pigeonSex: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonSex : null,
+        pigeonRole: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonRole?.trim() : null,
+        pigeonBirthDate: type === 'PURCHASE' && itemType === 'PIGEON' && body.pigeonBirthDate
+          ? new Date(body.pigeonBirthDate)
+          : null,
+        pigeonPhoto: type === 'PURCHASE' && itemType === 'PIGEON' ? (body.pigeonPhoto || null) : null,
+        pigeonObservations: type === 'PURCHASE' && itemType === 'PIGEON'
+          ? (body.pigeonObservations?.trim() || null)
+          : null,
+        // Datos de artículo
+        articleName: itemType === 'ARTICLE' ? body.articleName?.trim() : null,
+        articleCategory: itemType === 'ARTICLE' ? (body.articleCategory || null) : null,
+        articleDescription: itemType === 'ARTICLE' ? (body.articleDescription?.trim() || null) : null,
+        // Campos comunes
+        value: Number(value),
+        contact: body.contact?.trim() || null,
+        observations: body.observations?.trim() || null,
+      },
+      include: {
+        pigeon: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            role: true,
+            sex: true,
+            photo: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    return NextResponse.json(
+      {
+        ...transaction,
+        pigeonBirthDate: transaction.pigeonBirthDate?.toISOString() ?? null,
+        createdAt: transaction.createdAt.toISOString(),
+        updatedAt: transaction.updatedAt.toISOString(),
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('Error al crear transacción:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al crear la transacción' },
+      { status: 500 }
+    );
+  }
+}

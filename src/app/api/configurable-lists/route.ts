@@ -1,0 +1,222 @@
+// ============================================
+// API: /api/configurable-lists - Listas Configurables
+// ============================================
+// GET  - Obtener items de una lista configurable.
+//        Parámetro de query requerido: type
+//        Tipos válidos: colors, breeds, roles, weather,
+//                        categories, diseases, medications
+//
+// POST - Agregar un nuevo item a una lista configurable.
+//        Previene duplicados por usuario/tipo/valor.
+//
+// DELETE - Eliminar un item de una lista configurable.
+//          Parámetros de query: type y value
+//
+// Estas listas son usadas en los dropdowns de la app:
+//   - colors → Colores de palomas (Mi Palomar, Capturas)
+//   - breeds → Razas de palomas (Mi Palomar, Capturas)
+//   - roles → Roles personalizados (Mi Palomar)
+//   - weather → Condiciones climáticas (Capturas)
+//   - categories → Categorías de artículos (Compra Venta)
+//   - diseases → Enfermedades personalizadas (Tratamientos)
+//   - medications → Medicamentos personalizados (Tratamientos)
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+
+// ============================================
+// Mapeo de nombres cortos a tipos internos de la BD
+// ============================================
+const LIST_TYPE_MAP: Record<string, string> = {
+  colors: 'PIGEON_COLORS',
+  breeds: 'PIGEON_BREEDS',
+  roles: 'CUSTOM_ROLES',
+  weather: 'WEATHER_CONDITIONS',
+  categories: 'ARTICLE_CATEGORIES',
+  diseases: 'DISEASES',
+  medications: 'MEDICATIONS',
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type');
+
+    // Validar que se proporcione el tipo de lista
+    if (!type) {
+      return NextResponse.json(
+        { error: 'El parámetro "type" es requerido. Tipos: colors, breeds, roles, weather, categories, diseases, medications' },
+        { status: 400 }
+      );
+    }
+
+    // Mapear el nombre corto al tipo interno
+    const listType = LIST_TYPE_MAP[type];
+    if (!listType) {
+      return NextResponse.json(
+        { error: `Tipo de lista inválido: "${type}". Tipos válidos: ${Object.keys(LIST_TYPE_MAP).join(', ')}` },
+        { status: 400 }
+      );
+    }
+
+    // Buscar el primer usuario (app de un solo usuario)
+    const user = await db.user.findFirst();
+
+    if (!user) {
+      // Si no hay usuario, devolver lista vacía
+      return NextResponse.json([]);
+    }
+
+    // Obtener todos los items de la lista, ordenados por sortOrder
+    const items = await db.configurableList.findMany({
+      where: {
+        userId: user.id,
+        listType,
+      },
+      orderBy: { sortOrder: 'asc' },
+      select: {
+        id: true,
+        value: true,
+        sortOrder: true,
+      },
+    });
+
+    // Devolver solo los valores (strings) para simplificar el uso en dropdowns
+    return NextResponse.json(items.map((item) => item.value));
+  } catch (error) {
+    console.error('Error al obtener lista configurable:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener la lista' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { type, value } = body;
+
+    // Validar campos requeridos
+    if (!type || !value || !value.trim()) {
+      return NextResponse.json(
+        { error: 'Los campos "type" y "value" son requeridos.' },
+        { status: 400 }
+      );
+    }
+
+    // Mapear el nombre corto al tipo interno
+    const listType = LIST_TYPE_MAP[type];
+    if (!listType) {
+      return NextResponse.json(
+        { error: `Tipo de lista inválido: "${type}".` },
+        { status: 400 }
+      );
+    }
+
+    // Buscar el primer usuario
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado.' },
+        { status: 400 }
+      );
+    }
+
+    // Calcular el siguiente sortOrder
+    const maxSort = await db.configurableList.aggregate({
+      where: { userId: user.id, listType },
+      _max: { sortOrder: true },
+    });
+    const nextSort = (maxSort._max.sortOrder ?? -1) + 1;
+
+    // Crear el nuevo item (upsert para evitar duplicados)
+    const item = await db.configurableList.upsert({
+      where: {
+        userId_listType_value: {
+          userId: user.id,
+          listType,
+          value: value.trim(),
+        },
+      },
+      update: {}, // No actualizar si ya existe
+      create: {
+        userId: user.id,
+        listType,
+        value: value.trim(),
+        sortOrder: nextSort,
+      },
+    });
+
+    return NextResponse.json(
+      {
+        id: item.id,
+        value: item.value,
+        message: item.createdAt.getTime() === item.updatedAt.getTime()
+          ? 'Item agregado exitosamente'
+          : 'El item ya existía en la lista',
+      },
+      { status: item.createdAt.getTime() === item.updatedAt.getTime() ? 201 : 200 }
+    );
+  } catch (error) {
+    console.error('Error al agregar item a lista:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al agregar el item' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// DELETE - Eliminar un item de una lista configurable
+// ============================================
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type');
+    const value = searchParams.get('value');
+
+    // Validar parámetros
+    if (!type || !value) {
+      return NextResponse.json(
+        { error: 'Los parámetros "type" y "value" son requeridos.' },
+        { status: 400 }
+      );
+    }
+
+    // Mapear el nombre corto al tipo interno
+    const listType = LIST_TYPE_MAP[type];
+    if (!listType) {
+      return NextResponse.json(
+        { error: `Tipo de lista inválido: "${type}".` },
+        { status: 400 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado.' },
+        { status: 400 }
+      );
+    }
+
+    // Eliminar el item por userId + listType + value (clave única)
+    await db.configurableList.deleteMany({
+      where: {
+        userId: user.id,
+        listType,
+        value: decodeURIComponent(value),
+      },
+    });
+
+    return NextResponse.json({ message: 'Item eliminado exitosamente' });
+  } catch (error) {
+    console.error('Error al eliminar item de lista:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al eliminar el item' },
+      { status: 500 }
+    );
+  }
+}

@@ -1,0 +1,268 @@
+// ============================================
+// API: /api/pigeons - Lista y Creación de Palomas
+// ============================================
+// GET  - Listar palomas con filtros (status, role, sex, search)
+//        Incluye edad calculada para cada paloma.
+// POST - Crear nueva paloma con validación de campos requeridos.
+//        Auto-pobla colorEditableAt, sexEditableAt, roleEditableAt
+//        si se proporciona birthDate (desde cría de reproducción).
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { calculateAge, type AgeResult } from '@/lib/age-calculator';
+
+// ============================================
+// Tipo auxiliar para la respuesta de paloma con edad
+// ============================================
+interface PigeonWithAge {
+  id: string;
+  name: string;
+  color: string;
+  breed: string | null;
+  sex: string;
+  birthDate: string | null;
+  role: string;
+  photo: string | null;
+  status: string;
+  bajaType: string | null;
+  bajaDate: string | null;
+  bajaReason: string | null;
+  observations: string | null;
+  motherId: string | null;
+  fatherId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  // Edad calculada (null si no tiene fecha de nacimiento)
+  age: AgeResult | null;
+  // Nombre de la madre (si existe)
+  motherName: string | null;
+  // Nombre del padre (si existe)
+  fatherName: string | null;
+}
+
+// ============================================
+// GET /api/pigeons - Listar todas las palomas
+// Parámetros de query opcionales:
+//   - status: 'ACTIVE' o 'INACTIVE' (filtrar por estado)
+//   - role: rol exacto para filtrar (ej: 'SEDUCTOR')
+//   - sex: 'MALE', 'FEMALE' o 'UNDEFINED'
+//   - search: texto para buscar por nombre (búsqueda parcial, case-insensitive)
+// ============================================
+export async function GET(request: NextRequest) {
+  try {
+    // Extraer parámetros de búsqueda de la URL
+    const { searchParams } = new URL(request.url);
+    const status = searchParams.get('status');
+    const role = searchParams.get('role');
+    const sex = searchParams.get('sex');
+    const search = searchParams.get('search');
+
+    // Construir la cláusula WHERE de forma dinámica
+    const where: Record<string, unknown> = {};
+
+    // Filtrar por estado si se proporciona
+    if (status) {
+      where.status = status;
+    }
+
+    // Filtrar por rol si se proporciona
+    if (role) {
+      where.role = role;
+    }
+
+    // Filtrar por sexo si se proporciona
+    if (sex) {
+      where.sex = sex;
+    }
+
+    // Búsqueda por nombre (case-insensitive, parcial)
+    if (search && search.trim()) {
+      where.name = { contains: search.trim() };
+    }
+
+    // Consultar palomas con sus relaciones (madre y padre)
+    const pigeons = await db.pigeon.findMany({
+      where,
+      // Incluir nombres de madre y padre para mostrar en tarjetas
+      include: {
+        mother: { select: { name: true } },
+        father: { select: { name: true } },
+      },
+      // Ordenar por fecha de creación descendente (más nuevas primero)
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Mapear resultados incluyendo la edad calculada
+    const pigeonsWithAge: PigeonWithAge[] = pigeons.map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      breed: p.breed,
+      sex: p.sex,
+      birthDate: p.birthDate?.toISOString() ?? null,
+      role: p.role,
+      photo: p.photo,
+      status: p.status,
+      bajaType: p.bajaType,
+      bajaDate: p.bajaDate?.toISOString() ?? null,
+      bajaReason: p.bajaReason,
+      observations: p.observations,
+      motherId: p.motherId,
+      fatherId: p.fatherId,
+      createdAt: p.createdAt.toISOString(),
+      updatedAt: p.updatedAt.toISOString(),
+      // Calcular edad solo si tiene fecha de nacimiento
+      age: p.birthDate ? calculateAge(new Date(p.birthDate)) : null,
+      motherName: p.mother?.name ?? null,
+      fatherName: p.father?.name ?? null,
+    }));
+
+    return NextResponse.json(pigeonsWithAge);
+  } catch (error) {
+    console.error('Error al listar palomas:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al obtener las palomas' },
+      { status: 500 }
+    );
+  }
+}
+
+// ============================================
+// POST /api/pigeons - Crear nueva paloma
+// Campos requeridos en el body:
+//   - name: nombre de la paloma (string, obligatorio)
+//   - color: color de la paloma (string, obligatorio)
+//   - sex: sexo 'MALE' | 'FEMALE' | 'UNDEFINED' (string, obligatorio)
+//   - role: rol de la paloma (string, obligatorio)
+//
+// Campos opcionales:
+//   - breed: raza de la paloma
+//   - birthDate: fecha de nacimiento (ISO string)
+//   - motherId: ID de la paloma madre
+//   - fatherId: ID del paloma padre
+//   - photo: URL de la foto
+//   - observations: observaciones libres
+//
+// Lógica especial:
+//   Si se proporciona birthDate, se calculan automáticamente:
+//   - colorEditableAt = birthDate + 15 días
+//   - sexEditableAt = birthDate + 90 días
+//   - roleEditableAt = birthDate + 90 días
+//   Esto aplica para pichones nacidos de reproducción.
+// ============================================
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+
+    // Validar campos requeridos
+    const { name, color, sex, role } = body;
+
+    if (!name || !name.trim()) {
+      return NextResponse.json(
+        { error: 'El nombre es obligatorio' },
+        { status: 400 }
+      );
+    }
+    if (!color || !color.trim()) {
+      return NextResponse.json(
+        { error: 'El color es obligatorio' },
+        { status: 400 }
+      );
+    }
+    if (!sex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(sex)) {
+      return NextResponse.json(
+        { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
+        { status: 400 }
+      );
+    }
+    if (!role || !role.trim()) {
+      return NextResponse.json(
+        { error: 'El rol es obligatorio' },
+        { status: 400 }
+      );
+    }
+
+    // Buscar el primer usuario existente (app de un solo usuario)
+    const user = await db.user.findFirst();
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado. Debes completar el registro primero.' },
+        { status: 400 }
+      );
+    }
+
+    // Calcular fechas de edición condicional si se proporciona fecha de nacimiento
+    // Estas restricciones aplican para pichones nacidos de reproducción
+    let colorEditableAt: Date | undefined;
+    let sexEditableAt: Date | undefined;
+    let roleEditableAt: Date | undefined;
+
+    if (body.birthDate) {
+      const birth = new Date(body.birthDate);
+      // El color puede editarse 15 días después del nacimiento
+      colorEditableAt = new Date(birth.getTime() + 15 * 24 * 60 * 60 * 1000);
+      // El sexo y rol pueden editarse 90 días (3 meses) después del nacimiento
+      sexEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
+      roleEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
+    }
+
+    // Crear la paloma en la base de datos
+    const pigeon = await db.pigeon.create({
+      data: {
+        userId: user.id,
+        name: name.trim(),
+        color: color.trim(),
+        breed: body.breed?.trim() || null,
+        sex,
+        birthDate: body.birthDate ? new Date(body.birthDate) : null,
+        role: role.trim(),
+        motherId: body.motherId || null,
+        fatherId: body.fatherId || null,
+        photo: body.photo || null,
+        observations: body.observations?.trim() || null,
+        status: 'ACTIVE',
+        // Fechas de edición condicional (solo para pichones con fecha de nacimiento)
+        colorEditableAt,
+        sexEditableAt,
+        roleEditableAt,
+      },
+    });
+
+    // Registrar en el historial permanente del perfil
+    await db.pigeonProfileHistory.create({
+      data: {
+        pigeonId: pigeon.id,
+        module: 'GENERAL',
+        action: 'CREATED',
+        summary: `Paloma "${pigeon.name}" registrada en el palomar`,
+        metadata: JSON.stringify({
+          name: pigeon.name,
+          color: pigeon.color,
+          sex: pigeon.sex,
+          role: pigeon.role,
+          breed: pigeon.breed,
+          birthDate: pigeon.birthDate,
+        }),
+      },
+    });
+
+    // Devolver la paloma creada con edad calculada
+    return NextResponse.json(
+      {
+        ...pigeon,
+        birthDate: pigeon.birthDate?.toISOString() ?? null,
+        bajaDate: pigeon.bajaDate?.toISOString() ?? null,
+        createdAt: pigeon.createdAt.toISOString(),
+        updatedAt: pigeon.updatedAt.toISOString(),
+        age: pigeon.birthDate ? calculateAge(new Date(pigeon.birthDate)) : null,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('Error al crear paloma:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al crear la paloma' },
+      { status: 500 }
+    );
+  }
+}
