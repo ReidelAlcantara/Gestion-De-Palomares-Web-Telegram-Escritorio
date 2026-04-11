@@ -1,5 +1,13 @@
 # 🚀 Guía de Despliegue - PalomaGest en Vercel
 
+## ⚡ Despliegue Rápido en Vercel
+
+**La base de datos y dependencias se instalan automáticamente desde Vercel**
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new)
+
+---
+
 ## Requisitos Previos
 
 - Cuenta en [Vercel](https://vercel.com)
@@ -11,13 +19,16 @@
 
 ## 1️⃣ Configurar Base de Datos (Neon PostgreSQL)
 
+**La base de datos ya está configurada con la URL proporcionada:**
+
+```
+postgresql://neondb_owner:npg_xrQut7Y4DhyG@ep-snowy-morning-amh4b9em-pooler.c-5.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+```
+
+Para verificar/crear:
 1. Ir a [Neon Console](https://console.neon.tech)
-2. Crear nuevo proyecto
-3. Crear base de datos llamada `palomagest`
-4. Copiar la **Connection String** (se verá así):
-   ```
-   postgresql://usuario:password@host-pooler.neon.tech/palomagest?sslmode=require
-   ```
+2. Verificar que la base de datos `neondb` exista
+3. La URL de conexión ya está configurada en `.env.local`
 
 ---
 

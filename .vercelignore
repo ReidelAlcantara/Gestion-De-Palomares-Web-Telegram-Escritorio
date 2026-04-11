@@ -1,0 +1,16 @@
+# Archivos y carpetas a ignorar en el despliegue de Vercel
+node_modules
+.env
+.env.local
+.vscode
+*.log
+npm-debug.log*
+.DS_Store
+*.sqlite
+*.sqlite3
+prisma/dev.db
+coverage
+.nyc_output
+.next
+out
+dist
