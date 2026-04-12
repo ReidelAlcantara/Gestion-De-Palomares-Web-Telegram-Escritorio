@@ -10,13 +10,64 @@
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { validate } from '@tma.js/init-data-node';
+import { createHmac } from 'crypto';
 import { db } from '@/lib/db';
 
 // ============================================
 // Token del bot de Telegram (desde variables de entorno)
 // ============================================
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+
+// ============================================
+// Función para validar initData de Telegram manualmente
+// ============================================
+function validateTelegramInitData(initData: string, botToken: string): any {
+  try {
+    // Parsear el initData (formato query string)
+    const params = new URLSearchParams(initData);
+    
+    // Extraer el hash recibido
+    const receivedHash = params.get('hash');
+    if (!receivedHash) {
+      console.error('[AUTH] No se encontró hash en initData');
+      return null;
+    }
+    
+    // Eliminar el hash de los parámetros para validar
+    params.delete('hash');
+    
+    // Ordenar los parámetros alfabéticamente
+    const sortedParams = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b));
+    
+    // Concatenar los parámetros en el formato key=value
+    const dataCheckString = sortedParams.map(([key, value]) => `${key}=${value}`).join('\n');
+    
+    // Calcular el HMAC-SHA256 usando el bot token
+    const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
+    const computedHash = createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+    
+    // Comparar hashes
+    if (computedHash !== receivedHash) {
+      console.error('[AUTH] Hash inválido:', { computedHash, receivedHash });
+      return null;
+    }
+    
+    console.log('[AUTH] Hash validado correctamente');
+    
+    // Parsear los datos del usuario
+    const userStr = params.get('user');
+    if (!userStr) {
+      console.error('[AUTH] No se encontró user en initData');
+      return null;
+    }
+    
+    const user = JSON.parse(userStr);
+    return { user };
+  } catch (error) {
+    console.error('[AUTH] Error validando initData manualmente:', error);
+    return null;
+  }
+}
 
 // ============================================
 // POST - Validar initData y crear/actualizar usuario
@@ -43,15 +94,10 @@ export async function POST(request: NextRequest) {
     // Validar el initData con el token del bot
     // ============================================
     console.log('[AUTH] Validando initData con token del bot...');
-    let validatedData;
-    try {
-      validatedData = validate(initData, BOT_TOKEN, {
-        expiresIn: 86400, // 24 horas de validez
-      });
-      console.log('[AUTH] initData validado correctamente');
-      console.log('[AUTH] Estructura de validatedData:', JSON.stringify(validatedData, null, 2));
-    } catch (validationError) {
-      console.error('[AUTH] Error validando initData:', validationError);
+    const validatedData = validateTelegramInitData(initData, BOT_TOKEN);
+    
+    if (!validatedData || !validatedData.user) {
+      console.error('[AUTH] Error: Validación de initData falló o no se encontró usuario');
       return NextResponse.json(
         { error: 'Datos de autenticación inválidos o expirados' },
         { status: 401 }
@@ -59,8 +105,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Extraer datos del usuario de Telegram
-    // La estructura puede variar, intentar diferentes propiedades
-    const telegramUser = validatedData.user || validatedData;
+    const telegramUser = validatedData.user;
     console.log('[AUTH] Usuario extraído:', telegramUser ? `ID: ${telegramUser.id}` : 'NO');
     
     if (!telegramUser || !telegramUser.id) {
