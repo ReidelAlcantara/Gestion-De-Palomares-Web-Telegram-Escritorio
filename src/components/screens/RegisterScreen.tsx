@@ -91,7 +91,10 @@ export function RegisterScreen() {
 
       if (!res.ok) {
         const data = await res.json();
-        setError(data.error || 'Error al crear el usuario');
+        const errorMessage = data.error || 'Error al crear el usuario';
+        const debugInfo = data.debug ? `\n\nDetalles: ${JSON.stringify(data.debug, null, 2)}` : '';
+        setError(errorMessage + debugInfo);
+        console.error('[RegisterScreen] Error del servidor:', data);
         return;
       }
 

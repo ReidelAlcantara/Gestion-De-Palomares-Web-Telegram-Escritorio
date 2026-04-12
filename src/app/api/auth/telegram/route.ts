@@ -117,8 +117,25 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[AUTH] Error en autenticación Telegram:', error);
     console.error('[AUTH] Stack:', error instanceof Error ? error.stack : 'No stack');
+    
+    // Enviar detalles del error al cliente para depuración
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    const errorStack = error instanceof Error ? error.stack : 'No stack';
+    const errorDetails = {
+      message: errorMessage,
+      type: error instanceof Error ? error.constructor.name : typeof error,
+      env: {
+        BOT_TOKEN: BOT_TOKEN ? 'CONFIGURADO' : 'NO CONFIGURADO',
+        DATABASE_URL: process.env.DATABASE_URL ? 'CONFIGURADO' : 'NO CONFIGURADO',
+      },
+    };
+    
     return NextResponse.json(
-      { error: 'Error interno del servidor', details: error instanceof Error ? error.message : 'Unknown error' },
+      { 
+        error: 'Error interno del servidor', 
+        details: errorMessage,
+        debug: process.env.NODE_ENV === 'development' ? errorDetails : undefined,
+      },
       { status: 500 }
     );
   }

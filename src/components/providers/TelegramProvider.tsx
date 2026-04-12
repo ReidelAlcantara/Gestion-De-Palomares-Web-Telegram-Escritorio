@@ -154,35 +154,6 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
         return;
       }
 
-      // Metodo 3: Intentar SDK de @telegram-apps como ultimo recurso
-      try {
-        const { init, retrieveLaunchParams } = require('@telegram-apps/sdk-react');
-        init();
-        const launchParams = retrieveLaunchParams();
-        const initDataRaw = launchParams.initDataRaw || null;
-        const user = launchParams.initData?.user || null;
-        const platform = (launchParams.platform || 'unknown') as string;
-
-        console.log('[TelegramProvider] SDK detectado. User:', !!user);
-        setState({
-          user: user ? {
-            id: user.id,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            username: user.username,
-            languageCode: user.languageCode,
-            isPremium: user.isPremium,
-            photoUrl: user.photoUrl,
-          } : null,
-          initData: initDataRaw,
-          isReady: true,
-          platform,
-        });
-        return;
-      } catch (sdkError) {
-        // SDK no disponible, continuar
-      }
-
       // Sin Telegram: marcar como listo pero sin datos
       setState({
         user: null,
