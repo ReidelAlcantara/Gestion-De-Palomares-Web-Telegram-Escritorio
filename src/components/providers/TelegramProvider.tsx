@@ -104,17 +104,10 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
 
   useEffect(() => {
     try {
-      console.log('[TelegramProvider] Detectando entorno Telegram...');
-      console.log('[TelegramProvider] window.Telegram:', window.Telegram);
-      console.log('[TelegramProvider] window.Telegram?.WebApp:', window.Telegram?.WebApp);
-      console.log('[TelegramProvider] window.Telegram?.WebApp?.initData:', window.Telegram?.WebApp?.initData);
-
       // Metodo 1: API nativa de Telegram (window.Telegram.WebApp)
       const tg = window.Telegram?.WebApp;
-      
+
       if (tg && tg.initData) {
-        console.log('[TelegramProvider] API nativa detectada. initData:', tg.initData);
-        console.log('[TelegramProvider] initDataUnsafe:', tg.initDataUnsafe);
         
         const tgUser = tg.initDataUnsafe?.user;
         const platform = tg.platform || 'unknown';
@@ -140,7 +133,6 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
         tg.setHeaderColor(tg.colorScheme === 'dark' ? '#0f172a' : '#ffffff');
         tg.setBackgroundColor(tg.colorScheme === 'dark' ? '#0f172a' : '#ffffff');
         
-        console.log('[TelegramProvider] Configuración completa. User:', !!tgUser, 'initData:', !!tg.initData);
         return;
       }
 
@@ -150,9 +142,6 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
       
       let tgWebAppData = hashParams.get('tgWebAppData') || searchParams.get('tgWebAppData');
       const tgWebAppPlatform = hashParams.get('tgWebAppPlatform') || searchParams.get('tgWebAppPlatform') || 'unknown';
-      
-      console.log('[TelegramProvider] URL hash params:', Object.fromEntries(hashParams.entries()));
-      console.log('[TelegramProvider] URL search params:', Object.fromEntries(searchParams.entries()));
 
       if (tgWebAppData) {
         console.log('[TelegramProvider] Datos encontrados en URL:', { tgWebAppPlatform });
@@ -191,11 +180,10 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
         });
         return;
       } catch (sdkError) {
-        console.warn('[TelegramProvider] SDK no disponible:', sdkError);
+        // SDK no disponible, continuar
       }
 
       // Sin Telegram: marcar como listo pero sin datos
-      console.warn('[TelegramProvider] No se detectó Telegram. App abierta fuera de Telegram.');
       setState({
         user: null,
         initData: null,
