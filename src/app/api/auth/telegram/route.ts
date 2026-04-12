@@ -23,8 +23,14 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 // ============================================
 export async function POST(request: NextRequest) {
   try {
+    console.log('[AUTH] Iniciando autenticación...');
+    console.log('[AUTH] Variables de entorno:', {
+      BOT_TOKEN: BOT_TOKEN ? 'CONFIGURADO' : 'NO CONFIGURADO',
+      DATABASE_URL: process.env.DATABASE_URL ? 'CONFIGURADO' : 'NO CONFIGURADO',
+    });
     const body = await request.json();
     const { initData, username, loftName, location } = body;
+    console.log('[AUTH] Datos recibidos:', { initData: !!initData, username, loftName, location });
 
     if (!initData) {
       return NextResponse.json(
@@ -34,55 +40,41 @@ export async function POST(request: NextRequest) {
     }
 
     // ============================================
-    // MODO DE PRUEBA: Detectar mock init data
+    // Validar el initData con el token del bot
     // ============================================
-    const isMockMode = initData === 'mock_init_data_for_testing';
-    
-    let telegramUser;
-    let telegramId: string;
-
-    if (isMockMode) {
-      // Modo de prueba: crear usuario simulado
-      console.log('Modo de prueba detectado - creando usuario de test');
-      telegramId = `test_${Date.now()}`;
-      telegramUser = {
-        id: parseInt(telegramId.replace('test_', '')),
-        firstName: username || 'Usuario',
-        lastName: 'Prueba',
-        username: username || 'testuser',
-        photoUrl: null,
-      };
-    } else {
-      // Modo normal: Validar el initData con el token del bot
-      let validatedData;
-      try {
-        validatedData = validate(initData, BOT_TOKEN, {
-          expiresIn: 86400, // 24 horas de validez
-        });
-      } catch (validationError) {
-        console.error('Error validando initData:', validationError);
-        return NextResponse.json(
-          { error: 'Datos de autenticación inválidos o expirados' },
-          { status: 401 }
-        );
-      }
-
-      // Extraer datos del usuario de Telegram
-      telegramUser = validatedData.user;
-      if (!telegramUser) {
-        return NextResponse.json(
-          { error: 'No se encontraron datos de usuario en initData' },
-          { status: 400 }
-        );
-      }
-
-      telegramId = telegramUser.id.toString();
+    console.log('[AUTH] Validando initData con token del bot...');
+    let validatedData;
+    try {
+      validatedData = validate(initData, BOT_TOKEN, {
+        expiresIn: 86400, // 24 horas de validez
+      });
+      console.log('[AUTH] initData validado correctamente');
+    } catch (validationError) {
+      console.error('[AUTH] Error validando initData:', validationError);
+      return NextResponse.json(
+        { error: 'Datos de autenticación inválidos o expirados' },
+        { status: 401 }
+      );
     }
+
+    // Extraer datos del usuario de Telegram
+    const telegramUser = validatedData.user;
+    console.log('[AUTH] Usuario extraído:', telegramUser ? `ID: ${telegramUser.id}` : 'NO');
+    if (!telegramUser) {
+      return NextResponse.json(
+        { error: 'No se encontraron datos de usuario en initData' },
+        { status: 400 }
+      );
+    }
+
+    const telegramId = telegramUser.id.toString();
     const defaultUsername = username || 
       telegramUser.username || 
       telegramUser.firstName || 
       `Usuario_${telegramId.slice(-4)}`;
 
+    console.log('[AUTH] Creando/actualizando usuario en base de datos...', { telegramId, username: defaultUsername });
+    
     // Crear o actualizar el usuario en la base de datos
     const user = await db.user.upsert({
       where: { telegramId },
@@ -107,6 +99,8 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    console.log('[AUTH] Usuario creado/actualizado:', { id: user.id, telegramId: user.telegramId });
+
     return NextResponse.json({
       success: true,
       user: {
@@ -121,9 +115,10 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    console.error('Error en autenticación Telegram:', error);
+    console.error('[AUTH] Error en autenticación Telegram:', error);
+    console.error('[AUTH] Stack:', error instanceof Error ? error.stack : 'No stack');
     return NextResponse.json(
-      { error: 'Error interno del servidor' },
+      { error: 'Error interno del servidor', details: error instanceof Error ? error.message : 'Unknown error' },
       { status: 500 }
     );
   }
