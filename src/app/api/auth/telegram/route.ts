@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
         expiresIn: 86400, // 24 horas de validez
       });
       console.log('[AUTH] initData validado correctamente');
+      console.log('[AUTH] Estructura de validatedData:', JSON.stringify(validatedData, null, 2));
     } catch (validationError) {
       console.error('[AUTH] Error validando initData:', validationError);
       return NextResponse.json(
@@ -58,11 +59,15 @@ export async function POST(request: NextRequest) {
     }
 
     // Extraer datos del usuario de Telegram
-    const telegramUser = validatedData.user;
+    // La estructura puede variar, intentar diferentes propiedades
+    const telegramUser = validatedData.user || validatedData;
     console.log('[AUTH] Usuario extraído:', telegramUser ? `ID: ${telegramUser.id}` : 'NO');
-    if (!telegramUser) {
+    
+    if (!telegramUser || !telegramUser.id) {
+      console.error('[AUTH] Error: No se encontraron datos de usuario válidos en validatedData');
+      console.error('[AUTH] validatedData:', validatedData);
       return NextResponse.json(
-        { error: 'No se encontraron datos de usuario en initData' },
+        { error: 'No se encontraron datos de usuario válidos en initData' },
         { status: 400 }
       );
     }
