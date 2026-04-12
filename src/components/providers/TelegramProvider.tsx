@@ -105,6 +105,9 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   useEffect(() => {
     try {
       console.log('[TelegramProvider] Detectando entorno Telegram...');
+      console.log('[TelegramProvider] window.Telegram:', window.Telegram);
+      console.log('[TelegramProvider] window.Telegram?.WebApp:', window.Telegram?.WebApp);
+      console.log('[TelegramProvider] window.Telegram?.WebApp?.initData:', window.Telegram?.WebApp?.initData);
 
       // Metodo 1: API nativa de Telegram (window.Telegram.WebApp)
       const tg = window.Telegram?.WebApp;
