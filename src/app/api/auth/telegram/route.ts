@@ -33,30 +33,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validar el initData con el token del bot
-    let validatedData;
-    try {
-      validatedData = validate(initData, BOT_TOKEN, {
-        expiresIn: 86400, // 24 horas de validez
-      });
-    } catch (validationError) {
-      console.error('Error validando initData:', validationError);
-      return NextResponse.json(
-        { error: 'Datos de autenticación inválidos o expirados' },
-        { status: 401 }
-      );
-    }
+    // ============================================
+    // MODO DE PRUEBA: Detectar mock init data
+    // ============================================
+    const isMockMode = initData === 'mock_init_data_for_testing';
+    
+    let telegramUser;
+    let telegramId: string;
 
-    // Extraer datos del usuario de Telegram
-    const telegramUser = validatedData.user;
-    if (!telegramUser) {
-      return NextResponse.json(
-        { error: 'No se encontraron datos de usuario en initData' },
-        { status: 400 }
-      );
-    }
+    if (isMockMode) {
+      // Modo de prueba: crear usuario simulado
+      console.log('Modo de prueba detectado - creando usuario de test');
+      telegramId = `test_${Date.now()}`;
+      telegramUser = {
+        id: parseInt(telegramId.replace('test_', '')),
+        firstName: username || 'Usuario',
+        lastName: 'Prueba',
+        username: username || 'testuser',
+        photoUrl: null,
+      };
+    } else {
+      // Modo normal: Validar el initData con el token del bot
+      let validatedData;
+      try {
+        validatedData = validate(initData, BOT_TOKEN, {
+          expiresIn: 86400, // 24 horas de validez
+        });
+      } catch (validationError) {
+        console.error('Error validando initData:', validationError);
+        return NextResponse.json(
+          { error: 'Datos de autenticación inválidos o expirados' },
+          { status: 401 }
+        );
+      }
 
-    const telegramId = telegramUser.id.toString();
+      // Extraer datos del usuario de Telegram
+      telegramUser = validatedData.user;
+      if (!telegramUser) {
+        return NextResponse.json(
+          { error: 'No se encontraron datos de usuario en initData' },
+          { status: 400 }
+        );
+      }
+
+      telegramId = telegramUser.id.toString();
+    }
     const defaultUsername = username || 
       telegramUser.username || 
       telegramUser.firstName || 
