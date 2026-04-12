@@ -71,20 +71,18 @@ export function RegisterScreen() {
     setError(null);
 
     try {
-      // 1. Verificar si tenemos initData de Telegram o estamos en modo desarrollo
-      const isDevMode = !initData && process.env.NODE_ENV === 'development';
-      
-      if (!initData && !isDevMode) {
-        // En producción sin Telegram, usar mock initData para pruebas
-        console.warn('No se detectaron datos de Telegram. Usando modo de prueba.');
+      // 1. Validar que tenemos initData de Telegram
+      if (!initData) {
+        setError('No se detectaron datos de Telegram. Abre la app desde Telegram.');
+        return;
       }
 
-      // 2. Autenticar con Telegram (o modo de prueba) y crear/actualizar usuario
+      // 2. Autenticar con Telegram y crear/actualizar usuario
       const res = await fetch('/api/auth/telegram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          initData: initData || 'mock_init_data_for_testing',
+          initData,
           username: username.trim(),
           loftName: loftName.trim() || null,
           location: location.trim() || null,

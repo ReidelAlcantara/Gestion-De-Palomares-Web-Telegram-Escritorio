@@ -74,15 +74,41 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   useEffect(() => {
     // Inicializar el SDK de Telegram
     try {
+      console.log('[TelegramProvider] Iniciando SDK...');
       init();
+      console.log('[TelegramProvider] SDK iniciado correctamente');
       
       // Obtener parámetros de lanzamiento
-      const launchParams = retrieveLaunchParams();
+      let launchParams;
+      try {
+        launchParams = retrieveLaunchParams();
+        console.log('[TelegramProvider] Launch params obtenidos:', launchParams);
+      } catch (retrieveError) {
+        console.error('[TelegramProvider] Error obteniendo launch params:', retrieveError);
+        // Intentar obtener de URL manualmente como fallback
+        const urlParams = new URLSearchParams(window.location.search);
+        const tgWebAppData = urlParams.get('tgWebAppData');
+        const tgWebAppPlatform = urlParams.get('tgWebAppPlatform') || 'unknown';
+        
+        console.log('[TelegramProvider] Fallback - URL params:', { tgWebAppData, tgWebAppPlatform });
+        
+        if (tgWebAppData) {
+          launchParams = {
+            initDataRaw: tgWebAppData,
+            initData: { user: null }, // No podemos parsear sin el SDK
+            platform: tgWebAppPlatform,
+          };
+        } else {
+          throw retrieveError;
+        }
+      }
       
       // Extraer datos del usuario de initDataUnsafe
       const initDataRaw = launchParams.initDataRaw || null;
       const user = launchParams.initData?.user || null;
       const platform = (launchParams.platform || 'unknown') as string;
+
+      console.log('[TelegramProvider] Estado final:', { initDataRaw: !!initDataRaw, user: !!user, platform });
 
       setState({
         user: user ? {
