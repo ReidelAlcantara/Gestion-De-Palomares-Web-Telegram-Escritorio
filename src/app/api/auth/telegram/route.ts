@@ -10,7 +10,7 @@
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { validate } from '@telegram-apps/init-data-node';
+import { validate } from '@tma.js/init-data-node';
 import { db } from '@/lib/db';
 
 // ============================================
