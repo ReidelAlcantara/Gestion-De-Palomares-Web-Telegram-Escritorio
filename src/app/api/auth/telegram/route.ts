@@ -23,14 +23,8 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 // ============================================
 function validateTelegramInitData(initData: string, botToken: string): any {
   try {
-    console.log('[AUTH] Iniciando validación manual de initData...');
-    console.log('[AUTH] initData length:', initData.length);
-    console.log('[AUTH] Bot token configurado:', botToken ? 'SÍ' : 'NO');
-
     // Parsear el initData (formato query string)
     const params = new URLSearchParams(initData);
-    const allParams = Array.from(params.entries());
-    console.log('[AUTH] Parámetros encontrados en initData:', allParams.map(([k]) => k));
 
     // Extraer el hash recibido
     const receivedHash = params.get('hash');
@@ -38,7 +32,6 @@ function validateTelegramInitData(initData: string, botToken: string): any {
       console.error('[AUTH] No se encontró hash en initData');
       return null;
     }
-    console.log('[AUTH] Hash recibido:', receivedHash.slice(0, 16) + '...');
 
     // Eliminar el hash de los parámetros para validar
     params.delete('hash');
@@ -48,7 +41,6 @@ function validateTelegramInitData(initData: string, botToken: string): any {
 
     // Concatenar los parámetros en el formato key=value
     const dataCheckString = sortedParams.map(([key, value]) => `${key}=${value}`).join('\n');
-    console.log('[AUTH] Data check string length:', dataCheckString.length);
 
     // Calcular el HMAC-SHA256 usando el bot token
     const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
@@ -56,29 +48,21 @@ function validateTelegramInitData(initData: string, botToken: string): any {
 
     // Comparar hashes
     if (computedHash !== receivedHash) {
-      console.error('[AUTH] Hash inválido:', { computedHash: computedHash.slice(0, 16) + '...', receivedHash: receivedHash.slice(0, 16) + '...' });
+      console.error('[AUTH] Hash inválido');
       return null;
     }
-
-    console.log('[AUTH] Hash validado correctamente');
 
     // Parsear los datos del usuario
     const userStr = params.get('user');
-    console.log('[AUTH] Valor de params.get("user"):', userStr ? `Presente (length: ${userStr.length})` : 'NULL/undefined');
-
     if (!userStr) {
-      console.error('[AUTH] No se encontró user en initData. Parámetros disponibles:', allParams.map(([k, v]) => `${k}=${v.slice(0, 50)}`));
+      console.error('[AUTH] No se encontró user en initData');
       return null;
     }
 
-    console.log('[AUTH] Intentando parsear JSON de user...');
     const user = JSON.parse(userStr);
-    console.log('[AUTH] User parseado exitosamente:', { id: user?.id, username: user?.username });
-
     return { user };
   } catch (error) {
-    console.error('[AUTH] Error validando initData manualmente:', error);
-    console.error('[AUTH] Error detalle:', error instanceof Error ? error.message : String(error));
+    console.error('[AUTH] Error validando initData:', error);
     return null;
   }
 }
@@ -89,13 +73,8 @@ function validateTelegramInitData(initData: string, botToken: string): any {
 export async function POST(request: NextRequest) {
   try {
     console.log('[AUTH] Iniciando autenticación...');
-    console.log('[AUTH] Variables de entorno:', {
-      BOT_TOKEN: BOT_TOKEN ? 'CONFIGURADO' : 'NO CONFIGURADO',
-      DATABASE_URL: process.env.DATABASE_URL ? 'CONFIGURADO' : 'NO CONFIGURADO',
-    });
     const body = await request.json();
     const { initData, username, loftName, location } = body;
-    console.log('[AUTH] Datos recibidos:', { initData: !!initData, username, loftName, location });
 
     if (!initData) {
       return NextResponse.json(
