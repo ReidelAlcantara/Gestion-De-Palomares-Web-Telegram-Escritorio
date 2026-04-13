@@ -70,11 +70,11 @@ const SEX_OPTIONS = [
 // Roles base para el select
 // ============================================
 const BASE_ROLES = [
-  { value: 'Seductor', needsGender: true },
-  { value: 'Reproductor', needsGender: true },
-  { value: 'Corredor', needsGender: true },
-  { value: 'Captura', needsGender: false },
-  { value: 'Pichón', needsGender: false },
+  { value: 'SEDUCTOR', needsGender: true },
+  { value: 'REPRODUCTOR', needsGender: true },
+  { value: 'CORREDOR', needsGender: true },
+  { value: 'CAPTURE', needsGender: false },
+  { value: 'CHICK', needsGender: false },
   { value: 'UNDEFINED', needsGender: false },
 ];
 

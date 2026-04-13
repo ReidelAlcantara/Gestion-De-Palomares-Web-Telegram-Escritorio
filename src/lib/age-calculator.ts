@@ -65,14 +65,22 @@ export function calculateAge(birthDate: Date): AgeResult {
 }
 
 // ============================================
-// Roles que requieren acondicionamiento de género.
-// Estos roles terminan en "(a)" cuando la paloma es
-// hembra y sin sufijo cuando es macho.
+// Mapeo de Enums a Etiquetas Legibles (Base)
 // ============================================
+const ROLE_BASE_LABELS: Record<string, string> = {
+  SEDUCTOR: 'Seductor',
+  REPRODUCTOR: 'Reproductor',
+  CORREDOR: 'Corredor',
+  CAPTURE: 'Captura',
+  CHICK: 'Pichón',
+  UNDEFINED: 'Sin Definir',
+};
+
+// Roles que requieren acondicionamiento de género.
 const GENDER_CONDITIONED_ROLES = [
-  'Seductor',
-  'Reproductor',
-  'Corredor',
+  'SEDUCTOR',
+  'REPRODUCTOR',
+  'CORREDOR',
 ];
 
 // ============================================
@@ -89,17 +97,30 @@ const GENDER_CONDITIONED_ROLES = [
 // @returns Rol con el género condicionado apropiadamente
 // ============================================
 export function conditionRoleGender(role: string, sex: string): string {
-  for (const baseRole of GENDER_CONDITIONED_ROLES) {
-    // Verificar si el rol coincide con la versión base o la femenina
-    if (role === baseRole || role === `${baseRole}a`) {
-      if (sex === 'FEMALE') {
-        return `${baseRole}a`;
-      }
-      return baseRole;
-    }
+  // Primero intentamos normalizar el rol a su valor Enum si viene como etiqueta
+  let normRole = role;
+  const reverseMap: Record<string, string> = {
+    'Seductor': 'SEDUCTOR', 'Seductora': 'SEDUCTOR',
+    'Reproductor': 'REPRODUCTOR', 'Reproductora': 'REPRODUCTOR',
+    'Corredor': 'CORREDOR', 'Corredora': 'CORREDOR',
+    'Captura': 'CAPTURE', 'Pichón': 'CHICK', 'Sin Definir': 'UNDEFINED'
+  };
+  
+  if (reverseMap[role]) {
+    normRole = reverseMap[role];
   }
-  // Roles fijos que no cambian con el género (Captura, Pichón, Sin Definir)
-  return role;
+
+  // Si el rol es un Enum condicionado
+  if (GENDER_CONDITIONED_ROLES.includes(normRole)) {
+    const baseLabel = ROLE_BASE_LABELS[normRole];
+    if (sex === 'FEMALE') {
+      return `${baseLabel}a`;
+    }
+    return baseLabel;
+  }
+
+  // Devolver etiqueta legible para roles no condicionados
+  return ROLE_BASE_LABELS[normRole] || role;
 }
 
 // ============================================
@@ -115,8 +136,8 @@ export function getRoleColor(role: string): string {
   if (roleLower.includes('seduct')) return 'bg-role-seductora text-white';
   if (roleLower.includes('reproduc')) return 'bg-role-reproductor text-white';
   if (roleLower.includes('corredor')) return 'bg-role-corredor text-white';
-  if (roleLower.includes('captura')) return 'bg-role-captura text-white';
-  if (roleLower.includes('pichón') || roleLower.includes('pichon')) return 'bg-role-pichon text-white';
+  if (roleLower.includes('capture') || roleLower.includes('captura')) return 'bg-role-captura text-white';
+  if (roleLower.includes('chick') || roleLower.includes('pichón') || roleLower.includes('pichon')) return 'bg-role-pichon text-white';
   return 'bg-role-sin-definir text-white';
 }
 

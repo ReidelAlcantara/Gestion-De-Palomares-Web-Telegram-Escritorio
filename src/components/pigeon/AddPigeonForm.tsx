@@ -59,11 +59,11 @@ const SEX_OPTIONS = [
 // Roles base (sin condicionamiento de género)
 // ============================================
 const BASE_ROLES = [
-  { value: 'Seductor', needsGender: true },
-  { value: 'Reproductor', needsGender: true },
-  { value: 'Corredor', needsGender: true },
-  { value: 'Captura', needsGender: false },
-  { value: 'Pichón', needsGender: false },
+  { value: 'SEDUCTOR', needsGender: true },
+  { value: 'REPRODUCTOR', needsGender: true },
+  { value: 'CORREDOR', needsGender: true },
+  { value: 'CAPTURE', needsGender: false },
+  { value: 'CHICK', needsGender: false },
   { value: 'UNDEFINED', needsGender: false },
 ];
 
@@ -398,7 +398,7 @@ export function AddPigeonForm() {
                 onClick={() => {
                   setSex(opt.value);
                   // Resetear el rol cuando cambia el sexo para forzar re-selección
-                  if (role !== 'Captura' && role !== 'Pichón' && role !== 'UNDEFINED') {
+                  if (role !== 'CAPTURE' && role !== 'CHICK' && role !== 'UNDEFINED') {
                     setRole(conditionRoleGender(role, opt.value) === role ? role : 'UNDEFINED');
                   }
                 }}

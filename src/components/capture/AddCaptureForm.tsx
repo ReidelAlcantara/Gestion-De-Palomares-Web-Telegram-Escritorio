@@ -37,6 +37,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/store/app-store';
+import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 
 // ============================================
@@ -187,8 +188,10 @@ export function AddCaptureForm() {
   // SEDUCTOR primero, luego las demás
   // ============================================
   const sortedPigeons = [...existingPigeons].sort((a, b) => {
-    if (a.role.toLowerCase().includes('seduct') && !b.role.toLowerCase().includes('seduct')) return -1;
-    if (!a.role.toLowerCase().includes('seduct') && b.role.toLowerCase().includes('seduct')) return 1;
+    const isSeductorA = a.role === 'SEDUCTOR' || a.role.toLowerCase().includes('seduct');
+    const isSeductorB = b.role === 'SEDUCTOR' || b.role.toLowerCase().includes('seduct');
+    if (isSeductorA && !isSeductorB) return -1;
+    if (!isSeductorA && isSeductorB) return 1;
     return a.name.localeCompare(b.name);
   });
 
@@ -359,7 +362,7 @@ export function AddCaptureForm() {
               setShowCapturerDropdown,
               filteredPigeons.map((p) => ({
                 value: p.id,
-                label: `${p.name} — ${p.role} (${p.color})`,
+                label: `${p.name} — ${conditionRoleGender(p.role, p.sex)} (${p.color})`,
               })),
               capturerPigeonId,
               (v) => {
