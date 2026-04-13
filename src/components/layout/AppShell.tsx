@@ -173,12 +173,6 @@ export function AppShell() {
     <div
       ref={containerRef}
       className="app-container bg-background"
-      onClick={() => {
-        // Cerrar el drawer al tocar fuera de él
-        if (useAppStore.getState().isDrawerOpen) {
-          closeDrawer();
-        }
-      }}
     >
       {/* Header: se muestra en todas las pantallas excepto splash/tips/register y modales full-screen */}
       {showHeader && <Header />}

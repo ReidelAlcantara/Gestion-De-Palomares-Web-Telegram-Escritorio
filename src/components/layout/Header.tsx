@@ -100,7 +100,10 @@ export function Header() {
             <motion.button
               whileTap={{ scale: 0.92, rotate: isDrawerOpen ? -5 : 5 }}
               whileHover={{ scale: 1.05 }}
-              onClick={toggleDrawer}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleDrawer();
+              }}
               className="flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-all duration-300"
               aria-label={isDrawerOpen ? 'Cerrar menú' : 'Abrir menú'}
             >
