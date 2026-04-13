@@ -35,7 +35,10 @@ import {
   Calendar,
   Eye,
   FileText,
+  Camera,
+  Loader2,
 } from 'lucide-react';
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -91,6 +94,10 @@ export function AddPigeonForm() {
   const [fatherId, setFatherId] = useState('');
   const [observations, setObservations] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // --- Estado para listas configurables ---
   const [colorOptions, setColorOptions] = useState<string[]>([]);
@@ -140,6 +147,60 @@ export function AddPigeonForm() {
     }
     loadData();
   }, []);
+
+  // ============================================
+  // Manejar selección de foto y subida
+  // ============================================
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 1. Mostrar preview local
+    const localUrl = URL.createObjectURL(file);
+    setPreviewUrl(localUrl);
+    setIsUploading(true);
+
+    try {
+      // 2. Convertir a Base64 para el API de upload
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64 = reader.result as string;
+        
+        // 3. Subir a Vercel Blob vía nuestra API
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: base64,
+            filename: `pigeon-${Date.now()}`
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          setPhotoUrl(data.url);
+          toast.success('Foto lista');
+        } else {
+          toast.error('Error al subir la foto');
+          setPreviewUrl(null);
+        }
+        setIsUploading(false);
+      };
+      reader.readAsDataURL(file);
+    } catch (error) {
+      console.error('Error uploading photo:', error);
+      toast.error('Error de conexión al subir foto');
+      setIsUploading(false);
+      setPreviewUrl(null);
+    }
+  };
+
+  const removePhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPhotoUrl(null);
+    setPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   // ============================================
   // Obtener roles con acondicionamiento de género aplicado
@@ -243,6 +304,7 @@ export function AddPigeonForm() {
         birthDate: birthDate || null,
         motherId: motherId || null,
         fatherId: fatherId || null,
+        photo: photoUrl || null,
         observations: observations.trim() || null,
       };
 
@@ -527,15 +589,59 @@ export function AddPigeonForm() {
           </div>
         )}
 
-        {/* Campo: Foto (placeholder - no funcional por ahora) */}
+        {/* Campo: Foto (Implementado con Vercel Blob) */}
         <div className="space-y-1.5">
           <Label className="text-sm font-medium">
-            <Eye className="size-3.5 inline mr-1" />
-            Foto
+            <Camera className="size-3.5 inline mr-1" />
+            Foto de la Paloma
           </Label>
-          <div className="glass-card rounded-lg p-4 flex flex-col items-center justify-center gap-2 text-muted-foreground">
-            <Bird className="size-8 opacity-30" />
-            <span className="text-xs">La funcionalidad de fotos estará disponible pronto</span>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            accept="image/*"
+            className="hidden"
+          />
+          
+          <div 
+            onClick={() => fileInputRef.current?.click()}
+            className={`
+              relative glass-card rounded-2xl p-4 flex flex-col items-center justify-center gap-3 border-2 border-dashed transition-all cursor-pointer
+              ${previewUrl ? 'border-primary/50 bg-primary/5' : 'border-muted-foreground/20 hover:border-primary/30'}
+              ${isUploading ? 'opacity-70 pointer-events-none' : ''}
+            `}
+          >
+            {previewUrl ? (
+              <div className="relative group size-24">
+                <img 
+                  src={previewUrl} 
+                  alt="Preview" 
+                  className="size-full object-cover rounded-xl shadow-md border-2 border-white/50" 
+                />
+                {isUploading ? (
+                  <div className="absolute inset-0 bg-black/40 rounded-xl flex items-center justify-center">
+                    <Loader2 className="size-6 text-white animate-spin" />
+                  </div>
+                ) : (
+                  <button
+                    onClick={removePhoto}
+                    className="absolute -top-2 -right-2 size-6 bg-destructive text-white rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="size-12 rounded-xl bg-muted flex items-center justify-center">
+                  <Camera className="size-6 text-muted-foreground" />
+                </div>
+                <div className="text-center">
+                  <span className="text-xs font-medium block">Toca para agregar foto</span>
+                  <span className="text-[10px] text-muted-foreground mt-0.5 block">JPG, PNG o WebP (Máx. 5MB)</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
