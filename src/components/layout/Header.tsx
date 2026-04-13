@@ -10,9 +10,11 @@
 // ============================================
 'use client';
 
-import { motion } from 'framer-motion';
-import { Bell, Menu, X } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Bell } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
+import { NotificationDrawer } from './NotificationDrawer';
 
 // ============================================
 // Componente Header
@@ -23,6 +25,29 @@ export function Header() {
   // Estado global: control del drawer
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
   const isDrawerOpen = useAppStore((s) => s.isDrawerOpen);
+
+  // Estado local para notificaciones
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Cargar contador de notificaciones (mock o real si existe campo 'seen')
+  // Por ahora, solo contamos cuántas hay.
+  useEffect(() => {
+    async function checkNotifications() {
+      try {
+        const res = await fetch('/api/notifications?limit=5');
+        if (res.ok) {
+          const data = await res.json();
+          setUnreadCount(data.length);
+        }
+      } catch (e) {
+        console.error('Error fetching notifications count:', e);
+      }
+    }
+    checkNotifications();
+    const interval = setInterval(checkNotifications, 60000); // Cada minuto
+    return () => clearInterval(interval);
+  }, []);
 
   return (
     <motion.header
@@ -44,77 +69,69 @@ export function Header() {
 
           {/* Acciones a la derecha: notificaciones y menú */}
           <div className="flex items-center gap-2">
-            {/* Botón de notificaciones (placeholder) */}
+            {/* Botón de notificaciones real */}
             <motion.button
               whileTap={{ scale: 0.9 }}
               whileHover={{ scale: 1.05 }}
-              className="relative flex items-center justify-center size-9 rounded-lg hover:bg-muted transition-colors"
+              onClick={() => setIsNotificationsOpen(true)}
+              className="relative flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-colors"
               aria-label="Notificaciones"
             >
-              <Bell className="size-[18px] text-foreground/70" />
-              {/* Indicador de notificaciones no leídas (dot rojo) */}
-              <span className="absolute top-1.5 right-1.5 size-2 bg-destructive rounded-full" />
+              <Bell className="size-5 text-foreground/80 outline-none" />
+              {/* Indicador de notificaciones no leídas */}
+              <AnimatePresence>
+                {unreadCount > 0 && (
+                  <motion.span
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    exit={{ scale: 0 }}
+                    className="absolute top-2.5 right-2.5 size-2 bg-destructive rounded-full ring-2 ring-background ring-offset-0 shadow-sm"
+                  />
+                )}
+              </AnimatePresence>
             </motion.button>
 
-            {/* Botón hamburguesa con animación → X */}
+            <NotificationDrawer 
+              open={isNotificationsOpen} 
+              onOpenChange={setIsNotificationsOpen} 
+            />
+
+            {/* Botón hamburguesa - Animación Premium */}
             <motion.button
-              whileTap={{ scale: 0.9 }}
+              whileTap={{ scale: 0.92, rotate: isDrawerOpen ? -5 : 5 }}
               whileHover={{ scale: 1.05 }}
               onClick={toggleDrawer}
-              className="flex items-center justify-center size-9 rounded-lg hover:bg-muted transition-colors"
+              className="flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-all duration-300"
               aria-label={isDrawerOpen ? 'Cerrar menú' : 'Abrir menú'}
             >
-              {/* Animación SVG: 3 líneas se convierten en X */}
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="none"
-                className="text-foreground/70"
-              >
-                <motion.line
-                  x1="2"
-                  y1="4"
-                  x2="16"
-                  y2="4"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+              <div className="relative size-5 flex flex-col justify-between items-end">
+                <motion.span
                   animate={{
+                    width: isDrawerOpen ? '100%' : '100%',
                     rotate: isDrawerOpen ? 45 : 0,
-                    y: isDrawerOpen ? 7 : 0,
+                    y: isDrawerOpen ? 9 : 0,
                   }}
-                  transition={{ duration: 0.25, ease: 'easeInOut' }}
+                  className="h-0.5 bg-foreground/80 rounded-full block origin-center"
+                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
                 />
-                <motion.line
-                  x1="2"
-                  y1="9"
-                  x2="16"
-                  y2="9"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+                <motion.span
                   animate={{
+                    width: isDrawerOpen ? '0%' : '70%',
                     opacity: isDrawerOpen ? 0 : 1,
-                    scaleX: isDrawerOpen ? 0 : 1,
                   }}
-                  transition={{ duration: 0.2, ease: 'easeInOut' }}
+                  className="h-0.5 bg-foreground/80 rounded-full block"
+                  transition={{ duration: 0.2 }}
                 />
-                <motion.line
-                  x1="2"
-                  y1="14"
-                  x2="16"
-                  y2="14"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+                <motion.span
                   animate={{
+                    width: isDrawerOpen ? '100%' : '100%',
                     rotate: isDrawerOpen ? -45 : 0,
-                    y: isDrawerOpen ? -7 : 0,
+                    y: isDrawerOpen ? -9 : 0,
                   }}
-                  transition={{ duration: 0.25, ease: 'easeInOut' }}
+                  className="h-0.5 bg-foreground/80 rounded-full block origin-center"
+                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
                 />
-              </svg>
+              </div>
             </motion.button>
           </div>
         </div>

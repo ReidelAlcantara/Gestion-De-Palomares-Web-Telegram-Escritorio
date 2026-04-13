@@ -37,6 +37,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 
@@ -117,6 +118,8 @@ export function AddBreedingForm() {
   // ============================================
   // Cerrar dropdowns al hacer clic fuera
   // ============================================
+  // No longer needed with Drawers
+  /*
   useEffect(() => {
     function handleClickOutside() {
       setShowMaleDropdown(false);
@@ -127,6 +130,7 @@ export function AddBreedingForm() {
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
+  */
 
   // ============================================
   // Opciones de corredores filtradas:
@@ -139,54 +143,11 @@ export function AddBreedingForm() {
     (p) => p.id !== maleId && p.id !== femaleId
   );
 
-  // ============================================
-  // Renderizar dropdown reutilizable
-  // ============================================
-  const renderDropdown = (
-    show: boolean,
-    setShow: (v: boolean) => void,
-    options: { value: string; label: string }[],
-    selectedValue: string,
-    onSelect: (value: string) => void,
-    placeholder: string
-  ) => (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1 }}
-          exit={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          transition={{ duration: 0.15 }}
-          className="absolute z-30 top-full left-0 right-0 mt-1 max-h-40 overflow-y-auto custom-scrollbar bg-popover border border-border rounded-lg shadow-lg"
-        >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              No hay opciones disponibles
-            </div>
-          ) : (
-            options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect(opt.value);
-                  setShow(false);
-                }}
-                className={`
-                  w-full text-left px-3 py-2 text-sm transition-colors
-                  hover:bg-accent
-                  ${selectedValue === opt.value ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground'}
-                `}
-              >
-                {opt.label}
-              </button>
-            ))
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  // Helper para manejar selección y cierre automático
+  const handleSelection = (setter: (v: string) => void, drawerSetter: (v: boolean) => void) => (val: string) => {
+    setter(val);
+    drawerSetter(false);
+  };
 
   // ============================================
   // Manejar envío del formulario
@@ -285,7 +246,6 @@ export function AddBreedingForm() {
           </div>
         ) : (
           <>
-            {/* Selección del macho */}
             <div className="space-y-1.5 relative">
               <Label className="text-sm font-medium">
                 ♂ Macho <span className="text-destructive">*</span>
@@ -294,28 +254,26 @@ export function AddBreedingForm() {
                 <Input
                   readOnly
                   value={getPigeonName(maleId)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMaleDropdown(!showMaleDropdown);
-                  }}
+                  onClick={() => setShowMaleDropdown(true)}
                   placeholder="Seleccionar macho..."
                   className="rounded-lg cursor-pointer"
                 />
-                {renderDropdown(
-                  showMaleDropdown,
-                  setShowMaleDropdown,
-                  eligibleMales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` })),
-                  maleId,
-                  setMaleId,
-                  'Seleccionar macho'
-                )}
+                <SelectionDrawer
+                  open={showMaleDropdown}
+                  onOpenChange={setShowMaleDropdown}
+                  title="Seleccionar Macho"
+                  description="Solo se muestran machos elegibles para reproducción"
+                  showSearch
+                  options={eligibleMales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+                  selectedValue={maleId}
+                  onSelect={setMaleId}
+                />
               </div>
               {eligibleMales.length === 0 && (
                 <p className="text-xs text-amber-500">No hay machos elegibles disponibles</p>
               )}
             </div>
 
-            {/* Selección de la hembra */}
             <div className="space-y-1.5 relative">
               <Label className="text-sm font-medium">
                 ♀ Hembra <span className="text-destructive">*</span>
@@ -324,21 +282,20 @@ export function AddBreedingForm() {
                 <Input
                   readOnly
                   value={getPigeonName(femaleId)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowFemaleDropdown(!showFemaleDropdown);
-                  }}
+                  onClick={() => setShowFemaleDropdown(true)}
                   placeholder="Seleccionar hembra..."
                   className="rounded-lg cursor-pointer"
                 />
-                {renderDropdown(
-                  showFemaleDropdown,
-                  setShowFemaleDropdown,
-                  eligibleFemales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` })),
-                  femaleId,
-                  setFemaleId,
-                  'Seleccionar hembra'
-                )}
+                <SelectionDrawer
+                  open={showFemaleDropdown}
+                  onOpenChange={setShowFemaleDropdown}
+                  title="Seleccionar Hembra"
+                  description="Solo se muestran hembras elegibles para reproducción"
+                  showSearch
+                  options={eligibleFemales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+                  selectedValue={femaleId}
+                  onSelect={setFemaleId}
+                />
               </div>
               {eligibleFemales.length === 0 && (
                 <p className="text-xs text-amber-500">No hay hembras elegibles disponibles</p>
@@ -404,21 +361,19 @@ export function AddBreedingForm() {
                         <Input
                           readOnly
                           value={getPigeonName(fosterMaleId)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowFosterMaleDropdown(!showFosterMaleDropdown);
-                          }}
+                          onClick={() => setShowFosterMaleDropdown(true)}
                           placeholder="Opcional..."
                           className="rounded-lg cursor-pointer text-sm"
                         />
-                        {renderDropdown(
-                          showFosterMaleDropdown,
-                          setShowFosterMaleDropdown,
-                          fosterMaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` })),
-                          fosterMaleId,
-                          setFosterMaleId,
-                          'Seleccionar corredor'
-                        )}
+                        <SelectionDrawer
+                          open={showFosterMaleDropdown}
+                          onOpenChange={setShowFosterMaleDropdown}
+                          title="Seleccionar Macho Corredor"
+                          showSearch
+                          options={fosterMaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+                          selectedValue={fosterMaleId}
+                          onSelect={setFosterMaleId}
+                        />
                       </div>
                     </div>
 
@@ -428,21 +383,19 @@ export function AddBreedingForm() {
                         <Input
                           readOnly
                           value={getPigeonName(fosterFemaleId)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowFosterFemaleDropdown(!showFosterFemaleDropdown);
-                          }}
+                          onClick={() => setShowFosterFemaleDropdown(true)}
                           placeholder="Opcional..."
                           className="rounded-lg cursor-pointer text-sm"
                         />
-                        {renderDropdown(
-                          showFosterFemaleDropdown,
-                          setShowFosterFemaleDropdown,
-                          fosterFemaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` })),
-                          fosterFemaleId,
-                          setFosterFemaleId,
-                          'Seleccionar corredora'
-                        )}
+                        <SelectionDrawer
+                          open={showFosterFemaleDropdown}
+                          onOpenChange={setShowFosterFemaleDropdown}
+                          title="Seleccionar Hembra Corredora"
+                          showSearch
+                          options={fosterFemaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+                          selectedValue={fosterFemaleId}
+                          onSelect={setFosterFemaleId}
+                        />
                       </div>
                     </div>
                   </motion.div>

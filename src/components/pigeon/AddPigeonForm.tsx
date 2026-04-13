@@ -41,6 +41,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
@@ -157,6 +158,8 @@ export function AddPigeonForm() {
   // ============================================
   // Cerrar dropdowns al hacer clic fuera
   // ============================================
+  // No longer needed with Drawers
+  /*
   useEffect(() => {
     function handleClickOutside() {
       setShowColorDropdown(false);
@@ -168,6 +171,7 @@ export function AddPigeonForm() {
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
+  */
 
   // ============================================
   // Filtrar opciones de color según búsqueda
@@ -268,56 +272,13 @@ export function AddPigeonForm() {
     }
   };
 
-  // ============================================
-  // Función helper para renderizar un select dropdown personalizado
-  // ============================================
-  const renderDropdown = (
-    show: boolean,
-    setShow: (v: boolean) => void,
-    options: { value: string; label: string }[],
-    selectedValue: string,
-    onSelect: (value: string) => void,
-    placeholder: string
-  ) => (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1 }}
-          exit={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          transition={{ duration: 0.15 }}
-          className="absolute z-30 top-full left-0 right-0 mt-1 max-h-40 overflow-y-auto custom-scrollbar bg-popover border border-border rounded-lg shadow-lg"
-        >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              Sin opciones disponibles
-            </div>
-          ) : (
-            options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect(opt.value);
-                  setShow(false);
-                }}
-                className={`
-                  w-full text-left px-3 py-2 text-sm transition-colors
-                  hover:bg-accent
-                  ${selectedValue === opt.value ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground'}
-                `}
-              >
-                {opt.label}
-              </button>
-            ))
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-
   const currentRoles = getRoleOptions();
+
+  // Helper para manejar selección y cierre automático
+  const handleSelection = (setter: (v: string) => void, drawerSetter: (v: boolean) => void) => (val: string) => {
+    setter(val);
+    drawerSetter(false);
+  };
 
   return (
     <motion.div
@@ -360,7 +321,7 @@ export function AddPigeonForm() {
           />
         </div>
 
-        {/* Campo: Color (obligatorio, combobox) */}
+        {/* Campo: Color (obligatorio, combobox → Drawer) */}
         <div className="space-y-1.5 relative">
           <Label className="text-sm font-medium">
             Color <span className="text-destructive">*</span>
@@ -369,59 +330,57 @@ export function AddPigeonForm() {
             <div className="flex items-center gap-2">
               <Palette className="size-4 text-muted-foreground flex-shrink-0" />
               <Input
-                value={colorSearch || color}
-                onChange={(e) => {
-                  setColorSearch(e.target.value);
-                  setColor(e.target.value);
-                  setShowColorDropdown(true);
-                }}
-                onFocus={() => setShowColorDropdown(true)}
-                onClick={(e) => e.stopPropagation()}
-                placeholder="Seleccionar o escribir color"
-                className="rounded-lg"
+                readOnly
+                value={color}
+                onClick={() => setShowColorDropdown(true)}
+                placeholder="Seleccionar color"
+                className="rounded-lg cursor-pointer"
               />
             </div>
-            {renderDropdown(
-              showColorDropdown,
-              setShowColorDropdown,
-              colorSuggestions.map((c) => ({ value: c, label: c })),
-              color,
-              (v) => {
+            <SelectionDrawer
+              open={showColorDropdown}
+              onOpenChange={setShowColorDropdown}
+              title="Seleccionar Color"
+              description="Elige un color o escribe uno nuevo"
+              showSearch
+              searchPlaceholder="Buscar o agregar color..."
+              options={colorSuggestions.map((c) => ({ value: c, label: c }))}
+              selectedValue={color}
+              onSelect={(v) => {
                 setColor(v);
                 setColorSearch('');
-              },
-              'Seleccionar color'
-            )}
+              }}
+              emptyMessage="Escribe un color nuevo para agregarlo"
+            />
           </div>
         </div>
 
-        {/* Campo: Raza (opcional, combobox) */}
+        {/* Campo: Raza (opcional, combobox → Drawer) */}
         <div className="space-y-1.5 relative">
           <Label className="text-sm font-medium">Raza</Label>
           <div className="relative">
             <Input
-              value={breedSearch || breed}
-              onChange={(e) => {
-                setBreedSearch(e.target.value);
-                setBreed(e.target.value);
-                setShowBreedDropdown(true);
-              }}
-              onFocus={() => setShowBreedDropdown(true)}
-              onClick={(e) => e.stopPropagation()}
-              placeholder="Seleccionar o escribir raza"
-              className="rounded-lg"
+              readOnly
+              value={breed}
+              onClick={() => setShowBreedDropdown(true)}
+              placeholder="Seleccionar raza"
+              className="rounded-lg cursor-pointer"
             />
-            {renderDropdown(
-              showBreedDropdown,
-              setShowBreedDropdown,
-              breedSuggestions.map((b) => ({ value: b, label: b })),
-              breed,
-              (v) => {
+            <SelectionDrawer
+              open={showBreedDropdown}
+              onOpenChange={setShowBreedDropdown}
+              title="Seleccionar Raza"
+              description="Elige la raza de la paloma"
+              showSearch
+              searchPlaceholder="Buscar o agregar raza..."
+              options={breedSuggestions.map((b) => ({ value: b, label: b }))}
+              selectedValue={breed}
+              onSelect={(v) => {
                 setBreed(v);
                 setBreedSearch('');
-              },
-              'Seleccionar raza'
-            )}
+              }}
+              emptyMessage="Escribe una raza nueva para agregarla"
+            />
           </div>
         </div>
 
@@ -477,7 +436,7 @@ export function AddPigeonForm() {
           )}
         </div>
 
-        {/* Campo: Rol (requerido, select con acondicionamiento de género) */}
+        {/* Campo: Rol (requerido, select con acondicionamiento de género → Drawer) */}
         <div className="space-y-1.5 relative">
           <Label className="text-sm font-medium">
             Rol <span className="text-destructive">*</span>
@@ -486,21 +445,19 @@ export function AddPigeonForm() {
             <Input
               readOnly
               value={role === 'UNDEFINED' ? 'Sin Definir' : conditionRoleGender(role, sex)}
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowRoleDropdown(!showRoleDropdown);
-              }}
+              onClick={() => setShowRoleDropdown(true)}
               placeholder="Seleccionar rol"
               className="rounded-lg cursor-pointer"
             />
-            {renderDropdown(
-              showRoleDropdown,
-              setShowRoleDropdown,
-              currentRoles,
-              role,
-              (v) => setRole(v),
-              'Seleccionar rol'
-            )}
+            <SelectionDrawer
+              open={showRoleDropdown}
+              onOpenChange={setShowRoleDropdown}
+              title="Seleccionar Rol"
+              description="Elige la función de la paloma"
+              options={currentRoles}
+              selectedValue={role}
+              onSelect={(v) => setRole(v)}
+            />
           </div>
         </div>
 
@@ -516,24 +473,23 @@ export function AddPigeonForm() {
                     ? femalePigeons.find((p) => p.id === motherId)?.name || ''
                     : ''
                 }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMotherDropdown(!showMotherDropdown);
-                }}
+                onClick={() => setShowMotherDropdown(true)}
                 placeholder="Seleccionar madre"
                 className="rounded-lg cursor-pointer"
               />
-              {renderDropdown(
-                showMotherDropdown,
-                setShowMotherDropdown,
-                femalePigeons.map((p) => ({
+              <SelectionDrawer
+                open={showMotherDropdown}
+                onOpenChange={setShowMotherDropdown}
+                title="Seleccionar Madre"
+                description="Busca una hembra registrada"
+                showSearch
+                options={femalePigeons.map((p) => ({
                   value: p.id,
                   label: `${p.name} (${p.color})`,
-                })),
-                motherId,
-                setMotherId,
-                'Seleccionar madre'
-              )}
+                }))}
+                selectedValue={motherId}
+                onSelect={setMotherId}
+              />
             </div>
           </div>
         )}
@@ -550,24 +506,23 @@ export function AddPigeonForm() {
                     ? malePigeons.find((p) => p.id === fatherId)?.name || ''
                     : ''
                 }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowFatherDropdown(!showFatherDropdown);
-                }}
+                onClick={() => setShowFatherDropdown(true)}
                 placeholder="Seleccionar padre"
                 className="rounded-lg cursor-pointer"
               />
-              {renderDropdown(
-                showFatherDropdown,
-                setShowFatherDropdown,
-                malePigeons.map((p) => ({
+              <SelectionDrawer
+                open={showFatherDropdown}
+                onOpenChange={setShowFatherDropdown}
+                title="Seleccionar Padre"
+                description="Busca un macho registrado"
+                showSearch
+                options={malePigeons.map((p) => ({
                   value: p.id,
                   label: `${p.name} (${p.color})`,
-                })),
-                fatherId,
-                setFatherId,
-                'Seleccionar padre'
-              )}
+                }))}
+                selectedValue={fatherId}
+                onSelect={setFatherId}
+              />
             </div>
           </div>
         )}
