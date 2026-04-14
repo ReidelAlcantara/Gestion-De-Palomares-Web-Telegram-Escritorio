@@ -98,6 +98,12 @@ interface AppState {
   // ID del tratamiento actualmente seleccionado
   selectedTreatmentId: string | null;
   setSelectedTreatmentId: (id: string | null) => void;
+
+  // --- Licencia ---
+  isPremium: boolean;
+  licenseExpiresAt: string | null;
+  hasPendingRequest: boolean;
+  setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean) => void;
 }
 
 // ============================================
@@ -177,6 +183,13 @@ export const useAppStore = create<AppState>()(
       setSelectedBreedingId: (id: string | null) => set({ selectedBreedingId: id }),
       selectedTreatmentId: null,
       setSelectedTreatmentId: (id: string | null) => set({ selectedTreatmentId: id }),
+
+      // --- Licencia ---
+      isPremium: false,
+      licenseExpiresAt: null,
+      hasPendingRequest: false,
+      setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean) => 
+        set({ isPremium, licenseExpiresAt: expiresAt, hasPendingRequest: hasPending }),
     }),
     {
       // Nombre de la clave en localStorage
@@ -186,6 +199,9 @@ export const useAppStore = create<AppState>()(
         isRegistered: state.isRegistered,
         tipsCompleted: state.tipsCompleted,
         userData: state.userData,
+        isPremium: state.isPremium,
+        licenseExpiresAt: state.licenseExpiresAt,
+        hasPendingRequest: state.hasPendingRequest,
       }),
     }
   )

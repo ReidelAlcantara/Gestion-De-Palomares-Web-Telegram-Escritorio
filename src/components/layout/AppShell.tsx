@@ -117,6 +117,30 @@ const screenComponents: Record<Screen, React.ComponentType> = {
 export function AppShell() {
   const currentScreen = useAppStore((s) => s.currentScreen);
   const closeDrawer = useAppStore((s) => s.closeDrawer);
+  const setLicenseStatus = useAppStore((s) => s.setLicenseStatus);
+
+  // ============================================
+  // Sincronizar estado de licencia al iniciar
+  // ============================================
+  useEffect(() => {
+    const checkLicense = async () => {
+      try {
+        const res = await fetch('/api/license/status');
+        if (res.ok) {
+          const data = await res.json();
+          setLicenseStatus(
+            data.isPremium,
+            data.license?.expiresAt || null,
+            !!data.pendingRequest
+          );
+        }
+      } catch (error) {
+        console.error('Error checking license on mount:', error);
+      }
+    };
+
+    checkLicense();
+  }, [setLicenseStatus]);
   // Referencia al contenedor para detectar touch desde el borde izquierdo
   const containerRef = useRef<HTMLDivElement>(null);
 

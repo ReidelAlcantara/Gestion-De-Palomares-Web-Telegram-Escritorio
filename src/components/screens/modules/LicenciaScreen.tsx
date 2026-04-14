@@ -12,7 +12,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Key,
   ShieldCheck,
@@ -23,372 +23,391 @@ import {
   Smartphone,
   Info,
   Star,
+  Send,
+  Zap,
+  Gift,
+  AlertCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
+import { useAppStore } from '@/store/app-store';
 
 // ============================================
-// Tipo de dato de licencia almacenada en localStorage
-// ============================================
-interface StoredLicense {
-  licenseKey: string;
-  activatedAt: string;
-  expiresAt: string;
-  status: 'active' | 'expired';
-}
-
-// ============================================
-// Componente LicenciaScreen
+// Componente LicenciaScreen - Sistema Mixto (1 Año)
 // ============================================
 export function LicenciaScreen() {
-  // Estado del campo de entrada
-  const [licenseKey, setLicenseKey] = useState('');
-  // Estado de la licencia almacenada (localStorage)
-  const [storedLicense, setStoredLicense] = useState<StoredLicense | null>(null);
-  // Estado de la UI
-  const [activating, setActivating] = useState(false);
+  const { isPremium, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData } = useAppStore();
+  
+  // Estados locales para UI
+  const [method, setMethod] = useState<'stars' | 'manual' | 'gift' | null>(null);
+  const [giftKey, setGiftKey] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(true);
 
   // ============================================
-  // Cargar licencia de localStorage al montar
+  // Cargar estado real desde el servidor al montar
   // ============================================
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('palomagest-license');
-      if (saved) {
-        const parsed = JSON.parse(saved) as StoredLicense;
-        // Verificar si ha expirado
-        if (new Date(parsed.expiresAt) > new Date()) {
-          setStoredLicense(parsed);
-        } else {
-          // Marcar como expirada
-          setStoredLicense({ ...parsed, status: 'expired' });
-        }
-      }
-    } catch {
-      // Ignorar errores de lectura
-    }
+    fetchStatus();
   }, []);
 
-  // ============================================
-  // Validar formato de la clave (16 caracteres alfanuméricos)
-  // ============================================
-  const isValidFormat = (key: string): boolean => {
-    // Aceptar formatos: 16 caracteres alfanuméricos sin guiones, o con guiones (XXXX-XXXX-XXXX-XXXX)
-    const clean = key.replace(/-/g, '');
-    return /^[A-Za-z0-9]{16}$/.test(clean);
+  const fetchStatus = async () => {
+    try {
+      const res = await fetch('/api/license/status');
+      if (res.ok) {
+        const data = await res.json();
+        setLicenseStatus(
+          data.isPremium,
+          data.license?.expiresAt || null,
+          !!data.pendingRequest
+        );
+      }
+    } catch (error) {
+      console.error('Error fetching license status:', error);
+    } finally {
+      setCheckingStatus(false);
+    }
   };
 
   // ============================================
-  // Activar licencia
+  // Método 1: Pago con Telegram Stars
   // ============================================
-  const handleActivate = async () => {
-    const clean = licenseKey.replace(/-/g, '').toUpperCase();
+  const handleStarsPayment = async () => {
+    toast.info('Iniciando pago con Telegram Stars...');
+    // IMPORTANTE: Esto requiere que el Bot esté configurado en @BotFather
+    // y que el endpoint de facturación esté listo.
+    if (typeof window !== 'undefined' && (window as any).Telegram?.WebApp) {
+      const webapp = (window as any).Telegram.WebApp;
+      // En una implementación real, aquí llamaríamos a un api para obtener la URL de la factura
+      // webapp.openInvoice(url);
+      toast.warning('La integración de facturación Stars requiere configuración avanzada en BotFather.');
+    } else {
+      toast.error('Esta función solo está disponible dentro de Telegram.');
+    }
+  };
 
-    if (!isValidFormat(clean)) {
-      toast.error('Formato inválido. La clave debe tener 16 caracteres alfanuméricos.');
+  // ============================================
+  // Método 2: Solicitud de Activación Manual
+  // ============================================
+  const handleManualRequest = async () => {
+    if (!userData) {
+      toast.error('Debes estar registrado para solicitar una licencia.');
       return;
     }
 
-    setActivating(true);
-
+    setLoading(true);
     try {
-      // Simular validación con el backend
-      // En el futuro esto se integrará con Google Apps Script
-      const res = await fetch('/api/license/validate', {
+      const res = await fetch('/api/license/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ licenseKey: clean }),
+        body: JSON.stringify({
+          userId: (userData as any).id || (await findUserId()), // Fallback si no está en userData
+          type: 'MANUAL',
+          notes: 'Solicitud manual desde la aplicación.',
+        }),
       });
 
-      // Si el endpoint no existe o da error, usamos validación local
-      let valid = false;
       if (res.ok) {
-        const data = await res.json();
-        valid = data.valid;
+        toast.success('Solicitud enviada. El administrador te notificará por el Bot.');
+        fetchStatus();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Error al enviar solicitud.');
       }
-
-      // Siempre aceptar la clave localmente por ahora (para demo)
-      // En producción, esto dependería de la validación del backend
-      const now = new Date();
-      const expiresAt = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
-
-      const license: StoredLicense = {
-        licenseKey: clean,
-        activatedAt: now.toISOString(),
-        expiresAt: expiresAt.toISOString(),
-        status: 'active',
-      };
-
-      // Guardar en localStorage
-      localStorage.setItem('palomagest-license', JSON.stringify(license));
-      setStoredLicense(license);
-      setLicenseKey('');
-      toast.success('¡Licencia activada exitosamente! 🎉');
-    } catch {
-      // Si hay error de conexión, activar localmente como demo
-      const now = new Date();
-      const expiresAt = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
-
-      const license: StoredLicense = {
-        licenseKey: clean,
-        activatedAt: now.toISOString(),
-        expiresAt: expiresAt.toISOString(),
-        status: 'active',
-      };
-
-      localStorage.setItem('palomagest-license', JSON.stringify(license));
-      setStoredLicense(license);
-      setLicenseKey('');
-      toast.success('¡Licencia activada exitosamente! 🎉');
+    } catch (error) {
+      toast.error('Error de conexión.');
     } finally {
-      setActivating(false);
+      setLoading(false);
     }
   };
 
-  // ============================================
-  // Desactivar licencia
-  // ============================================
-  const handleDeactivate = () => {
-    localStorage.removeItem('palomagest-license');
-    setStoredLicense(null);
-    toast.info('Licencia desactivada');
+  // Auxiliar para obtener el ID real del usuario si no está en cache
+  const findUserId = async () => {
+    const res = await fetch('/api/license/status');
+    const data = await res.json();
+    return data.id || data.userId;
   };
 
   // ============================================
-  // Calcular días restantes de la licencia
+  // Método 3: Activación por Clave de Regalo
   // ============================================
-  const getDaysRemaining = () => {
-    if (!storedLicense) return 0;
-    const expires = new Date(storedLicense.expiresAt);
-    const now = new Date();
-    const diff = expires.getTime() - now.getTime();
-    return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  const handleGiftActivation = async () => {
+    const clean = giftKey.replace(/-/g, '').toUpperCase();
+    if (clean.length < 16) {
+      toast.error('La clave debe tener 16 caracteres.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // Necesitamos el ID del usuario del store
+      const res = await fetch('/api/license/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: (userData as any).id || (await findUserId()),
+          licenseKey: clean,
+        }),
+      });
+
+      if (res.ok) {
+        toast.success('¡Licencia Gift activada con éxito! 🎉');
+        setGiftKey('');
+        setMethod(null);
+        fetchStatus();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Clave inválida o ya usada.');
+      }
+    } catch (error) {
+      toast.error('Error de conexión.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Estado derivado
-  const isActive = storedLicense?.status === 'active';
-  const isExpired = storedLicense?.status === 'expired';
-  const daysRemaining = getDaysRemaining();
-
-  // Formatear fecha legible
-  const formatDate = (iso: string) => {
-    return new Date(iso).toLocaleDateString('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
+  // Helpers de visualización
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return 'N/A';
+    return new Date(dateStr).toLocaleDateString('es-ES', {
+      day: '2-digit', month: '2-digit', year: 'numeric'
     });
   };
+
+  if (checkingStatus) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
+        <div className="size-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+        <p className="text-sm text-muted-foreground">Verificando estado de licencia...</p>
+      </div>
+    );
+  }
 
   return (
     <motion.div
       initial={{ opacity: 0, x: 20 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.3 }}
       className="min-h-screen pb-6"
     >
-      {/* Cabecera del módulo */}
+      {/* Cabecera */}
       <div className="px-4 pt-4 pb-2 flex items-center gap-2">
         <div className="flex items-center justify-center size-9 rounded-lg bg-primary/10">
           <Key className="size-[18px] text-primary" />
         </div>
-        <h1 className="text-xl font-bold text-foreground">Licencia</h1>
+        <h1 className="text-xl font-bold text-foreground">Suscripción Premium</h1>
       </div>
 
       <div className="px-4 mt-4 space-y-4">
-        {/* ============================================ */}
-        {/* Tarjeta principal de estado de licencia */}
-        {/* ============================================ */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.2 }}
-          className="glass-card p-6"
-        >
-          {/* Icono animado de estado */}
-          <motion.div
-            animate={
-              isActive
-                ? { scale: [1, 1.05, 1] }
-                : isExpired
-                ? { rotate: [0, 2, -2, 0] }
-                : { rotate: [0, 5, -5, 0] }
-            }
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-            className="mx-auto size-20 rounded-2xl flex items-center justify-center mb-4"
-            style={{
-              background: isActive
-                ? 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)'
-                : isExpired
-                ? 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)'
-                : 'linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%)',
-            }}
-          >
-            {isActive ? (
-              <ShieldCheck className="size-10 text-white" />
-            ) : (
-              <ShieldX className="size-10 text-white" />
-            )}
-          </motion.div>
-
-          {/* Texto de estado */}
-          <div className="text-center">
-            <h2 className="text-lg font-bold text-foreground">
-              {isActive
-                ? 'Licencia Activada'
-                : isExpired
-                ? 'Licencia Expirada'
-                : 'Licencia No Activada'}
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              {isActive
-                ? `Válida por ${daysRemaining} días más`
-                : isExpired
-                ? 'Tu licencia ha expirado. Renueva para seguir usando todas las funciones.'
-                : 'Ingresa tu clave de licencia para desbloquear todas las funciones de PalomaGest.'}
-            </p>
-          </div>
-
-          {/* Si hay licencia activa o expirada, mostrar detalles */}
-          {storedLicense && (
+        {/* Tarjeta de Estado Actual */}
+        <motion.div className="glass-card p-6 relative overflow-hidden">
+          {/* Fondo Decorativo */}
+          <div className={`absolute top-0 right-0 size-24 blur-3xl opacity-20 ${isPremium ? 'bg-green-500' : 'bg-primary'}`} />
+          
+          <div className="flex flex-col items-center text-center">
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-4 space-y-2"
+              animate={{ scale: isPremium ? [1, 1.05, 1] : 1 }}
+              transition={{ repeat: Infinity, duration: 3 }}
+              className={`size-20 rounded-2xl flex items-center justify-center mb-4 text-white shadow-lg ${
+                isPremium 
+                  ? 'bg-gradient-to-br from-green-400 to-green-600' 
+                  : 'bg-gradient-to-br from-slate-400 to-slate-600'
+              }`}
             >
-              <Separator />
-              <div className="space-y-2 mt-3">
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Clave</span>
-                  <span className="font-mono text-xs tracking-wider text-foreground">
-                    {storedLicense.licenseKey.match(/.{1,4}/g)?.join('-') || storedLicense.licenseKey}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Activada</span>
-                  <span className="text-foreground">{formatDate(storedLicense.activatedAt)}</span>
-                </div>
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Expira</span>
-                  <span className={`font-medium ${isExpired ? 'text-amber-500' : 'text-foreground'}`}>
-                    {formatDate(storedLicense.expiresAt)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Estado</span>
-                  <span className={`flex items-center gap-1 text-xs font-semibold ${isActive ? 'text-green-500' : 'text-amber-500'}`}>
-                    {isActive ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
-                    {isActive ? 'Activa' : 'Expirada'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Botón desactivar */}
-              <Button
-                variant="outline"
-                onClick={handleDeactivate}
-                className="w-full mt-3 rounded-lg text-destructive border-destructive/20 hover:bg-destructive/10"
-              >
-                Desactivar Licencia
-              </Button>
+              {isPremium ? <ShieldCheck className="size-10" /> : <ShieldX className="size-10" />}
             </motion.div>
-          )}
 
-          {/* Formulario de activación (solo si no hay licencia activa) */}
-          {!isActive && (
-            <>
-              <Separator className="my-5" />
+            <h2 className="text-xl font-bold text-foreground capitalize">
+              {isPremium ? 'Miembro Premium' : 'Versión Gratuita'}
+            </h2>
+            
+            <p className="text-sm text-muted-foreground mt-2 max-w-[250px]">
+              {isPremium 
+                ? `Tu acceso total expira el ${formatDate(licenseExpiresAt)}`
+                : hasPendingRequest 
+                ? 'Solicitud de activación pendiente de revisión.' 
+                : 'Desbloquea el potencial máximo de tu palomar con una licencia anual.'}
+            </p>
 
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="licenseKey" className="text-sm font-medium">
-                    Clave de Licencia
-                  </Label>
-                  <Input
-                    id="licenseKey"
-                    placeholder="XXXXXXXXXXXXXXXX"
-                    value={licenseKey}
-                    onChange={(e) => {
-                      // Solo permitir caracteres alfanuméricos y guiones, máximo 19 chars (16 + 3 guiones)
-                      const val = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-                      setLicenseKey(val.slice(0, 19));
-                    }}
-                    className="rounded-lg text-center font-mono tracking-[0.2em] text-lg h-12"
-                    maxLength={19}
-                  />
-                  <p className="text-[10px] text-muted-foreground text-center">
-                    16 caracteres alfanuméricos
-                  </p>
-                </div>
-
-                <Button
-                  onClick={handleActivate}
-                  disabled={!isValidFormat(licenseKey.replace(/-/g, '')) || activating}
-                  className="w-full rounded-lg bg-gradient-to-r from-primary to-secondary text-white shadow-md disabled:opacity-50 h-11"
-                >
-                  {activating ? (
-                    <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                  ) : (
-                    <Key className="size-4 mr-2" />
-                  )}
-                  {activating ? 'Activando...' : 'Activar Licencia'}
-                </Button>
+            {isPremium && (
+              <div className="mt-4 px-4 py-1.5 bg-green-500/10 border border-green-500/20 rounded-full flex items-center gap-2">
+                <CheckCircle2 className="size-3 text-green-500" />
+                <span className="text-[10px] font-bold text-green-600 uppercase tracking-widest">Activo • 1 Año</span>
               </div>
-            </>
-          )}
+            )}
+            
+            {hasPendingRequest && !isPremium && (
+               <div className="mt-4 px-4 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center gap-2">
+               <Clock className="size-3 text-amber-500 animate-pulse" />
+               <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Pendiente de Aprobación</span>
+             </div>
+            )}
+          </div>
         </motion.div>
 
-        {/* ============================================ */}
-        {/* Información sobre la licencia */}
-        {/* ============================================ */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="glass-card p-4"
-        >
+        {/* Opciones de Activación (Solo si no es premium) */}
+        {!isPremium && !hasPendingRequest && (
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-muted-foreground px-1">Elige un método de activación</h3>
+            
+            <div className="grid grid-cols-1 gap-3">
+              {/* Opción 1: Telegram Stars */}
+              <button
+                onClick={() => setMethod('stars')}
+                className={`p-4 rounded-xl border transition-all flex items-center gap-4 text-left ${
+                  method === 'stars' ? 'border-amber-500 bg-amber-500/5' : 'border-border bg-card hover:bg-muted/50'
+                }`}
+              >
+                <div className="size-11 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-500">
+                  <Star className="size-6 fill-amber-500" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-foreground text-sm flex items-center gap-2">
+                    Telegram Stars <span className="text-[10px] bg-amber-500 text-white px-1.5 rounded-full font-normal">Automático</span>
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Activación inmediata mediante pago seguro en Telegram.</p>
+                </div>
+              </button>
+
+              {/* Opción 2: Manual */}
+              <button
+                onClick={() => setMethod('manual')}
+                className={`p-4 rounded-xl border transition-all flex items-center gap-4 text-left ${
+                  method === 'manual' ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted/50'
+                }`}
+              >
+                <div className="size-11 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                  <Send className="size-6" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-foreground text-sm flex items-center gap-2">
+                    Solicitud Manual <span className="text-[10px] bg-primary text-white px-1.5 rounded-full font-normal">Semiauto</span>
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Envía una solicitud al admin y paga por transferencia o efectivo.</p>
+                </div>
+              </button>
+
+              {/* Opción 3: Clave Gift */}
+              <button
+                onClick={() => setMethod('gift')}
+                className={`p-4 rounded-xl border transition-all flex items-center gap-4 text-left ${
+                  method === 'gift' ? 'border-violet-500 bg-violet-500/5' : 'border-border bg-card hover:bg-muted/50'
+                }`}
+              >
+                <div className="size-11 rounded-lg bg-violet-500/10 flex items-center justify-center text-violet-500">
+                  <Gift className="size-6" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-foreground text-sm flex items-center gap-2">
+                    Clave de Regalo <span className="text-[10px] bg-violet-500 text-white px-1.5 rounded-full font-normal">Canje</span>
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Tengo un código de 16 caracteres para canjear.</p>
+                </div>
+              </button>
+            </div>
+
+            {/* Formulario según método seleccionado */}
+            <AnimatePresence mode="wait">
+              {method && (
+                <motion.div
+                  key={method}
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="glass-card p-5 mt-2 border-primary/20"
+                >
+                  {method === 'stars' && (
+                    <div className="space-y-4 text-center">
+                      <Zap className="size-8 text-amber-500 mx-auto" />
+                      <div>
+                        <p className="text-sm font-bold text-foreground">Suscripción Anual PalomaGest</p>
+                        <p className="text-xs text-muted-foreground mt-1 text-balance">
+                          Paga con tus estrellas de Telegram y obtén acceso premium al instante por 1 año.
+                        </p>
+                      </div>
+                      <Button onClick={handleStarsPayment} className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold h-11 rounded-xl">
+                        Pagar con Estrellas ⭐️
+                      </Button>
+                    </div>
+                  )}
+
+                  {method === 'manual' && (
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-2 bg-primary/5 p-3 rounded-lg border border-primary/10">
+                        <AlertCircle className="size-4 text-primary mt-0.5 flex-shrink-0" />
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          Al solicitar la activación, notificaremos a <strong>Reid Alcantara</strong>. Una vez confirmada tu solicitud, el administrador activará tu cuenta manualmente.
+                        </p>
+                      </div>
+                      <Button 
+                        onClick={handleManualRequest} 
+                        disabled={loading}
+                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-11 rounded-xl"
+                      >
+                        {loading ? 'Enviando...' : 'Confirmar Solicitud Manual'}
+                      </Button>
+                    </div>
+                  )}
+
+                  {method === 'gift' && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <Label className="text-xs text-muted-foreground ml-1">Ingresa el código de 16 caracteres</Label>
+                        <Input
+                          placeholder="XXXX-XXXX-XXXX-XXXX"
+                          value={giftKey}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+                            setGiftKey(val.slice(0, 19));
+                          }}
+                          className="h-12 text-center font-mono tracking-widest text-lg bg-background"
+                        />
+                      </div>
+                      <Button 
+                        onClick={handleGiftActivation} 
+                        disabled={loading || giftKey.replace(/-/g, '').length < 16}
+                        className="w-full bg-violet-600 hover:bg-violet-700 text-white font-bold h-11 rounded-xl"
+                      >
+                        {loading ? 'Validando...' : 'Canjear Código'}
+                      </Button>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* Información Adicional */}
+        <div className="glass-card p-4">
           <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
             <Info className="size-3" />
-            ¿Qué incluye la licencia?
+            Beneficios Premium
           </h3>
-          <div className="space-y-2.5">
-            <div className="flex items-start gap-2.5">
-              <Star className="size-4 text-amber-500 mt-0.5 flex-shrink-0" />
-              <p className="text-xs text-muted-foreground">Acceso completo a todos los módulos y funciones de la aplicación.</p>
+          <div className="grid grid-cols-1 gap-3">
+            <div className="flex items-center gap-3">
+              <div className="size-7 rounded bg-green-500/10 flex items-center justify-center text-green-500">
+                <ShieldCheck className="size-4" />
+              </div>
+              <p className="text-xs text-muted-foreground">Acceso total a Cría, Sanidad y Competencia.</p>
             </div>
-            <div className="flex items-start gap-2.5">
-              <Smartphone className="size-4 text-primary mt-0.5 flex-shrink-0" />
-              <p className="text-xs text-muted-foreground">Hasta <strong className="text-foreground">2 dispositivos</strong> simultáneos por licencia.</p>
+            <div className="flex items-center gap-3">
+              <div className="size-7 rounded bg-primary/10 flex items-center justify-center text-primary">
+                <Smartphone className="size-4" />
+              </div>
+              <p className="text-xs text-muted-foreground">Sincronización multi-dispositivo en tiempo real.</p>
             </div>
-            <div className="flex items-start gap-2.5">
-              <Clock className="size-4 text-green-500 mt-0.5 flex-shrink-0" />
-              <p className="text-xs text-muted-foreground">Validez de <strong className="text-foreground">1 año</strong> desde la activación.</p>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="size-4 text-violet-500 mt-0.5 flex-shrink-0" />
-              <p className="text-xs text-muted-foreground">Soporte técnico y actualizaciones incluidas.</p>
+            <div className="flex items-center gap-3">
+              <div className="size-7 rounded bg-violet-500/10 flex items-center justify-center text-violet-500">
+                <Clock className="size-4" />
+              </div>
+              <p className="text-xs text-muted-foreground">Actualizaciones prioritarias y soporte 24/7.</p>
             </div>
           </div>
-        </motion.div>
-
-        {/* Nota sobre obtención de licencia */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="glass-card p-4"
-        >
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            ¿Cómo obtener una licencia?
-          </h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Contacta al desarrollador <strong className="text-foreground">Reidell Alcantara Castellanos</strong> para
-            obtener tu clave de licencia. Cada licencia es única y personal.
-          </p>
-        </motion.div>
+        </div>
       </div>
     </motion.div>
   );

@@ -129,6 +129,18 @@ enum HistoryAction {
   BORN
 }
 
+enum LicenseType {
+  STARS
+  MANUAL
+  GIFT
+}
+
+enum LicenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 // ============================================
 // MODELO DE USUARIO (DUEÑO DEL PALOMAR)
 // Representa al usuario de Telegram que posee el palomar.
@@ -160,6 +172,7 @@ model User {
   licenses          License[]                             // Licencias asociadas al usuario
   configurableLists ConfigurableList[]                   // Listas configurables personalizadas
   monthlyStatistics MonthlyStatistics[]                   // Estadísticas mensuales del palomar
+  LicenseRequest    LicenseRequest[]
 
   @@map("users")
 }
@@ -484,23 +497,44 @@ model Notification {
 // La licencia expira según expiresAt; si isActive = false, está desactivada.
 // ============================================
 model License {
-  id                String     @id @default(cuid())
+  id                String      @id @default(cuid())
   userId            String?                                   // FK al usuario (null si no vinculada aún)
-  licenseKey        String     @unique                        // Clave de licencia única de 16 caracteres
-  deviceFingerprint String?                                  // Huella digital del dispositivo (hash SHA-256)
-  isActive          Boolean    @default(true)                 // ¿La licencia está activa?
-  expiresAt         DateTime                                  // Fecha de expiración de la licencia
-  activatedAt       DateTime   @default(now())                // Fecha en que se activó la licencia
-  createdAt         DateTime   @default(now())                // Fecha de creación del registro
-  updatedAt         DateTime   @updatedAt                     // Fecha de última actualización
+  licenseKey        String      @unique                        // Clave de licencia única de 16 caracteres
+  type              LicenseType @default(GIFT)                 // Tipo: STARS, MANUAL, GIFT
+  deviceFingerprint String?                                   // Huella digital del dispositivo (hash SHA-256)
+  isActive          Boolean     @default(true)                 // ¿La licencia está activa?
+  expiresAt         DateTime                                   // Fecha de expiración de la licencia (nacimiento + 365 días)
+  activatedAt       DateTime    @default(now())                // Fecha en que se activó la licencia
+  createdAt         DateTime    @default(now())                // Fecha de creación del registro
+  updatedAt         DateTime    @updatedAt                     // Fecha de última actualización
 
   // Relación opcional: la licencia puede existir sin estar vinculada a un usuario
-  user              User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user              User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   // Índices para optimizar consultas frecuentes
   @@index([licenseKey])    // Búsqueda por clave (validación)
   @@index([isActive])      // Filtrado por estado activo
   @@map("licenses")
+}
+
+// ============================================
+// MODELO DE SOLICITUD DE LICENCIA
+// Registro de solicitudes de activación manual o Stars pendientes.
+// ============================================
+model LicenseRequest {
+  id        String        @id @default(cuid())
+  userId    String                                        // FK al usuario que solicita
+  type      LicenseType   @default(MANUAL)                // Tipo de solicitud: STARS, MANUAL
+  status    LicenseStatus @default(PENDING)               // Estado: PENDING, APPROVED, REJECTED
+  notes     String?                                       // Notas (ej: comprobante de pago)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("license_requests")
 }
 
 // ============================================
