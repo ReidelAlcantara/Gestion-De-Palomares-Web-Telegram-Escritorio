@@ -121,17 +121,21 @@ const DEFAULT_FREQUENCIES = [
   { value: 'Quincenal', sortOrder: 5 },
 ];
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
-    // Buscar o crear el primer usuario
-    let user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
-      user = await db.user.create({
-        data: {
-          telegramId: 'local-user',
-          username: 'Administrador',
-        },
-      });
+      return NextResponse.json(
+        { error: 'No se encontró un usuario registrado. Debes completar el registro primero.' },
+        { status: 400 }
+      );
     }
 
     // Función auxiliar para insertar items con upsert (seguro para llamadas múltiples)

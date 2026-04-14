@@ -41,7 +41,7 @@ import { isTelegram } from '@/lib/platform';
 // Componente LicenciaScreen - Sistema Mixto (1 Año)
 // ============================================
 export function LicenciaScreen() {
-  const { isPremium, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData } = useAppStore();
+  const { isPremium, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
   
   // Estados locales para UI
   const [method, setMethod] = useState<'stars' | 'manual' | 'gift' | null>(null);
@@ -206,32 +206,52 @@ export function LicenciaScreen() {
               transition={{ repeat: Infinity, duration: 3 }}
               className={`size-20 rounded-2xl flex items-center justify-center mb-4 text-white shadow-lg ${
                 isPremium 
-                  ? 'bg-gradient-to-br from-green-400 to-green-600' 
-                  : 'bg-gradient-to-br from-slate-400 to-slate-600'
+                  ? (trialInfo?.isTrialActive && !licenseExpiresAt 
+                      ? 'bg-gradient-to-br from-blue-400 to-blue-600' 
+                      : 'bg-gradient-to-br from-green-400 to-green-600')
+                  : 'bg-gradient-to-br from-red-400 to-red-600'
               }`}
             >
               {isPremium ? <ShieldCheck className="size-10" /> : <ShieldX className="size-10" />}
             </motion.div>
 
-            <h2 className="text-xl font-bold text-foreground capitalize">
-              {isPremium ? 'Miembro Premium' : 'Versión Gratuita'}
-            </h2>
+            <h3 className="text-xl font-bold text-foreground capitalize">
+              {isPremium 
+                ? (trialInfo?.isTrialActive && !licenseExpiresAt ? 'Periodo de Prueba' : 'Miembro Premium')
+                : 'Acceso Bloqueado'}
+            </h3>
             
             <p className="text-sm text-muted-foreground mt-2 max-w-[250px]">
-              {isPremium 
+              {licenseExpiresAt 
                 ? `Tu acceso total expira el ${formatDate(licenseExpiresAt)}`
+                : trialInfo?.isTrialActive 
+                ? `Disfruta de todas las funciones gratis. Te quedan ${trialInfo.trialDaysLeft} días.`
                 : hasPendingRequest 
                 ? 'Solicitud de activación pendiente de revisión.' 
-                : 'Desbloquea el potencial máximo de tu palomar con una licencia anual.'}
+                : 'Tu periodo de prueba ha terminado. Activa una licencia para continuar.'}
             </p>
 
-            {isPremium && (
+            {licenseExpiresAt && isPremium && (
               <div className="mt-4 px-4 py-1.5 bg-green-500/10 border border-green-500/20 rounded-full flex items-center gap-2">
                 <CheckCircle2 className="size-3 text-green-500" />
-                <span className="text-[10px] font-bold text-green-600 uppercase tracking-widest">Activo • 1 Año</span>
+                <span className="text-[10px] font-bold text-green-600 uppercase tracking-widest">Activo • Anual</span>
+              </div>
+            )}
+
+            {trialInfo?.isTrialActive && !licenseExpiresAt && isPremium && (
+              <div className="mt-4 px-4 py-1.5 bg-blue-500/10 border border-blue-500/20 rounded-full flex items-center gap-2">
+                <Clock className="size-3 text-blue-500" />
+                <span className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">Prueba • {trialInfo.trialDaysLeft} Días</span>
               </div>
             )}
             
+            {!isPremium && !hasPendingRequest && (
+              <div className="mt-4 px-4 py-1.5 bg-red-500/10 border border-red-500/20 rounded-full flex items-center gap-2">
+                <XCircle className="size-3 text-red-500" />
+                <span className="text-[10px] font-bold text-red-600 uppercase tracking-widest">Licencia Requerida</span>
+              </div>
+            )}
+
             {hasPendingRequest && !isPremium && (
                <div className="mt-4 px-4 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center gap-2">
                <Clock className="size-3 text-amber-500 animate-pulse" />

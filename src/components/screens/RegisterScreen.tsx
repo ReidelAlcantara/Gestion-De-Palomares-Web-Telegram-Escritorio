@@ -23,6 +23,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { useAppStore } from '@/store/app-store';
 import { useTelegram } from '@/components/providers/TelegramProvider';
+import { apiFetch } from '@/lib/api';
 
 export function RegisterScreen() {
   // Estado local del formulario
@@ -101,7 +102,8 @@ export function RegisterScreen() {
       const authData = await res.json();
 
       // 3. Sembrar datos iniciales (enfermedades, medicamentos, colores, etc.)
-      await fetch('/api/seed', { method: 'POST' });
+      // Usamos apiFetch para que incluya automáticamente initData (Telegram) y el backend sepa de quién es el seed
+      await apiFetch('/api/seed', { method: 'POST' });
 
       // 4. Guardar datos del usuario en el store (persistido en localStorage)
       setUserData({

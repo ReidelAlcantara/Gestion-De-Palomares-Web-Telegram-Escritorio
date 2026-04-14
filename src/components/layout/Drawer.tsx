@@ -155,6 +155,9 @@ export function Drawer() {
                 (module.id === 'capturas' && currentScreen?.startsWith('capturas')) ||
                 (module.id === 'compra-venta' && currentScreen?.startsWith('compra-venta'));
 
+              // Determinar si el módulo está bloqueado (Trial expirado)
+              const isLocked = !isPremium && module.id !== 'licencia' && module.id !== 'configuracion';
+
               return (
                 <motion.button
                   key={module.id}
@@ -167,7 +170,9 @@ export function Drawer() {
                     'transition-all duration-200 ripple-container',
                     isActive
                       ? 'bg-primary/10 text-primary dark:bg-primary/20'
-                      : 'text-foreground/70 hover:bg-muted hover:text-foreground'
+                      : isLocked
+                        ? 'opacity-40 grayscale cursor-not-allowed'
+                        : 'text-foreground/70 hover:bg-muted hover:text-foreground'
                   )}
                 >
                   {/* Icono del módulo */}

@@ -52,6 +52,16 @@ interface UserData {
 }
 
 // ============================================
+// Información del periodo de prueba
+// ============================================
+interface TrialInfo {
+  isTrialActive: boolean;
+  trialExpiresAt: string | null;
+  trialDaysLeft: number;
+  isTrialExpired: boolean;
+}
+
+// ============================================
 // Interfaz completa del estado de la aplicación
 // Define toda la estructura del store
 // ============================================
@@ -104,7 +114,8 @@ interface AppState {
   isPremium: boolean;
   licenseExpiresAt: string | null;
   hasPendingRequest: boolean;
-  setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean) => void;
+  trialInfo: TrialInfo | null;
+  setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => void;
 }
 
 // ============================================
@@ -189,8 +200,14 @@ export const useAppStore = create<AppState>()(
       isPremium: false,
       licenseExpiresAt: null,
       hasPendingRequest: false,
-      setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean) => 
-        set({ isPremium, licenseExpiresAt: expiresAt, hasPendingRequest: hasPending }),
+      trialInfo: null,
+      setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => 
+        set({ 
+          isPremium, 
+          licenseExpiresAt: expiresAt, 
+          hasPendingRequest: hasPending,
+          trialInfo: trial || null 
+        }),
     }),
     {
       // Nombre de la clave en localStorage
@@ -203,6 +220,7 @@ export const useAppStore = create<AppState>()(
         isPremium: state.isPremium,
         licenseExpiresAt: state.licenseExpiresAt,
         hasPendingRequest: state.hasPendingRequest,
+        trialInfo: state.trialInfo,
       }),
     }
   )

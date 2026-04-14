@@ -125,6 +125,7 @@ export function AppShell() {
   const navigate = useAppStore((s) => s.navigate);
   const closeDrawer = useAppStore((s) => s.closeDrawer);
   const setLicenseStatus = useAppStore((s) => s.setLicenseStatus);
+  const isPremium = useAppStore((s) => s.isPremium);
   const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
 
   // ============================================
@@ -139,7 +140,15 @@ export function AppShell() {
         navigate('desktop-login');
       }
     }
-  }, [platform, isAuthenticated, authLoading, currentScreen, navigate]);
+
+    // 3. Si está autenticado pero NO es premium (y no estamos cargando auth),
+    // forzar ir a la pantalla de licencia (Bloqueo de app)
+    if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion') {
+      console.log('[AppShell] Acceso expirado. Redirigiendo a licencia.');
+      navigate('licencia');
+      return;
+    }
+  }, [platform, isAuthenticated, authLoading, isPremium, currentScreen, navigate]);
 
   // ============================================
   // Sincronizar estado de licencia al iniciar
@@ -153,7 +162,8 @@ export function AppShell() {
           setLicenseStatus(
             data.isPremium,
             data.license?.expiresAt || null,
-            !!data.pendingRequest
+            !!data.pendingRequest,
+            data.trialInfo
           );
         }
       } catch (error) {

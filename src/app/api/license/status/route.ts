@@ -43,11 +43,35 @@ export async function GET(request: NextRequest) {
     const activeLicense = user.licenses[0];
     const pendingRequest = user.LicenseRequest[0];
 
+    // ============================================
+    // Lógica del Periodo de Prueba (30 Días)
+    // ============================================
+    const TRIAL_DAYS = 30;
+    const registrationDate = user.createdAt;
+    const trialExpiresAt = new Date(registrationDate);
+    trialExpiresAt.setDate(trialExpiresAt.getDate() + TRIAL_DAYS);
+    
+    const now = new Date();
+    const isTrialActive = now < trialExpiresAt;
+    
+    // Calcular días restantes de prueba (redondeado hacia arriba)
+    const diffTime = trialExpiresAt.getTime() - now.getTime();
+    const trialDaysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+
+    // El usuario es premium si tiene licencia activa O está en prueba
+    const isPremium = !!activeLicense || isTrialActive;
+
     return NextResponse.json({
-      isPremium: !!activeLicense,
+      isPremium,
       license: activeLicense || null,
       pendingRequest: pendingRequest || null,
       telegramId: user.telegramId,
+      trialInfo: {
+        isTrialActive,
+        trialExpiresAt: trialExpiresAt.toISOString(),
+        trialDaysLeft,
+        isTrialExpired: !isTrialActive && !activeLicense
+      }
     });
   } catch (error) {
     console.error('Error al obtener estado de licencia:', error);
