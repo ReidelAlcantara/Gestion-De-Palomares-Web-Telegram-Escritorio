@@ -1,12 +1,17 @@
 // ============================================
-// LAYOUT RAÍZ - PalomaGest
+// LAYOUT RAÍZ - PalomaGest (Multiplataforma)
 // Configuración principal de la aplicación:
 // - idioma español (lang="es")
 // - metadatos de la app
 // - fuentes Geist (sans y mono)
 // - Toaster para notificaciones
-// Nota: ThemeProvider se maneja en page.tsx para
-// evitar problemas de hidratación con next-themes
+// - TelegramProvider: contexto de Telegram (en todos los entornos)
+// - AuthProvider: autenticación unificada multiplataforma
+//
+// Nota: El script de Telegram se carga siempre. En entornos
+// no-Telegram (Desktop/Browser), simplemente no encontrará
+// initData y TelegramProvider marcará platform='browser'.
+// Esto es seguro y no genera errores.
 // ============================================
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
@@ -14,6 +19,7 @@ import Script from "next/script";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
+import { AuthProvider } from "@/components/providers/AuthProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -28,8 +34,8 @@ const geistMono = Geist_Mono({
 // Metadatos de la aplicación PalomaGest
 export const metadata: Metadata = {
   title: "PalomaGest",
-  description: "Gestión Integral de Palomares - Tu asistente completo para gestionar tu palomar desde Telegram.",
-  keywords: ["PalomaGest", "palomar", "palomas", "gestión", "Telegram MiniApp", "crianza", "reproducción"],
+  description: "Gestión Integral de Palomares - Tu asistente completo para gestionar tu palomar desde Telegram y escritorio.",
+  keywords: ["PalomaGest", "palomar", "palomas", "gestión", "Telegram MiniApp", "crianza", "reproducción", "escritorio", "desktop"],
   authors: [{ name: "Reidell Alcantara Castellanos" }],
 };
 
@@ -50,7 +56,9 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
         <TelegramProvider>
-          {children}
+          <AuthProvider>
+            {children}
+          </AuthProvider>
         </TelegramProvider>
         <Toaster />
       </body>

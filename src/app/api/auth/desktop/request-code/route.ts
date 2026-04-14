@@ -1,0 +1,91 @@
+// ============================================
+// API: SOLICITAR CÓDIGO DE VERIFICACIÓN DESKTOP
+// POST /api/auth/desktop/request-code
+//
+// Genera un código de 6 dígitos y lo envía al usuario
+// via bot de Telegram para autenticación en escritorio.
+//
+// Body: { telegramId: string }
+// Response: { success: true, message: string }
+// ============================================
+
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { generateVerificationCode } from '@/lib/auth';
+
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { telegramId } = body;
+
+    if (!telegramId) {
+      return NextResponse.json(
+        { error: 'Se requiere el ID de Telegram' },
+        { status: 400 }
+      );
+    }
+
+    // Verificar que el usuario existe en la base de datos
+    const user = await db.user.findUnique({
+      where: { telegramId: telegramId.toString() },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'No se encontró una cuenta vinculada a este ID de Telegram. Debes registrarte primero en la MiniApp de Telegram.' },
+        { status: 404 }
+      );
+    }
+
+    // Invalidar códigos anteriores no usados
+    await db.verificationCode.updateMany({
+      where: {
+        telegramId: telegramId.toString(),
+        used: false,
+      },
+      data: { used: true },
+    });
+
+    // Generar nuevo código
+    const code = generateVerificationCode();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutos
+
+    // Guardar en base de datos
+    await db.verificationCode.create({
+      data: {
+        telegramId: telegramId.toString(),
+        code,
+        expiresAt,
+      },
+    });
+
+    // Enviar código via bot de Telegram
+    const message = `🔐 *Código de Verificación PalomaGest*\n\nTu código para iniciar sesión en la app de escritorio es:\n\n\`${code}\`\n\n⏰ Este código expira en 5 minutos.\n⚠️ No compartas este código con nadie.`;
+
+    await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: telegramId.toString(),
+        text: message,
+        parse_mode: 'Markdown',
+      }),
+    });
+
+    console.log(`[DESKTOP AUTH] Código enviado a Telegram ID: ${telegramId}`);
+
+    return NextResponse.json({
+      success: true,
+      message: 'Código de verificación enviado a tu Telegram',
+      username: user.username,
+    });
+  } catch (error) {
+    console.error('[DESKTOP AUTH] Error al solicitar código:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor' },
+      { status: 500 }
+    );
+  }
+}

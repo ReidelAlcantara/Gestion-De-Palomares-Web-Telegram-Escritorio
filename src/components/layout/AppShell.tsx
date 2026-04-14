@@ -1,11 +1,12 @@
 // ============================================
 // APP SHELL - Contenedor Principal - PalomaGest
 // Componente wrapper que orquesta toda la navegación SPA:
-// - Renderiza el Header (excepto en splash/tips/register)
+// - Renderiza el Header (excepto en splash/tips/register/desktop-login)
 // - Renderiza el Drawer (Sheet lateral)
 // - Renderiza la pantalla actual según Zustand store
 // - AnimatePresence para transiciones suaves entre pantallas
 // - Contenedor máximo 480px centrado (mobile-first)
+// - Soporte multiplataforma: Telegram, Desktop (Tauri), Browser
 //
 // Este es el componente principal que se monta en page.tsx
 // ============================================
@@ -14,11 +15,14 @@
 import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { apiFetch } from '@/lib/api';
 import { Header } from './Header';
 import { Drawer } from './Drawer';
 import { SplashScreen } from '@/components/screens/SplashScreen';
 import { TipsScreen } from '@/components/screens/TipsScreen';
 import { RegisterScreen } from '@/components/screens/RegisterScreen';
+import { DesktopLoginScreen } from '@/components/screens/auth/DesktopLoginScreen';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -47,6 +51,7 @@ const noHeaderScreens: Screen[] = [
   'splash',
   'tips',
   'register',
+  'desktop-login',
   // Los formularios modales de pantalla completa tampoco muestran header
   'mi-palomar-add',
   'mi-palomar-profile',
@@ -86,6 +91,7 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   splash: SplashScreen,
   tips: TipsScreen,
   register: RegisterScreen,
+  'desktop-login': DesktopLoginScreen,
   dashboard: DashboardScreen,
   // Módulo Mi Palomar: listado, formulario de alta y perfil
   'mi-palomar': MiPalomarScreen,
@@ -116,8 +122,24 @@ const screenComponents: Record<Screen, React.ComponentType> = {
 // ============================================
 export function AppShell() {
   const currentScreen = useAppStore((s) => s.currentScreen);
+  const navigate = useAppStore((s) => s.navigate);
   const closeDrawer = useAppStore((s) => s.closeDrawer);
   const setLicenseStatus = useAppStore((s) => s.setLicenseStatus);
+  const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
+
+  // ============================================
+  // Redirigir a desktop-login si es desktop y no autenticado
+  // ============================================
+  useEffect(() => {
+    if (authLoading) return; // Esperar a que auth termine de cargar
+
+    if ((platform === 'desktop' || platform === 'mobile') && !isAuthenticated) {
+      // En desktop/mobile sin autenticación: mostrar login
+      if (currentScreen !== 'desktop-login') {
+        navigate('desktop-login');
+      }
+    }
+  }, [platform, isAuthenticated, authLoading, currentScreen, navigate]);
 
   // ============================================
   // Sincronizar estado de licencia al iniciar
@@ -125,7 +147,7 @@ export function AppShell() {
   useEffect(() => {
     const checkLicense = async () => {
       try {
-        const res = await fetch('/api/license/status');
+        const res = await apiFetch('/api/license/status');
         if (res.ok) {
           const data = await res.json();
           setLicenseStatus(
@@ -198,7 +220,7 @@ export function AppShell() {
       ref={containerRef}
       className="app-container bg-background"
     >
-      {/* Header: se muestra en todas las pantallas excepto splash/tips/register y modales full-screen */}
+      {/* Header: se muestra en todas las pantallas excepto splash/tips/register/desktop-login y modales full-screen */}
       {showHeader && <Header />}
 
       {/* Drawer lateral */}

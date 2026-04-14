@@ -646,3 +646,29 @@ model MonthlyStatistics {
   @@index([month])                 // Filtrado por mes
   @@map("monthly_statistics")
 }
+
+// ============================================
+// MODELO DE CÓDIGO DE VERIFICACIÓN (Desktop Auth)
+// Almacena códigos temporales de 6 dígitos para
+// autenticación en plataformas que no son Telegram
+// (escritorio, móvil nativo).
+// El flujo es:
+// 1. Usuario ingresa su Telegram ID en la app desktop
+// 2. Se genera un código y se envía via bot de Telegram
+// 3. Usuario ingresa el código en la app desktop
+// 4. Se valida y se crea una sesión JWT
+// Los códigos expiran en 5 minutos y son de un solo uso.
+// ============================================
+model VerificationCode {
+  id          String    @id @default(cuid())
+  telegramId  String                                        // Telegram ID del usuario que solicita
+  code        String                                        // Código de 6 dígitos
+  used        Boolean   @default(false)                     // ¿Ya fue utilizado?
+  expiresAt   DateTime                                      // Fecha de expiración (creación + 5 minutos)
+  createdAt   DateTime  @default(now())                     // Fecha de creación
+
+  @@index([telegramId])    // Búsqueda por Telegram ID
+  @@index([code])          // Búsqueda por código
+  @@index([expiresAt])     // Limpieza de expirados
+  @@map("verification_codes")
+}

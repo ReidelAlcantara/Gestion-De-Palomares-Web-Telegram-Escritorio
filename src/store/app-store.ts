@@ -19,6 +19,7 @@ export type Screen =
   | 'splash'
   | 'tips'
   | 'register'
+  | 'desktop-login'
   | 'dashboard'
   | 'mi-palomar'
   | 'mi-palomar-add'

@@ -34,6 +34,8 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store/app-store';
+import { apiFetch } from '@/lib/api';
+import { isTelegram } from '@/lib/platform';
 
 // ============================================
 // Componente LicenciaScreen - Sistema Mixto (1 Año)
@@ -56,7 +58,7 @@ export function LicenciaScreen() {
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch('/api/license/status');
+      const res = await apiFetch('/api/license/status');
       if (res.ok) {
         const data = await res.json();
         setLicenseStatus(
@@ -76,16 +78,17 @@ export function LicenciaScreen() {
   // Método 1: Pago con Telegram Stars
   // ============================================
   const handleStarsPayment = async () => {
+    if (!isTelegram()) {
+      toast.error('El pago con Estrellas solo está disponible desde la app de Telegram.');
+      return;
+    }
+
     toast.info('Iniciando pago con Telegram Stars...');
-    // IMPORTANTE: Esto requiere que el Bot esté configurado en @BotFather
-    // y que el endpoint de facturación esté listo.
-    if (typeof window !== 'undefined' && (window as any).Telegram?.WebApp) {
-      const webapp = (window as any).Telegram.WebApp;
+    const webapp = (window as any).Telegram?.WebApp;
+    if (webapp) {
       // En una implementación real, aquí llamaríamos a un api para obtener la URL de la factura
       // webapp.openInvoice(url);
       toast.warning('La integración de facturación Stars requiere configuración avanzada en BotFather.');
-    } else {
-      toast.error('Esta función solo está disponible dentro de Telegram.');
     }
   };
 
@@ -100,11 +103,10 @@ export function LicenciaScreen() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/license/request', {
+      const res = await apiFetch('/api/license/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: (userData as any).id || (await findUserId()), // Fallback si no está en userData
           type: 'MANUAL',
           notes: 'Solicitud manual desde la aplicación.',
         }),
@@ -124,13 +126,6 @@ export function LicenciaScreen() {
     }
   };
 
-  // Auxiliar para obtener el ID real del usuario si no está en cache
-  const findUserId = async () => {
-    const res = await fetch('/api/license/status');
-    const data = await res.json();
-    return data.id || data.userId;
-  };
-
   // ============================================
   // Método 3: Activación por Clave de Regalo
   // ============================================
@@ -143,12 +138,10 @@ export function LicenciaScreen() {
 
     setLoading(true);
     try {
-      // Necesitamos el ID del usuario del store
-      const res = await fetch('/api/license/validate', {
+      const res = await apiFetch('/api/license/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: (userData as any).id || (await findUserId()),
           licenseKey: clean,
         }),
       });

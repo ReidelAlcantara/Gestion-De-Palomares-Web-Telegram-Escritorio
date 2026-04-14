@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions for PalomaGest desktop app with remote Vercel URL",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ],
+  "remote": {
+    "urls": [
+      "https://gestion-de-palomares-web-telegram-escritorio.vercel.app/*",
+      "http://localhost:3000/*"
+    ]
+  }
+}

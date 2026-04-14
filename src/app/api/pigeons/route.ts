@@ -50,6 +50,9 @@ interface PigeonWithAge {
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     // Extraer parámetros de búsqueda de la URL
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
@@ -58,7 +61,9 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search');
 
     // Construir la cláusula WHERE de forma dinámica
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined, // Filtrar por usuario si se proporciona
+    };
 
     // Filtrar por estado si se proporciona
     if (status) {

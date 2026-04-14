@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
-    // En esta etapa, el sistema identifica al usuario por su telegramId 
-    // que viene en los headers o simplemente buscamos el primer usuario 
-    // mientras se termina de pulir el middleware de auth
+    // Extraer userId de los headers (soporta Telegram initData y JWT Desktop)
+    const userId = await extractUserId(request);
+
+    // Si no hay userId en los headers, buscamos el primero (fallback para compatibilidad o primer inicio)
     const user = await db.user.findFirst({
+      where: userId ? { id: userId } : {},
       include: {
         licenses: {
           where: {
