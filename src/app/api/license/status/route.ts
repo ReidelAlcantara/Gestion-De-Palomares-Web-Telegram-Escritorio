@@ -47,7 +47,9 @@ export async function GET(request: NextRequest) {
     // Lógica del Periodo de Prueba (30 Días)
     // ============================================
     const TRIAL_DAYS = 30;
-    const registrationDate = user.createdAt;
+    // Fallback point: Users created before this date will have their trial start from here
+    const FEATURE_DEPLOY_DATE = new Date('2026-04-14T00:00:00.000Z');
+    const registrationDate = user.createdAt < FEATURE_DEPLOY_DATE ? FEATURE_DEPLOY_DATE : user.createdAt;
     const trialExpiresAt = new Date(registrationDate);
     trialExpiresAt.setDate(trialExpiresAt.getDate() + TRIAL_DAYS);
     
