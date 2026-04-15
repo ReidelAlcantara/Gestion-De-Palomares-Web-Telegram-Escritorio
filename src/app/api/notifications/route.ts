@@ -5,21 +5,28 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '50');
-    const status = searchParams.get('status'); // PENDING, SENT, FAILED, CANCELLED
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
-    // Buscar el primer usuario (app single-user)
-    const user = await db.user.findFirst();
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'Usuario no encontrado' },
         { status: 404 }
       );
     }
+
+    const { searchParams } = new URL(request.url);
+    const limit = parseInt(searchParams.get('limit') || '50');
+    const status = searchParams.get('status'); // PENDING, SENT, FAILED, CANCELLED
 
     const where: any = { userId: user.id };
     if (status) {

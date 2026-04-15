@@ -10,6 +10,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -22,6 +23,9 @@ import { db } from '@/lib/db';
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search');
     const capturerId = searchParams.get('capturerId');
@@ -30,7 +34,9 @@ export async function GET(request: NextRequest) {
     const to = searchParams.get('to');
 
     // Construir cláusula WHERE dinámica
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined,
+    };
 
     if (search && search.trim()) {
       // Búsqueda por nombre de la capturada o número de anilla
@@ -153,28 +159,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que la paloma captora existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la paloma captora existe y pertenece al usuario
     const capturerPigeon = await db.pigeon.findUnique({
       where: { id: capturerPigeonId },
     });
 
-    if (!capturerPigeon) {
+    if (!capturerPigeon || (userId && capturerPigeon.userId !== userId)) {
       return NextResponse.json(
-        { error: 'La paloma captora no existe' },
-        { status: 400 }
+        { error: 'La paloma captora no existe o no tienes permiso' },
+        { status: 404 }
       );
     }
 
-    // Verificar que la paloma captora está activa
-    if (capturerPigeon.status !== 'ACTIVE') {
-      return NextResponse.json(
-        { error: 'La paloma captora no está activa' },
-        { status: 400 }
-      );
-    }
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
 
-    // Obtener el primer usuario registrado
-    const user = await db.user.findFirst();
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado' },
@@ -222,7 +226,7 @@ export async function POST(request: NextRequest) {
         color: capturedColor.trim(),
         breed: body.capturedBreed?.trim() || null,
         sex: capturedSex,
-        role: 'Captura',
+        role: 'CAPTURE',
         birthDate: captureDateParsed,
         status: 'ACTIVE',
         // No hay restricciones de edición por edad para palomas capturadas

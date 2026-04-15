@@ -11,6 +11,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/treatments - Listar tratamientos
@@ -21,12 +22,17 @@ import { db } from '@/lib/db';
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const active = searchParams.get('active');
     const disease = searchParams.get('disease');
     const search = searchParams.get('search');
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined,
+    };
 
     // Filtrar por estado activo/completado
     if (active === 'true') {
@@ -152,10 +158,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Selecciona al menos una paloma o marca "Todo el palomar"' }, { status: 400 });
     }
 
-    // Buscar usuario
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json({ error: 'No se encontró usuario registrado' }, { status: 400 });
+    }
+
+    // Verificar que todas las palomas seleccionadas pertenecen al usuario
+    if (!isAllLoft && pigeonIds && pigeonIds.length > 0) {
+      const ownedCount = await db.pigeon.count({
+        where: {
+          id: { in: pigeonIds },
+          userId: user.id,
+        },
+      });
+
+      if (ownedCount !== pigeonIds.length) {
+        return NextResponse.json({ error: 'Una o más palomas no pertenecen a tu palomar' }, { status: 404 });
+      }
     }
 
     // Calcular duración en días
@@ -166,6 +192,7 @@ export async function POST(request: NextRequest) {
       // Buscar tratamientos activos que se superpongan con las mismas enfermedad+medicamento
       const overlappingTreatments = await db.treatment.findMany({
         where: {
+          userId: user.id,
           disease: disease.trim(),
           medication: medication.trim(),
           // El rango de fechas se superpone
@@ -220,10 +247,13 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Si es para todo el palomar, registrar en historial de todas las palomas activas
+    // Si es para todo el palomar, registrar en historial de todas las palomas activas del usuario
     if (isAllLoft) {
       const activePigeons = await db.pigeon.findMany({
-        where: { status: 'ACTIVE' },
+        where: { 
+          userId: user.id,
+          status: 'ACTIVE' 
+        },
         select: { id: true },
       });
       await db.pigeonProfileHistory.createMany({

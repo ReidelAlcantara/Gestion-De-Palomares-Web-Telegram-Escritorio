@@ -10,13 +10,19 @@
 //   - captureStats: totales, del mes, mejores captores, por clima, por sexo capturado
 //   - financialStats: ingresos, gastos, balance, mayor compra, mayor venta
 // ============================================
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    // Buscar el primer usuario (app de un solo usuario)
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
 
     if (!user) {
       // Si no hay usuario, devolver todo en cero/vacío
@@ -231,15 +237,16 @@ export async function GET() {
     let biggestSale: { value: number; name: string } | null = null;
 
     for (const t of transactions) {
+      const val = Number(t.value); // Convertir Decimal a number
       if (t.type === 'SALE') {
-        totalIncome += t.value;
-        if (!biggestSale || t.value > biggestSale.value) {
-          biggestSale = { value: t.value, name: t.pigeonName || t.articleName || 'N/A' };
+        totalIncome += val;
+        if (!biggestSale || val > biggestSale.value) {
+          biggestSale = { value: val, name: t.pigeonName || t.articleName || 'N/A' };
         }
       } else if (t.type === 'PURCHASE') {
-        totalExpenses += t.value;
-        if (!biggestPurchase || t.value > biggestPurchase.value) {
-          biggestPurchase = { value: t.value, name: t.pigeonName || t.articleName || 'N/A' };
+        totalExpenses += val;
+        if (!biggestPurchase || val > biggestPurchase.value) {
+          biggestPurchase = { value: val, name: t.pigeonName || t.articleName || 'N/A' };
         }
       }
     }

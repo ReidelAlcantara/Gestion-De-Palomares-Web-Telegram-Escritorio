@@ -7,6 +7,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/captures/[id] - Obtener detalle de captura
@@ -18,6 +19,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     const capture = await db.capture.findUnique({
       where: { id },
@@ -36,9 +40,9 @@ export async function GET(
       },
     });
 
-    if (!capture) {
+    if (!capture || (userId && capture.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Captura no encontrada' },
+        { error: 'Captura no encontrada o no tienes permiso para verla' },
         { status: 404 }
       );
     }
@@ -69,14 +73,17 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
-    // Verificar que la captura existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la captura existe y pertenece al usuario
     const existingCapture = await db.capture.findUnique({
       where: { id },
     });
 
-    if (!existingCapture) {
+    if (!existingCapture || (userId && existingCapture.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Captura no encontrada' },
+        { error: 'Captura no encontrada o no tienes permiso para editarla' },
         { status: 404 }
       );
     }
@@ -179,14 +186,17 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    // Verificar que la captura existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la captura existe y pertenece al usuario
     const existingCapture = await db.capture.findUnique({
       where: { id },
     });
 
-    if (!existingCapture) {
+    if (!existingCapture || (userId && existingCapture.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Captura no encontrada' },
+        { error: 'Captura no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }
       );
     }

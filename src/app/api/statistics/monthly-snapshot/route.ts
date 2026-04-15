@@ -146,11 +146,11 @@ export async function GET(request: NextRequest) {
 
         const totalIncome = transactions
           .filter(t => t.type === 'SALE')
-          .reduce((sum, t) => sum + t.value, 0);
+          .reduce((sum, t) => sum + Number(t.value), 0);
 
         const totalExpenses = transactions
           .filter(t => t.type === 'PURCHASE')
-          .reduce((sum, t) => sum + t.value, 0);
+          .reduce((sum, t) => sum + Number(t.value), 0);
 
         // Crear o actualizar snapshot
         await db.monthlyStatistics.upsert({

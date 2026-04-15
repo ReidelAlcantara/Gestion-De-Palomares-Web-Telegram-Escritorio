@@ -12,6 +12,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // Mapa de transiciones válidas de estado
@@ -51,10 +52,13 @@ export async function PATCH(
       );
     }
 
-    // Verificar que la reproducción existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la reproducción existe y pertenece al usuario
     const breeding = await db.breeding.findUnique({ where: { id } });
-    if (!breeding) {
-      return NextResponse.json({ error: 'Reproducción no encontrada' }, { status: 404 });
+    if (!breeding || (userId && breeding.userId !== userId)) {
+      return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
     // Verificar que la transición es válida

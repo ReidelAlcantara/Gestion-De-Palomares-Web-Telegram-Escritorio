@@ -8,6 +8,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // POST /api/treatments/[id]/pigeons - Agregar paloma a tratamiento
@@ -26,12 +27,15 @@ export async function POST(
       return NextResponse.json({ error: 'El ID de la paloma es obligatorio' }, { status: 400 });
     }
 
-    // Verificar que el tratamiento existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que el tratamiento existe y pertenece al usuario
     const treatment = await db.treatment.findUnique({
       where: { id: treatmentId },
     });
-    if (!treatment) {
-      return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 });
+    if (!treatment || (userId && treatment.userId !== userId)) {
+      return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 
     // No agregar a tratamientos de palomar completo
@@ -42,10 +46,10 @@ export async function POST(
       );
     }
 
-    // Verificar que la paloma existe
+    // Verificar que la paloma existe y pertenece al usuario
     const pigeon = await db.pigeon.findUnique({ where: { id: pigeonId } });
-    if (!pigeon) {
-      return NextResponse.json({ error: 'Paloma no encontrada' }, { status: 404 });
+    if (!pigeon || (userId && pigeon.userId !== userId)) {
+      return NextResponse.json({ error: 'Paloma no encontrada o no tienes permiso' }, { status: 404 });
     }
 
     // Verificar duplicado: misma paloma en este tratamiento
@@ -117,6 +121,15 @@ export async function DELETE(
       return NextResponse.json({ error: 'El ID de la paloma es obligatorio' }, { status: 400 });
     }
 
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar permisos sobre el tratamiento
+    const treatment = await db.treatment.findUnique({ where: { id: treatmentId } });
+    if (!treatment || (userId && treatment.userId !== userId)) {
+      return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
+    }
+
     // Verificar que la asociación existe
     const link = await db.treatmentPigeon.findUnique({
       where: {
@@ -135,7 +148,6 @@ export async function DELETE(
     });
 
     // Registrar en historial
-    const treatment = await db.treatment.findUnique({ where: { id: treatmentId } });
     const pigeon = await db.pigeon.findUnique({ where: { id: pigeonId } });
 
     await db.pigeonProfileHistory.create({

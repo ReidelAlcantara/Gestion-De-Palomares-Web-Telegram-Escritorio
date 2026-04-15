@@ -7,6 +7,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(
   request: NextRequest,
@@ -14,6 +15,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     const treatment = await db.treatment.findUnique({
       where: { id },
@@ -28,8 +32,8 @@ export async function GET(
       },
     });
 
-    if (!treatment) {
-      return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 });
+    if (!treatment || (userId && treatment.userId !== userId)) {
+      return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 
     const today = new Date();
@@ -84,9 +88,12 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const existing = await db.treatment.findUnique({ where: { id } });
-    if (!existing) {
-      return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso para editarlo' }, { status: 404 });
     }
 
     const updateData: Record<string, unknown> = {};
@@ -141,10 +148,13 @@ export async function PATCH(
     const body = await request.json();
     const { action } = body;
 
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     if (action === 'complete') {
       const existing = await db.treatment.findUnique({ where: { id } });
-      if (!existing) {
-        return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 });
+      if (!existing || (userId && existing.userId !== userId)) {
+        return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
       }
 
       const today = new Date();
@@ -172,7 +182,13 @@ export async function PATCH(
       });
 
       if (existing.isAllLoft) {
-        const activePigeons = await db.pigeon.findMany({ where: { status: 'ACTIVE' }, select: { id: true } });
+        const activePigeons = await db.pigeon.findMany({ 
+          where: { 
+            status: 'ACTIVE',
+            userId: userId || undefined,
+          }, 
+          select: { id: true } 
+        });
         await db.pigeonProfileHistory.createMany({
           data: activePigeons.map((p) => ({
             pigeonId: p.id,

@@ -17,9 +17,14 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+import { Sex, BreedingState } from '@prisma/client';
 
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const sex = searchParams.get('sex');
 
@@ -32,68 +37,42 @@ export async function GET(request: NextRequest) {
     }
 
     // Estados de reproducción que significan que la reproducción sigue activa
-    const activeBreedingStates = [
+    const activeBreedingStates: BreedingState[] = [
       'CROSS_REGISTERED',
       'EGGS_LAID',
       'INCUBATING',
       'CHICKS_BORN',
     ];
 
-    // Buscar IDs de palomas que están en reproducciones activas como macho
-    // maleId y femaleId son campos requeridos, no necesitan filtro not:null
-    const activeMaleIds = await db.breeding
-      .findMany({
-        where: {
-          state: { in: activeBreedingStates },
-        },
-        select: { maleId: true },
-      })
-      .then((breedings) => breedings.map((b) => b.maleId));
-
-    // Buscar IDs de palomas que están en reproducciones activas como hembra
-    const activeFemaleIds = await db.breeding
-      .findMany({
-        where: {
-          state: { in: activeBreedingStates },
-        },
-        select: { femaleId: true },
-      })
-      .then((breedings) => breedings.map((b) => b.femaleId));
-
-    // Buscar IDs de palomas que están como corredores en reproducciones activas
-    const activeFosterMaleIds = await db.breeding
-      .findMany({
-        where: {
-          state: { in: activeBreedingStates },
-          fosterMaleId: { not: null },
-        },
-        select: { fosterMaleId: true },
-      })
-      .then((breedings) => breedings.map((b) => b.fosterMaleId));
-
-    const activeFosterFemaleIds = await db.breeding
-      .findMany({
-        where: {
-          state: { in: activeBreedingStates },
-          fosterFemaleId: { not: null },
-        },
-        select: { fosterFemaleId: true },
-      })
-      .then((breedings) => breedings.map((b) => b.fosterFemaleId));
+    // Buscar IDs de palomas que están en reproducciones activas (del usuario)
+    const activeBreedings = await db.breeding.findMany({
+      where: {
+        userId: userId || undefined,
+        state: { in: activeBreedingStates },
+      },
+      select: { 
+        maleId: true, 
+        femaleId: true, 
+        fosterMaleId: true, 
+        fosterFemaleId: true 
+      },
+    });
 
     // Combinar todos los IDs de palomas no disponibles
-    const unavailableIds = new Set([
-      ...activeMaleIds,
-      ...activeFemaleIds,
-      ...activeFosterMaleIds,
-      ...activeFosterFemaleIds,
-    ]);
+    const unavailableIds = new Set<string>();
+    for (const b of activeBreedings) {
+      if (b.maleId) unavailableIds.add(b.maleId);
+      if (b.femaleId) unavailableIds.add(b.femaleId);
+      if (b.fosterMaleId) unavailableIds.add(b.fosterMaleId);
+      if (b.fosterFemaleId) unavailableIds.add(b.fosterFemaleId);
+    }
 
     // Buscar palomas activas del sexo solicitado que no estén ocupadas
     const eligiblePigeons = await db.pigeon.findMany({
       where: {
+        userId: userId || undefined,
         status: 'ACTIVE',
-        sex: sex,
+        sex: sex as Sex,
         // Excluir palomas que ya están en reproducción activa
         id: { notIn: Array.from(unavailableIds) },
       },

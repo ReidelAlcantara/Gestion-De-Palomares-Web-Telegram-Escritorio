@@ -11,9 +11,13 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const month = searchParams.get('month');
 
@@ -36,6 +40,7 @@ export async function GET(request: NextRequest) {
     // Buscar tratamientos que se superpongan con este mes
     const treatments = await db.treatment.findMany({
       where: {
+        userId: userId || undefined,
         startDate: { lte: monthEnd },
         endDate: { gte: monthStart },
       },

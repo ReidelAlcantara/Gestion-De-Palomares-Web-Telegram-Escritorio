@@ -16,6 +16,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(
   request: NextRequest,
@@ -24,11 +25,14 @@ export async function GET(
   try {
     const { id } = await params;
 
-    // Verificar que la paloma exista
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la paloma exista y pertenezca al usuario
     const pigeon = await db.pigeon.findUnique({ where: { id } });
-    if (!pigeon) {
+    if (!pigeon || (userId && pigeon.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Paloma no encontrada' },
+        { error: 'Paloma no encontrada o no tienes permiso para ver este historial' },
         { status: 404 }
       );
     }

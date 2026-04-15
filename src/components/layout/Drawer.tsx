@@ -71,6 +71,7 @@ export function Drawer() {
   const currentScreen = useAppStore((s) => s.currentScreen);
   const navigate = useAppStore((s) => s.navigate);
   const userData = useAppStore((s) => s.userData);
+  const isPremium = useAppStore((s) => s.isPremium);
 
   // Manejar la selección de un módulo del drawer
   const handleModuleClick = (moduleId: Screen) => {

@@ -11,11 +11,13 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+import { BreedingState } from '@prisma/client';
 
 // ============================================
 // Estados de reproducción activa (no terminada)
 // ============================================
-const ACTIVE_STATES = [
+const ACTIVE_STATES: BreedingState[] = [
   'CROSS_REGISTERED',
   'EGGS_LAID',
   'INCUBATING',
@@ -30,12 +32,17 @@ const ACTIVE_STATES = [
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const state = searchParams.get('state');
     const search = searchParams.get('search');
 
     // Construir cláusula WHERE dinámica
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined,
+    };
 
     if (state) {
       where.state = state;
@@ -142,8 +149,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar el primer usuario existente (app de un solo usuario)
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado' },
@@ -151,16 +164,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que macho y hembra existen y tienen el sexo correcto
+    // Verificar que macho y hembra existen y pertenecen al usuario
     const male = await db.pigeon.findUnique({ where: { id: maleId } });
     const female = await db.pigeon.findUnique({ where: { id: femaleId } });
 
-    if (!male) {
-      return NextResponse.json({ error: 'No se encontró la paloma macho' }, { status: 400 });
+    if (!male || (userId && male.userId !== userId)) {
+      return NextResponse.json({ error: 'No se encontró la paloma macho o no tienes permiso' }, { status: 404 });
     }
-    if (!female) {
-      return NextResponse.json({ error: 'No se encontró la paloma hembra' }, { status: 400 });
+    if (!female || (userId && female.userId !== userId)) {
+      return NextResponse.json({ error: 'No se encontró la paloma hembra o no tienes permiso' }, { status: 404 });
     }
+    
     if (male.sex !== 'MALE') {
       return NextResponse.json({ error: 'La paloma seleccionada como macho no es macho' }, { status: 400 });
     }
@@ -177,6 +191,7 @@ export async function POST(request: NextRequest) {
     // Verificar que macho no esté en otra reproducción activa
     const maleActiveBreeding = await db.breeding.findFirst({
       where: {
+        userId: userId || undefined,
         maleId,
         state: { in: ACTIVE_STATES },
       },
@@ -191,6 +206,7 @@ export async function POST(request: NextRequest) {
     // Verificar que hembra no esté en otra reproducción activa
     const femaleActiveBreeding = await db.breeding.findFirst({
       where: {
+        userId: userId || undefined,
         femaleId,
         state: { in: ACTIVE_STATES },
       },
@@ -224,10 +240,10 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Verificar que los corredores existen y están activos
+      // Verificar que los corredores existen y están activos (y pertenecen al usuario)
       if (fosterMaleId) {
         const fm = await db.pigeon.findUnique({ where: { id: fosterMaleId } });
-        if (!fm) return NextResponse.json({ error: 'No se encontró el macho corredor' }, { status: 400 });
+        if (!fm || (userId && fm.userId !== userId)) return NextResponse.json({ error: 'No se encontró el macho corredor o no tienes permiso' }, { status: 404 });
         if (fm.status !== 'ACTIVE') return NextResponse.json({ error: 'El macho corredor no está activo' }, { status: 400 });
 
         // Verificar que no esté en otra reproducción activa como corredor o reproductor
@@ -327,7 +343,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        id: breeding.id,
         ...breeding,
         firstEggDate: breeding.firstEggDate?.toISOString() ?? null,
         secondEggDate: breeding.secondEggDate?.toISOString() ?? null,

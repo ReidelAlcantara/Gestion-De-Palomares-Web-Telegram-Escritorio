@@ -12,6 +12,7 @@
 //   - categories: array de objetos { name, description }
 //   - frequencies: array de strings con opciones de frecuencia
 // ============================================
+import { NextResponse } from 'next/server';
 
 // ============================================
 // Base de datos médica pre-cargada (no editable por usuario)

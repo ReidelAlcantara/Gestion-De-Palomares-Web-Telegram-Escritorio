@@ -114,7 +114,7 @@ export function TratamientosScreen() {
   // Generar grilla del calendario
   // ============================================
   const calendarGrid = useMemo(() => {
-    if (!calendarTreatments) return [];
+    if (!calendarTreatments) return null;
 
     const [yearStr, monthStr] = calendarMonth.split('-');
     const year = parseInt(yearStr, 10);

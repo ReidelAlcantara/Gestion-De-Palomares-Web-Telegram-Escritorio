@@ -15,6 +15,8 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+import { PigeonRole } from '@prisma/client';
 
 export async function POST(
   request: NextRequest,
@@ -24,6 +26,9 @@ export async function POST(
     const { id: breedingId } = await params;
     const body = await request.json();
     const { chicks } = body; // Array de { name?: string, birthDate?: string }
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     if (!chicks || !Array.isArray(chicks) || chicks.length === 0) {
       return NextResponse.json(
@@ -39,7 +44,7 @@ export async function POST(
       );
     }
 
-    // Verificar que la reproducción existe
+    // Verificar que la reproducción existe y pertenece al usuario
     const breeding = await db.breeding.findUnique({
       where: { id: breedingId },
       include: {
@@ -48,8 +53,8 @@ export async function POST(
       },
     });
 
-    if (!breeding) {
-      return NextResponse.json({ error: 'Reproducción no encontrada' }, { status: 404 });
+    if (!breeding || (userId && breeding.userId !== userId)) {
+      return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
     if (breeding.state === 'FAILED' || breeding.state === 'COMPLETED') {
@@ -59,8 +64,11 @@ export async function POST(
       );
     }
 
-    // Buscar usuario
-    const user = await db.user.findFirst();
+    // Buscar el usuario para obtener su ID real (fallback findFirst)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json({ error: 'No se encontró usuario registrado' }, { status: 400 });
     }
@@ -70,37 +78,37 @@ export async function POST(
     const biologicalMotherId = breeding.femaleId;
 
     // Crear cada pichón
-    const createdChicks = [];
+    const createdChicks: Array<{ id: string; name: string; birthDate: string | null }> = [];
     for (let i = 0; i < chicks.length; i++) {
-      const chickData = chicks[i];
-      // Fecha de nacimiento: la proporcionada o la fecha actual
-      const birthDate = chickData.birthDate ? new Date(chickData.birthDate) : new Date();
-      // Nombre: el proporcionado o auto-generado
-      const name = chickData.name?.trim() || `Pichón ${String(createdChicks.length + 1).padStart(2, '0')}`;
+       const chickData = chicks[i];
+       // Fecha de nacimiento: la proporcionada o la fecha actual
+       const birthDate = chickData.birthDate ? new Date(chickData.birthDate) : new Date();
+       // Nombre: el proporcionado o auto-generado
+       const name = chickData.name?.trim() || `Pichón ${String(createdChicks.length + 1).padStart(2, '0')}`;
 
-      // Calcular fechas de restricción de edición
-      const colorEditableAt = new Date(birthDate.getTime() + 15 * 24 * 60 * 60 * 1000);
-      const sexEditableAt = new Date(birthDate.getTime() + 90 * 24 * 60 * 60 * 1000);
-      const roleEditableAt = new Date(birthDate.getTime() + 90 * 24 * 60 * 60 * 1000);
+       // Calcular fechas de restricción de edición
+       const colorEditableAt = new Date(birthDate.getTime() + 15 * 24 * 60 * 60 * 1000);
+       const sexEditableAt = new Date(birthDate.getTime() + 90 * 24 * 60 * 60 * 1000);
+       const roleEditableAt = new Date(birthDate.getTime() + 90 * 24 * 60 * 60 * 1000);
 
-      // Crear el registro del pichón
-      const chick = await db.pigeon.create({
-        data: {
-          userId: user.id,
-          name,
-          color: 'Sin definir',
-          sex: 'UNDEFINED',
-          role: 'Pichón',
-          status: 'ACTIVE',
-          birthDate,
-          birthBreedingId: breedingId,
-          motherId: biologicalMotherId,
-          fatherId: biologicalFatherId,
-          colorEditableAt,
-          sexEditableAt,
-          roleEditableAt,
-        },
-      });
+       // Crear el registro del pichón
+       const chick = await db.pigeon.create({
+         data: {
+           userId: user.id,
+           name,
+           color: 'Sin definir',
+           sex: 'UNDEFINED',
+           role: 'Pichón' as PigeonRole,
+           status: 'ACTIVE',
+           birthDate,
+           birthBreedingId: breedingId,
+           motherId: biologicalMotherId,
+           fatherId: biologicalFatherId,
+           colorEditableAt,
+           sexEditableAt,
+           roleEditableAt,
+         },
+       });
 
       // Crear entrada en historial permanente del perfil
       await db.pigeonProfileHistory.create({
@@ -123,7 +131,7 @@ export async function POST(
       createdChicks.push({
         id: chick.id,
         name: chick.name,
-        birthDate: chick.birthDate.toISOString(),
+        birthDate: chick.birthDate ? chick.birthDate.toISOString() : null,
       });
     }
 

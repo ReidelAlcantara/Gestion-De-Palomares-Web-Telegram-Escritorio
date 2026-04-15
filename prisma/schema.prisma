@@ -105,6 +105,7 @@ enum ConfigurableListType {
   ARTICLE_CATEGORIES
   DISEASES
   MEDICATIONS
+  TREATMENT_FREQUENCIES
 }
 
 enum HistoryModule {

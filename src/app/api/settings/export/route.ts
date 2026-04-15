@@ -7,12 +7,19 @@
 // transacciones, listas configurables y estadísticas mensuales.
 // Se usa para crear respaldos completos del palomar.
 // ============================================
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
 
     if (!user) {
       return NextResponse.json(

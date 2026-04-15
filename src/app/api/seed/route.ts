@@ -13,8 +13,10 @@
 // de las listas configurables DISEASES y MEDICATIONS
 // respectivamente, vinculados al primer usuario.
 // ============================================
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+import { ConfigurableListType } from '@prisma/client';
 
 // ============================================
 // Datos de enfermedades comunes de palomas
@@ -139,7 +141,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Función auxiliar para insertar items con upsert (seguro para llamadas múltiples)
-    async function seedList(listType: string, items: { value: string; sortOrder: number }[]) {
+    async function seedList(listType: ConfigurableListType, items: { value: string; sortOrder: number }[]) {
       for (const item of items) {
         await db.configurableList.upsert({
           where: {

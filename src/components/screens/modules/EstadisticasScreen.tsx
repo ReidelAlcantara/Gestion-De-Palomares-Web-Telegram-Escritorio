@@ -131,9 +131,9 @@ const staggerItem = {
 // ============================================
 // Función auxiliar para convertir record a array de chart
 // ============================================
-function recordToChartData(record: Record<string, number>, labelFn?: (k: string) => string) {
+function recordToChartData(record: Record<string, number>, labelMap?: Record<string, string>) {
   return Object.entries(record).map(([key, value]) => ({
-    name: labelFn ? labelFn(key) : key,
+    name: labelMap ? (labelMap[key] || key) : key,
     value,
   }));
 }

@@ -17,6 +17,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function POST(
   request: NextRequest,
@@ -25,6 +26,9 @@ export async function POST(
   try {
     const { id } = await params;
     const body = await request.json();
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     // Validar el tipo de baja
     const { type, reason } = body;
@@ -45,11 +49,11 @@ export async function POST(
       );
     }
 
-    // Verificar que la paloma exista
+    // Verificar que la paloma exista y pertenezca al usuario
     const pigeon = await db.pigeon.findUnique({ where: { id } });
-    if (!pigeon) {
+    if (!pigeon || (userId && pigeon.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Paloma no encontrada' },
+        { error: 'Paloma no encontrada o no tienes permiso para esta acción' },
         { status: 404 }
       );
     }
@@ -85,7 +89,7 @@ export async function POST(
       data: {
         pigeonId: pigeon.id,
         module: 'BAJA',
-        action: `BAJA_${type}`,
+        action: `BAJA_${type}` as any,
         summary: `"${pigeon.name}" dada de baja por ${bajaLabels[type]}${reason ? `: ${reason.trim()}` : ''}`,
         metadata: JSON.stringify({
           type,

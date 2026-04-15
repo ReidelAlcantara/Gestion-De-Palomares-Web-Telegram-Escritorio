@@ -9,6 +9,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/transactions/[id] - Obtener detalle de transacción
@@ -20,6 +21,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     const transaction = await db.transaction.findUnique({
       where: { id },
@@ -38,9 +42,9 @@ export async function GET(
       },
     });
 
-    if (!transaction) {
+    if (!transaction || (userId && transaction.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Transacción no encontrada' },
+        { error: 'Transacción no encontrada o no tienes permiso para verla' },
         { status: 404 }
       );
     }
@@ -74,14 +78,17 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
-    // Verificar que la transacción existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({
       where: { id },
     });
 
-    if (!existing) {
+    if (!existing || (userId && existing.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Transacción no encontrada' },
+        { error: 'Transacción no encontrada o no tienes permiso para editarla' },
         { status: 404 }
       );
     }
@@ -168,14 +175,17 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    // Verificar que la transacción existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({
       where: { id },
     });
 
-    if (!existing) {
+    if (!existing || (userId && existing.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Transacción no encontrada' },
+        { error: 'Transacción no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }
       );
     }

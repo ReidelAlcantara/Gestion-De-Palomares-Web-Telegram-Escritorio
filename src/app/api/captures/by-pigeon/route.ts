@@ -10,6 +10,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/captures/by-pigeon?pigeonId=xxx
@@ -23,6 +24,9 @@ import { db } from '@/lib/db';
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const pigeonId = searchParams.get('pigeonId');
 
@@ -33,7 +37,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Verificar que la paloma existe
+    // Verificar que la paloma existe y pertenece al usuario
     const pigeon = await db.pigeon.findUnique({
       where: { id: pigeonId },
       select: {
@@ -44,19 +48,23 @@ export async function GET(request: NextRequest) {
         sex: true,
         photo: true,
         status: true,
+        userId: true,
       },
     });
 
-    if (!pigeon) {
+    if (!pigeon || (userId && pigeon.userId !== userId)) {
       return NextResponse.json(
-        { error: 'Paloma no encontrada' },
+        { error: 'Paloma no encontrada o no tienes permiso' },
         { status: 404 }
       );
     }
 
-    // Obtener todas las capturas de la paloma
+    // Obtener todas las capturas de la paloma (y del usuario)
     const captures = await db.capture.findMany({
-      where: { capturerPigeonId: pigeonId },
+      where: { 
+        capturerPigeonId: pigeonId,
+        userId: userId || undefined,
+      },
       orderBy: { captureDate: 'desc' },
     });
 

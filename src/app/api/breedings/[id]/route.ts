@@ -7,6 +7,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/breedings/[id] - Detalle completo
@@ -18,6 +19,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     const breeding = await db.breeding.findUnique({
       where: { id },
@@ -36,8 +40,8 @@ export async function GET(
       },
     });
 
-    if (!breeding) {
-      return NextResponse.json({ error: 'Reproducción no encontrada' }, { status: 404 });
+    if (!breeding || (userId && breeding.userId !== userId)) {
+      return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
     // Importar calculateAge dinámicamente para no importar en ámbito superior
@@ -94,10 +98,13 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
-    // Verificar que la reproducción existe
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Verificar que la reproducción existe y pertenece al usuario
     const existing = await db.breeding.findUnique({ where: { id } });
-    if (!existing) {
-      return NextResponse.json({ error: 'Reproducción no encontrada' }, { status: 404 });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para editarla' }, { status: 404 });
     }
 
     // No permitir editar reproducciones completadas o fallidas
@@ -129,9 +136,17 @@ export async function PUT(
       }
     }
     if (body.fosterMaleId !== undefined) {
+      if (body.fosterMaleId) {
+        const fm = await db.pigeon.findUnique({ where: { id: body.fosterMaleId } });
+        if (!fm || (userId && fm.userId !== userId)) return NextResponse.json({ error: 'Macho corredor no encontrado o sin permiso' }, { status: 404 });
+      }
       updateData.fosterMaleId = body.fosterMaleId || null;
     }
     if (body.fosterFemaleId !== undefined) {
+      if (body.fosterFemaleId) {
+        const ff = await db.pigeon.findUnique({ where: { id: body.fosterFemaleId } });
+        if (!ff || (userId && ff.userId !== userId)) return NextResponse.json({ error: 'Hembra corredora no encontrada o sin permiso' }, { status: 404 });
+      }
       updateData.fosterFemaleId = body.fosterFemaleId || null;
     }
 
@@ -158,7 +173,6 @@ export async function PUT(
     });
 
     return NextResponse.json({
-      id: updated.id,
       ...updated,
       firstEggDate: updated.firstEggDate?.toISOString() ?? null,
       secondEggDate: updated.secondEggDate?.toISOString() ?? null,
@@ -187,18 +201,12 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    // Leer el motivo del body de la petición
-    let failedReason: string | undefined;
-    try {
-      const body = await request.json();
-      failedReason = body.failedReason?.trim() || undefined;
-    } catch {
-      // Sin body, sin motivo
-    }
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
 
     const breeding = await db.breeding.findUnique({ where: { id } });
-    if (!breeding) {
-      return NextResponse.json({ error: 'Reproducción no encontrada' }, { status: 404 });
+    if (!breeding || (userId && breeding.userId !== userId)) {
+      return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para marcarla como fallida' }, { status: 404 });
     }
 
     if (breeding.state === 'COMPLETED' || breeding.state === 'FAILED') {
@@ -206,6 +214,15 @@ export async function DELETE(
         { error: 'La reproducción ya está completada o fallida' },
         { status: 400 }
       );
+    }
+
+    // Leer el motivo del body de la petición
+    let failedReason: string | undefined;
+    try {
+      const body = await request.json();
+      failedReason = body.failedReason?.trim() || undefined;
+    } catch {
+      // Sin body, sin motivo
     }
 
     // Marcar como fallida
@@ -223,7 +240,7 @@ export async function DELETE(
         pigeonId: breeding.maleId,
         module: 'BREEDING',
         action: 'DELETED',
-        summary: `Reproducción con fallida`,
+        summary: `Reproducción fallida`,
         relatedId: id,
       },
     });

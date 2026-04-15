@@ -9,6 +9,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 import { calculateAge, type AgeResult } from '@/lib/age-calculator';
 
 // ============================================
@@ -187,8 +188,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar el primer usuario existente (app de un solo usuario)
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado. Debes completar el registro primero.' },

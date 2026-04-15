@@ -13,6 +13,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 // ============================================
 // GET /api/transactions - Listar transacciones
@@ -25,6 +26,9 @@ import { db } from '@/lib/db';
 // ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
     const itemType = searchParams.get('itemType');
@@ -32,7 +36,9 @@ export async function GET(request: NextRequest) {
     const to = searchParams.get('to');
     const search = searchParams.get('search');
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined,
+    };
 
     if (type) {
       where.type = type;
@@ -142,8 +148,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Obtener el primer usuario registrado
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado' },
@@ -227,15 +239,15 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Verificar que la paloma existe y está activa
+      // Verificar que la paloma existe, está activa y pertenece al usuario
       const existingPigeon = await db.pigeon.findUnique({
         where: { id: body.pigeonId },
       });
 
-      if (!existingPigeon) {
+      if (!existingPigeon || (userId && existingPigeon.userId !== userId)) {
         return NextResponse.json(
-          { error: 'La paloma no existe' },
-          { status: 400 }
+          { error: 'La paloma no existe o no tienes permiso' },
+          { status: 404 }
         );
       }
 

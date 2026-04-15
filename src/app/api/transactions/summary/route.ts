@@ -13,13 +13,13 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
-// ============================================
-// GET /api/transactions/summary
-// Retorna el resumen financiero con desglose
-// ============================================
 export async function GET(request: NextRequest) {
   try {
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
     const { searchParams } = new URL(request.url);
     const period = searchParams.get('period') || 'all';
     const dateStr = searchParams.get('date');
@@ -37,7 +37,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Construir cláusula WHERE para rango de fechas
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      userId: userId || undefined,
+    };
     if (startDate) {
       where.createdAt = { gte: startDate };
     }
@@ -61,10 +63,11 @@ export async function GET(request: NextRequest) {
     const categoryBreakdown: Record<string, number> = {};
 
     for (const t of transactions) {
+      const val = Number(t.value); // Convertir Decimal a number
       if (t.type === 'SALE') {
-        totalIncome += t.value;
+        totalIncome += val;
       } else {
-        totalExpenses += t.value;
+        totalExpenses += val;
       }
 
       // Clave de categoría para el desglose
@@ -78,9 +81,9 @@ export async function GET(request: NextRequest) {
 
       // Ingreso o gasto por categoría
       if (t.type === 'SALE') {
-        categoryBreakdown[categoryKey] += t.value;
+        categoryBreakdown[categoryKey] += val;
       } else {
-        categoryBreakdown[categoryKey] -= t.value;
+        categoryBreakdown[categoryKey] -= val;
       }
     }
 
@@ -102,10 +105,10 @@ export async function GET(request: NextRequest) {
     const sales = transactions.filter(t => t.type === 'SALE');
 
     const maxPurchase = purchases.length > 0
-      ? Math.max(...purchases.map(t => t.value))
+      ? Math.max(...purchases.map(t => Number(t.value)))
       : 0;
     const maxSale = sales.length > 0
-      ? Math.max(...sales.map(t => t.value))
+      ? Math.max(...sales.map(t => Number(t.value)))
       : 0;
 
     return NextResponse.json({

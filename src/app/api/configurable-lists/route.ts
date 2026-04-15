@@ -23,6 +23,8 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+import { ConfigurableListType } from '@prisma/client';
 
 // ============================================
 // Mapeo de nombres cortos a tipos internos de la BD
@@ -59,8 +61,13 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Buscar el primer usuario (app de un solo usuario)
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
 
     if (!user) {
       // Si no hay usuario, devolver lista vacía
@@ -71,7 +78,7 @@ export async function GET(request: NextRequest) {
     const items = await db.configurableList.findMany({
       where: {
         userId: user.id,
-        listType,
+        listType: listType as ConfigurableListType,
       },
       orderBy: { sortOrder: 'asc' },
       select: {
@@ -114,8 +121,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar el primer usuario
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado.' },
@@ -125,24 +138,24 @@ export async function POST(request: NextRequest) {
 
     // Calcular el siguiente sortOrder
     const maxSort = await db.configurableList.aggregate({
-      where: { userId: user.id, listType },
+      where: { userId: user.id, listType: listType as ConfigurableListType },
       _max: { sortOrder: true },
     });
-    const nextSort = (maxSort._max.sortOrder ?? -1) + 1;
+    const nextSort = ((maxSort as any)._max?.sortOrder ?? -1) + 1;
 
     // Crear el nuevo item (upsert para evitar duplicados)
     const item = await db.configurableList.upsert({
       where: {
         userId_listType_value: {
           userId: user.id,
-          listType,
+          listType: listType as ConfigurableListType,
           value: value.trim(),
         },
       },
       update: {}, // No actualizar si ya existe
       create: {
         userId: user.id,
-        listType,
+        listType: listType as ConfigurableListType,
         value: value.trim(),
         sortOrder: nextSort,
       },
@@ -193,8 +206,14 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Buscar el usuario
-    const user = await db.user.findFirst();
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Buscar el usuario específico o el primero (para compatibilidad)
+    let user = userId 
+      ? await db.user.findUnique({ where: { id: userId } })
+      : await db.user.findFirst();
+
     if (!user) {
       return NextResponse.json(
         { error: 'No se encontró un usuario registrado.' },
@@ -206,7 +225,7 @@ export async function DELETE(request: NextRequest) {
     await db.configurableList.deleteMany({
       where: {
         userId: user.id,
-        listType,
+        listType: listType as ConfigurableListType,
         value: decodeURIComponent(value),
       },
     });
