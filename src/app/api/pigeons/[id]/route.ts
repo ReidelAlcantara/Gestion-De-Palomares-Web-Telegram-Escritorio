@@ -170,14 +170,21 @@ export async function PUT(
     if (body.motherId !== undefined) updateData.motherId = body.motherId || null;
     if (body.fatherId !== undefined) updateData.fatherId = body.fatherId || null;
 
-    // Permitir actualizar fecha de nacimiento solo si no tenía una anterior
-    if (body.birthDate !== undefined && !existing.birthDate) {
-      const birth = new Date(body.birthDate);
-      updateData.birthDate = birth;
-      // Calcular fechas de edición condicional
-      updateData.colorEditableAt = new Date(birth.getTime() + 15 * 24 * 60 * 60 * 1000);
-      updateData.sexEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
-      updateData.roleEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
+    // Permitir actualizar fecha de nacimiento siempre
+    if (body.birthDate !== undefined) {
+      if (body.birthDate) {
+        const birth = new Date(body.birthDate);
+        updateData.birthDate = birth;
+        // Calcular fechas de edición condicional
+        updateData.colorEditableAt = new Date(birth.getTime() + 15 * 24 * 60 * 60 * 1000);
+        updateData.sexEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
+        updateData.roleEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
+      } else {
+        updateData.birthDate = null;
+        updateData.colorEditableAt = null;
+        updateData.sexEditableAt = null;
+        updateData.roleEditableAt = null;
+      }
     }
 
     // Realizar la actualización en la base de datos

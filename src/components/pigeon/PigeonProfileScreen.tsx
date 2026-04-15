@@ -18,7 +18,7 @@
 // ============================================
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -39,6 +39,7 @@ import {
   X,
   FileText,
   Loader2,
+  Camera,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -149,6 +150,10 @@ export function PigeonProfileScreen() {
   const [editRole, setEditRole] = useState('');
   const [editObservations, setEditObservations] = useState('');
   const [editBirthDate, setEditBirthDate] = useState('');
+  const [editPhotoUrl, setEditPhotoUrl] = useState<string | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // --- Estado del diálogo de baja ---
@@ -253,7 +258,56 @@ export function PigeonProfileScreen() {
     setEditRole(pigeon.role);
     setEditObservations(pigeon.observations || '');
     setEditBirthDate(pigeon.birthDate ? pigeon.birthDate.split('T')[0] : '');
+    setEditPhotoUrl(pigeon.photo);
+    setPreviewPhotoUrl(pigeon.photo);
     setIsEditing(true);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const localUrl = URL.createObjectURL(file);
+    setPreviewPhotoUrl(localUrl);
+    setIsUploadingPhoto(true);
+
+    try {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64 = reader.result as string;
+        
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: base64,
+            filename: `pigeon-${Date.now()}`
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          setEditPhotoUrl(data.url);
+          toast.success('Foto subida');
+        } else {
+          toast.error('Error al subir la foto');
+          setPreviewPhotoUrl(pigeon?.photo || null);
+        }
+        setIsUploadingPhoto(false);
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      toast.error('Error de conexión');
+      setIsUploadingPhoto(false);
+      setPreviewPhotoUrl(pigeon?.photo || null);
+    }
+  };
+
+  const removePhoto = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditPhotoUrl(null);
+    setPreviewPhotoUrl(null);
+    if (photoInputRef.current) photoInputRef.current.value = '';
   };
 
   const cancelEditing = () => {
@@ -279,6 +333,7 @@ export function PigeonProfileScreen() {
           role: editRole,
           observations: editObservations.trim() || null,
           birthDate: editBirthDate || null,
+          photo: editPhotoUrl || null,
         }),
       });
       const data = await res.json();
@@ -746,13 +801,67 @@ export function PigeonProfileScreen() {
                       </div>
                     </div>
 
-                    {/* Fecha de nacimiento (solo editable si no tenía una) */}
-                    {!pigeon.birthDate && (
-                      <div className="space-y-1.5">
-                        <Label className="text-sm font-medium">Fecha de Nacimiento</Label>
-                        <Input type="date" value={editBirthDate} onChange={(e) => setEditBirthDate(e.target.value)} className="rounded-lg" />
+                    {/* Fecha de nacimiento (editable siempre) */}
+                    <div className="space-y-1.5">
+                      <Label className="text-sm font-medium">Fecha de Nacimiento</Label>
+                      <Input type="date" value={editBirthDate} onChange={(e) => setEditBirthDate(e.target.value)} className="rounded-lg" max={new Date().toISOString().split('T')[0]} />
+                    </div>
+
+                    {/* Foto */}
+                    <div className="space-y-1.5">
+                      <Label className="text-sm font-medium">
+                        <Camera className="size-3.5 inline mr-1" />
+                        Foto de la Paloma
+                      </Label>
+                      <input
+                        type="file"
+                        ref={photoInputRef}
+                        onChange={handleFileChange}
+                        accept="image/*"
+                        className="hidden"
+                      />
+                      
+                      <div 
+                        onClick={() => photoInputRef.current?.click()}
+                        className={`
+                          relative glass-card rounded-2xl p-4 flex flex-col items-center justify-center gap-3 border-2 border-dashed transition-all cursor-pointer
+                          ${previewPhotoUrl ? 'border-primary/50 bg-primary/5' : 'border-muted-foreground/20 hover:border-primary/30'}
+                          ${isUploadingPhoto ? 'opacity-70 pointer-events-none' : ''}
+                        `}
+                      >
+                        {previewPhotoUrl ? (
+                          <div className="relative group size-24">
+                            <img 
+                              src={previewPhotoUrl} 
+                              alt="Preview" 
+                              className="size-full object-cover rounded-xl shadow-md border-2 border-white/50" 
+                            />
+                            {isUploadingPhoto ? (
+                              <div className="absolute inset-0 bg-black/40 rounded-xl flex items-center justify-center">
+                                <Loader2 className="size-6 text-white animate-spin" />
+                              </div>
+                            ) : (
+                              <button
+                                onClick={removePhoto}
+                                className="absolute -top-2 -right-2 size-6 bg-destructive text-white rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform"
+                                type="button"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="size-12 rounded-xl bg-muted flex items-center justify-center">
+                              <Camera className="size-6 text-muted-foreground" />
+                            </div>
+                            <div className="text-center">
+                              <span className="text-xs font-medium block">Toca para cambiar foto</span>
+                            </div>
+                          </>
+                        )}
                       </div>
-                    )}
+                    </div>
 
                     {/* Rol (con restricción de edad) */}
                     <div className="space-y-1.5 relative">
