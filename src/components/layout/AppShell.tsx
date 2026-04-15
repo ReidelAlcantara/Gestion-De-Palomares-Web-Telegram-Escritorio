@@ -12,7 +12,7 @@
 // ============================================
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -128,11 +128,13 @@ export function AppShell() {
   const isPremium = useAppStore((s) => s.isPremium);
   const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
 
+  const [isCheckingLicense, setIsCheckingLicense] = useState(true);
+
   // ============================================
   // Redirigir a desktop-login si es desktop y no autenticado
   // ============================================
   useEffect(() => {
-    if (authLoading) return; // Esperar a que auth termine de cargar
+    if (authLoading || isCheckingLicense) return; // Esperar a que terminen de cargar Auth o Licencia
 
     if ((platform === 'desktop' || platform === 'mobile') && !isAuthenticated) {
       // En desktop/mobile sin autenticación: mostrar login
@@ -141,14 +143,14 @@ export function AppShell() {
       }
     }
 
-    // 3. Si está autenticado pero NO es premium (y no estamos cargando auth),
+    // 3. Si está autenticado pero NO es premium (y no estamos cargando auth/licencia),
     // forzar ir a la pantalla de licencia (Bloqueo de app)
     if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion') {
       console.log('[AppShell] Acceso expirado. Redirigiendo a licencia.');
       navigate('licencia');
       return;
     }
-  }, [platform, isAuthenticated, authLoading, isPremium, currentScreen, navigate]);
+  }, [platform, isAuthenticated, authLoading, isCheckingLicense, isPremium, currentScreen, navigate]);
 
   // ============================================
   // Sincronizar estado de licencia al iniciar
@@ -168,6 +170,8 @@ export function AppShell() {
         }
       } catch (error) {
         console.error('Error checking license on mount:', error);
+      } finally {
+        setIsCheckingLicense(false);
       }
     };
 
