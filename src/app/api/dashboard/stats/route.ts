@@ -19,20 +19,22 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      // Si no hay usuario, devolver ceros
-      return NextResponse.json({
-        totalPigeons: 0,
-        activePigeons: 0,
-        activeBreedings: 0,
-        recentTreatments: 0,
-        capturesThisMonth: 0,
-      });
+      return NextResponse.json(
+        { error: 'User not found' },
+        { status: 404 }
+      );
     }
 
     // Ejecutar todas las consultas en paralelo para mejor rendimiento

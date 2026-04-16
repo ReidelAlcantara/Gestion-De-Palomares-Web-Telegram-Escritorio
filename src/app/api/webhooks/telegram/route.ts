@@ -3,9 +3,17 @@ import { db } from '@/lib/db';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
+const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 
 export async function POST(request: NextRequest) {
   try {
+    // Verificar firma del webhook para prevenir llamadas no autorizadas
+    const signature = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+    if (WEBHOOK_SECRET && signature !== WEBHOOK_SECRET) {
+      console.error('[TELEGRAM WEBHOOK] Firma inválida o faltante');
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const update = await request.json();
     console.log('[TELEGRAM WEBHOOK] Update recibido:', JSON.stringify(update));
 

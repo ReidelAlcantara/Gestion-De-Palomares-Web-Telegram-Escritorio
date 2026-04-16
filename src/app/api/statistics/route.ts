@@ -19,20 +19,22 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      // Si no hay usuario, devolver todo en cero/vacío
-      return NextResponse.json({
-        pigeonStats: { total: 0, active: 0, inactive: 0, bySex: {}, byRole: {}, byColor: {}, byBreed: {} },
-        breedingStats: { total: 0, active: 0, completed: 0, failed: 0, successRate: 0, avgChicksPerBreeding: 0, topPairs: [] },
-        treatmentStats: { total: 0, active: 0, completed: 0, mostCommonDiseases: [], mostUsedMedications: [] },
-        captureStats: { total: 0, thisMonth: 0, topCaptors: [], byWeather: {}, byCapturedSex: {} },
-        financialStats: { totalIncome: 0, totalExpenses: 0, netBalance: 0, biggestPurchase: null, biggestSale: null },
-      });
+      return NextResponse.json(
+        { error: 'User not found' },
+        { status: 404 }
+      );
     }
 
     // ============================================

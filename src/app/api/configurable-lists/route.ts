@@ -64,14 +64,22 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      // Si no hay usuario, devolver lista vacía
-      return NextResponse.json([]);
+      return NextResponse.json(
+        { error: 'User not found' },
+        { status: 404 }
+      );
     }
 
     // Obtener todos los items de la lista, ordenados por sortOrder
@@ -124,15 +132,21 @@ export async function POST(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
       return NextResponse.json(
-        { error: 'No se encontró un usuario registrado.' },
-        { status: 400 }
+        { error: 'User not found' },
+        { status: 404 }
       );
     }
 
@@ -209,15 +223,21 @@ export async function DELETE(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
       return NextResponse.json(
-        { error: 'No se encontró un usuario registrado.' },
-        { status: 400 }
+        { error: 'User not found' },
+        { status: 404 }
       );
     }
 

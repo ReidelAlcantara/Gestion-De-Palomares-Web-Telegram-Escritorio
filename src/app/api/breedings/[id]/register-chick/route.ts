@@ -64,13 +64,22 @@ export async function POST(
       );
     }
 
-    // Buscar el usuario para obtener su ID real (fallback findFirst)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json({ error: 'No se encontró usuario registrado' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'User not found' },
+        { status: 404 }
+      );
     }
 
     // Padres biológicos (SIEMPRE, no los corredores)

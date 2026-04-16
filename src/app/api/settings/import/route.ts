@@ -36,15 +36,21 @@ export async function POST(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
       return NextResponse.json(
-        { error: 'No se encontró un usuario registrado. Regístrate primero.' },
-        { status: 400 }
+        { error: 'User not found' },
+        { status: 404 }
       );
     }
 
@@ -57,20 +63,12 @@ export async function POST(request: NextRequest) {
     if (Array.isArray(body.pigeons)) {
       for (const p of body.pigeons) {
         try {
-          // Eliminar campos que no se deben importar
+          // Eliminar campos que no se deben importar (incluyendo IDs para prevenir IDOR)
           const { id, createdAt, updatedAt, ...data } = p;
           // Asignar al usuario actual y limpiar IDs de relaciones
           data.userId = user.id;
-          // Intentar crear con upsert si tiene id
-          if (id) {
-            await db.pigeon.upsert({
-              where: { id },
-              update: data,
-              create: { id, ...data },
-            });
-          } else {
-            await db.pigeon.create({ data: data as never });
-          }
+          // Crear nuevo registro con ID generado automáticamente
+          await db.pigeon.create({ data: data as never });
           importedCount++;
         } catch {
           skippedCount++;
@@ -86,15 +84,7 @@ export async function POST(request: NextRequest) {
         try {
           const { id, createdAt, updatedAt, ...data } = b;
           data.userId = user.id;
-          if (id) {
-            await db.breeding.upsert({
-              where: { id },
-              update: data,
-              create: { id, ...data },
-            });
-          } else {
-            await db.breeding.create({ data: data as never });
-          }
+          await db.breeding.create({ data: data as never });
           importedCount++;
         } catch {
           skippedCount++;
@@ -110,15 +100,7 @@ export async function POST(request: NextRequest) {
         try {
           const { id, createdAt, updatedAt, ...data } = t;
           data.userId = user.id;
-          if (id) {
-            await db.treatment.upsert({
-              where: { id },
-              update: data,
-              create: { id, ...data },
-            });
-          } else {
-            await db.treatment.create({ data: data as never });
-          }
+          await db.treatment.create({ data: data as never });
           importedCount++;
         } catch {
           skippedCount++;
@@ -134,15 +116,7 @@ export async function POST(request: NextRequest) {
         try {
           const { id, createdAt, updatedAt, ...data } = c;
           data.userId = user.id;
-          if (id) {
-            await db.capture.upsert({
-              where: { id },
-              update: data,
-              create: { id, ...data },
-            });
-          } else {
-            await db.capture.create({ data: data as never });
-          }
+          await db.capture.create({ data: data as never });
           importedCount++;
         } catch {
           skippedCount++;
@@ -158,15 +132,7 @@ export async function POST(request: NextRequest) {
         try {
           const { id, createdAt, updatedAt, ...data } = t;
           data.userId = user.id;
-          if (id) {
-            await db.transaction.upsert({
-              where: { id },
-              update: data,
-              create: { id, ...data },
-            });
-          } else {
-            await db.transaction.create({ data: data as never });
-          }
+          await db.transaction.create({ data: data as never });
           importedCount++;
         } catch {
           skippedCount++;

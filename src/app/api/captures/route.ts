@@ -162,27 +162,33 @@ export async function POST(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la paloma captora existe y pertenece al usuario
     const capturerPigeon = await db.pigeon.findUnique({
       where: { id: capturerPigeonId },
     });
 
-    if (!capturerPigeon || (userId && capturerPigeon.userId !== userId)) {
+    if (!capturerPigeon || capturerPigeon.userId !== userId) {
       return NextResponse.json(
         { error: 'La paloma captora no existe o no tienes permiso' },
         { status: 404 }
       );
     }
 
-    // Buscar el usuario específico o el primero (para compatibilidad)
-    let user = userId 
-      ? await db.user.findUnique({ where: { id: userId } })
-      : await db.user.findFirst();
+    // Buscar el usuario
+    const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
       return NextResponse.json(
-        { error: 'No se encontró un usuario registrado' },
-        { status: 400 }
+        { error: 'User not found' },
+        { status: 404 }
       );
     }
 

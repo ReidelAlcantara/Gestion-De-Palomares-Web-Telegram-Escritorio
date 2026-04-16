@@ -90,8 +90,14 @@ ${colorConfig
     const color =
       itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
       itemConfig.color
-    return color ? `  --color-${key}: ${color};` : null
+    // Validate color is a valid CSS color (hex, rgb, rgba, named color)
+    // Prevent injection of malicious CSS
+    if (!color || !/^#([0-9a-fA-F]{3}){1,2}$|^rgb\(|^rgba\(|^hsl\(|^hsla\(|^[a-zA-Z]+$/.test(color)) {
+      return null
+    }
+    return `  --color-${key}: ${color};`
   })
+  .filter(Boolean)
   .join("\n")}
 }
 `

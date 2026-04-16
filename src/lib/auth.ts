@@ -12,7 +12,10 @@ import { db } from '@/lib/db';
 // ============================================
 // Secreto JWT (usar LICENSE_SECRET_SEED existente)
 // ============================================
-const JWT_SECRET = process.env.LICENSE_SECRET_SEED || 'palomagest-jwt-secret-2025';
+const JWT_SECRET = process.env.LICENSE_SECRET_SEED;
+if (!JWT_SECRET) {
+  throw new Error('LICENSE_SECRET_SEED environment variable is required for JWT signing');
+}
 
 // ============================================
 // Crear token JWT simple (HMAC-SHA256)
