@@ -6,6 +6,7 @@
 // ============================================
 
 import { createHmac } from 'crypto';
+import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
 
 // ============================================
@@ -84,6 +85,20 @@ export async function extractUserId(request: Request): Promise<string | null> {
     // Método 2: initData de Telegram
     const initDataHeader = request.headers.get('X-Telegram-Init-Data');
     if (initDataHeader) {
+      try {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        if (!botToken) {
+          console.warn('[AUTH] TELEGRAM_BOT_TOKEN no configurado, no se puede validar la firma.');
+          return null;
+        }
+        
+        // Validar la firma criptográfica
+        validate(initDataHeader, botToken, { expiresIn: 86400 }); // Validar init data (opcionalmente le puedes agregar expiresIn)
+      } catch (validationError) {
+        console.error('[AUTH] Firma de Telegram Init Data inválida:', validationError);
+        return null;
+      }
+
       const params = new URLSearchParams(initDataHeader);
       const userStr = params.get('user');
       if (userStr) {
