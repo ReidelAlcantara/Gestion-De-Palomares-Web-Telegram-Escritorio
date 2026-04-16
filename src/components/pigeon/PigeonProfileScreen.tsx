@@ -138,6 +138,9 @@ export function PigeonProfileScreen() {
   // --- Estado de datos ---
   const [pigeon, setPigeon] = useState<PigeonData | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [breedings, setBreedings] = useState<any[]>([]);
+  const [treatments, setTreatments] = useState<any[]>([]);
+  const [captures, setCaptures] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabId>('general');
 
@@ -181,9 +184,12 @@ export function PigeonProfileScreen() {
     if (!selectedPigeonId) return;
     setIsLoading(true);
     try {
-      const [pigeonRes, historyRes] = await Promise.all([
+      const [pigeonRes, historyRes, breedingsRes, treatmentsRes, capturesRes] = await Promise.all([
         fetch(`/api/pigeons/${selectedPigeonId}`),
         fetch(`/api/pigeons/${selectedPigeonId}/profile-history`),
+        fetch(`/api/pigeons/${selectedPigeonId}/breedings`),
+        fetch(`/api/pigeons/${selectedPigeonId}/treatments`),
+        fetch(`/api/pigeons/${selectedPigeonId}/captures`),
       ]);
 
       if (pigeonRes.ok) {
@@ -202,6 +208,21 @@ export function PigeonProfileScreen() {
       if (historyRes.ok) {
         const hData = await historyRes.json();
         setHistory(hData);
+      }
+
+      if (breedingsRes.ok) {
+        const bData = await breedingsRes.json();
+        setBreedings(bData);
+      }
+
+      if (treatmentsRes.ok) {
+        const tData = await treatmentsRes.json();
+        setTreatments(tData);
+      }
+
+      if (capturesRes.ok) {
+        const cData = await capturesRes.json();
+        setCaptures(cData);
       }
     } catch (error) {
       console.error('Error al cargar datos de la paloma:', error);
@@ -915,7 +936,7 @@ export function PigeonProfileScreen() {
           )}
 
           {/* ============================================
-              TAB: Reproducción (placeholder)
+              TAB: Reproducción
               ============================================ */}
           {activeTab === 'breeding' && (
             <motion.div
@@ -923,17 +944,53 @@ export function PigeonProfileScreen() {
               initial={{ opacity: 0, x: 10 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
+              className="space-y-3"
             >
-              <PlaceholderTab
-                icon={<Heart className="size-8 text-secondary/30" />}
-                title="Historial de Reproducción"
-                description="Las reproducciones de esta paloma se mostrarán aquí cuando el módulo esté disponible."
-              />
+              {breedings.length === 0 ? (
+                <div className="text-center py-8">
+                  <Heart className="size-12 text-muted-foreground/30 mx-auto mb-3" />
+                  <p className="text-sm text-muted-foreground">No hay reproducciones registradas</p>
+                </div>
+              ) : (
+                breedings.map((b) => (
+                  <div key={b.id} className="glass-card p-4 rounded-xl">
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Rol: {b.role}</p>
+                        <p className="text-sm font-semibold mt-1">Estado: {b.state}</p>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">
+                        {new Date(b.createdAt).toLocaleDateString('es-ES')}
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-sm">
+                      {b.male && (
+                        <p className="text-muted-foreground">
+                          ♂ Macho: <strong className="text-foreground">{b.male.name}</strong>
+                        </p>
+                      )}
+                      {b.female && (
+                        <p className="text-muted-foreground">
+                          ♀ Hembra: <strong className="text-foreground">{b.female.name}</strong>
+                        </p>
+                      )}
+                      {b.useFosters && (b.fosterMale || b.fosterFemale) && (
+                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                          🔄 Corredores: {b.fosterMale?.name} / {b.fosterFemale?.name}
+                        </p>
+                      )}
+                      {b.notes && (
+                        <p className="text-xs text-muted-foreground mt-2">{b.notes}</p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </motion.div>
           )}
 
           {/* ============================================
-              TAB: Tratamientos (placeholder)
+              TAB: Tratamientos
               ============================================ */}
           {activeTab === 'treatments' && (
             <motion.div
@@ -941,17 +998,43 @@ export function PigeonProfileScreen() {
               initial={{ opacity: 0, x: 10 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
+              className="space-y-3"
             >
-              <PlaceholderTab
-                icon={<Pill className="size-8 text-amber-500/30" />}
-                title="Historial de Tratamientos"
-                description="Los tratamientos de esta paloma se mostrarán aquí cuando el módulo esté disponible."
-              />
+              {treatments.length === 0 ? (
+                <div className="text-center py-8">
+                  <Pill className="size-12 text-muted-foreground/30 mx-auto mb-3" />
+                  <p className="text-sm text-muted-foreground">No hay tratamientos registrados</p>
+                </div>
+              ) : (
+                treatments.map((t) => (
+                  <div key={t.id} className="glass-card p-4 rounded-xl">
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <p className="text-sm font-semibold">{t.disease}</p>
+                        <p className="text-xs text-muted-foreground">{t.medication}</p>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">
+                        {t.startDate ? new Date(t.startDate).toLocaleDateString('es-ES') : 'Sin fecha'}
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                      {t.dosage && <p>Dosis: {t.dosage}</p>}
+                      {t.frequency && <p>Frecuencia: {t.frequency}</p>}
+                      {t.duration && <p>Duración: {t.duration} días</p>}
+                      {t.isAllLoft && (
+                        <p className="text-amber-600 dark:text-amber-400">🏠 Aplicado a todo el palomar</p>
+                      )}
+                      {t.veterinarian && <p>Veterinario: {t.veterinarian}</p>}
+                      {t.observations && <p className="mt-2">{t.observations}</p>}
+                    </div>
+                  </div>
+                ))
+              )}
             </motion.div>
           )}
 
           {/* ============================================
-              TAB: Capturas (placeholder)
+              TAB: Capturas
               ============================================ */}
           {activeTab === 'captures' && (
             <motion.div
@@ -959,12 +1042,36 @@ export function PigeonProfileScreen() {
               initial={{ opacity: 0, x: 10 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
+              className="space-y-3"
             >
-              <PlaceholderTab
-                icon={<Target className="size-8 text-cyan-500/30" />}
-                title="Historial de Capturas"
-                description="Las capturas realizadas por esta paloma se mostrarán aquí cuando el módulo esté disponible."
-              />
+              {captures.length === 0 ? (
+                <div className="text-center py-8">
+                  <Target className="size-12 text-muted-foreground/30 mx-auto mb-3" />
+                  <p className="text-sm text-muted-foreground">No hay capturas registradas</p>
+                </div>
+              ) : (
+                captures.map((c) => (
+                  <div key={c.id} className="glass-card p-4 rounded-xl">
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Rol: {c.role}</p>
+                        <p className="text-sm font-semibold mt-1">Capturó: {c.capturedName}</p>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">
+                        {new Date(c.captureDate).toLocaleDateString('es-ES')}
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                      <p>Color: {c.capturedColor}</p>
+                      <p>Sexo: {c.capturedSex}</p>
+                      {c.capturedBreed && <p>Raza: {c.capturedBreed}</p>}
+                      {c.ringNumber && <p>Anilla: {c.ringNumber}</p>}
+                      {c.weatherConditions && <p>Clima: {c.weatherConditions}</p>}
+                      {c.observations && <p className="mt-2">{c.observations}</p>}
+                    </div>
+                  </div>
+                ))
+              )}
             </motion.div>
           )}
 
