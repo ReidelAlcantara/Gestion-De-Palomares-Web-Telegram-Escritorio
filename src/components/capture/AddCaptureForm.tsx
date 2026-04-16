@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
@@ -103,7 +104,6 @@ export function AddCaptureForm() {
   const [showCapturerDropdown, setShowCapturerDropdown] = useState(false);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showBreedDropdown, setShowBreedDropdown] = useState(false);
-  const [showSexDropdown, setShowSexDropdown] = useState(false);
   const [showWeatherDropdown, setShowWeatherDropdown] = useState(false);
   const [pigeonSearch, setPigeonSearch] = useState('');
 
@@ -143,17 +143,7 @@ export function AddCaptureForm() {
   // ============================================
   // Cerrar dropdowns al hacer clic fuera
   // ============================================
-  useEffect(() => {
-    function handleClickOutside() {
-      setShowCapturerDropdown(false);
-      setShowColorDropdown(false);
-      setShowBreedDropdown(false);
-      setShowSexDropdown(false);
-      setShowWeatherDropdown(false);
-    }
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  // No longer needed with Drawers
 
   // ============================================
   // Filtrar opciones de color
@@ -263,54 +253,6 @@ export function AddCaptureForm() {
     }
   };
 
-  // ============================================
-  // Helper para renderizar dropdowns
-  // ============================================
-  const renderDropdown = (
-    show: boolean,
-    setShow: (v: boolean) => void,
-    options: { value: string; label: string }[],
-    selectedValue: string,
-    onSelect: (value: string) => void,
-    placeholder: string
-  ) => (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1 }}
-          exit={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          transition={{ duration: 0.15 }}
-          className="absolute z-30 top-full left-0 right-0 mt-1 max-h-40 overflow-y-auto custom-scrollbar bg-popover border border-border rounded-lg shadow-lg"
-        >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              Sin opciones disponibles
-            </div>
-          ) : (
-            options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect(opt.value);
-                  setShow(false);
-                }}
-                className={`
-                  w-full text-left px-3 py-2 text-sm transition-colors
-                  hover:bg-accent
-                  ${selectedValue === opt.value ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground'}
-                `}
-              >
-                {opt.label}
-              </button>
-            ))
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
 
   return (
     <motion.div
@@ -347,30 +289,28 @@ export function AddCaptureForm() {
           </Label>
           <div className="relative">
             <Input
-              value={pigeonSearch || (selectedPigeon ? `${selectedPigeon.name} (${selectedPigeon.color})` : '')}
-              onChange={(e) => {
-                setPigeonSearch(e.target.value);
-                setShowCapturerDropdown(true);
-              }}
-              onFocus={() => setShowCapturerDropdown(true)}
-              onClick={(e) => e.stopPropagation()}
-              placeholder="Buscar paloma..."
-              className="rounded-lg"
+              readOnly
+              value={selectedPigeon ? `${selectedPigeon.name} (${selectedPigeon.color})` : ''}
+              onClick={() => setShowCapturerDropdown(true)}
+              placeholder="Seleccionar paloma..."
+              className="rounded-lg cursor-pointer"
             />
-            {renderDropdown(
-              showCapturerDropdown,
-              setShowCapturerDropdown,
-              filteredPigeons.map((p) => ({
+            <SelectionDrawer
+              open={showCapturerDropdown}
+              onOpenChange={setShowCapturerDropdown}
+              title="Seleccionar Paloma Seductor"
+              description="Palomas ordenadas: SEDUCTOR primero"
+              showSearch
+              options={filteredPigeons.map((p) => ({
                 value: p.id,
                 label: `${p.name} — ${conditionRoleGender(p.role, p.sex)} (${p.color})`,
-              })),
-              capturerPigeonId,
-              (v) => {
+              }))}
+              selectedValue={capturerPigeonId}
+              onSelect={(v) => {
                 setCapturerPigeonId(v);
                 setPigeonSearch('');
-              },
-              'Seleccionar paloma'
-            )}
+              }}
+            />
           </div>
         </div>
 
@@ -417,29 +357,28 @@ export function AddCaptureForm() {
             <div className="flex items-center gap-2">
               <Palette className="size-4 text-muted-foreground flex-shrink-0" />
               <Input
-                value={colorSearch || capturedColor}
-                onChange={(e) => {
-                  setColorSearch(e.target.value);
-                  setCapturedColor(e.target.value);
-                  setShowColorDropdown(true);
-                }}
-                onFocus={() => setShowColorDropdown(true)}
-                onClick={(e) => e.stopPropagation()}
-                placeholder="Seleccionar o escribir color"
-                className="rounded-lg"
+                readOnly
+                value={capturedColor}
+                onClick={() => setShowColorDropdown(true)}
+                placeholder="Seleccionar color"
+                className="rounded-lg cursor-pointer"
               />
             </div>
-            {renderDropdown(
-              showColorDropdown,
-              setShowColorDropdown,
-              colorSuggestions.map((c) => ({ value: c, label: c })),
-              capturedColor,
-              (v) => {
+            <SelectionDrawer
+              open={showColorDropdown}
+              onOpenChange={setShowColorDropdown}
+              title="Seleccionar Color"
+              description="Elige un color o escribe uno nuevo"
+              showSearch
+              searchPlaceholder="Buscar o agregar color..."
+              options={colorSuggestions.map((c) => ({ value: c, label: c }))}
+              selectedValue={capturedColor}
+              onSelect={(v) => {
                 setCapturedColor(v);
                 setColorSearch('');
-              },
-              'Seleccionar color'
-            )}
+              }}
+              emptyMessage="Escribe un color nuevo para agregarlo"
+            />
           </div>
         </div>
 
@@ -474,28 +413,27 @@ export function AddCaptureForm() {
           <Label className="text-sm font-medium">Raza</Label>
           <div className="relative">
             <Input
-              value={breedSearch || capturedBreed}
-              onChange={(e) => {
-                setBreedSearch(e.target.value);
-                setCapturedBreed(e.target.value);
-                setShowBreedDropdown(true);
-              }}
-              onFocus={() => setShowBreedDropdown(true)}
-              onClick={(e) => e.stopPropagation()}
-              placeholder="Seleccionar o escribir raza"
-              className="rounded-lg"
+              readOnly
+              value={capturedBreed}
+              onClick={() => setShowBreedDropdown(true)}
+              placeholder="Seleccionar raza"
+              className="rounded-lg cursor-pointer"
             />
-            {renderDropdown(
-              showBreedDropdown,
-              setShowBreedDropdown,
-              breedSuggestions.map((b) => ({ value: b, label: b })),
-              capturedBreed,
-              (v) => {
+            <SelectionDrawer
+              open={showBreedDropdown}
+              onOpenChange={setShowBreedDropdown}
+              title="Seleccionar Raza"
+              description="Elige la raza de la paloma"
+              showSearch
+              searchPlaceholder="Buscar o agregar raza..."
+              options={breedSuggestions.map((b) => ({ value: b, label: b }))}
+              selectedValue={capturedBreed}
+              onSelect={(v) => {
                 setCapturedBreed(v);
                 setBreedSearch('');
-              },
-              'Seleccionar raza'
-            )}
+              }}
+              emptyMessage="Escribe una raza nueva para agregarla"
+            />
           </div>
         </div>
 
@@ -538,21 +476,19 @@ export function AddCaptureForm() {
             <Input
               readOnly
               value={weatherConditions || 'Seleccionar...'}
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowWeatherDropdown(!showWeatherDropdown);
-              }}
+              onClick={() => setShowWeatherDropdown(true)}
               placeholder="Condiciones climáticas"
               className="rounded-lg cursor-pointer"
             />
-            {renderDropdown(
-              showWeatherDropdown,
-              setShowWeatherDropdown,
-              WEATHER_OPTIONS.map((w) => ({ value: w, label: w })),
-              weatherConditions,
-              setWeatherConditions,
-              'Seleccionar condición'
-            )}
+            <SelectionDrawer
+              open={showWeatherDropdown}
+              onOpenChange={setShowWeatherDropdown}
+              title="Seleccionar Condiciones Climáticas"
+              description="Elige las condiciones del día"
+              options={WEATHER_OPTIONS.map((w) => ({ value: w, label: w }))}
+              selectedValue={weatherConditions}
+              onSelect={setWeatherConditions}
+            />
           </div>
         </div>
 

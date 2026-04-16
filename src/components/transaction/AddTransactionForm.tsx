@@ -41,6 +41,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
@@ -159,18 +160,7 @@ export function AddTransactionForm() {
   // ============================================
   // Cerrar dropdowns al hacer clic fuera
   // ============================================
-  useEffect(() => {
-    function handleClickOutside() {
-      setShowColorDropdown(false);
-      setShowBreedDropdown(false);
-      setShowRoleDropdown(false);
-      setShowSexDropdown(false);
-      setShowPigeonDropdown(false);
-      setShowCategoryDropdown(false);
-    }
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  // No longer needed with Drawers
 
   // ============================================
   // Filtrar opciones de color y raza
@@ -199,46 +189,6 @@ export function AddTransactionForm() {
     });
   }, [pigeonSex]);
 
-  // ============================================
-  // Helper para dropdowns
-  // ============================================
-  const renderDropdown = (
-    show: boolean,
-    setShow: (v: boolean) => void,
-    options: { value: string; label: string }[],
-    selectedValue: string,
-    onSelect: (value: string) => void,
-    placeholder: string
-  ) => (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1 }}
-          exit={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          transition={{ duration: 0.15 }}
-          className="absolute z-30 top-full left-0 right-0 mt-1 max-h-40 overflow-y-auto custom-scrollbar bg-popover border border-border rounded-lg shadow-lg"
-        >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">Sin opciones</div>
-          ) : (
-            options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onSelect(opt.value); setShow(false); }}
-                className={`w-full text-left px-3 py-2 text-sm transition-colors hover:bg-accent ${
-                  selectedValue === opt.value ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
 
   // ============================================
   // Manejar envío del formulario
@@ -439,9 +389,20 @@ export function AddTransactionForm() {
             <div className="relative">
               <div className="flex items-center gap-2">
                 <Palette className="size-4 text-muted-foreground flex-shrink-0" />
-                <Input value={colorSearch || pigeonColor} onChange={(e) => { setColorSearch(e.target.value); setPigeonColor(e.target.value); setShowColorDropdown(true); }} onFocus={() => setShowColorDropdown(true)} onClick={(e) => e.stopPropagation()} placeholder="Seleccionar o escribir color" className="rounded-lg" />
+                <Input readOnly value={pigeonColor} onClick={() => setShowColorDropdown(true)} placeholder="Seleccionar color" className="rounded-lg cursor-pointer" />
               </div>
-              {renderDropdown(showColorDropdown, setShowColorDropdown, colorSuggestions.map((c) => ({ value: c, label: c })), pigeonColor, (v) => { setPigeonColor(v); setColorSearch(''); }, 'Color')}
+              <SelectionDrawer
+                open={showColorDropdown}
+                onOpenChange={setShowColorDropdown}
+                title="Seleccionar Color"
+                description="Elige un color o escribe uno nuevo"
+                showSearch
+                searchPlaceholder="Buscar o agregar color..."
+                options={colorSuggestions.map((c) => ({ value: c, label: c }))}
+                selectedValue={pigeonColor}
+                onSelect={(v) => { setPigeonColor(v); setColorSearch(''); }}
+                emptyMessage="Escribe un color nuevo para agregarlo"
+              />
             </div>
           </div>
 
@@ -459,8 +420,16 @@ export function AddTransactionForm() {
           <div className="space-y-1.5 relative">
             <Label className="text-sm font-medium">Rol <span className="text-destructive">*</span></Label>
             <div className="relative">
-              <Input readOnly value={pigeonRole === 'UNDEFINED' ? 'Sin Definir' : conditionRoleGender(pigeonRole, pigeonSex)} onClick={(e) => { e.stopPropagation(); setShowRoleDropdown(!showRoleDropdown); }} placeholder="Seleccionar rol" className="rounded-lg cursor-pointer" />
-              {renderDropdown(showRoleDropdown, setShowRoleDropdown, currentRoles, pigeonRole, setPigeonRole, 'Rol')}
+              <Input readOnly value={pigeonRole === 'UNDEFINED' ? 'Sin Definir' : conditionRoleGender(pigeonRole, pigeonSex)} onClick={() => setShowRoleDropdown(true)} placeholder="Seleccionar rol" className="rounded-lg cursor-pointer" />
+              <SelectionDrawer
+                open={showRoleDropdown}
+                onOpenChange={setShowRoleDropdown}
+                title="Seleccionar Rol"
+                description="Elige la función de la paloma"
+                options={currentRoles}
+                selectedValue={pigeonRole}
+                onSelect={setPigeonRole}
+              />
             </div>
           </div>
 
@@ -468,8 +437,19 @@ export function AddTransactionForm() {
           <div className="space-y-1.5 relative">
             <Label className="text-sm font-medium">Raza</Label>
             <div className="relative">
-              <Input value={breedSearch || pigeonBreed} onChange={(e) => { setBreedSearch(e.target.value); setPigeonBreed(e.target.value); setShowBreedDropdown(true); }} onFocus={() => setShowBreedDropdown(true)} onClick={(e) => e.stopPropagation()} placeholder="Seleccionar o escribir raza" className="rounded-lg" />
-              {renderDropdown(showBreedDropdown, setShowBreedDropdown, breedSuggestions.map((b) => ({ value: b, label: b })), pigeonBreed, (v) => { setPigeonBreed(v); setBreedSearch(''); }, 'Raza')}
+              <Input readOnly value={pigeonBreed} onClick={() => setShowBreedDropdown(true)} placeholder="Seleccionar raza" className="rounded-lg cursor-pointer" />
+              <SelectionDrawer
+                open={showBreedDropdown}
+                onOpenChange={setShowBreedDropdown}
+                title="Seleccionar Raza"
+                description="Elige la raza de la paloma"
+                showSearch
+                searchPlaceholder="Buscar o agregar raza..."
+                options={breedSuggestions.map((b) => ({ value: b, label: b }))}
+                selectedValue={pigeonBreed}
+                onSelect={(v) => { setPigeonBreed(v); setBreedSearch(''); }}
+                emptyMessage="Escribe una raza nueva para agregarla"
+              />
             </div>
           </div>
 
@@ -519,8 +499,17 @@ export function AddTransactionForm() {
           <div className="space-y-1.5 relative">
             <Label className="text-sm font-medium">Paloma a Vender <span className="text-destructive">*</span></Label>
             <div className="relative">
-              <Input value={pigeonSearch || (selPigeon ? `${selPigeon.name} (${selPigeon.color})` : '')} onChange={(e) => { setPigeonSearch(e.target.value); setShowPigeonDropdown(true); }} onFocus={() => setShowPigeonDropdown(true)} onClick={(e) => e.stopPropagation()} placeholder="Buscar paloma activa..." className="rounded-lg" />
-              {renderDropdown(showPigeonDropdown, setShowPigeonDropdown, filteredPigeonsSale.map((p) => ({ value: p.id, label: `${p.name} — ${p.role} (${p.color})` })), selectedPigeonId, (v) => { setSelectedPigeonId(v); setPigeonSearch(''); }, 'Paloma')}
+              <Input readOnly value={selPigeon ? `${selPigeon.name} (${selPigeon.color})` : ''} onClick={() => setShowPigeonDropdown(true)} placeholder="Buscar paloma activa..." className="rounded-lg cursor-pointer" />
+              <SelectionDrawer
+                open={showPigeonDropdown}
+                onOpenChange={setShowPigeonDropdown}
+                title="Seleccionar Paloma a Vender"
+                description="Palomas activas disponibles"
+                showSearch
+                options={filteredPigeonsSale.map((p) => ({ value: p.id, label: `${p.name} — ${p.role} (${p.color})` }))}
+                selectedValue={selectedPigeonId}
+                onSelect={(v) => { setSelectedPigeonId(v); setPigeonSearch(''); }}
+              />
             </div>
           </div>
 
@@ -571,8 +560,16 @@ export function AddTransactionForm() {
           <div className="space-y-1.5 relative">
             <Label className="text-sm font-medium"><Box className="size-3.5 inline mr-1" />Categoría</Label>
             <div className="relative">
-              <Input readOnly value={articleCategory || 'Seleccionar...'} onClick={(e) => { e.stopPropagation(); setShowCategoryDropdown(!showCategoryDropdown); }} placeholder="Categoría" className="rounded-lg cursor-pointer" />
-              {renderDropdown(showCategoryDropdown, setShowCategoryDropdown, ARTICLE_CATEGORIES.map((c) => ({ value: c, label: c })), articleCategory, setArticleCategory, 'Categoría')}
+              <Input readOnly value={articleCategory || 'Seleccionar...'} onClick={() => setShowCategoryDropdown(true)} placeholder="Categoría" className="rounded-lg cursor-pointer" />
+              <SelectionDrawer
+                open={showCategoryDropdown}
+                onOpenChange={setShowCategoryDropdown}
+                title="Seleccionar Categoría"
+                description="Elige la categoría del artículo"
+                options={ARTICLE_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                selectedValue={articleCategory}
+                onSelect={setArticleCategory}
+              />
             </div>
           </div>
 

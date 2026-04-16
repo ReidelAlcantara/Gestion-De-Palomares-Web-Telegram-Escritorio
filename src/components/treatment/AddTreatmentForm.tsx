@@ -35,6 +35,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 
@@ -135,15 +136,7 @@ export function AddTreatmentForm() {
   }, []);
 
   // Cerrar dropdowns al hacer clic fuera
-  useEffect(() => {
-    function handleClickOutside() {
-      setShowDiseaseDropdown(false);
-      setShowMedicationDropdown(false);
-      setShowFrequencyDropdown(false);
-    }
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  // No longer needed with Drawers
 
   // ============================================
   // Duración calculada
@@ -184,52 +177,6 @@ export function AddTreatmentForm() {
     );
   };
 
-  // ============================================
-  // Renderizar dropdown reutilizable
-  // ============================================
-  const renderDropdown = (
-    show: boolean,
-    setShow: (v: boolean) => void,
-    options: { value: string; label: string }[],
-    selectedValue: string,
-    onSelect: (value: string) => void,
-    placeholder: string
-  ) => (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1 }}
-          exit={{ opacity: 0, y: -5, scaleY: 0.95 }}
-          transition={{ duration: 0.15 }}
-          className="absolute z-30 top-full left-0 right-0 mt-1 max-h-40 overflow-y-auto custom-scrollbar bg-popover border border-border rounded-lg shadow-lg"
-        >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              Sin opciones
-            </div>
-          ) : (
-            options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect(opt.value);
-                  setShow(false);
-                }}
-                className={`w-full text-left px-3 py-2 text-sm transition-colors hover:bg-accent ${
-                  selectedValue === opt.value ? 'bg-accent text-accent-foreground font-medium' : 'text-foreground'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
 
   // ============================================
   // Enviar formulario
@@ -384,25 +331,24 @@ export function AddTreatmentForm() {
               </Label>
               <div className="relative">
                 <Input
-                  value={diseaseSearch || disease}
-                  onChange={(e) => {
-                    setDiseaseSearch(e.target.value);
-                    setDisease(e.target.value);
-                    setShowDiseaseDropdown(true);
-                  }}
-                  onFocus={() => setShowDiseaseDropdown(true)}
-                  onClick={(e) => e.stopPropagation()}
+                  readOnly
+                  value={disease}
+                  onClick={() => setShowDiseaseDropdown(true)}
                   placeholder="Seleccionar o escribir enfermedad..."
-                  className="rounded-lg"
+                  className="rounded-lg cursor-pointer"
                 />
-                {renderDropdown(
-                  showDiseaseDropdown,
-                  setShowDiseaseDropdown,
-                  finalDiseaseSuggestions.map((d) => ({ value: d, label: d })),
-                  disease,
-                  (v) => { setDisease(v); setDiseaseSearch(''); },
-                  'Enfermedad'
-                )}
+                <SelectionDrawer
+                  open={showDiseaseDropdown}
+                  onOpenChange={setShowDiseaseDropdown}
+                  title="Seleccionar Enfermedad"
+                  description="Elige una enfermedad o escribe una nueva"
+                  showSearch
+                  searchPlaceholder="Buscar o agregar enfermedad..."
+                  options={finalDiseaseSuggestions.map((d) => ({ value: d, label: d }))}
+                  selectedValue={disease}
+                  onSelect={(v) => { setDisease(v); setDiseaseSearch(''); }}
+                  emptyMessage="Escribe una enfermedad nueva para agregarla"
+                />
               </div>
             </div>
 
@@ -413,25 +359,24 @@ export function AddTreatmentForm() {
               </Label>
               <div className="relative">
                 <Input
-                  value={medicationSearch || medication}
-                  onChange={(e) => {
-                    setMedicationSearch(e.target.value);
-                    setMedication(e.target.value);
-                    setShowMedicationDropdown(true);
-                  }}
-                  onFocus={() => setShowMedicationDropdown(true)}
-                  onClick={(e) => e.stopPropagation()}
+                  readOnly
+                  value={medication}
+                  onClick={() => setShowMedicationDropdown(true)}
                   placeholder="Seleccionar o escribir medicamento..."
-                  className="rounded-lg"
+                  className="rounded-lg cursor-pointer"
                 />
-                {renderDropdown(
-                  showMedicationDropdown,
-                  setShowMedicationDropdown,
-                  finalMedicationSuggestions.map((m) => ({ value: m, label: m })),
-                  medication,
-                  (v) => { setMedication(v); setMedicationSearch(''); },
-                  'Medicamento'
-                )}
+                <SelectionDrawer
+                  open={showMedicationDropdown}
+                  onOpenChange={setShowMedicationDropdown}
+                  title="Seleccionar Medicamento"
+                  description="Elige un medicamento o escribe uno nuevo"
+                  showSearch
+                  searchPlaceholder="Buscar o agregar medicamento..."
+                  options={finalMedicationSuggestions.map((m) => ({ value: m, label: m }))}
+                  selectedValue={medication}
+                  onSelect={(v) => { setMedication(v); setMedicationSearch(''); }}
+                  emptyMessage="Escribe un medicamento nuevo para agregarlo"
+                />
               </div>
             </div>
 
@@ -457,21 +402,19 @@ export function AddTreatmentForm() {
                 <Input
                   readOnly
                   value={frequency}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowFrequencyDropdown(!showFrequencyDropdown);
-                  }}
+                  onClick={() => setShowFrequencyDropdown(true)}
                   placeholder="Seleccionar frecuencia..."
                   className="rounded-lg cursor-pointer"
                 />
-                {renderDropdown(
-                  showFrequencyDropdown,
-                  setShowFrequencyDropdown,
-                  frequencies.map((f) => ({ value: f, label: f })),
-                  frequency,
-                  setFrequency,
-                  'Frecuencia'
-                )}
+                <SelectionDrawer
+                  open={showFrequencyDropdown}
+                  onOpenChange={setShowFrequencyDropdown}
+                  title="Seleccionar Frecuencia"
+                  description="Elige la frecuencia de administración"
+                  options={frequencies.map((f) => ({ value: f, label: f }))}
+                  selectedValue={frequency}
+                  onSelect={setFrequency}
+                />
               </div>
             </div>
 
