@@ -57,6 +57,7 @@ import {
   type AgeResult,
 } from '@/lib/age-calculator';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Opciones de sexo para el formulario
@@ -185,11 +186,11 @@ export function PigeonProfileScreen() {
     setIsLoading(true);
     try {
       const [pigeonRes, historyRes, breedingsRes, treatmentsRes, capturesRes] = await Promise.all([
-        fetch(`/api/pigeons/${selectedPigeonId}`),
-        fetch(`/api/pigeons/${selectedPigeonId}/profile-history`),
-        fetch(`/api/pigeons/${selectedPigeonId}/breedings`),
-        fetch(`/api/pigeons/${selectedPigeonId}/treatments`),
-        fetch(`/api/pigeons/${selectedPigeonId}/captures`),
+        apiFetch(`/api/pigeons/${selectedPigeonId}`),
+        apiFetch(`/api/pigeons/${selectedPigeonId}/profile-history`),
+        apiFetch(`/api/pigeons/${selectedPigeonId}/breedings`),
+        apiFetch(`/api/pigeons/${selectedPigeonId}/treatments`),
+        apiFetch(`/api/pigeons/${selectedPigeonId}/captures`),
       ]);
 
       if (pigeonRes.ok) {
@@ -239,8 +240,8 @@ export function PigeonProfileScreen() {
     async function loadLists() {
       try {
         const [colorsRes, breedsRes] = await Promise.all([
-          fetch('/api/configurable-lists?type=colors'),
-          fetch('/api/configurable-lists?type=breeds'),
+          apiFetch('/api/configurable-lists?type=colors'),
+          apiFetch('/api/configurable-lists?type=breeds'),
         ]);
         if (colorsRes.ok) setColorOptions(await colorsRes.json());
         if (breedsRes.ok) setBreedOptions(await breedsRes.json());
@@ -297,7 +298,7 @@ export function PigeonProfileScreen() {
       reader.onloadend = async () => {
         const base64 = reader.result as string;
         
-        const res = await fetch('/api/upload', {
+        const res = await apiFetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -343,7 +344,7 @@ export function PigeonProfileScreen() {
     }
     setIsSaving(true);
     try {
-      const res = await fetch(`/api/pigeons/${pigeon.id}`, {
+      const res = await apiFetch(`/api/pigeons/${pigeon.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -388,7 +389,7 @@ export function PigeonProfileScreen() {
     }
     setIsProcessingBaja(true);
     try {
-      const res = await fetch(`/api/pigeons/${pigeon.id}/baja`, {
+      const res = await apiFetch(`/api/pigeons/${pigeon.id}/baja`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: bajaType, reason: bajaReason }),
@@ -415,7 +416,7 @@ export function PigeonProfileScreen() {
     if (!pigeon) return;
     setIsRecovering(true);
     try {
-      const res = await fetch(`/api/pigeons/${pigeon.id}/recover`, {
+      const res = await apiFetch(`/api/pigeons/${pigeon.id}/recover`, {
         method: 'POST',
       });
       const data = await res.json();
