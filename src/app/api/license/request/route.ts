@@ -1,20 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || ''; // ID del administrador para recibir notificaciones
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { userId, type, notes } = body;
+    // Extraer userId de los headers (soporta Telegram initData y JWT Desktop)
+    const userId = await extractUserId(request);
 
     if (!userId) {
       return NextResponse.json(
-        { error: 'ID de usuario requerido' },
-        { status: 400 }
+        { error: 'No autorizado. Debes iniciar sesión.' },
+        { status: 401 }
       );
     }
+
+    const body = await request.json();
+    const { type, notes } = body;
 
     // Verificar si ya existe una solicitud pendiente
     const existingRequest = await db.licenseRequest.findFirst({

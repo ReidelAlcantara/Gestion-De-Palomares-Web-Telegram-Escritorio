@@ -1,17 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { userId, licenseKey } = body;
+    // Extraer userId de los headers (soporta Telegram initData y JWT Desktop)
+    const userId = await extractUserId(request);
 
-    if (!userId || !licenseKey) {
+    if (!userId) {
       return NextResponse.json(
-        { error: 'ID de usuario y clave de licencia son requeridos' },
+        { error: 'No autorizado. Debes iniciar sesión.' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const { licenseKey } = body;
+
+    if (!licenseKey) {
+      return NextResponse.json(
+        { error: 'Clave de licencia es requerida' },
         { status: 400 }
       );
     }
+
+    // Generar huella digital del dispositivo (User-Agent + platform)
+    const userAgent = request.headers.get('user-agent') || 'unknown';
+    const platform = request.headers.get('sec-ch-ua-platform') || 'unknown';
+    const deviceFingerprint = Buffer.from(`${userAgent}-${platform}`).toString('base64');
 
     // Buscar la clave en la base de datos
     const license = await db.license.findUnique({
@@ -39,6 +55,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Verificar si la licencia ya está vinculada a un dispositivo diferente
+    if (license.deviceFingerprint && license.deviceFingerprint !== deviceFingerprint) {
+      return NextResponse.json(
+        { error: 'Esta licencia ya está vinculada a otro dispositivo.' },
+        { status: 400 }
+      );
+    }
+
     // Activar la licencia por 1 año
     const activatedAt = new Date();
     const expiresAt = new Date();
@@ -51,6 +75,7 @@ export async function POST(request: NextRequest) {
         activatedAt,
         expiresAt,
         isActive: true,
+        deviceFingerprint,
       },
     });
 
