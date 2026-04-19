@@ -105,7 +105,7 @@ export function AddTransactionForm() {
   const [pigeonSex, setPigeonSex] = useState<string>('MALE');
   const [pigeonRole, setPigeonRole] = useState('UNDEFINED');
   const [pigeonBreed, setPigeonBreed] = useState('');
-  const [pigeonBirthDate, setPigeonBirthDate] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState('');
 
   // --- Campos para venta de paloma ---
   const [selectedPigeonId, setSelectedPigeonId] = useState('');
@@ -232,7 +232,7 @@ export function AddTransactionForm() {
         payload.pigeonSex = pigeonSex;
         payload.pigeonRole = pigeonRole;
         payload.pigeonBreed = pigeonBreed.trim() || null;
-        payload.pigeonBirthDate = pigeonBirthDate || null;
+        payload.pigeonBirthDate = purchaseDate || null;
       }
       if (txType === 'PURCHASE' && itemType === 'ARTICLE') {
         payload.articleName = articleName.trim();
@@ -454,10 +454,10 @@ export function AddTransactionForm() {
             </div>
           </div>
 
-          {/* Fecha de Nacimiento */}
+          {/* Fecha de Compra */}
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Calendar className="size-3.5 inline mr-1" />Fecha de Nacimiento</Label>
-            <Input type="date" value={pigeonBirthDate} onChange={(e) => setPigeonBirthDate(e.target.value)} className="rounded-lg" max={new Date().toISOString().split('T')[0]} />
+            <Label className="text-sm font-medium"><Calendar className="size-3.5 inline mr-1" />Fecha de Compra</Label>
+            <Input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded-lg" max={new Date().toISOString().split('T')[0]} />
           </div>
 
           {/* Valor */}
