@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     // Subir a Vercel Blob
     const blob = await put(finalFilename, buffer, {
       contentType: mimeType,
-      access: 'public',
+      access: 'private' as const,
     });
 
     return NextResponse.json({
