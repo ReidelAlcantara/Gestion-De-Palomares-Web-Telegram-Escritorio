@@ -42,6 +42,7 @@ import {
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import type { BreedingCardData } from './BreedingCard';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Interfaz extendida para el detalle
@@ -119,7 +120,7 @@ export function BreedingDetailScreen() {
     if (!selectedBreedingId) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/breedings/${selectedBreedingId}`);
+      const res = await apiFetch(`/api/breedings/${selectedBreedingId}`);
       if (res.ok) {
         const data = await res.json();
         setBreeding(data);
@@ -153,7 +154,7 @@ export function BreedingDetailScreen() {
     if (!next) return;
 
     try {
-      const res = await fetch(`/api/breedings/${breeding.id}/state`, {
+      const res = await apiFetch(`/api/breedings/${breeding.id}/state`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state: next }),
@@ -177,7 +178,7 @@ export function BreedingDetailScreen() {
     if (!breeding) return;
     setIsFailing(true);
     try {
-      const res = await fetch(`/api/breedings/${breeding.id}`, {
+      const res = await apiFetch(`/api/breedings/${breeding.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ failedReason: failReason.trim() || undefined }),
@@ -205,7 +206,7 @@ export function BreedingDetailScreen() {
     if (!breeding) return;
     setIsSubmittingChick(true);
     try {
-      const res = await fetch(`/api/breedings/${breeding.id}/register-chick`, {
+      const res = await apiFetch(`/api/breedings/${breeding.id}/register-chick`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
