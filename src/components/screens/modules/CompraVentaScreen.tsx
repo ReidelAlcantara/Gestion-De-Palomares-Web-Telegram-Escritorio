@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAppStore } from '@/store/app-store';
 import { TransactionCard } from '@/components/transaction/TransactionCard';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Interfaz para los datos de la transacción de la API
@@ -92,8 +93,8 @@ export function CompraVentaScreen() {
       setLoading(true);
       try {
         const [txRes, sumRes] = await Promise.all([
-          fetch('/api/transactions'),
-          fetch('/api/transactions/summary'),
+          apiFetch('/api/transactions'),
+          apiFetch('/api/transactions/summary'),
         ]);
 
         if (txRes.ok) {

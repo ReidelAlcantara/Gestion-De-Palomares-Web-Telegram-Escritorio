@@ -246,7 +246,7 @@ export function AddTransactionForm() {
         payload.articleName = articleName.trim();
       }
 
-      const res = await fetch('/api/transactions', {
+      const res = await apiFetch('/api/transactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
