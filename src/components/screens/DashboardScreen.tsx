@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Variantes de animación para elementos escalonados
@@ -95,7 +96,7 @@ export function DashboardScreen() {
     async function loadDashboard() {
       try {
         // Cargar estadísticas
-        const statsRes = await fetch('/api/dashboard/stats');
+        const statsRes = await apiFetch('/api/dashboard/stats');
         if (statsRes.ok) {
           const statsData = await statsRes.json();
           setStats(statsData);
@@ -103,10 +104,10 @@ export function DashboardScreen() {
 
         // Cargar actividad reciente: últimas 5 palomas + reproducciones + tratamientos + capturas
         const [pigeonsRes, breedingsRes, treatmentsRes, capturesRes] = await Promise.all([
-          fetch('/api/pigeons?limit=5&sortBy=createdAt'),
-          fetch('/api/breedings?limit=3'),
-          fetch('/api/treatments?limit=3'),
-          fetch('/api/captures?limit=3'),
+          apiFetch('/api/pigeons?limit=5&sortBy=createdAt'),
+          apiFetch('/api/breedings?limit=3'),
+          apiFetch('/api/treatments?limit=3'),
+          apiFetch('/api/captures?limit=3'),
         ]);
 
         const activitiesList: RecentActivityItem[] = [];
