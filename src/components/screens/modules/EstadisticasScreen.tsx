@@ -42,6 +42,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Colores para gráficos de Recharts
@@ -167,7 +168,7 @@ export function EstadisticasScreen() {
   useEffect(() => {
     async function fetchData() {
       try {
-        const res = await fetch('/api/statistics');
+        const res = await apiFetch('/api/statistics');
         if (res.ok) {
           const json = await res.json();
           setData(json);
