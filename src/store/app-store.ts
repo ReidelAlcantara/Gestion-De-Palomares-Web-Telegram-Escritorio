@@ -112,10 +112,11 @@ interface AppState {
 
   // --- Licencia ---
   isPremium: boolean;
+  licenseActivatedAt: string | null;
   licenseExpiresAt: string | null;
   hasPendingRequest: boolean;
   trialInfo: TrialInfo | null;
-  setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => void;
+  setLicenseStatus: (isPremium: boolean, activatedAt: string | null, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => void;
 }
 
 // ============================================
@@ -198,15 +199,17 @@ export const useAppStore = create<AppState>()(
 
       // --- Licencia ---
       isPremium: false,
+      licenseActivatedAt: null,
       licenseExpiresAt: null,
       hasPendingRequest: false,
       trialInfo: null,
-      setLicenseStatus: (isPremium: boolean, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => 
-        set({ 
-          isPremium, 
-          licenseExpiresAt: expiresAt, 
+      setLicenseStatus: (isPremium: boolean, activatedAt: string | null, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) =>
+        set({
+          isPremium,
+          licenseActivatedAt: activatedAt,
+          licenseExpiresAt: expiresAt,
           hasPendingRequest: hasPending,
-          trialInfo: trial || null 
+          trialInfo: trial || null
         }),
     }),
     {
@@ -218,6 +221,7 @@ export const useAppStore = create<AppState>()(
         tipsCompleted: state.tipsCompleted,
         userData: state.userData,
         isPremium: state.isPremium,
+        licenseActivatedAt: state.licenseActivatedAt,
         licenseExpiresAt: state.licenseExpiresAt,
         hasPendingRequest: state.hasPendingRequest,
         trialInfo: state.trialInfo,

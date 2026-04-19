@@ -41,7 +41,7 @@ import { isTelegram } from '@/lib/platform';
 // Componente LicenciaScreen - Sistema Mixto (1 Año)
 // ============================================
 export function LicenciaScreen() {
-  const { isPremium, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
+  const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
   
   // Estados locales para UI
   const [method, setMethod] = useState<'stars' | 'manual' | 'gift' | null>(null);
@@ -63,8 +63,10 @@ export function LicenciaScreen() {
         const data = await res.json();
         setLicenseStatus(
           data.isPremium,
+          data.license?.activatedAt || null,
           data.license?.expiresAt || null,
-          !!data.pendingRequest
+          !!data.pendingRequest,
+          data.trialInfo || undefined
         );
       }
     } catch (error) {
@@ -216,48 +218,74 @@ export function LicenciaScreen() {
             </motion.div>
 
             <h3 className="text-xl font-bold text-foreground capitalize">
-              {isPremium 
+              {isPremium
                 ? (trialInfo?.isTrialActive && !licenseExpiresAt ? 'Periodo de Prueba' : 'Miembro Premium')
                 : 'Acceso Bloqueado'}
             </h3>
-            
-            <p className="text-sm text-muted-foreground mt-2 max-w-[250px]">
-              {licenseExpiresAt 
-                ? `Tu acceso total expira el ${formatDate(licenseExpiresAt)}`
-                : trialInfo?.isTrialActive 
-                ? `Disfruta de todas las funciones gratis. Te quedan ${trialInfo.trialDaysLeft} días.`
-                : hasPendingRequest 
-                ? 'Solicitud de activación pendiente de revisión.' 
-                : 'Tu periodo de prueba ha terminado. Activa una licencia para continuar.'}
-            </p>
 
-            {licenseExpiresAt && isPremium && (
-              <div className="mt-4 px-4 py-1.5 bg-green-500/10 border border-green-500/20 rounded-full flex items-center gap-2">
-                <CheckCircle2 className="size-3 text-green-500" />
-                <span className="text-[10px] font-bold text-green-600 uppercase tracking-widest">Activo • Anual</span>
-              </div>
-            )}
-
+            {/* Status Badge - Trial or Premium */}
             {trialInfo?.isTrialActive && !licenseExpiresAt && isPremium && (
-              <div className="mt-4 px-4 py-1.5 bg-blue-500/10 border border-blue-500/20 rounded-full flex items-center gap-2">
+              <div className="mt-3 px-4 py-1.5 bg-blue-500/10 border border-blue-500/20 rounded-full flex items-center gap-2">
                 <Clock className="size-3 text-blue-500" />
                 <span className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">Prueba • {trialInfo.trialDaysLeft} Días</span>
               </div>
             )}
-            
+
+            {licenseExpiresAt && isPremium && (
+              <div className="mt-3 px-4 py-1.5 bg-green-500/10 border border-green-500/20 rounded-full flex items-center gap-2">
+                <CheckCircle2 className="size-3 text-green-500" />
+                <span className="text-[10px] font-bold text-green-600 uppercase tracking-widest">Premium • Activo</span>
+              </div>
+            )}
+
             {!isPremium && !hasPendingRequest && (
-              <div className="mt-4 px-4 py-1.5 bg-red-500/10 border border-red-500/20 rounded-full flex items-center gap-2">
+              <div className="mt-3 px-4 py-1.5 bg-red-500/10 border border-red-500/20 rounded-full flex items-center gap-2">
                 <XCircle className="size-3 text-red-500" />
                 <span className="text-[10px] font-bold text-red-600 uppercase tracking-widest">Licencia Requerida</span>
               </div>
             )}
 
             {hasPendingRequest && !isPremium && (
-               <div className="mt-4 px-4 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center gap-2">
-               <Clock className="size-3 text-amber-500 animate-pulse" />
-               <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Pendiente de Aprobación</span>
-             </div>
+              <div className="mt-3 px-4 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center gap-2">
+                <Clock className="size-3 text-amber-500 animate-pulse" />
+                <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Pendiente de Aprobación</span>
+              </div>
             )}
+
+            {/* Dates Information */}
+            <div className="mt-4 space-y-2 w-full">
+              {licenseActivatedAt && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Fecha de Activación:</span>
+                  <span className="font-medium text-foreground">{formatDate(licenseActivatedAt)}</span>
+                </div>
+              )}
+
+              {licenseExpiresAt && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Fecha de Expiración:</span>
+                  <span className="font-medium text-foreground">{formatDate(licenseExpiresAt)}</span>
+                </div>
+              )}
+
+              {trialInfo?.isTrialActive && !licenseExpiresAt && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Expira Prueba:</span>
+                  <span className="font-medium text-foreground">{formatDate(trialInfo.trialExpiresAt)}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Description */}
+            <p className="text-sm text-muted-foreground mt-3 max-w-[250px]">
+              {licenseExpiresAt
+                ? 'Tu suscripción premium está activa. Disfruta de todas las funciones sin restricciones.'
+                : trialInfo?.isTrialActive
+                ? `Disfruta de todas las funciones gratis. Te quedan ${trialInfo.trialDaysLeft} días.`
+                : hasPendingRequest
+                ? 'Solicitud de activación pendiente de revisión.'
+                : 'Tu periodo de prueba ha terminado. Activa una licencia para continuar.'}
+            </p>
           </div>
         </motion.div>
 
