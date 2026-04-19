@@ -20,6 +20,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import { Analytics } from "@vercel/analytics/next";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -61,6 +62,7 @@ export default function RootLayout({
           </AuthProvider>
         </TelegramProvider>
         <Toaster />
+        <Analytics />
       </body>
     </html>
   );
