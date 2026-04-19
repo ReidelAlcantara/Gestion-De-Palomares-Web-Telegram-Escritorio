@@ -27,6 +27,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { apiFetch } from '@/lib/api';
 
 interface Notification {
   id: string;
@@ -53,7 +54,7 @@ export function NotificationDrawer({
   const fetchNotifications = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/notifications?limit=20');
+      const res = await apiFetch('/api/notifications?limit=20');
       if (res.ok) {
         const data = await res.json();
         setNotifications(data);

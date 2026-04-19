@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bell } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { NotificationDrawer } from './NotificationDrawer';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Componente Header
@@ -35,7 +36,7 @@ export function Header() {
   useEffect(() => {
     async function checkNotifications() {
       try {
-        const res = await fetch('/api/notifications?limit=5');
+        const res = await apiFetch('/api/notifications?limit=5');
         if (res.ok) {
           const data = await res.json();
           setUnreadCount(data.length);
