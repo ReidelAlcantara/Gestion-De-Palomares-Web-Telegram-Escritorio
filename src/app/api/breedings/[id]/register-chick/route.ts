@@ -107,7 +107,7 @@ export async function POST(
            name,
            color: 'Sin definir',
            sex: 'UNDEFINED',
-           role: 'Pichón' as PigeonRole,
+           role: 'CHICK' as PigeonRole,
            status: 'ACTIVE',
            birthDate,
            birthBreedingId: breedingId,
