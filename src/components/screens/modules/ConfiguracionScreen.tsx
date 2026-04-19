@@ -144,7 +144,7 @@ export function ConfiguracionScreen() {
   useEffect(() => {
     async function loadProfile() {
       try {
-        const res = await fetch('/api/settings/profile');
+        const res = await apiFetch('/api/settings/profile');
         if (res.ok) {
           const data = await res.json();
           setLoftName(data.loftName || '');
@@ -199,7 +199,7 @@ export function ConfiguracionScreen() {
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
-      const res = await fetch('/api/settings/profile', {
+      const res = await apiFetch('/api/settings/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ loftName, username, location }),
