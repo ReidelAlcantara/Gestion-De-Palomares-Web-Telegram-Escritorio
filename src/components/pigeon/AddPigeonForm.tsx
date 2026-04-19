@@ -48,6 +48,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Opciones de sexo disponibles
@@ -122,21 +123,21 @@ export function AddPigeonForm() {
     async function loadData() {
       try {
         // Cargar colores configurados
-        const colorsRes = await fetch('/api/configurable-lists?type=colors');
+        const colorsRes = await apiFetch('/api/configurable-lists?type=colors');
         if (colorsRes.ok) {
           const colors: string[] = await colorsRes.json();
           setColorOptions(colors);
         }
 
         // Cargar razas configuradas
-        const breedsRes = await fetch('/api/configurable-lists?type=breeds');
+        const breedsRes = await apiFetch('/api/configurable-lists?type=breeds');
         if (breedsRes.ok) {
           const breeds: string[] = await breedsRes.json();
           setBreedOptions(breeds);
         }
 
         // Cargar palomas existentes para selects de madre/padre
-        const pigeonsRes = await fetch('/api/pigeons?status=ACTIVE');
+        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
         if (pigeonsRes.ok) {
           const pigeons: ExistingPigeon[] = await pigeonsRes.json();
           setExistingPigeons(pigeons);

@@ -45,6 +45,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Opciones de sexo
@@ -142,9 +143,9 @@ export function AddTransactionForm() {
     async function loadData() {
       try {
         const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
-          fetch('/api/configurable-lists?type=colors'),
-          fetch('/api/configurable-lists?type=breeds'),
-          fetch('/api/pigeons?status=ACTIVE'),
+          apiFetch('/api/configurable-lists?type=colors'),
+          apiFetch('/api/configurable-lists?type=breeds'),
+          apiFetch('/api/pigeons?status=ACTIVE'),
         ]);
 
         if (colorsRes.ok) setColorOptions(await colorsRes.json());

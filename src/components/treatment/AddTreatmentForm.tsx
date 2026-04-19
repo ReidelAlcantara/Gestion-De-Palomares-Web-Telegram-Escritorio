@@ -38,6 +38,7 @@ import { Badge } from '@/components/ui/badge';
 import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Interfaz para paloma del select
@@ -97,9 +98,9 @@ export function AddTreatmentForm() {
     async function loadData() {
       try {
         const [pigeonsRes, knowledgeRes, listRes] = await Promise.all([
-          fetch('/api/pigeons?status=ACTIVE'),
-          fetch('/api/treatments/medical-knowledge'),
-          fetch('/api/configurable-lists?type=diseases'),
+          apiFetch('/api/pigeons?status=ACTIVE'),
+          apiFetch('/api/treatments/medical-knowledge'),
+          apiFetch('/api/configurable-lists?type=diseases'),
         ]);
 
         if (pigeonsRes.ok) {
@@ -120,7 +121,7 @@ export function AddTreatmentForm() {
           setDiseases((prev) => [...prev, ...customDiseases]);
         }
 
-        const medRes = await fetch('/api/configurable-lists?type=medications');
+        const medRes = await apiFetch('/api/configurable-lists?type=medications');
         if (medRes.ok) {
           const customMeds: string[] = await medRes.json();
           setMedications((prev) => [...prev, ...customMeds]);

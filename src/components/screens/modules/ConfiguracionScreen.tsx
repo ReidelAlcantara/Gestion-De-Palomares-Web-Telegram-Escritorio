@@ -58,6 +58,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { useTheme } from 'next-themes';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Variantes de animación escalonada
@@ -170,7 +171,7 @@ export function ConfiguracionScreen() {
   const loadList = useCallback(async (key: string) => {
     setLoadingLists((prev) => ({ ...prev, [key]: true }));
     try {
-      const res = await fetch(`/api/configurable-lists?type=${key}`);
+      const res = await apiFetch(`/api/configurable-lists?type=${key}`);
       if (res.ok) {
         const items: string[] = await res.json();
         setLists((prev) => ({ ...prev, [key]: items }));
@@ -226,7 +227,7 @@ export function ConfiguracionScreen() {
     if (!text) return;
 
     try {
-      const res = await fetch('/api/configurable-lists', {
+      const res = await apiFetch('/api/configurable-lists', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: key, value: text }),
@@ -249,7 +250,7 @@ export function ConfiguracionScreen() {
   // ============================================
   const handleDeleteListItem = async (key: string, value: string) => {
     try {
-      const res = await fetch(`/api/configurable-lists?type=${key}&value=${encodeURIComponent(value)}`, {
+      const res = await apiFetch(`/api/configurable-lists?type=${key}&value=${encodeURIComponent(value)}`, {
         method: 'DELETE',
       });
       if (res.ok) {
