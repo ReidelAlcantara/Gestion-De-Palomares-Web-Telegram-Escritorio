@@ -233,7 +233,7 @@ export async function POST(request: NextRequest) {
         breed: body.capturedBreed?.trim() || null,
         sex: capturedSex,
         role: 'CAPTURE',
-        birthDate: captureDateParsed,
+        birthDate: null, // Las palomas capturadas tienen fecha de nacimiento desconocida (evita edad incorrecta)
         status: 'ACTIVE',
         // No hay restricciones de edición por edad para palomas capturadas
         // ya que no son pichones nacidos en el palomar

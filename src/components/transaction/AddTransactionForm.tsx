@@ -232,7 +232,7 @@ export function AddTransactionForm() {
         payload.pigeonSex = pigeonSex;
         payload.pigeonRole = pigeonRole;
         payload.pigeonBreed = pigeonBreed.trim() || null;
-        payload.pigeonBirthDate = purchaseDate || null;
+        payload.pigeonBirthDate = null; // La fecha de compra no es la fecha de nacimiento
       }
       if (txType === 'PURCHASE' && itemType === 'ARTICLE') {
         payload.articleName = articleName.trim();

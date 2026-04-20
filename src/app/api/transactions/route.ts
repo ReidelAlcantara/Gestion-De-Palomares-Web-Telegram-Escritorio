@@ -209,7 +209,7 @@ export async function POST(request: NextRequest) {
           breed: body.pigeonBreed?.trim() || null,
           sex: body.pigeonSex,
           role: body.pigeonRole.trim(),
-          birthDate: body.pigeonBirthDate ? new Date(body.pigeonBirthDate) : null,
+          birthDate: null, // Las palomas compradas tienen fecha de nacimiento desconocida por defecto (evita edad incorrecta)
           photo: body.pigeonPhoto || null,
           observations: body.pigeonObservations?.trim() || null,
           status: 'ACTIVE',
