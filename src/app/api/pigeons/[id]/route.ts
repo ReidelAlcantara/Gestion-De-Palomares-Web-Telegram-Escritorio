@@ -123,7 +123,7 @@ export async function PUT(
     const errors: string[] = [];
 
     // Verificar si se intenta editar el color antes del plazo permitido
-    if (body.color && existing.colorEditableAt && now < existing.colorEditableAt) {
+    if (body.color && body.color !== existing.color && existing.colorEditableAt && now < existing.colorEditableAt) {
       const daysRemaining = Math.ceil(
         (existing.colorEditableAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
       );
@@ -133,7 +133,7 @@ export async function PUT(
     }
 
     // Verificar si se intenta editar el sexo antes del plazo permitido
-    if (body.sex && existing.sexEditableAt && now < existing.sexEditableAt) {
+    if (body.sex && body.sex !== existing.sex && existing.sexEditableAt && now < existing.sexEditableAt) {
       const daysRemaining = Math.ceil(
         (existing.sexEditableAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
       );
@@ -143,7 +143,7 @@ export async function PUT(
     }
 
     // Verificar si se intenta editar el rol antes del plazo permitido
-    if (body.role && existing.roleEditableAt && now < existing.roleEditableAt) {
+    if (body.role && body.role !== existing.role && existing.roleEditableAt && now < existing.roleEditableAt) {
       const daysRemaining = Math.ceil(
         (existing.roleEditableAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
       );
