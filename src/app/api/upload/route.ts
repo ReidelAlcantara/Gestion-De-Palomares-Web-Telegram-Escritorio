@@ -1,20 +1,20 @@
 // ============================================
-// API: SUBIDA DE IMÁGENES A VERCEL BLOB - PalomaGest
+// API: SUBIDA DE IMÁGENES A CLOUDINARY - PalomaGest
 // POST /api/upload
 // 
-// Recibe una imagen base64, la valida y la sube a Vercel Blob.
-// Retorna la URL pública de la imagen.
+// Recibe una imagen base64, la valida y la sube a Cloudinary.
+// Retorna la URL segura de la imagen optimizada.
 // 
-// Body: { image: string (base64), filename?: string }
-// Response: { url: string }
+// Body: { image: string (base64), filename?: string, folder?: string }
+// Response: { url: string, public_id: string }
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { put } from '@vercel/blob';
+import cloudinary from '@/lib/cloudinary';
 import { extractUserId } from '@/lib/auth';
 
 // ============================================
-// POST - Subir imagen a Vercel Blob
+// POST - Subir imagen a Cloudinary
 // ============================================
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { image, filename } = body;
+    const { image, filename, folder = 'palomagest' } = body;
 
     if (!image) {
       return NextResponse.json(
@@ -44,70 +44,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Extraer tipo MIME y datos base64
-    const matches = image.match(/^data:(image\/\w+);base64,(.+)$/);
-    if (!matches) {
-      return NextResponse.json(
-        { error: 'Formato base64 inválido' },
-        { status: 400 }
-      );
-    }
-
-    const mimeType = matches[1];
-    const base64Data = matches[2];
-    
-    // Validar tipos de imagen permitidos
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedTypes.includes(mimeType)) {
-      return NextResponse.json(
-        { error: 'Tipo de imagen no permitido. Use: JPEG, PNG, WebP o GIF' },
-        { status: 400 }
-      );
-    }
-
-    // Convertir base64 a Buffer
-    const buffer = Buffer.from(base64Data, 'base64');
-    
-    // Validar tamaño máximo (5MB)
-    const maxSize = 5 * 1024 * 1024; // 5MB
-    if (buffer.length > maxSize) {
-      return NextResponse.json(
-        { error: 'Imagen demasiado grande. Máximo 5MB' },
-        { status: 400 }
-      );
-    }
-
-    // Generar nombre de archivo único
-    const timestamp = Date.now();
-    const randomString = Math.random().toString(36).substring(2, 8);
-    const extension = mimeType.split('/')[1];
-    const finalFilename = filename 
-      ? `${filename}-${timestamp}-${randomString}.${extension}`
-      : `upload-${timestamp}-${randomString}.${extension}`;
-
-    // Subir a Vercel Blob
-    const blob = await put(finalFilename, buffer, {
-      contentType: mimeType,
-      access: 'public',
+    // Subir a Cloudinary
+    // Cloudinary acepta directamente el Data URL (base64 con prefix)
+    const uploadResponse = await cloudinary.uploader.upload(image, {
+      folder: folder,
+      public_id: filename ? `${filename}-${Date.now()}` : undefined,
+      resource_type: 'image',
+      // Optimizaciones automáticas:
+      transformation: [
+        { quality: 'auto', fetch_format: 'auto' }
+      ]
     });
 
     return NextResponse.json({
       success: true,
-      url: blob.url,
-      pathname: blob.pathname,
+      url: uploadResponse.secure_url,
+      public_id: uploadResponse.public_id,
     });
 
-  } catch (error) {
-    console.error('Error subiendo imagen:', error);
+  } catch (error: any) {
+    console.error('Error subiendo imagen a Cloudinary:', error);
     return NextResponse.json(
-      { error: 'Error interno al subir imagen' },
+      { error: error.message || 'Error interno al subir imagen' },
       { status: 500 }
     );
   }
 }
 
 // ============================================
-// DELETE - Eliminar imagen de Vercel Blob
+// DELETE - Eliminar imagen de Cloudinary
 // ============================================
 export async function DELETE(request: NextRequest) {
   try {
@@ -129,25 +94,43 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Nota: Para eliminar blobs, necesitamos el pathname
-    // La URL tiene formato: https://xxxx.public.blob.vercel-storage.com/pathname
-    const urlObj = new URL(url);
-    const pathname = urlObj.pathname.substring(1); // Quitar el / inicial
+    // Extraer public_id de la URL de Cloudinary
+    // Formato típico: https://res.cloudinary.com/cloud_name/image/upload/v1234567/folder/public_id.jpg
+    // Necesitamos: folder/public_id
+    try {
+      const parts = url.split('/');
+      const lastPart = parts[parts.length - 1]; // public_id.jpg
+      const publicIdWithFolder = parts.slice(parts.indexOf('upload') + 2).join('/'); // folder/public_id.jpg
+      const publicId = publicIdWithFolder.split('.')[0]; // folder/public_id
 
-    // Eliminar de Vercel Blob
-    const { del } = await import('@vercel/blob');
-    await del(pathname);
+      if (!publicId) throw new Error('No se pudo extraer el public_id');
 
-    return NextResponse.json({
-      success: true,
-      message: 'Imagen eliminada correctamente',
-    });
+      // Eliminar de Cloudinary
+      const result = await cloudinary.uploader.destroy(publicId);
 
-  } catch (error) {
-    console.error('Error eliminando imagen:', error);
+      if (result.result !== 'ok') {
+        console.warn('Advertencia al eliminar en Cloudinary:', result);
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: 'Imagen eliminada correctamente',
+        result: result.result
+      });
+    } catch (parseError) {
+      console.error('Error parseando URL de Cloudinary:', parseError);
+      return NextResponse.json(
+        { error: 'URL de Cloudinary no válida o malformada' },
+        { status: 400 }
+      );
+    }
+
+  } catch (error: any) {
+    console.error('Error eliminando imagen en Cloudinary:', error);
     return NextResponse.json(
-      { error: 'Error interno al eliminar imagen' },
+      { error: error.message || 'Error interno al eliminar imagen' },
       { status: 500 }
     );
   }
 }
+
