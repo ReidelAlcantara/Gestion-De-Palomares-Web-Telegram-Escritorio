@@ -167,8 +167,8 @@ export function AddPigeonForm() {
       reader.onloadend = async () => {
         const base64 = reader.result as string;
         
-        // 3. Subir a Vercel Blob vía nuestra API
-        const res = await fetch('/api/upload', {
+        // 3. Subir a Cloudinary vía nuestra API
+        const res = await apiFetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -310,7 +310,7 @@ export function AddPigeonForm() {
       };
 
       // Enviar petición POST para crear la paloma
-      const res = await fetch('/api/pigeons', {
+      const res = await apiFetch('/api/pigeons', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

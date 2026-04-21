@@ -41,6 +41,8 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 
+import { apiFetch } from '@/lib/api';
+
 // ============================================
 // Interfaz para paloma elegible del select
 // ============================================
@@ -86,21 +88,21 @@ export function AddBreedingForm() {
     async function loadEligible() {
       try {
         // Cargar machos elegibles
-        const malesRes = await fetch('/api/pigeons/eligible?sex=MALE');
+        const malesRes = await apiFetch('/api/pigeons/eligible?sex=MALE');
         if (malesRes.ok) {
           const males: EligiblePigeon[] = await malesRes.json();
           setEligibleMales(males);
         }
 
         // Cargar hembras elegibles
-        const femalesRes = await fetch('/api/pigeons/eligible?sex=FEMALE');
+        const femalesRes = await apiFetch('/api/pigeons/eligible?sex=FEMALE');
         if (femalesRes.ok) {
           const females: EligiblePigeon[] = await femalesRes.json();
           setEligibleFemales(females);
         }
 
         // Cargar todas las palomas activas (para corredores)
-        const allRes = await fetch('/api/pigeons?status=ACTIVE');
+        const allRes = await apiFetch('/api/pigeons?status=ACTIVE');
         if (allRes.ok) {
           const all: EligiblePigeon[] = await allRes.json();
           setAllPigeons(all);
@@ -179,7 +181,7 @@ export function AddBreedingForm() {
         notes: notes.trim() || null,
       };
 
-      const res = await fetch('/api/breedings', {
+      const res = await apiFetch('/api/breedings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

@@ -269,7 +269,7 @@ export function ConfiguracionScreen() {
   // ============================================
   const handleExport = async () => {
     try {
-      const res = await fetch('/api/settings/export', { method: 'POST' });
+      const res = await apiFetch('/api/settings/export', { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -303,7 +303,7 @@ export function ConfiguracionScreen() {
         const text = await file.text();
         const data = JSON.parse(text);
 
-        const res = await fetch('/api/settings/import', {
+        const res = await apiFetch('/api/settings/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
@@ -330,7 +330,7 @@ export function ConfiguracionScreen() {
     if (resetConfirm !== 'RESET') return;
 
     try {
-      const res = await fetch('/api/settings/reset', {
+      const res = await apiFetch('/api/settings/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: 'RESET' }),

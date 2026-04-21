@@ -230,7 +230,7 @@ export function AddCaptureForm() {
         observations: observations.trim() || null,
       };
 
-      const res = await fetch('/api/captures', {
+      const res = await apiFetch('/api/captures', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

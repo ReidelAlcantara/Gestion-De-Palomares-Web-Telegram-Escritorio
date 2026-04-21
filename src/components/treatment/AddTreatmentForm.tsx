@@ -213,7 +213,7 @@ export function AddTreatmentForm() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/treatments', {
+      const res = await apiFetch('/api/treatments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
