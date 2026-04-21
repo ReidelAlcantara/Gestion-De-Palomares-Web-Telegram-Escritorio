@@ -1,21 +1,6 @@
 // ============================================
 // FORMULARIO DE AGREGAR CAPTURA - PalomaGest
-// Formulario completo para registrar una nueva captura.
-//
-// Campos:
-//   - Palomo Seductor: select de palomas (SEDUCTOR primero)
-//   - Paloma Capturada: nombre de la capturada
-//   - Número de Anilla: opcional
-//   - Color: combobox (requerido, misma lógica que formulario de paloma)
-//   - Sexo: select (Hembra, Macho, Sin Definir)
-//   - Raza: combobox opcional
-//   - Fecha: date picker (default hoy)
-//   - Hora: time picker (default ahora)
-//   - Condiciones Climáticas: select
-//   - Observaciones: textarea
-//
-// Botones: Guardar, Cancelar, X (cerrar)
-// Al guardar: POST a /api/captures, cerrar, toast de éxito
+// Registro de éxito cinegético con diseño "Statify Alpha".
 // ============================================
 'use client';
 
@@ -31,6 +16,13 @@ import {
   CloudSun,
   FileText,
   Tag,
+  ChevronRight,
+  Sparkles,
+  Search,
+  Wind,
+  Loader2,
+  Activity,
+  Box,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,28 +35,22 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Opciones de sexo disponibles
+// Opciones de configuración
 // ============================================
 const SEX_OPTIONS = [
-  { value: 'MALE', label: '♂ Macho' },
-  { value: 'FEMALE', label: '♀ Hembra' },
-  { value: 'UNDEFINED', label: '? Sin definir' },
+  { value: 'MALE', label: '♂ Macho', color: 'blue' },
+  { value: 'FEMALE', label: '♀ Hembra', color: 'pink' },
+  { value: 'UNDEFINED', label: '? Pendiente', color: 'neutral' },
 ];
 
-// ============================================
-// Condiciones climáticas predefinidas
-// ============================================
 const WEATHER_OPTIONS = [
-  'Soleado',
-  'Nublado',
-  'Lluvioso',
-  'Ventoso',
-  'Nublado con lluvia',
+  { label: 'Soleado', icon: Sparkles },
+  { label: 'Nublado', icon: CloudSun },
+  { label: 'Lluvioso', icon: Activity },
+  { label: 'Ventoso', icon: Wind },
+  { label: 'Cubierto', icon: Box },
 ];
 
-// ============================================
-// Interfaz de paloma existente para select
-// ============================================
 interface ExistingPigeon {
   id: string;
   name: string;
@@ -73,6 +59,16 @@ interface ExistingPigeon {
   color: string;
   photo: string | null;
 }
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 15 },
+  visible: { opacity: 1, y: 0 },
+};
 
 export function AddCaptureForm() {
   const navigate = useAppStore((s) => s.navigate);
@@ -84,100 +80,41 @@ export function AddCaptureForm() {
   const [capturedColor, setCapturedColor] = useState('');
   const [capturedSex, setCapturedSex] = useState<string>('UNDEFINED');
   const [capturedBreed, setCapturedBreed] = useState('');
-  const [captureDate, setCaptureDate] = useState(
-    new Date().toISOString().split('T')[0]
-  );
-  const [captureTime, setCaptureTime] = useState(
-    new Date().toTimeString().slice(0, 5)
-  );
+  const [captureDate, setCaptureDate] = useState(new Date().toISOString().split('T')[0]);
+  const [captureTime, setCaptureTime] = useState(new Date().toTimeString().slice(0, 5));
   const [weatherConditions, setWeatherConditions] = useState('');
   const [observations, setObservations] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // --- Estado para listas configurables ---
+  // --- Listas ---
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [breedOptions, setBreedOptions] = useState<string[]>([]);
   const [existingPigeons, setExistingPigeons] = useState<ExistingPigeon[]>([]);
 
-  // --- Estado para dropdowns ---
-  const [colorSearch, setColorSearch] = useState('');
-  const [breedSearch, setBreedSearch] = useState('');
+  // --- Modales ---
   const [showCapturerDropdown, setShowCapturerDropdown] = useState(false);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showBreedDropdown, setShowBreedDropdown] = useState(false);
   const [showWeatherDropdown, setShowWeatherDropdown] = useState(false);
-  const [pigeonSearch, setPigeonSearch] = useState('');
 
-  // ============================================
-  // Cargar datos iniciales
-  // ============================================
   useEffect(() => {
     async function loadData() {
       try {
-        // Cargar colores configurados
-        const colorsRes = await apiFetch('/api/configurable-lists?type=colors');
-        if (colorsRes.ok) {
-          const colors: string[] = await colorsRes.json();
-          setColorOptions(colors);
-        }
-
-        // Cargar razas configuradas
-        const breedsRes = await apiFetch('/api/configurable-lists?type=breeds');
-        if (breedsRes.ok) {
-          const breeds: string[] = await breedsRes.json();
-          setBreedOptions(breeds);
-        }
-
-        // Cargar palomas existentes (activas)
-        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
-        if (pigeonsRes.ok) {
-          const pigeons: ExistingPigeon[] = await pigeonsRes.json();
-          setExistingPigeons(pigeons);
-        }
+        const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
+          apiFetch('/api/configurable-lists?type=colors'),
+          apiFetch('/api/configurable-lists?type=breeds'),
+          apiFetch('/api/pigeons?status=ACTIVE'),
+        ]);
+        if (colorsRes.ok) setColorOptions(await colorsRes.json());
+        if (breedsRes.ok) setBreedOptions(await breedsRes.json());
+        if (pigeonsRes.ok) setExistingPigeons(await pigeonsRes.json());
       } catch (error) {
-        console.error('Error al cargar datos iniciales:', error);
+        toast.error('Error al sincronizar catálogos');
       }
     }
     loadData();
   }, []);
 
-  // ============================================
-  // Cerrar dropdowns al hacer clic fuera
-  // ============================================
-  // No longer needed with Drawers
-
-  // ============================================
-  // Filtrar opciones de color
-  // ============================================
-  const filteredColors = colorSearch
-    ? colorOptions.filter((c) =>
-        c.toLowerCase().includes(colorSearch.toLowerCase())
-      )
-    : colorOptions;
-
-  const colorSuggestions =
-    colorSearch && !colorOptions.some((c) => c.toLowerCase() === colorSearch.toLowerCase())
-      ? [colorSearch, ...filteredColors]
-      : filteredColors;
-
-  // ============================================
-  // Filtrar opciones de raza
-  // ============================================
-  const filteredBreeds = breedSearch
-    ? breedOptions.filter((b) =>
-        b.toLowerCase().includes(breedSearch.toLowerCase())
-      )
-    : breedOptions;
-
-  const breedSuggestions =
-    breedSearch && !breedOptions.some((b) => b.toLowerCase() === breedSearch.toLowerCase())
-      ? [breedSearch, ...filteredBreeds]
-      : filteredBreeds;
-
-  // ============================================
-  // Filtrar y ordenar palomas para el select
-  // SEDUCTOR primero, luego las demás
-  // ============================================
   const sortedPigeons = [...existingPigeons].sort((a, b) => {
     const isSeductorA = a.role === 'SEDUCTOR' || a.role.toLowerCase().includes('seduct');
     const isSeductorB = b.role === 'SEDUCTOR' || b.role.toLowerCase().includes('seduct');
@@ -186,351 +123,321 @@ export function AddCaptureForm() {
     return a.name.localeCompare(b.name);
   });
 
-  const filteredPigeons = pigeonSearch
-    ? sortedPigeons.filter((p) =>
-        p.name.toLowerCase().includes(pigeonSearch.toLowerCase())
-      )
-    : sortedPigeons;
-
-  // ============================================
-  // Obtener paloma seleccionada
-  // ============================================
   const selectedPigeon = existingPigeons.find((p) => p.id === capturerPigeonId);
 
-  // ============================================
-  // Manejar guardado
-  // ============================================
   const handleSubmit = async () => {
-    if (!capturerPigeonId) {
-      toast.error('Selecciona la paloma captora');
+    if (!capturerPigeonId || !capturedName.trim() || !capturedColor.trim()) {
+      toast.error('Completa los campos obligatorios (*)');
       return;
     }
-    if (!capturedName.trim()) {
-      toast.error('El nombre de la paloma capturada es obligatorio');
-      return;
-    }
-    if (!capturedColor.trim()) {
-      toast.error('El color es obligatorio');
-      return;
-    }
-
     setIsSubmitting(true);
-
     try {
-      const payload = {
-        capturerPigeonId,
-        capturedName: capturedName.trim(),
-        ringNumber: ringNumber.trim() || null,
-        capturedColor: capturedColor.trim(),
-        capturedSex,
-        capturedBreed: capturedBreed.trim() || null,
-        captureDate: new Date(captureDate).toISOString(),
-        captureTime: captureTime || null,
-        weatherConditions: weatherConditions || null,
-        observations: observations.trim() || null,
-      };
-
       const res = await apiFetch('/api/captures', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          capturerPigeonId,
+          capturedName: capturedName.trim(),
+          ringNumber: ringNumber.trim() || null,
+          capturedColor: capturedColor.trim(),
+          capturedSex,
+          capturedBreed: capturedBreed.trim() || null,
+          captureDate: new Date(captureDate).toISOString(),
+          captureTime: captureTime || null,
+          weatherConditions: weatherConditions || null,
+          observations: observations.trim() || null,
+        }),
       });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        toast.error(data.error || 'Error al registrar la captura');
-        setIsSubmitting(false);
-        return;
+      if (res.ok) {
+        toast.success(`Captura de "${capturedName.trim()}" exitosa`);
+        navigate('capturas');
+      } else {
+        toast.error('Error al procesar el registro');
       }
-
-      toast.success(`Captura de "${capturedName.trim()}" registrada`);
-      navigate('capturas');
-    } catch (error) {
-      console.error('Error al crear captura:', error);
-      toast.error('Error de conexión al guardar');
+    } catch {
+      toast.error('Error de conexión');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-background overflow-y-auto"
-    >
-      {/* Cabecera */}
-      <div className="sticky top-0 z-10 glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="size-8 rounded-lg bg-cyan-500/10 flex items-center justify-center">
-              <Target className="size-4 text-cyan-500" />
-            </div>
-            <h1 className="text-lg font-bold text-foreground">Nueva Captura</h1>
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+       {/* Aura Background */}
+       <div className="fixed inset-0 pointer-events-none overflow-hidden opacity-50">
+          <div className="absolute top-0 right-0 size-[400px] bg-cyan-600/10 rounded-full blur-[120px] -mr-48 -mt-48" />
+          <div className="absolute bottom-0 left-0 size-[400px] bg-teal-600/10 rounded-full blur-[120px] -ml-48 -mb-48" />
+       </div>
+
+       {/* Header Refinado */}
+       <div className="sticky top-0 z-40 px-5 pt-8 pb-4 bg-background/80 backdrop-blur-xl border-b border-white/5">
+          <div className="flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <motion.button 
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => navigate('capturas')}
+                  className="size-10 rounded-2xl glass-card flex items-center justify-center border border-white/10"
+                >
+                   <X className="size-5" />
+                </motion.button>
+                <div>
+                   <h1 className="text-xl font-black uppercase tracking-tighter">Nueva Captura</h1>
+                   <div className="flex items-center gap-2">
+                       <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Módulo de Éxito</p>
+                       <Target className="size-2.5 text-cyan-500 animate-pulse" />
+                   </div>
+                </div>
+             </div>
+             <div className="bg-cyan-500/10 px-3 py-1.5 rounded-full border border-cyan-500/20">
+                <span className="text-[8px] font-black uppercase text-cyan-600 tracking-widest">Módulo 03</span>
+             </div>
           </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => navigate('capturas')}
-            className="size-8 flex items-center justify-center rounded-lg hover:bg-muted"
-          >
-            <X className="size-5 text-muted-foreground" />
-          </motion.button>
-        </div>
-      </div>
+       </div>
 
-      {/* Contenido del formulario */}
-      <div className="px-4 py-4 space-y-5 pb-32">
-        {/* Palomo Seductor (select de palomas, SEDUCTOR primero) */}
-        <div className="space-y-1.5 relative">
-          <Label className="text-sm font-medium">
-            Palomo Seductor <span className="text-destructive">*</span>
-          </Label>
-          <div className="relative">
-            <Input
-              readOnly
-              value={selectedPigeon ? `${selectedPigeon.name} (${selectedPigeon.color})` : ''}
-              onClick={() => setShowCapturerDropdown(true)}
-              placeholder="Seleccionar paloma..."
-              className="rounded-lg cursor-pointer"
-            />
-            <SelectionDrawer
-              open={showCapturerDropdown}
-              onOpenChange={setShowCapturerDropdown}
-              title="Seleccionar Paloma Seductor"
-              description="Palomas ordenadas: SEDUCTOR primero"
-              showSearch
-              options={filteredPigeons.map((p) => ({
-                value: p.id,
-                label: `${p.name} — ${conditionRoleGender(p.role, p.sex)} (${p.color})`,
-              }))}
-              selectedValue={capturerPigeonId}
-              onSelect={(v) => {
-                setCapturerPigeonId(v);
-                setPigeonSearch('');
-              }}
-            />
+       <motion.div 
+         variants={containerVariants}
+         initial="hidden"
+         animate="visible"
+         className="px-5 py-6 space-y-6 relative z-10"
+       >
+          {/* Section: El Seductor */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Palomo Seductor</h2>
+             <div className="glass-card rounded-[2.5rem] p-6 relative overflow-hidden group">
+                <div className="absolute top-0 right-0 size-32 bg-cyan-500/5 rounded-full blur-3xl -mr-16 -mt-16 group-hover:bg-cyan-500/10 transition-colors" />
+                
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Seleccionar Ejemplar Directo</Label>
+                   <button 
+                      onClick={() => setShowCapturerDropdown(true)}
+                      className="w-full h-16 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between group hover:border-cyan-500/30 transition-all text-left"
+                   >
+                      <div className="flex items-center gap-4">
+                         <div className="size-10 rounded-xl bg-cyan-500/10 flex items-center justify-center border border-cyan-500/20">
+                            <Target className="size-5 text-cyan-500" />
+                         </div>
+                         <div>
+                            <p className={`text-sm font-black uppercase tracking-tight ${capturerPigeonId ? 'text-foreground' : 'text-muted-foreground'}`}>
+                               {capturerPigeonId ? selectedPigeon?.name : 'Vincular Seductor'}
+                            </p>
+                            <p className="text-[9px] font-bold text-muted-foreground uppercase">{capturerPigeonId ? conditionRoleGender(selectedPigeon?.role || '', selectedPigeon?.sex || '') : 'Requerido para el registro'}</p>
+                         </div>
+                      </div>
+                      <ChevronRight className="size-4 text-muted-foreground/30 group-hover:translate-x-1 transition-transform" />
+                   </button>
+                </div>
+             </div>
+          </motion.div>
+
+          {/* Section: Datos de la Captura */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Ejemplar Capturado</h2>
+             <div className="glass-card rounded-[2.5rem] p-6 space-y-6">
+                
+                {/* Nombre y Anilla */}
+                <div className="grid grid-cols-1 gap-4">
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre / Alias</Label>
+                      <Input 
+                        value={capturedName} 
+                        onChange={e => setCapturedName(e.target.value)}
+                        placeholder="Ej: La Zurita"
+                        className="h-14 rounded-2xl bg-background/50 border-white/5 font-bold px-5" 
+                      />
+                   </div>
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                         <Tag className="size-2.5" /> Número de Anilla (Opcional)
+                      </Label>
+                      <Input 
+                        value={ringNumber} 
+                        onChange={e => setRingNumber(e.target.value)}
+                        placeholder="Ej: 2024-PG-001"
+                        className="h-14 rounded-2xl bg-background/50 border-white/5 font-bold px-5" 
+                      />
+                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                   {/* Color Selector */}
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Coloración</Label>
+                      <button 
+                        onClick={() => setShowColorDropdown(true)}
+                        className="w-full h-12 px-4 rounded-xl bg-background/50 border border-white/5 flex items-center justify-between text-xs font-bold uppercase tracking-tight"
+                      >
+                         <span className={capturedColor ? 'text-foreground' : 'text-muted-foreground'}>{capturedColor || 'Seleccionar'}</span>
+                         <Palette className="size-3 text-muted-foreground/50" />
+                      </button>
+                   </div>
+                   {/* Raza Selector */}
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Raza</Label>
+                      <button 
+                         onClick={() => setShowBreedDropdown(true)}
+                         className="w-full h-12 px-4 rounded-xl bg-background/50 border border-white/5 flex items-center justify-between text-xs font-bold uppercase tracking-tight"
+                      >
+                         <span className={capturedBreed ? 'text-foreground' : 'text-muted-foreground'}>{capturedBreed || 'General'}</span>
+                         <Box className="size-3 text-muted-foreground/50" />
+                      </button>
+                   </div>
+                </div>
+
+                {/* Sexo Selector */}
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Sexo del Ejemplar</Heading>
+                   <div className="grid grid-cols-3 gap-2">
+                      {SEX_OPTIONS.map((opt) => (
+                         <motion.button
+                           key={opt.value}
+                           whileTap={{ scale: 0.95 }}
+                           onClick={() => setCapturedSex(opt.value)}
+                           className={`
+                             h-12 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all
+                             ${capturedSex === opt.value 
+                               ? 'bg-cyan-500 text-white border-cyan-400 shadow-lg shadow-cyan-500/20' 
+                               : 'bg-background/50 border-white/5 text-muted-foreground hover:border-white/10'
+                             }
+                           `}
+                         >
+                            {opt.label}
+                         </motion.button>
+                      ))}
+                   </div>
+                </div>
+             </div>
+          </motion.div>
+
+          {/* Section: Contexto de la Captura */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Momento y Clima</h2>
+             <div className="glass-card rounded-[2.5rem] p-6 space-y-6">
+                <div className="grid grid-cols-2 gap-4">
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                         <Calendar className="size-2.5" /> Fecha
+                      </Label>
+                      <Input 
+                        type="date" 
+                        value={captureDate} 
+                        onChange={e => setCaptureDate(e.target.value)}
+                        className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                      />
+                   </div>
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                         <Clock className="size-2.5" /> Hora
+                      </Label>
+                      <Input 
+                        type="time" 
+                        value={captureTime} 
+                        onChange={e => setCaptureTime(e.target.value)}
+                        className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                      />
+                   </div>
+                </div>
+
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Condiciones Atmosféricas</Label>
+                   <button 
+                      onClick={() => setShowWeatherDropdown(true)}
+                      className="w-full h-14 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between group hover:border-cyan-500/30 transition-all text-left"
+                   >
+                      <div className="flex items-center gap-4">
+                         <CloudSun className="size-5 text-cyan-500/50" />
+                         <span className="text-xs font-black uppercase tracking-tight text-foreground/80">{weatherConditions || 'No especificado'}</span>
+                      </div>
+                      <ChevronRight className="size-4 text-muted-foreground/30" />
+                   </button>
+                </div>
+             </div>
+          </motion.div>
+
+          {/* Section: Observaciones */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Relato de la Captura</h2>
+             <div className="glass-card rounded-[2.5rem] p-6">
+                <Textarea 
+                   value={observations}
+                   onChange={e => setObservations(e.target.value)}
+                   placeholder="Describe cómo ocurrió la captura, comportamiento del seductor, etc..."
+                   className="min-h-[140px] rounded-2xl bg-background/50 border-none text-xs leading-relaxed"
+                />
+             </div>
+          </motion.div>
+       </motion.div>
+
+       {/* Footer Actions */}
+       <div className="fixed bottom-0 left-0 right-0 p-5 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+          <div className="flex gap-4">
+             <Button 
+               variant="outline" 
+               className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]"
+               onClick={() => navigate('capturas')}
+             >
+                Cancelar
+             </Button>
+             <Button 
+               disabled={isSubmitting}
+               onClick={handleSubmit}
+               className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-cyan-600 to-teal-600 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-cyan-600/20 active:scale-[0.98] transition-all group"
+             >
+                {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
+                  <div className="flex items-center gap-2">
+                     <Save className="size-4" />
+                     <span>Registrar Éxito</span>
+                  </div>
+                )}
+             </Button>
           </div>
-        </div>
+       </div>
 
-        {/* Separador visual */}
-        <div className="flex items-center gap-2 py-1">
-          <div className="flex-1 h-px bg-border" />
-          <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Datos de la captura</span>
-          <div className="flex-1 h-px bg-border" />
-        </div>
+       {/* Selection Drawers */}
+       <SelectionDrawer
+          open={showCapturerDropdown}
+          onOpenChange={setShowCapturerDropdown}
+          title="Vincular Seductor"
+          description="Selecciona la paloma que realizó la captura."
+          showSearch
+          options={sortedPigeons.map((p) => ({ 
+             value: p.id, 
+             label: `${p.name} (${p.color})`,
+             description: conditionRoleGender(p.role, p.sex)
+          }))}
+          selectedValue={capturerPigeonId}
+          onSelect={setCapturerPigeonId}
+       />
 
-        {/* Paloma Capturada (nombre) */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium">
-            Paloma Capturada <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            value={capturedName}
-            onChange={(e) => setCapturedName(e.target.value)}
-            placeholder="Nombre de la paloma capturada"
-            className="rounded-lg"
-          />
-        </div>
+       <SelectionDrawer
+          open={showColorDropdown}
+          onOpenChange={setShowColorDropdown}
+          title="Coloración"
+          description="Define el plumaje dominante."
+          showSearch
+          options={colorOptions.map(c => ({ value: c, label: c }))}
+          selectedValue={capturedColor}
+          onSelect={setCapturedColor}
+          emptyMessage="Cualquier color es válido"
+       />
 
-        {/* Número de Anilla (opcional) */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium">
-            <Tag className="size-3.5 inline mr-1" />
-            Número de Anilla
-          </Label>
-          <Input
-            value={ringNumber}
-            onChange={(e) => setRingNumber(e.target.value)}
-            placeholder="Ej: 2025-ABC-123"
-            className="rounded-lg"
-          />
-        </div>
+       <SelectionDrawer
+          open={showBreedDropdown}
+          onOpenChange={setShowBreedDropdown}
+          title="Raza del Ejemplar"
+          showSearch
+          options={breedOptions.map(b => ({ value: b, label: b }))}
+          selectedValue={capturedBreed}
+          onSelect={setCapturedBreed}
+       />
 
-        {/* Color (combobox, requerido) */}
-        <div className="space-y-1.5 relative">
-          <Label className="text-sm font-medium">
-            Color <span className="text-destructive">*</span>
-          </Label>
-          <div className="relative">
-            <div className="flex items-center gap-2">
-              <Palette className="size-4 text-muted-foreground flex-shrink-0" />
-              <Input
-                readOnly
-                value={capturedColor}
-                onClick={() => setShowColorDropdown(true)}
-                placeholder="Seleccionar color"
-                className="rounded-lg cursor-pointer"
-              />
-            </div>
-            <SelectionDrawer
-              open={showColorDropdown}
-              onOpenChange={setShowColorDropdown}
-              title="Seleccionar Color"
-              description="Elige un color o escribe uno nuevo"
-              showSearch
-              searchPlaceholder="Buscar o agregar color..."
-              options={colorSuggestions.map((c) => ({ value: c, label: c }))}
-              selectedValue={capturedColor}
-              onSelect={(v) => {
-                setCapturedColor(v);
-                setColorSearch('');
-              }}
-              emptyMessage="Escribe un color nuevo para agregarlo"
-            />
-          </div>
-        </div>
-
-        {/* Sexo (requerido, select) */}
-        <div className="space-y-1.5 relative">
-          <Label className="text-sm font-medium">
-            Sexo <span className="text-destructive">*</span>
-          </Label>
-          <div className="grid grid-cols-3 gap-2">
-            {SEX_OPTIONS.map((opt) => (
-              <motion.button
-                key={opt.value}
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={() => setCapturedSex(opt.value)}
-                className={`
-                  py-2.5 px-2 rounded-lg text-sm font-medium transition-all border
-                  ${capturedSex === opt.value
-                    ? 'bg-cyan-500 text-white border-cyan-500'
-                    : 'bg-card text-foreground border-border hover:border-cyan-500/50'
-                  }
-                `}
-              >
-                {opt.label}
-              </motion.button>
-            ))}
-          </div>
-        </div>
-
-        {/* Raza (combobox, opcional) */}
-        <div className="space-y-1.5 relative">
-          <Label className="text-sm font-medium">Raza</Label>
-          <div className="relative">
-            <Input
-              readOnly
-              value={capturedBreed}
-              onClick={() => setShowBreedDropdown(true)}
-              placeholder="Seleccionar raza"
-              className="rounded-lg cursor-pointer"
-            />
-            <SelectionDrawer
-              open={showBreedDropdown}
-              onOpenChange={setShowBreedDropdown}
-              title="Seleccionar Raza"
-              description="Elige la raza de la paloma"
-              showSearch
-              searchPlaceholder="Buscar o agregar raza..."
-              options={breedSuggestions.map((b) => ({ value: b, label: b }))}
-              selectedValue={capturedBreed}
-              onSelect={(v) => {
-                setCapturedBreed(v);
-                setBreedSearch('');
-              }}
-              emptyMessage="Escribe una raza nueva para agregarla"
-            />
-          </div>
-        </div>
-
-        {/* Fecha de Captura (date picker, default hoy) */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium">
-            <Calendar className="size-3.5 inline mr-1" />
-            Fecha <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            type="date"
-            value={captureDate}
-            onChange={(e) => setCaptureDate(e.target.value)}
-            className="rounded-lg"
-            max={new Date().toISOString().split('T')[0]}
-          />
-        </div>
-
-        {/* Hora de Captura (time picker, default ahora) */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium">
-            <Clock className="size-3.5 inline mr-1" />
-            Hora
-          </Label>
-          <Input
-            type="time"
-            value={captureTime}
-            onChange={(e) => setCaptureTime(e.target.value)}
-            className="rounded-lg"
-          />
-        </div>
-
-        {/* Condiciones Climáticas (select) */}
-        <div className="space-y-1.5 relative">
-          <Label className="text-sm font-medium">
-            <CloudSun className="size-3.5 inline mr-1" />
-            Condiciones Climáticas
-          </Label>
-          <div className="relative">
-            <Input
-              readOnly
-              value={weatherConditions || 'Seleccionar...'}
-              onClick={() => setShowWeatherDropdown(true)}
-              placeholder="Condiciones climáticas"
-              className="rounded-lg cursor-pointer"
-            />
-            <SelectionDrawer
-              open={showWeatherDropdown}
-              onOpenChange={setShowWeatherDropdown}
-              title="Seleccionar Condiciones Climáticas"
-              description="Elige las condiciones del día"
-              options={WEATHER_OPTIONS.map((w) => ({ value: w, label: w }))}
-              selectedValue={weatherConditions}
-              onSelect={setWeatherConditions}
-            />
-          </div>
-        </div>
-
-        {/* Observaciones (textarea, opcional) */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium">
-            <FileText className="size-3.5 inline mr-1" />
-            Observaciones
-          </Label>
-          <Textarea
-            value={observations}
-            onChange={(e) => setObservations(e.target.value)}
-            placeholder="Detalles adicionales de la captura..."
-            className="rounded-lg resize-none min-h-[80px]"
-            rows={3}
-          />
-        </div>
-      </div>
-
-      {/* Barra inferior con botones */}
-      <div className="fixed bottom-0 left-0 right-0 z-10">
-        <div className="max-w-[480px] mx-auto glass-card rounded-none border-x-0 border-b-0 px-4 py-3">
-          <div className="flex gap-3">
-            <Button
-              variant="outline"
-              className="flex-1 rounded-lg"
-              onClick={() => navigate('capturas')}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="flex-1 rounded-lg bg-gradient-to-r from-cyan-500 to-teal-500 text-white"
-              onClick={handleSubmit}
-              disabled={isSubmitting}
-            >
-              <Save className="size-4 mr-1.5" />
-              {isSubmitting ? 'Guardando...' : 'Guardar'}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </motion.div>
+       <SelectionDrawer
+          open={showWeatherDropdown}
+          onOpenChange={setShowWeatherDropdown}
+          title="Climatología"
+          options={WEATHER_OPTIONS.map(w => ({ value: w.label, label: w.label }))}
+          selectedValue={weatherConditions}
+          onSelect={setWeatherConditions}
+       />
+    </div>
   );
 }

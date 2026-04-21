@@ -1,23 +1,6 @@
 // ============================================
 // FORMULARIO DE AGREGAR REPRODUCCIÓN - PalomaGest
-// Formulario full-screen para registrar una nueva
-// reproducción (cruce) en el palomar.
-//
-// Campos:
-//   - Macho (requerido, select de palomas elegibles MALE)
-//   - Hembra (requerido, select de palomas elegibles FEMALE)
-//   - Fecha primer huevo (opcional, date input)
-//   - Fecha segundo huevo (opcional, date input)
-//   - Usar corredores (toggle)
-//     → Macho corredor (condicional, select)
-//     → Hembra corredora (condicional, select)
-//   - Notas (opcional, textarea)
-//
-// Lógica:
-//   - Carga palomas elegibles desde /api/pigeons/eligible
-//   - Al activar corredores, muestra selects adicionales
-//   - Corredores no pueden ser los padres biológicos
-//   - POST a /api/breedings al guardar
+// El inicio de un nuevo linaje con diseño "Statify Alpha".
 // ============================================
 'use client';
 
@@ -31,6 +14,11 @@ import {
   Users,
   FileText,
   Calendar,
+  ChevronRight,
+  Sparkles,
+  ArrowRight,
+  Activity,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,11 +28,10 @@ import { Switch } from '@/components/ui/switch';
 import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
-
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Interfaz para paloma elegible del select
+// Interfaz para paloma elegible
 // ============================================
 interface EligiblePigeon {
   id: string;
@@ -54,6 +41,16 @@ interface EligiblePigeon {
   role: string;
   birthDate: string | null;
 }
+
+const containerVariants = {
+  hidden: { opacity: 0, y: 20 },
+  visible: { opacity: 1, y: 0, transition: { staggerChildren: 0.1, delayChildren: 0.2 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 10 },
+  visible: { opacity: 1, y: 0 },
+};
 
 export function AddBreedingForm() {
   const navigate = useAppStore((s) => s.navigate);
@@ -69,47 +66,35 @@ export function AddBreedingForm() {
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // --- Estado para palomas elegibles ---
+  // --- Selección de palomas ---
   const [eligibleMales, setEligibleMales] = useState<EligiblePigeon[]>([]);
   const [eligibleFemales, setEligibleFemales] = useState<EligiblePigeon[]>([]);
   const [allPigeons, setAllPigeons] = useState<EligiblePigeon[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // --- Dropdowns ---
+  // --- Modales de Selección ---
   const [showMaleDropdown, setShowMaleDropdown] = useState(false);
   const [showFemaleDropdown, setShowFemaleDropdown] = useState(false);
   const [showFosterMaleDropdown, setShowFosterMaleDropdown] = useState(false);
   const [showFosterFemaleDropdown, setShowFosterFemaleDropdown] = useState(false);
 
   // ============================================
-  // Cargar palomas elegibles desde la API
+  // Carga de datos iniciales
   // ============================================
   useEffect(() => {
     async function loadEligible() {
       try {
-        // Cargar machos elegibles
-        const malesRes = await apiFetch('/api/pigeons/eligible?sex=MALE');
-        if (malesRes.ok) {
-          const males: EligiblePigeon[] = await malesRes.json();
-          setEligibleMales(males);
-        }
+        const [malesRes, femalesRes, allRes] = await Promise.all([
+          apiFetch('/api/pigeons/eligible?sex=MALE'),
+          apiFetch('/api/pigeons/eligible?sex=FEMALE'),
+          apiFetch('/api/pigeons?status=ACTIVE'),
+        ]);
 
-        // Cargar hembras elegibles
-        const femalesRes = await apiFetch('/api/pigeons/eligible?sex=FEMALE');
-        if (femalesRes.ok) {
-          const females: EligiblePigeon[] = await femalesRes.json();
-          setEligibleFemales(females);
-        }
-
-        // Cargar todas las palomas activas (para corredores)
-        const allRes = await apiFetch('/api/pigeons?status=ACTIVE');
-        if (allRes.ok) {
-          const all: EligiblePigeon[] = await allRes.json();
-          setAllPigeons(all);
-        }
+        if (malesRes.ok) setEligibleMales(await malesRes.json());
+        if (femalesRes.ok) setEligibleFemales(await femalesRes.json());
+        if (allRes.ok) setAllPigeons(await allRes.json());
       } catch (error) {
-        console.error('Error al cargar palomas elegibles:', error);
-        toast.error('Error al cargar palomas disponibles');
+        toast.error('Error al sincronizar ejemplares disponibles');
       } finally {
         setIsLoading(false);
       }
@@ -117,334 +102,326 @@ export function AddBreedingForm() {
     loadEligible();
   }, []);
 
-  // ============================================
-  // Cerrar dropdowns al hacer clic fuera
-  // ============================================
-  // No longer needed with Drawers
-  /*
-  useEffect(() => {
-    function handleClickOutside() {
-      setShowMaleDropdown(false);
-      setShowFemaleDropdown(false);
-      setShowFosterMaleDropdown(false);
-      setShowFosterFemaleDropdown(false);
-    }
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
-  */
+  const fosterMaleOptions = allPigeons.filter((p) => p.id !== maleId && p.id !== femaleId);
+  const fosterFemaleOptions = allPigeons.filter((p) => p.id !== maleId && p.id !== femaleId);
+
+  const getPigeonName = useCallback((id: string) => {
+    const p = [...eligibleMales, ...eligibleFemales, ...allPigeons].find((x) => x.id === id);
+    return p ? p.name : '';
+  }, [eligibleMales, eligibleFemales, allPigeons]);
+
+  const getPigeonSub = useCallback((id: string) => {
+    const p = [...eligibleMales, ...eligibleFemales, ...allPigeons].find((x) => x.id === id);
+    return p ? p.color : '';
+  }, [eligibleMales, eligibleFemales, allPigeons]);
 
   // ============================================
-  // Opciones de corredores filtradas:
-  // - No pueden ser los padres biológicos seleccionados
-  // ============================================
-  const fosterMaleOptions = allPigeons.filter(
-    (p) => p.id !== maleId && p.id !== femaleId
-  );
-  const fosterFemaleOptions = allPigeons.filter(
-    (p) => p.id !== maleId && p.id !== femaleId
-  );
-
-  // Helper para manejar selección y cierre automático
-  const handleSelection = (setter: (v: string) => void, drawerSetter: (v: boolean) => void) => (val: string) => {
-    setter(val);
-    drawerSetter(false);
-  };
-
-  // ============================================
-  // Manejar envío del formulario
+  // Acción de Guardado
   // ============================================
   const handleSubmit = async () => {
-    if (!maleId) {
-      toast.error('Selecciona el macho');
-      return;
-    }
-    if (!femaleId) {
-      toast.error('Selecciona la hembra');
+    if (!maleId || !femaleId) {
+      toast.error('Selecciona la pareja biológica');
       return;
     }
     if (useFosters && !fosterMaleId && !fosterFemaleId) {
-      toast.error('Selecciona al menos un corredor');
+      toast.error('Define al menos un corredor nodriza');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const payload: Record<string, unknown> = {
-        maleId,
-        femaleId,
-        firstEggDate: firstEggDate || null,
-        secondEggDate: secondEggDate || null,
-        useFosters,
-        fosterMaleId: useFosters ? (fosterMaleId || null) : null,
-        fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
-        notes: notes.trim() || null,
-      };
-
       const res = await apiFetch('/api/breedings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          maleId, femaleId,
+          firstEggDate: firstEggDate || null,
+          secondEggDate: secondEggDate || null,
+          useFosters,
+          fosterMaleId: useFosters ? (fosterMaleId || null) : null,
+          fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
+          notes: notes.trim() || null,
+        }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        toast.error(data.error || 'Error al crear la reproducción');
-        setIsSubmitting(false);
-        return;
+      if (res.ok) {
+        toast.success('Linaje registrado exitosamente');
+        navigate('reproduccion');
+      } else {
+        const d = await res.json();
+        toast.error(d.error || 'Fallo en el registro');
       }
-
-      toast.success('Reproducción registrada exitosamente');
-      navigate('reproduccion');
-    } catch (error) {
-      console.error('Error al crear reproducción:', error);
-      toast.error('Error de conexión al guardar');
+    } catch {
+      toast.error('Error de conexión');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Obtener nombre de paloma por ID
-  const getPigeonName = useCallback(
-    (id: string) => {
-      const p = [...eligibleMales, ...eligibleFemales, ...allPigeons].find((x) => x.id === id);
-      return p ? `${p.name} (${p.color})` : '';
-    },
-    [eligibleMales, eligibleFemales, allPigeons]
-  );
-
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-background overflow-y-auto"
-    >
-      {/* Cabecera del formulario */}
-      <div className="sticky top-0 z-10 glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="size-8 rounded-lg bg-pink-500/10 flex items-center justify-center">
-              <Heart className="size-4 text-pink-500" />
-            </div>
-            <h1 className="text-lg font-bold text-foreground">Nueva Reproducción</h1>
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+       {/* Background Effects */}
+       <div className="fixed inset-0 pointer-events-none overflow-hidden">
+          <div className="absolute top-0 right-0 size-[400px] bg-pink-500/10 rounded-full blur-[120px] -mr-48 -mt-48" />
+          <div className="absolute bottom-0 left-0 size-[400px] bg-blue-500/10 rounded-full blur-[120px] -ml-48 -mb-48" />
+       </div>
+
+       {/* Header Premium */}
+       <div className="sticky top-0 z-40 px-5 pt-8 pb-4 bg-background/80 backdrop-blur-xl border-b border-white/5">
+          <div className="flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <motion.button 
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => navigate('reproduccion')}
+                  className="size-10 rounded-xl glass-card flex items-center justify-center border border-white/10"
+                >
+                   <X className="size-5 text-muted-foreground" />
+                </motion.button>
+                <div>
+                   <h1 className="text-xl font-black uppercase tracking-tighter">Nueva Cría</h1>
+                   <div className="flex items-center gap-2">
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Registro de Linaje</p>
+                      <Sparkles className="size-2.5 text-pink-500 animate-pulse" />
+                   </div>
+                </div>
+             </div>
+             <div className="flex items-center gap-2 bg-pink-500/10 px-3 py-1.5 rounded-full border border-pink-500/20">
+                <Heart className="size-3 text-pink-500 shadow-glow shadow-pink-500" />
+                <span className="text-[8px] font-black uppercase text-pink-600 tracking-widest">Módulo 02</span>
+             </div>
           </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => navigate('reproduccion')}
-            className="size-8 flex items-center justify-center rounded-lg hover:bg-muted"
-          >
-            <X className="size-5 text-muted-foreground" />
-          </motion.button>
-        </div>
-      </div>
+       </div>
 
-      {/* Contenido del formulario */}
-      <div className="px-4 py-4 space-y-5 pb-32">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-10">
-            <div className="animate-spin size-6 border-2 border-primary border-t-transparent rounded-full" />
-          </div>
-        ) : (
-          <>
-            <div className="space-y-1.5 relative">
-              <Label className="text-sm font-medium">
-                ♂ Macho <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  readOnly
-                  value={getPigeonName(maleId)}
-                  onClick={() => setShowMaleDropdown(true)}
-                  placeholder="Seleccionar macho..."
-                  className="rounded-lg cursor-pointer"
-                />
-                <SelectionDrawer
-                  open={showMaleDropdown}
-                  onOpenChange={setShowMaleDropdown}
-                  title="Seleccionar Macho"
-                  description="Solo se muestran machos elegibles para reproducción"
-                  showSearch
-                  options={eligibleMales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
-                  selectedValue={maleId}
-                  onSelect={setMaleId}
-                />
-              </div>
-              {eligibleMales.length === 0 && (
-                <p className="text-xs text-amber-500">No hay machos elegibles disponibles</p>
-              )}
-            </div>
+       <motion.div 
+         variants={containerVariants}
+         initial="hidden"
+         animate="visible"
+         className="px-5 py-6 space-y-6 relative z-10"
+       >
+          {/* Section: Los Progenitores */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Pareja Biológica</h2>
+             <div className="glass-card rounded-[2rem] p-6 space-y-6 relative overflow-hidden group">
+                <div className="absolute top-0 right-0 size-32 bg-pink-500/5 rounded-full blur-3xl -mr-16 -mt-16 group-hover:bg-pink-500/10 transition-colors" />
+                
+                <div className="grid grid-cols-1 gap-4">
+                   {/* Seleccionar Macho */}
+                   <div className="space-y-2">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">♂ Macho Seleccionado</Label>
+                      <button 
+                         onClick={() => setShowMaleDropdown(true)}
+                         className="w-full h-16 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between group hover:border-blue-500/30 transition-all text-left"
+                      >
+                         <div className="flex items-center gap-4">
+                            <div className="size-10 rounded-xl bg-blue-500/10 flex items-center justify-center border border-blue-500/20">
+                               <Users className="size-5 text-blue-500" />
+                            </div>
+                            <div>
+                               <p className={`text-sm font-black uppercase tracking-tight ${maleId ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                  {maleId ? getPigeonName(maleId) : 'Vincular Macho'}
+                               </p>
+                               <p className="text-[9px] font-bold text-muted-foreground uppercase">{maleId ? getPigeonSub(maleId) : 'Selección requerida'}</p>
+                            </div>
+                         </div>
+                         <ChevronRight className="size-4 text-muted-foreground/30 group-hover:translate-x-1 transition-transform" />
+                      </button>
+                   </div>
 
-            <div className="space-y-1.5 relative">
-              <Label className="text-sm font-medium">
-                ♀ Hembra <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  readOnly
-                  value={getPigeonName(femaleId)}
-                  onClick={() => setShowFemaleDropdown(true)}
-                  placeholder="Seleccionar hembra..."
-                  className="rounded-lg cursor-pointer"
-                />
-                <SelectionDrawer
-                  open={showFemaleDropdown}
-                  onOpenChange={setShowFemaleDropdown}
-                  title="Seleccionar Hembra"
-                  description="Solo se muestran hembras elegibles para reproducción"
-                  showSearch
-                  options={eligibleFemales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
-                  selectedValue={femaleId}
-                  onSelect={setFemaleId}
-                />
-              </div>
-              {eligibleFemales.length === 0 && (
-                <p className="text-xs text-amber-500">No hay hembras elegibles disponibles</p>
-              )}
-            </div>
+                   <div className="flex justify-center -my-2 relative z-10">
+                      <div className="size-8 rounded-full bg-background border border-white/5 flex items-center justify-center text-pink-500/30">
+                         <Heart className="size-4" />
+                      </div>
+                   </div>
 
-            {/* Fechas de huevos */}
-            <div className="glass-card rounded-xl p-3 space-y-3">
-              <div className="flex items-center gap-2">
-                <Egg className="size-4 text-amber-500" />
-                <span className="text-sm font-medium">Fechas de Huevos</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Primer Huevo</Label>
-                  <Input
-                    type="date"
-                    value={firstEggDate}
-                    onChange={(e) => setFirstEggDate(e.target.value)}
-                    className="rounded-lg text-sm"
-                    max={new Date().toISOString().split('T')[0]}
-                  />
+                   {/* Seleccionar Hembra */}
+                   <div className="space-y-2">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">♀ Hembra Seleccionada</Label>
+                      <button 
+                         onClick={() => setShowFemaleDropdown(true)}
+                         className="w-full h-16 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between group hover:border-pink-500/30 transition-all text-left"
+                      >
+                         <div className="flex items-center gap-4">
+                            <div className="size-10 rounded-xl bg-pink-500/10 flex items-center justify-center border border-pink-500/20">
+                               <Users className="size-5 text-pink-500" />
+                            </div>
+                            <div>
+                               <p className={`text-sm font-black uppercase tracking-tight ${femaleId ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                  {femaleId ? getPigeonName(femaleId) : 'Vincular Hembra'}
+                               </p>
+                               <p className="text-[9px] font-bold text-muted-foreground uppercase">{femaleId ? getPigeonSub(femaleId) : 'Selección requerida'}</p>
+                            </div>
+                         </div>
+                         <ChevronRight className="size-4 text-muted-foreground/30 group-hover:translate-x-1 transition-transform" />
+                      </button>
+                   </div>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Segundo Huevo</Label>
-                  <Input
-                    type="date"
-                    value={secondEggDate}
-                    onChange={(e) => setSecondEggDate(e.target.value)}
-                    className="rounded-lg text-sm"
-                    max={new Date().toISOString().split('T')[0]}
-                  />
-                </div>
-              </div>
-            </div>
+             </div>
+          </motion.div>
 
-            {/* Toggle para usar corredores */}
-            <div className="glass-card rounded-xl p-3 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Users className="size-4 text-violet-500" />
-                  <span className="text-sm font-medium">Usar Corredores</span>
+          {/* Section: Ciclo de Incubación */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Ciclo de Incubación</h2>
+             <div className="glass-card rounded-[2rem] p-6 space-y-6">
+                <div className="grid grid-cols-2 gap-4">
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                         <Egg className="size-2.5 text-amber-500" /> 1er Huevo
+                      </Label>
+                      <Input 
+                        type="date" 
+                        value={firstEggDate} 
+                        onChange={e => setFirstEggDate(e.target.value)}
+                        className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                      />
+                   </div>
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                         <Egg className="size-2.5 text-amber-500" /> 2do Huevo
+                      </Label>
+                      <Input 
+                        type="date" 
+                        value={secondEggDate} 
+                        onChange={e => setSecondEggDate(e.target.value)}
+                        className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                      />
+                   </div>
                 </div>
+             </div>
+          </motion.div>
+
+          {/* Section: Nodrizas (Optional) */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center justify-between px-1">
+                <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground">Sistema de Nodrizas</h2>
                 <Switch checked={useFosters} onCheckedChange={setUseFosters} />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Si activas corredores, los padres biológicos quedarán libres para nuevos cruces.
-              </p>
-
-              {/* Selects de corredores (solo visibles si useFosters = true) */}
-              <AnimatePresence>
+             </div>
+             
+             <AnimatePresence>
                 {useFosters && (
-                  <motion.div
+                  <motion.div 
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="space-y-3 overflow-hidden"
+                    className="glass-card rounded-[2rem] p-6 space-y-4 overflow-hidden"
                   >
-                    <div className="space-y-1.5 relative">
-                      <Label className="text-xs text-muted-foreground">♂ Macho Corredor</Label>
-                      <div className="relative">
-                        <Input
-                          readOnly
-                          value={getPigeonName(fosterMaleId)}
-                          onClick={() => setShowFosterMaleDropdown(true)}
-                          placeholder="Opcional..."
-                          className="rounded-lg cursor-pointer text-sm"
-                        />
-                        <SelectionDrawer
-                          open={showFosterMaleDropdown}
-                          onOpenChange={setShowFosterMaleDropdown}
-                          title="Seleccionar Macho Corredor"
-                          showSearch
-                          options={fosterMaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
-                          selectedValue={fosterMaleId}
-                          onSelect={setFosterMaleId}
-                        />
-                      </div>
-                    </div>
+                     <div className="p-3 bg-violet-500/5 rounded-xl border border-violet-500/10 mb-2">
+                        <p className="text-[8px] font-black uppercase text-violet-500 leading-relaxed italic">
+                           Los huevos serán incubados por otra pareja, liberando a los padres biológicos.
+                        </p>
+                     </div>
 
-                    <div className="space-y-1.5 relative">
-                      <Label className="text-xs text-muted-foreground">♀ Hembra Corredora</Label>
-                      <div className="relative">
-                        <Input
-                          readOnly
-                          value={getPigeonName(fosterFemaleId)}
-                          onClick={() => setShowFosterFemaleDropdown(true)}
-                          placeholder="Opcional..."
-                          className="rounded-lg cursor-pointer text-sm"
-                        />
-                        <SelectionDrawer
-                          open={showFosterFemaleDropdown}
-                          onOpenChange={setShowFosterFemaleDropdown}
-                          title="Seleccionar Hembra Corredora"
-                          showSearch
-                          options={fosterFemaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
-                          selectedValue={fosterFemaleId}
-                          onSelect={setFosterFemaleId}
-                        />
-                      </div>
-                    </div>
+                     <div className="grid grid-cols-1 gap-3">
+                        <button 
+                           onClick={() => setShowFosterMaleDropdown(true)}
+                           className="w-full h-14 px-4 rounded-2xl bg-background/30 border border-white/5 flex items-center justify-between group hover:border-violet-500/20 transition-all text-left"
+                        >
+                           <div className="flex items-center gap-3">
+                              <Users className="size-4 text-violet-400" />
+                              <p className="text-[11px] font-black uppercase truncate tracking-tight text-foreground/80">
+                                 {fosterMaleId ? getPigeonName(fosterMaleId) : 'Macho Corredor'}
+                              </p>
+                           </div>
+                           <ChevronRight className="size-3 text-muted-foreground/30" />
+                        </button>
+
+                        <button 
+                           onClick={() => setShowFosterFemaleDropdown(true)}
+                           className="w-full h-14 px-4 rounded-2xl bg-background/30 border border-white/5 flex items-center justify-between group hover:border-violet-500/20 transition-all text-left"
+                        >
+                           <div className="flex items-center gap-3">
+                              <Users className="size-4 text-violet-400" />
+                              <p className="text-[11px] font-black uppercase truncate tracking-tight text-foreground/80">
+                                 {fosterFemaleId ? getPigeonName(fosterFemaleId) : 'Hembra Corredora'}
+                              </p>
+                           </div>
+                           <ChevronRight className="size-3 text-muted-foreground/30" />
+                        </button>
+                     </div>
                   </motion.div>
                 )}
-              </AnimatePresence>
-            </div>
+             </AnimatePresence>
+          </motion.div>
 
-            {/* Notas */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">
-                <FileText className="size-3.5 inline mr-1" />
-                Notas
-              </Label>
-              <Textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Observaciones sobre la reproducción..."
-                className="rounded-lg resize-none min-h-[80px]"
-                rows={3}
-              />
-            </div>
-          </>
-        )}
-      </div>
+          {/* Section: Observaciones */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Bitácora de Linaje</h2>
+             <div className="glass-card rounded-[2rem] p-6">
+                <Textarea 
+                   value={notes}
+                   onChange={e => setNotes(e.target.value)}
+                   placeholder="Anota detalles especiales sobre este cruce o el estado de los huevos..."
+                   className="min-h-[120px] rounded-2xl bg-background/50 border-none text-xs leading-relaxed"
+                />
+             </div>
+          </motion.div>
+       </motion.div>
 
-      {/* Barra inferior con botones */}
-      <div className="fixed bottom-0 left-0 right-0 z-10">
-        <div className="max-w-[480px] mx-auto glass-card rounded-none border-x-0 border-b-0 px-4 py-3">
-          <div className="flex gap-3">
-            <Button
-              variant="outline"
-              className="flex-1 rounded-lg"
-              onClick={() => navigate('reproduccion')}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="flex-1 rounded-lg bg-gradient-to-r from-pink-500 to-rose-500 text-white"
-              onClick={handleSubmit}
-              disabled={isSubmitting || isLoading}
-            >
-              <Save className="size-4 mr-1.5" />
-              {isSubmitting ? 'Guardando...' : 'Guardar'}
-            </Button>
+       {/* Footer Actions */}
+       <div className="fixed bottom-0 left-0 right-0 p-5 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+          <div className="flex gap-4">
+             <Button 
+               variant="outline" 
+               className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]"
+               onClick={() => navigate('reproduccion')}
+             >
+                Descartar
+             </Button>
+             <Button 
+               disabled={isSubmitting || isLoading}
+               onClick={handleSubmit}
+               className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-pink-600/20 active:scale-[0.98] transition-all group"
+             >
+                {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
+                  <div className="flex items-center gap-2">
+                     <Save className="size-4" />
+                     <span>Registrar Linaje</span>
+                  </div>
+                )}
+             </Button>
           </div>
-        </div>
-      </div>
-    </motion.div>
+       </div>
+
+       {/* Selection Drawers */}
+       <SelectionDrawer
+          open={showMaleDropdown}
+          onOpenChange={setShowMaleDropdown}
+          title="Vincular Macho"
+          description="Selecciona el padre biológico para este nuevo cruce."
+          showSearch
+          options={eligibleMales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={maleId}
+          onSelect={setMaleId}
+       />
+       <SelectionDrawer
+          open={showFemaleDropdown}
+          onOpenChange={setShowFemaleDropdown}
+          title="Vincular Hembra"
+          description="Selecciona la madre biológica para este nuevo cruce."
+          showSearch
+          options={eligibleFemales.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={femaleId}
+          onSelect={setFemaleId}
+       />
+       <SelectionDrawer
+          open={showFosterMaleDropdown}
+          onOpenChange={setShowFosterMaleDropdown}
+          title="Macho Corredor"
+          description="Palomo que se encargará de la incubación."
+          showSearch
+          options={fosterMaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={fosterMaleId}
+          onSelect={setFosterMaleId}
+       />
+       <SelectionDrawer
+          open={showFosterFemaleDropdown}
+          onOpenChange={setShowFosterFemaleDropdown}
+          title="Hembra Corredora"
+          description="Paloma que se encargará de la incubación."
+          showSearch
+          options={fosterFemaleOptions.map((p) => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={fosterFemaleId}
+          onSelect={setFosterFemaleId}
+       />
+    </div>
   );
 }

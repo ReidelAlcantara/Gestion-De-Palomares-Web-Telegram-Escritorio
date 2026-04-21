@@ -1,19 +1,6 @@
 // ============================================
 // FORMULARIO DE AGREGAR TRANSACCIÓN - PalomaGest
-// Formulario multi-paso para registrar compra o venta
-// de palomas o artículos.
-//
-// Pasos:
-//   1. Tipo de transacción (COMPRA / VENTA)
-//   2. Tipo de ítem (PALOMA / ARTÍCULO)
-//   3. Campos específicos según la combinación:
-//      - COMPRA + PALOMA: datos de paloma + precio + contacto
-//      - COMPRA + ARTÍCULO: nombre + descripción + categoría + precio + contacto
-//      - VENTA + PALOMA: seleccionar paloma activa + precio + contacto
-//      - VENTA + ARTÍCULO: nombre + precio + contacto
-//
-// Botones: Guardar, Cancelar, X (cerrar)
-// Al guardar: POST a /api/transactions, cerrar, toast de éxito
+// Registro financiero multi-paso con diseño "Statify Alpha Prime".
 // ============================================
 'use client';
 
@@ -36,6 +23,12 @@ import {
   User,
   Phone,
   Box,
+  ChevronRight,
+  Activity,
+  Sparkles,
+  Loader2,
+  ListFilter,
+  CreditCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +41,7 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Opciones de sexo
+// Constantes y Configuración
 // ============================================
 const SEX_OPTIONS = [
   { value: 'MALE', label: '♂ Macho' },
@@ -56,9 +49,6 @@ const SEX_OPTIONS = [
   { value: 'UNDEFINED', label: '? Sin definir' },
 ];
 
-// ============================================
-// Roles base
-// ============================================
 const BASE_ROLES = [
   { value: 'SEDUCTOR', needsGender: true },
   { value: 'REPRODUCTOR', needsGender: true },
@@ -68,9 +58,6 @@ const BASE_ROLES = [
   { value: 'UNDEFINED', needsGender: false },
 ];
 
-// ============================================
-// Categorías de artículos
-// ============================================
 const ARTICLE_CATEGORIES = [
   'Alimento',
   'Medicamento',
@@ -78,9 +65,6 @@ const ARTICLE_CATEGORIES = [
   'Otro',
 ];
 
-// ============================================
-// Interfaces
-// ============================================
 interface ExistingPigeon {
   id: string;
   name: string;
@@ -90,55 +74,52 @@ interface ExistingPigeon {
   photo: string | null;
 }
 
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 15 },
+  visible: { opacity: 1, y: 0 },
+};
+
 export function AddTransactionForm() {
   const navigate = useAppStore((s) => s.navigate);
 
-  // --- Estado del formulario multi-paso ---
+  // --- Estado del formulario ---
   const [step, setStep] = useState<1 | 2>(1);
   const [txType, setTxType] = useState<'PURCHASE' | 'SALE'>('PURCHASE');
   const [itemType, setItemType] = useState<'PIGEON' | 'ARTICLE'>('PIGEON');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // --- Campos para compra de paloma ---
+  // --- Campos ---
   const [pigeonName, setPigeonName] = useState('');
   const [pigeonColor, setPigeonColor] = useState('');
   const [pigeonSex, setPigeonSex] = useState<string>('MALE');
   const [pigeonRole, setPigeonRole] = useState('UNDEFINED');
   const [pigeonBreed, setPigeonBreed] = useState('');
   const [purchaseDate, setPurchaseDate] = useState('');
-
-  // --- Campos para venta de paloma ---
   const [selectedPigeonId, setSelectedPigeonId] = useState('');
-
-  // --- Campos para artículo ---
   const [articleName, setArticleName] = useState('');
   const [articleDescription, setArticleDescription] = useState('');
   const [articleCategory, setArticleCategory] = useState('');
-
-  // --- Campos comunes ---
   const [value, setValue] = useState('');
   const [contact, setContact] = useState('');
   const [observations, setObservations] = useState('');
 
-  // --- Estado para listas ---
+  // --- Catálogos ---
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [breedOptions, setBreedOptions] = useState<string[]>([]);
   const [activePigeons, setActivePigeons] = useState<ExistingPigeon[]>([]);
 
-  // --- Dropdowns ---
-  const [colorSearch, setColorSearch] = useState('');
-  const [breedSearch, setBreedSearch] = useState('');
+  // --- Drawer States ---
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showBreedDropdown, setShowBreedDropdown] = useState(false);
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
-  const [showSexDropdown, setShowSexDropdown] = useState(false);
   const [showPigeonDropdown, setShowPigeonDropdown] = useState(false);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
-  const [pigeonSearch, setPigeonSearch] = useState('');
 
-  // ============================================
-  // Cargar datos iniciales
-  // ============================================
   useEffect(() => {
     async function loadData() {
       try {
@@ -147,78 +128,44 @@ export function AddTransactionForm() {
           apiFetch('/api/configurable-lists?type=breeds'),
           apiFetch('/api/pigeons?status=ACTIVE'),
         ]);
-
         if (colorsRes.ok) setColorOptions(await colorsRes.json());
         if (breedsRes.ok) setBreedOptions(await breedsRes.json());
         if (pigeonsRes.ok) setActivePigeons(await pigeonsRes.json());
       } catch (error) {
-        console.error('Error al cargar datos:', error);
+        toast.error('Error al sincronizar listas');
       }
     }
     loadData();
   }, []);
 
-  // ============================================
-  // Cerrar dropdowns al hacer clic fuera
-  // ============================================
-  // No longer needed with Drawers
-
-  // ============================================
-  // Filtrar opciones de color y raza
-  // ============================================
-  const filteredColors = colorSearch
-    ? colorOptions.filter((c) => c.toLowerCase().includes(colorSearch.toLowerCase()))
-    : colorOptions;
-  const colorSuggestions = colorSearch && !colorOptions.some((c) => c.toLowerCase() === colorSearch.toLowerCase())
-    ? [colorSearch, ...filteredColors]
-    : filteredColors;
-
-  const filteredBreeds = breedSearch
-    ? breedOptions.filter((b) => b.toLowerCase().includes(breedSearch.toLowerCase()))
-    : breedOptions;
-  const breedSuggestions = breedSearch && !breedOptions.some((b) => b.toLowerCase() === breedSearch.toLowerCase())
-    ? [breedSearch, ...filteredBreeds]
-    : filteredBreeds;
-
-  // ============================================
-  // Roles con acondicionamiento de género
-  // ============================================
   const getRoleOptions = useCallback(() => {
-    return BASE_ROLES.map((r) => {
-      const displayValue = r.needsGender ? conditionRoleGender(r.value, pigeonSex) : r.value;
-      return { value: r.value, label: r.value === 'UNDEFINED' ? 'Sin Definir' : displayValue };
-    });
+    return BASE_ROLES.map((r) => ({
+      value: r.value,
+      label: r.value === 'UNDEFINED' ? 'Sin Definir' : (r.needsGender ? conditionRoleGender(r.value, pigeonSex) : r.value)
+    }));
   }, [pigeonSex]);
 
-
-  // ============================================
-  // Manejar envío del formulario
-  // ============================================
   const handleSubmit = async () => {
-    // Validaciones según tipo
-    if (txType === 'PURCHASE' && itemType === 'PIGEON') {
-      if (!pigeonName.trim()) { toast.error('El nombre de la paloma es obligatorio'); return; }
-      if (!pigeonColor.trim()) { toast.error('El color es obligatorio'); return; }
-      if (!pigeonRole || pigeonRole === 'UNDEFINED') { toast.error('Selecciona un rol'); return; }
+    // Validaciones simplificadas
+    const isPigeon = itemType === 'PIGEON';
+    const isPurchase = txType === 'PURCHASE';
+
+    if (isPurchase && isPigeon && (!pigeonName.trim() || !pigeonColor.trim() || pigeonRole === 'UNDEFINED')) {
+      toast.error('Faltan datos de la paloma'); return;
     }
-    if (txType === 'PURCHASE' && itemType === 'ARTICLE') {
-      if (!articleName.trim()) { toast.error('El nombre del artículo es obligatorio'); return; }
+    if (!isPigeon && !articleName.trim()) {
+      toast.error('Nombre del artículo requerido'); return;
     }
-    if (txType === 'SALE' && itemType === 'PIGEON') {
-      if (!selectedPigeonId) { toast.error('Selecciona la paloma a vender'); return; }
+    if (!isPurchase && isPigeon && !selectedPigeonId) {
+      toast.error('Selecciona la paloma a vender'); return;
     }
-    if (txType === 'SALE' && itemType === 'ARTICLE') {
-      if (!articleName.trim()) { toast.error('El nombre del artículo es obligatorio'); return; }
-    }
-    if (!value || isNaN(Number(value)) || Number(value) < 0) {
-      toast.error('El valor es obligatorio y debe ser positivo');
-      return;
+    if (!value || isNaN(Number(value))) {
+      toast.error('Valor monetario inválido'); return;
     }
 
     setIsSubmitting(true);
-
     try {
-      const payload: Record<string, unknown> = {
+      const payload: any = {
         type: txType,
         itemType,
         value: Number(value),
@@ -226,23 +173,19 @@ export function AddTransactionForm() {
         observations: observations.trim() || null,
       };
 
-      if (txType === 'PURCHASE' && itemType === 'PIGEON') {
+      if (isPurchase && isPigeon) {
         payload.pigeonName = pigeonName.trim();
         payload.pigeonColor = pigeonColor.trim();
         payload.pigeonSex = pigeonSex;
         payload.pigeonRole = pigeonRole;
         payload.pigeonBreed = pigeonBreed.trim() || null;
-        payload.pigeonBirthDate = null; // La fecha de compra no es la fecha de nacimiento
-      }
-      if (txType === 'PURCHASE' && itemType === 'ARTICLE') {
+      } else if (isPurchase && !isPigeon) {
         payload.articleName = articleName.trim();
         payload.articleDescription = articleDescription.trim() || null;
         payload.articleCategory = articleCategory || null;
-      }
-      if (txType === 'SALE' && itemType === 'PIGEON') {
+      } else if (!isPurchase && isPigeon) {
         payload.pigeonId = selectedPigeonId;
-      }
-      if (txType === 'SALE' && itemType === 'ARTICLE') {
+      } else if (!isPurchase && !isPigeon) {
         payload.articleName = articleName.trim();
       }
 
@@ -252,464 +195,364 @@ export function AddTransactionForm() {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        toast.error(data.error || 'Error al registrar la transacción');
-        setIsSubmitting(false);
-        return;
+      if (res.ok) {
+        toast.success(`Registro de ${isPurchase ? 'compra' : 'venta'} guardado`);
+        navigate('compra-venta');
+      } else {
+        toast.error('Error al guardar transacción');
       }
-
-      const label = txType === 'PURCHASE' ? 'Compra' : 'Venta';
-      toast.success(`${label} registrada exitosamente`);
-      navigate('compra-venta');
-    } catch (error) {
-      console.error('Error al crear transacción:', error);
-      toast.error('Error de conexión al guardar');
+    } catch {
+      toast.error('Error de red');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // ============================================
-  // Renderizar el paso actual
-  // ============================================
-  const renderStep1 = () => (
-    <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      className="space-y-6"
-    >
-      {/* Selección de tipo de transacción */}
-      <div className="space-y-1.5">
-        <Label className="text-sm font-medium">Tipo de Transacción</Label>
-        <div className="grid grid-cols-2 gap-3">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => setTxType('PURCHASE')}
-            className={`flex flex-col items-center gap-2 p-5 rounded-xl transition-all border-2 ${
-              txType === 'PURCHASE'
-                ? 'border-red-500 bg-red-500/5'
-                : 'border-border bg-card hover:border-red-500/30'
-            }`}
-          >
-            <ShoppingCart className={`size-8 ${txType === 'PURCHASE' ? 'text-red-500' : 'text-muted-foreground'}`} />
-            <span className={`text-sm font-semibold ${txType === 'PURCHASE' ? 'text-red-500' : 'text-foreground'}`}>
-              Compra
-            </span>
-            <span className="text-[10px] text-muted-foreground">Dinero que sale</span>
-          </motion.button>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => setTxType('SALE')}
-            className={`flex flex-col items-center gap-2 p-5 rounded-xl transition-all border-2 ${
-              txType === 'SALE'
-                ? 'border-emerald-500 bg-emerald-500/5'
-                : 'border-border bg-card hover:border-emerald-500/30'
-            }`}
-          >
-            <ShoppingBag className={`size-8 ${txType === 'SALE' ? 'text-emerald-500' : 'text-muted-foreground'}`} />
-            <span className={`text-sm font-semibold ${txType === 'SALE' ? 'text-emerald-500' : 'text-foreground'}`}>
-              Venta
-            </span>
-            <span className="text-[10px] text-muted-foreground">Dinero que entra</span>
-          </motion.button>
-        </div>
-      </div>
-
-      {/* Selección de tipo de ítem */}
-      <div className="space-y-1.5">
-        <Label className="text-sm font-medium">¿Qué deseas {txType === 'PURCHASE' ? 'comprar' : 'vender'}?</Label>
-        <div className="grid grid-cols-2 gap-3">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => setItemType('PIGEON')}
-            className={`flex flex-col items-center gap-2 p-5 rounded-xl transition-all border-2 ${
-              itemType === 'PIGEON'
-                ? 'border-primary bg-primary/5'
-                : 'border-border bg-card hover:border-primary/30'
-            }`}
-          >
-            <Bird className={`size-8 ${itemType === 'PIGEON' ? 'text-primary' : 'text-muted-foreground'}`} />
-            <span className={`text-sm font-semibold ${itemType === 'PIGEON' ? 'text-primary' : 'text-foreground'}`}>
-              Paloma
-            </span>
-          </motion.button>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => setItemType('ARTICLE')}
-            className={`flex flex-col items-center gap-2 p-5 rounded-xl transition-all border-2 ${
-              itemType === 'ARTICLE'
-                ? 'border-primary bg-primary/5'
-                : 'border-border bg-card hover:border-primary/30'
-            }`}
-          >
-            <Package className={`size-8 ${itemType === 'ARTICLE' ? 'text-primary' : 'text-muted-foreground'}`} />
-            <span className={`text-sm font-semibold ${itemType === 'ARTICLE' ? 'text-primary' : 'text-foreground'}`}>
-              Artículo
-            </span>
-          </motion.button>
-        </div>
-      </div>
-    </motion.div>
-  );
-
-  // ============================================
-  // Campos específicos según la combinación tipo + ítem
-  // ============================================
-  const renderStep2 = () => {
-    // --- COMPRA DE PALOMA ---
-    if (txType === 'PURCHASE' && itemType === 'PIGEON') {
-      const currentRoles = getRoleOptions();
-      const filteredPigeonsSale = pigeonSearch
-        ? activePigeons.filter((p) => p.name.toLowerCase().includes(pigeonSearch.toLowerCase()))
-        : activePigeons;
-
-      return (
-        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-          <div className="flex items-center gap-2 py-1">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Datos de la Paloma</span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-
-          {/* Nombre */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Nombre <span className="text-destructive">*</span></Label>
-            <Input value={pigeonName} onChange={(e) => setPigeonName(e.target.value)} placeholder="Nombre de la paloma" className="rounded-lg" />
-          </div>
-
-          {/* Color */}
-          <div className="space-y-1.5 relative">
-            <Label className="text-sm font-medium">Color <span className="text-destructive">*</span></Label>
-            <div className="relative">
-              <div className="flex items-center gap-2">
-                <Palette className="size-4 text-muted-foreground flex-shrink-0" />
-                <Input readOnly value={pigeonColor} onClick={() => setShowColorDropdown(true)} placeholder="Seleccionar color" className="rounded-lg cursor-pointer" />
-              </div>
-              <SelectionDrawer
-                open={showColorDropdown}
-                onOpenChange={setShowColorDropdown}
-                title="Seleccionar Color"
-                description="Elige un color o escribe uno nuevo"
-                showSearch
-                searchPlaceholder="Buscar o agregar color..."
-                options={colorSuggestions.map((c) => ({ value: c, label: c }))}
-                selectedValue={pigeonColor}
-                onSelect={(v) => { setPigeonColor(v); setColorSearch(''); }}
-                emptyMessage="Escribe un color nuevo para agregarlo"
-              />
-            </div>
-          </div>
-
-          {/* Sexo */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Sexo <span className="text-destructive">*</span></Label>
-            <div className="grid grid-cols-3 gap-2">
-              {SEX_OPTIONS.map((opt) => (
-                <motion.button key={opt.value} type="button" whileTap={{ scale: 0.97 }} onClick={() => setPigeonSex(opt.value)} className={`py-2.5 px-2 rounded-lg text-sm font-medium transition-all border ${pigeonSex === opt.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-card text-foreground border-border hover:border-primary/50'}`}>{opt.label}</motion.button>
-              ))}
-            </div>
-          </div>
-
-          {/* Rol */}
-          <div className="space-y-1.5 relative">
-            <Label className="text-sm font-medium">Rol <span className="text-destructive">*</span></Label>
-            <div className="relative">
-              <Input readOnly value={pigeonRole === 'UNDEFINED' ? 'Sin Definir' : conditionRoleGender(pigeonRole, pigeonSex)} onClick={() => setShowRoleDropdown(true)} placeholder="Seleccionar rol" className="rounded-lg cursor-pointer" />
-              <SelectionDrawer
-                open={showRoleDropdown}
-                onOpenChange={setShowRoleDropdown}
-                title="Seleccionar Rol"
-                description="Elige la función de la paloma"
-                options={currentRoles}
-                selectedValue={pigeonRole}
-                onSelect={setPigeonRole}
-              />
-            </div>
-          </div>
-
-          {/* Raza */}
-          <div className="space-y-1.5 relative">
-            <Label className="text-sm font-medium">Raza</Label>
-            <div className="relative">
-              <Input readOnly value={pigeonBreed} onClick={() => setShowBreedDropdown(true)} placeholder="Seleccionar raza" className="rounded-lg cursor-pointer" />
-              <SelectionDrawer
-                open={showBreedDropdown}
-                onOpenChange={setShowBreedDropdown}
-                title="Seleccionar Raza"
-                description="Elige la raza de la paloma"
-                showSearch
-                searchPlaceholder="Buscar o agregar raza..."
-                options={breedSuggestions.map((b) => ({ value: b, label: b }))}
-                selectedValue={pigeonBreed}
-                onSelect={(v) => { setPigeonBreed(v); setBreedSearch(''); }}
-                emptyMessage="Escribe una raza nueva para agregarla"
-              />
-            </div>
-          </div>
-
-          {/* Fecha de Compra */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Calendar className="size-3.5 inline mr-1" />Fecha de Compra</Label>
-            <Input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded-lg" max={new Date().toISOString().split('T')[0]} />
-          </div>
-
-          {/* Valor */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><DollarSign className="size-3.5 inline mr-1" />Valor (Precio) <span className="text-destructive">*</span></Label>
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.00" min="0" step="0.01" className="rounded-lg" />
-          </div>
-
-          {/* Contacto */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Phone className="size-3.5 inline mr-1" />Contacto</Label>
-            <Input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contacto del vendedor" className="rounded-lg" />
-          </div>
-
-          {/* Observaciones */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><FileText className="size-3.5 inline mr-1" />Observaciones</Label>
-            <Textarea value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Observaciones..." className="rounded-lg resize-none min-h-[80px]" rows={3} />
-          </div>
-        </motion.div>
-      );
-    }
-
-    // --- VENTA DE PALOMA ---
-    if (txType === 'SALE' && itemType === 'PIGEON') {
-      const filteredPigeonsSale = pigeonSearch
-        ? activePigeons.filter((p) => p.name.toLowerCase().includes(pigeonSearch.toLowerCase()))
-        : activePigeons;
-      const selPigeon = activePigeons.find((p) => p.id === selectedPigeonId);
-
-      return (
-        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-          <div className="flex items-center gap-2 py-1">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Seleccionar Paloma</span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-
-          {/* Select de paloma */}
-          <div className="space-y-1.5 relative">
-            <Label className="text-sm font-medium">Paloma a Vender <span className="text-destructive">*</span></Label>
-            <div className="relative">
-              <Input readOnly value={selPigeon ? `${selPigeon.name} (${selPigeon.color})` : ''} onClick={() => setShowPigeonDropdown(true)} placeholder="Buscar paloma activa..." className="rounded-lg cursor-pointer" />
-              <SelectionDrawer
-                open={showPigeonDropdown}
-                onOpenChange={setShowPigeonDropdown}
-                title="Seleccionar Paloma a Vender"
-                description="Palomas activas disponibles"
-                showSearch
-                options={filteredPigeonsSale.map((p) => ({ value: p.id, label: `${p.name} — ${p.role} (${p.color})` }))}
-                selectedValue={selectedPigeonId}
-                onSelect={(v) => { setSelectedPigeonId(v); setPigeonSearch(''); }}
-              />
-            </div>
-          </div>
-
-          {/* Valor */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><DollarSign className="size-3.5 inline mr-1" />Valor de Venta <span className="text-destructive">*</span></Label>
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.00" min="0" step="0.01" className="rounded-lg" />
-          </div>
-
-          {/* Contacto comprador */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><User className="size-3.5 inline mr-1" />Contacto del Comprador</Label>
-            <Input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Nombre o teléfono del comprador" className="rounded-lg" />
-          </div>
-
-          {/* Observaciones */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><FileText className="size-3.5 inline mr-1" />Observaciones</Label>
-            <Textarea value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Observaciones de la venta..." className="rounded-lg resize-none min-h-[80px]" rows={3} />
-          </div>
-        </motion.div>
-      );
-    }
-
-    // --- COMPRA DE ARTÍCULO ---
-    if (txType === 'PURCHASE' && itemType === 'ARTICLE') {
-      return (
-        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-          <div className="flex items-center gap-2 py-1">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Datos del Artículo</span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-
-          {/* Nombre */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Nombre del Artículo <span className="text-destructive">*</span></Label>
-            <Input value={articleName} onChange={(e) => setArticleName(e.target.value)} placeholder="Nombre del artículo" className="rounded-lg" />
-          </div>
-
-          {/* Descripción */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><FileText className="size-3.5 inline mr-1" />Descripción</Label>
-            <Textarea value={articleDescription} onChange={(e) => setArticleDescription(e.target.value)} placeholder="Descripción del artículo..." className="rounded-lg resize-none min-h-[70px]" rows={2} />
-          </div>
-
-          {/* Categoría */}
-          <div className="space-y-1.5 relative">
-            <Label className="text-sm font-medium"><Box className="size-3.5 inline mr-1" />Categoría</Label>
-            <div className="relative">
-              <Input readOnly value={articleCategory || 'Seleccionar...'} onClick={() => setShowCategoryDropdown(true)} placeholder="Categoría" className="rounded-lg cursor-pointer" />
-              <SelectionDrawer
-                open={showCategoryDropdown}
-                onOpenChange={setShowCategoryDropdown}
-                title="Seleccionar Categoría"
-                description="Elige la categoría del artículo"
-                options={ARTICLE_CATEGORIES.map((c) => ({ value: c, label: c }))}
-                selectedValue={articleCategory}
-                onSelect={setArticleCategory}
-              />
-            </div>
-          </div>
-
-          {/* Valor */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><DollarSign className="size-3.5 inline mr-1" />Valor <span className="text-destructive">*</span></Label>
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.00" min="0" step="0.01" className="rounded-lg" />
-          </div>
-
-          {/* Contacto */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Phone className="size-3.5 inline mr-1" />Contacto</Label>
-            <Input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contacto del vendedor" className="rounded-lg" />
-          </div>
-
-          {/* Observaciones */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Tag className="size-3.5 inline mr-1" />Observaciones</Label>
-            <Textarea value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Observaciones..." className="rounded-lg resize-none min-h-[70px]" rows={2} />
-          </div>
-        </motion.div>
-      );
-    }
-
-    // --- VENTA DE ARTÍCULO ---
-    if (txType === 'SALE' && itemType === 'ARTICLE') {
-      return (
-        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-          <div className="flex items-center gap-2 py-1">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Datos del Artículo</span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Nombre del Artículo <span className="text-destructive">*</span></Label>
-            <Input value={articleName} onChange={(e) => setArticleName(e.target.value)} placeholder="Nombre del artículo" className="rounded-lg" />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><DollarSign className="size-3.5 inline mr-1" />Valor de Venta <span className="text-destructive">*</span></Label>
-            <Input type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0.00" min="0" step="0.01" className="rounded-lg" />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><User className="size-3.5 inline mr-1" />Contacto del Comprador</Label>
-            <Input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Contacto del comprador" className="rounded-lg" />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium"><Tag className="size-3.5 inline mr-1" />Observaciones</Label>
-            <Textarea value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Observaciones..." className="rounded-lg resize-none min-h-[70px]" rows={2} />
-          </div>
-        </motion.div>
-      );
-    }
-
-    return null;
-  };
-
   const isPurchase = txType === 'PURCHASE';
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-background overflow-y-auto"
-    >
-      {/* Cabecera */}
-      <div className="sticky top-0 z-10 glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className={`size-8 rounded-lg flex items-center justify-center ${isPurchase ? 'bg-red-500/10' : 'bg-emerald-500/10'}`}>
-              <DollarSign className={`size-4 ${isPurchase ? 'text-red-500' : 'text-emerald-500'}`} />
-            </div>
-            <h1 className="text-lg font-bold text-foreground">
-              {step === 1 ? 'Nueva Transacción' : `${isPurchase ? 'Compra' : 'Venta'} de ${itemType === 'PIGEON' ? 'Paloma' : 'Artículo'}`}
-            </h1>
-          </div>
-          <motion.button whileTap={{ scale: 0.9 }} onClick={() => navigate('compra-venta')} className="size-8 flex items-center justify-center rounded-lg hover:bg-muted">
-            <X className="size-5 text-muted-foreground" />
-          </motion.button>
-        </div>
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+       {/* Adaptive Aura Background */}
+       <div className="fixed inset-0 pointer-events-none opacity-40 overflow-hidden">
+          <AnimatePresence mode="wait">
+             <motion.div 
+               key={txType}
+               initial={{ opacity: 0 }}
+               animate={{ opacity: 1 }}
+               exit={{ opacity: 0 }}
+               className={`absolute inset-0 bg-gradient-to-br ${isPurchase ? 'from-red-600/5 via-transparent to-rose-900/10' : 'from-emerald-600/5 via-transparent to-green-900/10'}`}
+             />
+          </AnimatePresence>
+          <div className="absolute top-0 right-0 size-[400px] bg-primary/5 rounded-full blur-[120px] -mr-48 -mt-48" />
+       </div>
 
-        {/* Indicador de pasos */}
-        <div className="flex items-center gap-2 mt-3 px-1">
-          <div className={`h-1 flex-1 rounded-full transition-colors ${step === 1 ? (isPurchase ? 'bg-red-500' : 'bg-emerald-500') : (isPurchase ? 'bg-red-500' : 'bg-emerald-500')}`} />
-          <div className={`h-1 flex-1 rounded-full transition-colors ${step === 2 ? (isPurchase ? 'bg-red-500' : 'bg-emerald-500') : 'bg-border'}`} />
-        </div>
-      </div>
-
-      {/* Contenido del formulario */}
-      <div className="px-4 py-4 pb-32">
-        <AnimatePresence mode="wait">
-          {step === 1 ? renderStep1() : renderStep2()}
-        </AnimatePresence>
-      </div>
-
-      {/* Barra inferior con botones */}
-      <div className="fixed bottom-0 left-0 right-0 z-10">
-        <div className="max-w-[480px] mx-auto glass-card rounded-none border-x-0 border-b-0 px-4 py-3">
-          <div className="flex gap-3">
-            {step === 1 ? (
-              <>
-                <Button variant="outline" className="flex-1 rounded-lg" onClick={() => navigate('compra-venta')}>
-                  Cancelar
-                </Button>
-                <Button
-                  className={`flex-1 rounded-lg text-white bg-gradient-to-r ${
-                    isPurchase ? 'from-red-500 to-rose-500' : 'from-emerald-500 to-green-500'
-                  }`}
-                  onClick={() => setStep(2)}
+       {/* Header Refinado */}
+       <div className="sticky top-0 z-40 px-6 pt-10 pb-4 bg-background/80 backdrop-blur-3xl border-b border-white/5">
+          <div className="flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <motion.button 
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => step === 2 ? setStep(1) : navigate('compra-venta')}
+                  className="size-10 rounded-2xl glass-card flex items-center justify-center border border-white/10 shadow-xl"
                 >
-                  Siguiente
-                  <ArrowRight className="size-4 ml-1" />
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button variant="outline" className="flex-1 rounded-lg" onClick={() => setStep(1)}>
-                  <ArrowLeft className="size-4 mr-1" />
-                  Atrás
-                </Button>
-                <Button
-                  className={`flex-1 rounded-lg text-white bg-gradient-to-r ${
-                    isPurchase ? 'from-red-500 to-rose-500' : 'from-emerald-500 to-green-500'
-                  }`}
-                  onClick={handleSubmit}
-                  disabled={isSubmitting}
-                >
-                  <Save className="size-4 mr-1.5" />
-                  {isSubmitting ? 'Guardando...' : 'Guardar'}
-                </Button>
-              </>
-            )}
+                   {step === 2 ? <ArrowLeft className="size-5" /> : <X className="size-5" />}
+                </motion.button>
+                <div>
+                   <h1 className="text-xl font-black uppercase tracking-tighter">
+                      {step === 1 ? 'Iniciar Operación' : (isPurchase ? 'Registrar Compra' : 'Registrar Venta')}
+                   </h1>
+                   <div className="flex items-center gap-2">
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">
+                         {step === 1 ? 'Paso 01: Identificación' : 'Paso 02: Detalles Finales'}
+                      </p>
+                      <Sparkles className="size-2.5 text-primary animate-pulse" />
+                   </div>
+                </div>
+             </div>
+             <div className={`px-3 py-1.5 rounded-full border ${isPurchase ? 'bg-red-500/10 border-red-500/20 text-red-500' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500'}`}>
+                <span className="text-[8px] font-black uppercase tracking-widest">{isPurchase ? 'Gasto (-)' : 'Ingreso (+)'}</span>
+             </div>
           </div>
-        </div>
-      </div>
-    </motion.div>
+
+          {/* Progress Bar Statify */}
+          <div className="mt-6 flex gap-2">
+             <div className={`h-1 flex-1 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.4)]`} />
+             <motion.div 
+               animate={{ backgroundColor: step === 2 ? 'var(--primary)' : 'rgba(255,255,255,0.05)' }}
+               className="h-1 flex-1 rounded-full transition-colors" 
+             />
+          </div>
+       </div>
+
+       <motion.div 
+         variants={containerVariants}
+         initial="hidden"
+         animate="visible"
+         className="px-6 py-8 space-y-8 relative z-10"
+       >
+          <AnimatePresence mode="wait">
+             {step === 1 ? (
+                <motion.div 
+                  key="step1"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="space-y-8"
+                >
+                   {/* Tx Type Selector */}
+                   <div className="space-y-4">
+                      <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Tipo de Movimiento</h2>
+                      <div className="grid grid-cols-2 gap-4">
+                         <motion.button
+                           whileTap={{ scale: 0.95 }}
+                           onClick={() => setTxType('PURCHASE')}
+                           className={`h-32 rounded-[2.5rem] border-2 flex flex-col items-center justify-center gap-3 transition-all ${isPurchase ? 'bg-red-500/10 border-red-500 shadow-2xl shadow-red-500/20' : 'bg-white/5 border-transparent opacity-60'}`}
+                         >
+                            <ShoppingCart className={`size-8 ${isPurchase ? 'text-red-500' : 'text-muted-foreground'}`} />
+                            <span className={`text-[10px] font-black uppercase tracking-widest ${isPurchase ? 'text-red-500' : 'text-muted-foreground'}`}>Compra</span>
+                         </motion.button>
+                         <motion.button
+                           whileTap={{ scale: 0.95 }}
+                           onClick={() => setTxType('SALE')}
+                           className={`h-32 rounded-[2.5rem] border-2 flex flex-col items-center justify-center gap-3 transition-all ${!isPurchase ? 'bg-emerald-500/10 border-emerald-500 shadow-2xl shadow-emerald-500/20' : 'bg-white/5 border-transparent opacity-60'}`}
+                         >
+                            <ShoppingBag className={`size-8 ${!isPurchase ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+                            <span className={`text-[10px] font-black uppercase tracking-widest ${!isPurchase ? 'text-emerald-500' : 'text-muted-foreground'}`}>Venta</span>
+                         </motion.button>
+                      </div>
+                   </div>
+
+                   {/* Item Type Selector */}
+                   <div className="space-y-4">
+                      <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">¿Qué vamos a {isPurchase ? 'adquirir' : 'entregar'}?</h2>
+                      <div className="glass-card rounded-[2.5rem] p-4 flex gap-2 border border-white/5 shadow-2xl">
+                         <motion.button
+                           whileTap={{ scale: 0.98 }}
+                           onClick={() => setItemType('PIGEON')}
+                           className={`flex-1 h-20 rounded-[1.8rem] flex flex-col items-center justify-center gap-1 transition-all ${itemType === 'PIGEON' ? 'bg-primary text-white shadow-lg' : 'text-muted-foreground hover:bg-white/5'}`}
+                         >
+                            <Bird className="size-5" />
+                            <span className="text-[9px] font-black uppercase tracking-widest">Paloma</span>
+                         </motion.button>
+                         <motion.button
+                           whileTap={{ scale: 0.98 }}
+                           onClick={() => setItemType('ARTICLE')}
+                           className={`flex-1 h-20 rounded-[1.8rem] flex flex-col items-center justify-center gap-1 transition-all ${itemType === 'ARTICLE' ? 'bg-primary text-white shadow-lg' : 'text-muted-foreground hover:bg-white/5'}`}
+                         >
+                            <Package className="size-5" />
+                            <span className="text-[9px] font-black uppercase tracking-widest">Artículo</span>
+                         </motion.button>
+                      </div>
+                   </div>
+                </motion.div>
+             ) : (
+                <motion.div 
+                   key="step2"
+                   initial={{ opacity: 0, x: 20 }}
+                   animate={{ opacity: 1, x: 0 }}
+                   exit={{ opacity: 0, x: -20 }}
+                   className="space-y-8"
+                >
+                   {/* Specific Fields Section */}
+                   <div className="space-y-6">
+                      <div className="flex items-center gap-3">
+                         <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                            {itemType === 'PIGEON' ? <Bird className="size-4 text-primary" /> : <Package className="size-4 text-primary" />}
+                         </div>
+                         <h2 className="text-[12px] font-black uppercase tracking-widest">Información del Ejemplar</h2>
+                      </div>
+
+                      <div className="glass-card rounded-[2.5rem] p-6 space-y-6 shadow-xl relative overflow-hidden">
+                         <div className={`absolute top-0 right-0 size-32 opacity-10 rounded-full blur-3xl -mr-16 -mt-16 ${isPurchase ? 'bg-red-500' : 'bg-emerald-500'}`} />
+                         
+                         {/* Form Strategy based on Type */}
+                         {isPurchase && itemType === 'PIGEON' && (
+                            <div className="space-y-5">
+                               <div className="space-y-2">
+                                  <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre / Alias</Label>
+                                  <Input value={pigeonName} onChange={e => setPigeonName(e.target.value)} placeholder="Ej: Rayo Plateado" className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold" />
+                               </div>
+                               <div className="grid grid-cols-2 gap-4">
+                                  <div className="space-y-2">
+                                     <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Coloración</Label>
+                                     <button onClick={() => setShowColorDropdown(true)} className="w-full h-12 px-4 rounded-xl bg-background/30 border border-white/5 flex items-center justify-between text-xs font-bold uppercase truncate">
+                                        <span className={pigeonColor ? 'text-foreground' : 'text-muted-foreground'}>{pigeonColor || 'Elegir...'}</span>
+                                        <Palette className="size-3 opacity-30" />
+                                     </button>
+                                  </div>
+                                  <div className="space-y-2">
+                                     <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Raza / Línea</Label>
+                                     <button onClick={() => setShowBreedDropdown(true)} className="w-full h-12 px-4 rounded-xl bg-background/30 border border-white/5 flex items-center justify-between text-xs font-bold uppercase truncate">
+                                        <span className={pigeonBreed ? 'text-foreground' : 'text-muted-foreground'}>{pigeonBreed || 'Cruzado'}</span>
+                                        <Box className="size-3 opacity-30" />
+                                     </button>
+                                  </div>
+                               </div>
+                               <div className="space-y-2">
+                                  <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Sexo</Label>
+                                  <div className="flex gap-2">
+                                     {SEX_OPTIONS.map(opt => (
+                                        <motion.button key={opt.value} whileTap={{ scale: 0.95 }} onClick={() => setPigeonSex(opt.value)} 
+                                          className={`flex-1 h-11 rounded-xl text-[10px] font-black uppercase border transition-all ${pigeonSex === opt.value ? 'bg-primary text-white border-primary shadow-lg' : 'bg-background/20 border-white/5 text-muted-foreground opacity-60'}`}>
+                                           {opt.label}
+                                        </motion.button>
+                                     ))}
+                                  </div>
+                               </div>
+                               <div className="space-y-2">
+                                  <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Rol en el Palomar</Label>
+                                  <button onClick={() => setShowRoleDropdown(true)} className="w-full h-14 px-5 rounded-2xl bg-background/30 border border-white/5 flex items-center justify-between text-xs font-black uppercase tracking-widest italic text-primary">
+                                     {pigeonRole === 'UNDEFINED' ? 'Definir Rol...' : conditionRoleGender(pigeonRole, pigeonSex)}
+                                     <ChevronRight className="size-4 opacity-30" />
+                                  </button>
+                               </div>
+                            </div>
+                         )}
+
+                         {!isPurchase && itemType === 'PIGEON' && (
+                            <div className="space-y-4">
+                               <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Seleccionar Ejemplar para Venta</Label>
+                               <button onClick={() => setShowPigeonDropdown(true)} className="w-full h-20 px-6 rounded-3xl bg-background/30 border border-emerald-500/20 flex items-center justify-between group shadow-inner">
+                                  <div className="flex items-center gap-4 text-left">
+                                     <div className="size-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 text-emerald-500">
+                                        <Bird className="size-5" />
+                                     </div>
+                                     <div>
+                                        <p className={`text-sm font-black uppercase tracking-tight ${selectedPigeonId ? 'text-foreground' : 'text-muted-foreground opacity-50'}`}>
+                                           {selectedPigeonId ? activePigeons.find(p => p.id === selectedPigeonId)?.name : 'Vincular Paloma...'}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-emerald-500/60 uppercase">Catálogo Activo</p>
+                                     </div>
+                                  </div>
+                                  <ListFilter className="size-5 opacity-20" />
+                               </button>
+                            </div>
+                         )}
+
+                         {itemType === 'ARTICLE' && (
+                            <div className="space-y-5">
+                               <div className="space-y-2">
+                                  <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre del Bien / Insumo</Label>
+                                  <Input value={articleName} onChange={e => setArticleName(e.target.value)} placeholder="Ej: Saco de Mixtura 20kg" className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold" />
+                               </div>
+                               {isPurchase && (
+                                  <>
+                                     <div className="space-y-2">
+                                        <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Categoría</Label>
+                                        <button onClick={() => setShowCategoryDropdown(true)} className="w-full h-14 px-5 rounded-2xl bg-background/30 border border-white/5 flex items-center justify-between text-xs font-black uppercase tracking-widest">
+                                           {articleCategory || 'Clasificar...'}
+                                           <ChevronRight className="size-4 opacity-30" />
+                                        </button>
+                                     </div>
+                                     <Textarea value={articleDescription} onChange={e => setArticleDescription(e.target.value)} placeholder="Detalles, marca o especificaciones..." className="min-h-[80px] rounded-2xl bg-background/20 border-none text-xs" />
+                                  </>
+                               )}
+                            </div>
+                         )}
+                      </div>
+                   </div>
+
+                   {/* Pricing & Contact Section */}
+                   <div className="space-y-6">
+                      <div className="flex items-center gap-3">
+                         <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                            <CreditCard className="size-4 text-primary" />
+                         </div>
+                         <h2 className="text-[12px] font-black uppercase tracking-widest">Liquidación y Contacto</h2>
+                      </div>
+
+                      <div className="glass-card rounded-[2.5rem] p-6 space-y-6 shadow-xl">
+                         <div className="grid grid-cols-1 gap-5">
+                            <div className="space-y-2">
+                               <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Importe Total ($)</Label>
+                               <div className="relative">
+                                  <DollarSign className={`absolute left-5 top-1/2 -translate-y-1/2 size-5 ${isPurchase ? 'text-red-500' : 'text-emerald-500'}`} />
+                                  <Input type="number" value={value} onChange={e => setValue(e.target.value)} placeholder="0.00" className={`h-16 pl-14 rounded-2xl bg-background/50 border-2 text-xl font-black ${isPurchase ? 'border-red-500/20' : 'border-emerald-500/20'}`} />
+                               </div>
+                            </div>
+                            <div className="space-y-2">
+                               <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Vínculo con Tercero (Nombre / Tel)</Label>
+                               <div className="relative">
+                                  <User className="absolute left-5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-30" />
+                                  <Input value={contact} onChange={e => setContact(e.target.value)} placeholder="Ej: Juan de la Cruz" className="h-14 pl-14 rounded-2xl bg-background/50 border-white/5 font-bold" />
+                               </div>
+                            </div>
+                         </div>
+                         <div className="space-y-2">
+                            <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Observaciones de la Operación</Label>
+                            <Textarea value={observations} onChange={e => setObservations(e.target.value)} placeholder="Notas adicionales..." className="min-h-[100px] rounded-2xl bg-background/20 border-none text-xs" />
+                         </div>
+                      </div>
+                   </div>
+                </motion.div>
+             )}
+          </AnimatePresence>
+       </motion.div>
+
+       {/* Floating Action Menu */}
+       <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+          <div className="flex gap-4">
+             {step === 1 ? (
+                <>
+                   <Button variant="outline" onClick={() => navigate('compra-venta')} className="flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Cerrar</Button>
+                   <Button 
+                      onClick={() => setStep(2)}
+                      className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-primary to-primary/80 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-primary/20 group"
+                   >
+                      <div className="flex items-center gap-2">
+                         <span>Continuar</span>
+                         <ArrowRight className="size-4 group-hover:translate-x-1 transition-transform" />
+                      </div>
+                   </Button>
+                </>
+             ) : (
+                <>
+                   <Button variant="outline" onClick={() => setStep(1)} className="flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Vueltas</Button>
+                   <Button 
+                      disabled={isSubmitting}
+                      onClick={handleSubmit}
+                      className={`flex-[3] h-16 rounded-2xl text-white font-black uppercase tracking-widest text-[10px] shadow-2xl transition-all active:scale-[0.98] ${isPurchase ? 'bg-gradient-to-r from-red-600 to-rose-600 shadow-red-600/30' : 'bg-gradient-to-r from-emerald-600 to-green-600 shadow-emerald-600/30'}`}
+                   >
+                      {isSubmitting ? <Loader2 className="size-5 animate-spin mx-auto" /> : (
+                         <div className="flex items-center justify-center gap-2">
+                            <Save className="size-4" />
+                            <span>Confirmar {isPurchase ? 'Gasto' : 'Ingreso'}</span>
+                         </div>
+                      )}
+                   </Button>
+                </>
+             )}
+          </div>
+       </div>
+
+       {/* Selection Drawers */}
+       <SelectionDrawer
+          open={showColorDropdown}
+          onOpenChange={setShowColorDropdown}
+          title="Coloración"
+          showSearch
+          options={colorOptions.map(c => ({ value: c, label: c }))}
+          selectedValue={pigeonColor}
+          onSelect={setPigeonColor}
+       />
+       <SelectionDrawer
+          open={showBreedDropdown}
+          onOpenChange={setShowBreedDropdown}
+          title="Raza / Línea"
+          showSearch
+          options={breedOptions.map(b => ({ value: b, label: b }))}
+          selectedValue={pigeonBreed}
+          onSelect={setPigeonBreed}
+       />
+       <SelectionDrawer
+          open={showRoleDropdown}
+          onOpenChange={setShowRoleDropdown}
+          title="Rol de Palomar"
+          options={getRoleOptions()}
+          selectedValue={pigeonRole}
+          onSelect={setPigeonRole}
+       />
+       <SelectionDrawer
+          open={showCategoryDropdown}
+          onOpenChange={setShowCategoryDropdown}
+          title="Categoría del Bien"
+          options={ARTICLE_CATEGORIES.map(c => ({ value: c, label: c }))}
+          selectedValue={articleCategory}
+          onSelect={setArticleCategory}
+       />
+       <SelectionDrawer
+          open={showPigeonDropdown}
+          onOpenChange={setShowPigeonDropdown}
+          title="Vincular Paloma"
+          showSearch
+          options={activePigeons.map(p => ({ 
+             value: p.id, 
+             label: `${p.name} (${p.color})`,
+             description: conditionRoleGender(p.role, p.sex)
+          }))}
+          selectedValue={selectedPigeonId}
+          onSelect={setSelectedPigeonId}
+       />
+    </div>
   );
 }

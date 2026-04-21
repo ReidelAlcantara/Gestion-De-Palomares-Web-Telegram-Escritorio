@@ -1,22 +1,10 @@
 // ============================================
 // FORMULARIO DE AGREGAR TRATAMIENTO - PalomaGest
-// Formulario full-screen para registrar un nuevo
-// tratamiento médico para las palomas.
-//
-// Campos:
-//   - Paloma(s) (multi-select, o "Todo el palomar")
-//   - Enfermedad (combobox de conocimiento médico + entrada libre)
-//   - Medicamento (combobox de conocimiento médico + entrada libre)
-//   - Dosis (texto)
-//   - Frecuencia (select de opciones predefinidas)
-//   - Fecha inicio, Fecha fin
-//   - Duración (auto-calculada)
-//   - Veterinario (opcional)
-//   - Observaciones (opcional, textarea)
+// Gestión de protocolos médicos "Statify Alpha Prime".
 // ============================================
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -27,6 +15,14 @@ import {
   Bird,
   Users,
   Stethoscope,
+  ChevronRight,
+  ShieldCheck,
+  Activity,
+  Sparkles,
+  Loader2,
+  Syringe,
+  History,
+  Timer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,7 +37,7 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Interfaz para paloma del select
+// Interfaces y Tipado
 // ============================================
 interface PigeonOption {
   id: string;
@@ -51,15 +47,22 @@ interface PigeonOption {
   role: string;
 }
 
-// ============================================
-// Interfaz para enfermedad de la base de conocimiento
-// ============================================
 interface DiseaseOption {
   name: string;
   symptoms: string;
   treatment: string;
   cause: string;
 }
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, scale: 0.98, y: 15 },
+  visible: { opacity: 1, scale: 1, y: 0 },
+};
 
 export function AddTreatmentForm() {
   const navigate = useAppStore((s) => s.navigate);
@@ -77,138 +80,67 @@ export function AddTreatmentForm() {
   const [observations, setObservations] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // --- Datos de catálogo ---
+  // --- Catálogos ---
   const [pigeons, setPigeons] = useState<PigeonOption[]>([]);
-  const [diseases, setDiseases] = useState<string[]>([]);
-  const [medications, setMedications] = useState<string[]>([]);
-  const [frequencies, setFrequencies] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [diseasesList, setDiseasesList] = useState<string[]>([]);
+  const [medicationsList, setMedicationsList] = useState<string[]>([]);
+  const [frequenciesList, setFrequenciesList] = useState<string[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState(true);
 
   // --- Dropdowns ---
   const [showDiseaseDropdown, setShowDiseaseDropdown] = useState(false);
   const [showMedicationDropdown, setShowMedicationDropdown] = useState(false);
   const [showFrequencyDropdown, setShowFrequencyDropdown] = useState(false);
-  const [diseaseSearch, setDiseaseSearch] = useState('');
-  const [medicationSearch, setMedicationSearch] = useState('');
 
-  // ============================================
-  // Cargar datos iniciales
-  // ============================================
   useEffect(() => {
     async function loadData() {
       try {
-        const [pigeonsRes, knowledgeRes, listRes] = await Promise.all([
+        const [pigeonsRes, knowledgeRes, listRes, medRes] = await Promise.all([
           apiFetch('/api/pigeons?status=ACTIVE'),
           apiFetch('/api/treatments/medical-knowledge'),
           apiFetch('/api/configurable-lists?type=diseases'),
+          apiFetch('/api/configurable-lists?type=medications'),
         ]);
 
-        if (pigeonsRes.ok) {
-          const data: PigeonOption[] = await pigeonsRes.json();
-          setPigeons(data);
-        }
-
+        if (pigeonsRes.ok) setPigeons(await pigeonsRes.json());
         if (knowledgeRes.ok) {
-          const knowledge = await knowledgeRes.json();
-          setDiseases(knowledge.diseases.map((d: DiseaseOption) => d.name));
-          setMedications(knowledge.medications);
-          setFrequencies(knowledge.frequencies);
+          const k = await knowledgeRes.json();
+          setDiseasesList(k.diseases.map((d: DiseaseOption) => d.name));
+          setMedicationsList(k.medications);
+          setFrequenciesList(k.frequencies);
         }
-
-        // Agregar enfermedades y medicamentos personalizados de listas configurables
         if (listRes.ok) {
-          const customDiseases: string[] = await listRes.json();
-          setDiseases((prev) => [...prev, ...customDiseases]);
+           const customD: string[] = await listRes.json();
+           setDiseasesList(prev => [...new Set([...prev, ...customD])]);
         }
-
-        const medRes = await apiFetch('/api/configurable-lists?type=medications');
         if (medRes.ok) {
-          const customMeds: string[] = await medRes.json();
-          setMedications((prev) => [...prev, ...customMeds]);
+           const customM: string[] = await medRes.json();
+           setMedicationsList(prev => [...new Set([...prev, ...customM])]);
         }
       } catch (error) {
-        console.error('Error al cargar datos:', error);
-        toast.error('Error al cargar datos iniciales');
+        toast.error('Error al sincronizar vademécum');
       } finally {
-        setIsLoading(false);
+        setIsLoadingData(false);
       }
     }
     loadData();
   }, []);
 
-  // Cerrar dropdowns al hacer clic fuera
-  // No longer needed with Drawers
-
-  // ============================================
-  // Duración calculada
-  // ============================================
   const duration = useMemo(() => {
     if (!startDate || !endDate) return null;
     const start = new Date(startDate);
     const end = new Date(endDate);
-    const days = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-    return days;
+    return Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
   }, [startDate, endDate]);
 
-  // ============================================
-  // Filtrar sugerencias
-  // ============================================
-  const diseaseSuggestions = diseaseSearch
-    ? diseases.filter((d) => d.toLowerCase().includes(diseaseSearch.toLowerCase()))
-    : diseases;
-  const finalDiseaseSuggestions =
-    diseaseSearch && !diseases.some((d) => d.toLowerCase() === diseaseSearch.toLowerCase())
-      ? [diseaseSearch, ...diseaseSuggestions]
-      : diseaseSuggestions;
-
-  const medicationSuggestions = medicationSearch
-    ? medications.filter((m) => m.toLowerCase().includes(medicationSearch.toLowerCase()))
-    : medications;
-  const finalMedicationSuggestions =
-    medicationSearch && !medications.some((m) => m.toLowerCase() === medicationSearch.toLowerCase())
-      ? [medicationSearch, ...medicationSuggestions]
-      : medicationSuggestions;
-
-  // ============================================
-  // Toggle de selección de paloma
-  // ============================================
   const togglePigeon = (id: string) => {
-    setPigeonIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    setPigeonIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
-
-  // ============================================
-  // Enviar formulario
-  // ============================================
   const handleSubmit = async () => {
-    if (isAllLoft && pigeonIds.length > 0) {
-      // No es error, simplemente ignorar las seleccionadas
-    }
-    if (!isAllLoft && pigeonIds.length === 0) {
-      toast.error('Selecciona al menos una paloma');
-      return;
-    }
-    if (!disease.trim()) {
-      toast.error('La enfermedad es obligatoria');
-      return;
-    }
-    if (!medication.trim()) {
-      toast.error('El medicamento es obligatorio');
-      return;
-    }
-    if (!dosage.trim()) {
-      toast.error('La dosis es obligatoria');
-      return;
-    }
-    if (!frequency) {
-      toast.error('Selecciona la frecuencia');
-      return;
-    }
-    if (!startDate || !endDate) {
-      toast.error('Las fechas son obligatorias');
-      return;
+    if (!isAllLoft && pigeonIds.length === 0) { toast.error('Sujeto del tratamiento requerido'); return; }
+    if (!disease.trim() || !medication.trim() || !dosage.trim() || !frequency || !startDate || !endDate) {
+      toast.error('Completa los campos clínicos (*)'); return;
     }
 
     setIsSubmitting(true);
@@ -230,289 +162,295 @@ export function AddTreatmentForm() {
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || 'Error al crear el tratamiento');
-        setIsSubmitting(false);
-        return;
+      if (res.ok) {
+        toast.success('Protocolo iniciado correctamente');
+        navigate('tratamientos');
+      } else {
+        toast.error('Error al validar protocolo');
       }
-
-      toast.success('Tratamiento registrado exitosamente');
-      navigate('tratamientos');
     } catch {
-      toast.error('Error de conexión al guardar');
+      toast.error('Error de red clínica');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  if (isLoadingData) return (
+     <div className="fixed inset-0 flex items-center justify-center bg-background">
+        <div className="relative">
+           <div className="size-16 rounded-full border-4 border-orange-500/10 border-t-orange-500 animate-spin" />
+           <Pill className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-6 text-orange-500" />
+        </div>
+     </div>
+  );
+
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-background overflow-y-auto"
-    >
-      {/* Cabecera */}
-      <div className="sticky top-0 z-10 glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="size-8 rounded-lg bg-orange-500/10 flex items-center justify-center">
-              <Pill className="size-4 text-orange-500" />
-            </div>
-            <h1 className="text-lg font-bold text-foreground">Nuevo Tratamiento</h1>
-          </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => navigate('tratamientos')}
-            className="size-8 flex items-center justify-center rounded-lg hover:bg-muted"
-          >
-            <X className="size-5 text-muted-foreground" />
-          </motion.button>
-        </div>
-      </div>
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+       {/* Aura Clinical Background */}
+       <div className="fixed inset-0 pointer-events-none opacity-40 overflow-hidden">
+          <div className="absolute top-0 right-0 size-[400px] bg-orange-600/5 rounded-full blur-[120px] -mr-48 -mt-48" />
+          <div className="absolute bottom-0 left-0 size-[400px] bg-amber-600/5 rounded-full blur-[120px] -ml-48 -mb-48" />
+       </div>
 
-      {/* Contenido */}
-      <div className="px-4 py-4 space-y-5 pb-32">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-10">
-            <div className="animate-spin size-6 border-2 border-orange-500 border-t-transparent rounded-full" />
-          </div>
-        ) : (
-          <>
-            {/* Palomas */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">
-                  <Bird className="size-3.5 inline mr-1" />
-                  Paloma(s) <span className="text-destructive">*</span>
-                </Label>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-muted-foreground">Todo el palomar</span>
-                  <Switch checked={isAllLoft} onCheckedChange={(checked) => { setIsAllLoft(checked); if (checked) setPigeonIds([]); }} />
+       {/* Header Refinado */}
+       <div className="sticky top-0 z-40 px-6 pt-10 pb-4 bg-background/80 backdrop-blur-3xl border-b border-white/5">
+          <div className="flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <motion.button 
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => navigate('tratamientos')}
+                  className="size-10 rounded-2xl glass-card flex items-center justify-center border border-white/10 shadow-xl"
+                >
+                   <X className="size-5" />
+                </motion.button>
+                <div>
+                   <h1 className="text-xl font-black uppercase tracking-tighter">Nuevo Protocolo</h1>
+                   <div className="flex items-center gap-2">
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Módulo 04: Salud & Bienestar</p>
+                      <Sparkles className="size-2.5 text-orange-500 animate-pulse" />
+                   </div>
                 </div>
-              </div>
+             </div>
+             <div className="flex items-center gap-1.5 bg-orange-500/10 px-3 py-1.5 rounded-full border border-orange-500/20">
+                <Syringe className="size-3 text-orange-500" />
+                <span className="text-[8px] font-black uppercase text-orange-600 tracking-widest text-center">Inmunidad</span>
+             </div>
+          </div>
+       </div>
 
-              {!isAllLoft && (
-                <div className="max-h-36 overflow-y-auto custom-scrollbar glass-card rounded-xl p-2 space-y-1">
-                  {pigeons.length === 0 ? (
-                    <p className="text-xs text-muted-foreground text-center py-2">No hay palomas activas</p>
-                  ) : (
-                    pigeons.map((p) => (
-                      <label
-                        key={p.id}
-                        className={`
-                          flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors
-                          ${pigeonIds.includes(p.id) ? 'bg-orange-500/10' : 'hover:bg-muted'}
-                        `}
+       <motion.div 
+         variants={containerVariants}
+         initial="hidden"
+         animate="visible"
+         className="px-6 py-8 space-y-8 relative z-10"
+       >
+          {/* Section: Sujetos */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                   <Users className="size-4 text-orange-500" />
+                   <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Pacientes Seleccionados</h2>
+                </div>
+                <div className="flex items-center gap-3 bg-white/5 px-2 py-1 rounded-xl border border-white/5">
+                   <span className="text-[8px] font-black uppercase tracking-tighter opacity-50">General</span>
+                   <Switch 
+                     checked={isAllLoft} 
+                     onCheckedChange={(checked) => { setIsAllLoft(checked); if (checked) setPigeonIds([]); }} 
+                   />
+                </div>
+             </div>
+
+             <div className="glass-card rounded-[2.5rem] p-6 shadow-xl relative overflow-hidden group">
+                <div className="absolute top-0 right-0 size-32 bg-orange-500/5 rounded-full blur-3xl -mr-16 -mt-16 group-hover:bg-orange-500/10 transition-colors" />
+                
+                {isAllLoft ? (
+                   <div className="py-2 text-center space-y-1">
+                      <ShieldCheck className="size-10 text-orange-500/50 mx-auto mb-2" />
+                      <p className="text-[10px] font-black uppercase tracking-widest text-orange-500">Todo el Palomar</p>
+                      <p className="text-[11px] text-muted-foreground opacity-60">Tratamiento masivo preventivo o curativo.</p>
+                   </div>
+                ) : (
+                   <div className="space-y-4">
+                      {pigeons.length === 0 ? (
+                         <div className="py-4 text-center">
+                            <p className="text-[10px] font-bold text-muted-foreground">No hay ejemplares activos.</p>
+                         </div>
+                      ) : (
+                         <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto no-scrollbar pr-1">
+                            {pigeons.map((p) => {
+                               const selected = pigeonIds.includes(p.id);
+                               return (
+                                  <motion.button
+                                    key={p.id}
+                                    whileTap={{ scale: 0.98 }}
+                                    onClick={() => togglePigeon(p.id)}
+                                    className={`
+                                       h-12 px-3 rounded-xl border flex items-center gap-3 transition-all text-left
+                                       ${selected ? 'bg-orange-500/10 border-orange-500/30' : 'bg-background/30 border-white/5'}
+                                    `}
+                                  >
+                                     <div className={`size-6 rounded-lg flex items-center justify-center shrink-0 ${selected ? 'bg-orange-500 text-white' : 'bg-white/5 text-muted-foreground'}`}>
+                                        <Bird className="size-3.5" />
+                                     </div>
+                                     <div className="min-w-0">
+                                        <p className={`text-[10px] font-black uppercase tracking-tight truncate ${selected ? 'text-foreground' : 'text-muted-foreground opacity-60'}`}>{p.name}</p>
+                                        <p className="text-[8px] font-bold text-muted-foreground/40 uppercase">{p.color}</p>
+                                     </div>
+                                  </motion.button>
+                               );
+                            })}
+                         </div>
+                      )}
+                      {pigeonIds.length > 0 && (
+                         <div className="pt-2 text-center">
+                            <span className="text-[9px] font-black uppercase tracking-widest text-primary italic">{pigeonIds.length} Ejemplares en Tratamiento</span>
+                         </div>
+                      )}
+                   </div>
+                )}
+             </div>
+          </motion.div>
+
+          {/* Section: Clínica */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center gap-2 px-1">
+                <Stethoscope className="size-4 text-orange-500" />
+                <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Diagnóstico y Terapia</h2>
+             </div>
+             
+             <div className="glass-card rounded-[2.5rem] p-6 space-y-6 shadow-xl">
+                {/* Diagnóstico */}
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Enfermedad / Sintomatología</Label>
+                   <button 
+                      onClick={() => setShowDiseaseDropdown(true)}
+                      className="w-full h-14 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between text-xs font-black uppercase tracking-widest italic"
+                   >
+                      <span className={disease ? 'text-foreground' : 'text-muted-foreground opacity-40'}>{disease || 'Clasificar Cuadro...'}</span>
+                      <Activity className="size-4 opacity-20" />
+                   </button>
+                </div>
+
+                {/* Medicamento y Dosis */}
+                <div className="grid grid-cols-1 gap-4">
+                   <div className="space-y-2">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Medicamento Administrado</Label>
+                      <button 
+                         onClick={() => setShowMedicationDropdown(true)}
+                         className="w-full h-14 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between text-xs font-black uppercase tracking-widest"
                       >
-                        <Checkbox
-                          checked={pigeonIds.includes(p.id)}
-                          onCheckedChange={() => togglePigeon(p.id)}
-                        />
-                        <span className="text-xs flex-1">{p.name}</span>
-                        <Badge variant="secondary" className="text-[9px] px-1 py-0 h-4 rounded">{p.color}</Badge>
-                      </label>
-                    ))
-                  )}
+                         <span className={medication ? 'text-foreground' : 'text-muted-foreground opacity-40'}>{medication || 'Elegir Fármaco...'}</span>
+                         <Pill className="size-4 opacity-20" />
+                      </button>
+                   </div>
+                   <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                         <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Dosis Precise</Label>
+                         <Input value={dosage} onChange={e => setDosage(e.target.value)} placeholder="Ej: 5ml / Litro" className="h-12 rounded-xl bg-background/50 border-white/5 px-4 font-bold" />
+                      </div>
+                      <div className="space-y-2">
+                         <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Frecuencia</Label>
+                         <button onClick={() => setShowFrequencyDropdown(true)} className="w-full h-12 px-4 rounded-xl bg-background/50 border border-white/5 flex items-center justify-between text-[10px] font-black uppercase">
+                            <span className={frequency ? 'text-foreground' : 'text-muted-foreground opacity-40'}>{frequency || 'Elegir...'}</span>
+                         </button>
+                      </div>
+                   </div>
                 </div>
-              )}
+             </div>
+          </motion.div>
 
-              {pigeonIds.length > 0 && !isAllLoft && (
-                <p className="text-[10px] text-primary font-medium">
-                  {pigeonIds.length} paloma{pigeonIds.length !== 1 ? 's' : ''} seleccionada{pigeonIds.length !== 1 ? 's' : ''}
-                </p>
-              )}
-            </div>
+          {/* Section: Calendario */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center gap-2 px-1">
+                <Timer className="size-4 text-orange-500" />
+                <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Ciclo del Tratamiento</h2>
+             </div>
 
-            {/* Enfermedad */}
-            <div className="space-y-1.5 relative">
-              <Label className="text-sm font-medium">
-                Enfermedad <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  readOnly
-                  value={disease}
-                  onClick={() => setShowDiseaseDropdown(true)}
-                  placeholder="Seleccionar o escribir enfermedad..."
-                  className="rounded-lg cursor-pointer"
-                />
-                <SelectionDrawer
-                  open={showDiseaseDropdown}
-                  onOpenChange={setShowDiseaseDropdown}
-                  title="Seleccionar Enfermedad"
-                  description="Elige una enfermedad o escribe una nueva"
-                  showSearch
-                  searchPlaceholder="Buscar o agregar enfermedad..."
-                  options={finalDiseaseSuggestions.map((d) => ({ value: d, label: d }))}
-                  selectedValue={disease}
-                  onSelect={(v) => { setDisease(v); setDiseaseSearch(''); }}
-                  emptyMessage="Escribe una enfermedad nueva para agregarla"
-                />
-              </div>
-            </div>
-
-            {/* Medicamento */}
-            <div className="space-y-1.5 relative">
-              <Label className="text-sm font-medium">
-                Medicamento <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  readOnly
-                  value={medication}
-                  onClick={() => setShowMedicationDropdown(true)}
-                  placeholder="Seleccionar o escribir medicamento..."
-                  className="rounded-lg cursor-pointer"
-                />
-                <SelectionDrawer
-                  open={showMedicationDropdown}
-                  onOpenChange={setShowMedicationDropdown}
-                  title="Seleccionar Medicamento"
-                  description="Elige un medicamento o escribe uno nuevo"
-                  showSearch
-                  searchPlaceholder="Buscar o agregar medicamento..."
-                  options={finalMedicationSuggestions.map((m) => ({ value: m, label: m }))}
-                  selectedValue={medication}
-                  onSelect={(v) => { setMedication(v); setMedicationSearch(''); }}
-                  emptyMessage="Escribe un medicamento nuevo para agregarlo"
-                />
-              </div>
-            </div>
-
-            {/* Dosis */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">
-                Dosis <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                value={dosage}
-                onChange={(e) => setDosage(e.target.value)}
-                placeholder="Ej: 5ml por paloma"
-                className="rounded-lg"
-              />
-            </div>
-
-            {/* Frecuencia */}
-            <div className="space-y-1.5 relative">
-              <Label className="text-sm font-medium">
-                Frecuencia <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  readOnly
-                  value={frequency}
-                  onClick={() => setShowFrequencyDropdown(true)}
-                  placeholder="Seleccionar frecuencia..."
-                  className="rounded-lg cursor-pointer"
-                />
-                <SelectionDrawer
-                  open={showFrequencyDropdown}
-                  onOpenChange={setShowFrequencyDropdown}
-                  title="Seleccionar Frecuencia"
-                  description="Elige la frecuencia de administración"
-                  options={frequencies.map((f) => ({ value: f, label: f }))}
-                  selectedValue={frequency}
-                  onSelect={setFrequency}
-                />
-              </div>
-            </div>
-
-            {/* Fechas */}
-            <div className="glass-card rounded-xl p-3 space-y-3">
-              <div className="flex items-center gap-2">
-                <Calendar className="size-4 text-orange-500" />
-                <span className="text-sm font-medium">Fechas</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Fecha Inicio</Label>
-                  <Input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="rounded-lg text-sm"
-                  />
+             <div className="glass-card rounded-[2.5rem] p-6 shadow-xl relative overflow-hidden">
+                <div className="grid grid-cols-2 gap-4 relative z-10">
+                   <div className="space-y-2">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Inicio</Label>
+                      <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="h-14 rounded-2xl bg-background/50 border-none font-bold" />
+                   </div>
+                   <div className="space-y-2">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Finalización</Label>
+                      <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} min={startDate} className="h-14 rounded-2xl bg-background/50 border-none font-bold" />
+                   </div>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Fecha Fin</Label>
-                  <Input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="rounded-lg text-sm"
-                    min={startDate || undefined}
-                  />
+
+                {duration && (
+                   <motion.div 
+                     initial={{ opacity: 0, scale: 0.9 }}
+                     animate={{ opacity: 1, scale: 1 }}
+                     className="mt-6 p-4 rounded-3xl bg-orange-500/5 border border-orange-500/10 flex items-center justify-between"
+                   >
+                      <div className="flex items-center gap-3">
+                         <div className="size-8 rounded-xl bg-orange-500/10 flex items-center justify-center">
+                            <History className="size-4 text-orange-500" />
+                         </div>
+                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Duración Total</p>
+                      </div>
+                      <div className="text-right">
+                         <span className="text-2xl font-black text-orange-500 italic leading-none">{duration}</span>
+                         <span className="text-[9px] font-black uppercase tracking-tighter ml-1 opacity-50 text-orange-500">Días</span>
+                      </div>
+                   </motion.div>
+                )}
+             </div>
+          </motion.div>
+
+          {/* Section: Notas */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="space-y-2">
+                <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Veterinario / Consultor (Opcional)</Label>
+                <div className="relative">
+                   <Stethoscope className="absolute left-5 top-1/2 -translate-y-1/2 size-4 opacity-20" />
+                   <Input value={veterinarian} onChange={e => setVeterinarian(e.target.value)} placeholder="Ej: Dr. Manuel García" className="h-14 pl-14 rounded-2xl glass-card border-none font-bold" />
                 </div>
-              </div>
-
-              {duration && (
-                <div className="flex items-center justify-center">
-                  <Badge variant="secondary" className="text-xs px-2 py-0.5 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400">
-                    Duración: {duration} día{duration !== 1 ? 's' : ''}
-                  </Badge>
+             </div>
+             
+             <div className="space-y-2">
+                <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Observaciones y Comentarios</Label>
+                <div className="glass-card rounded-[2.5rem] p-6 shadow-xl">
+                   <Textarea 
+                      value={observations} 
+                      onChange={e => setObservations(e.target.value)} 
+                      placeholder="Notas adicionales sobre la evolución o reacciones..." 
+                      className="min-h-[140px] rounded-2xl bg-background/30 border-none text-xs leading-relaxed" 
+                   />
                 </div>
-              )}
-            </div>
+             </div>
+          </motion.div>
+       </motion.div>
 
-            {/* Veterinario */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">
-                <Stethoscope className="size-3.5 inline mr-1" />
-                Veterinario (opcional)
-              </Label>
-              <Input
-                value={veterinarian}
-                onChange={(e) => setVeterinarian(e.target.value)}
-                placeholder="Nombre del veterinario..."
-                className="rounded-lg"
-              />
-            </div>
-
-            {/* Observaciones */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">
-                <FileText className="size-3.5 inline mr-1" />
-                Observaciones (opcional)
-              </Label>
-              <Textarea
-                value={observations}
-                onChange={(e) => setObservations(e.target.value)}
-                placeholder="Notas adicionales..."
-                className="rounded-lg resize-none min-h-[80px]"
-                rows={3}
-              />
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Barra inferior */}
-      <div className="fixed bottom-0 left-0 right-0 z-10">
-        <div className="max-w-[480px] mx-auto glass-card rounded-none border-x-0 border-b-0 px-4 py-3">
-          <div className="flex gap-3">
-            <Button
-              variant="outline"
-              className="flex-1 rounded-lg"
-              onClick={() => navigate('tratamientos')}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="flex-1 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 text-white"
-              onClick={handleSubmit}
-              disabled={isSubmitting || isLoading}
-            >
-              <Save className="size-4 mr-1.5" />
-              {isSubmitting ? 'Guardando...' : 'Guardar'}
-            </Button>
+       {/* Footer Actions */}
+       <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+          <div className="flex gap-4">
+             <Button variant="outline" onClick={() => navigate('tratamientos')} className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]">Cerrar</Button>
+             <Button 
+                disabled={isSubmitting}
+                onClick={handleSubmit}
+                className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-orange-600/30 active:scale-[0.98] transition-all"
+             >
+                {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
+                   <div className="flex items-center gap-2">
+                      <Save className="size-4" />
+                      <span>Iniciar Tratamiento</span>
+                   </div>
+                )}
+             </Button>
           </div>
-        </div>
-      </div>
-    </motion.div>
+       </div>
+
+       {/* Selection Drawers */}
+       <SelectionDrawer
+          open={showDiseaseDropdown}
+          onOpenChange={setShowDiseaseDropdown}
+          title="Diagnóstico Clínico"
+          description="Especialidades veterinarias colombófilas."
+          showSearch
+          options={diseasesList.map(d => ({ value: d, label: d }))}
+          selectedValue={disease}
+          onSelect={setDisease}
+       />
+       <SelectionDrawer
+          open={showMedicationDropdown}
+          onOpenChange={setShowMedicationDropdown}
+          title="Vademécum"
+          description="Fármacos y vitaminas registradas."
+          showSearch
+          options={medicationsList.map(m => ({ value: m, label: m }))}
+          selectedValue={medication}
+          onSelect={setMedication}
+       />
+       <SelectionDrawer
+          open={showFrequencyDropdown}
+          onOpenChange={setShowFrequencyDropdown}
+          title="Frecuencia de Administración"
+          options={frequenciesList.map(f => ({ value: f, label: f }))}
+          selectedValue={frequency}
+          onSelect={setFrequency}
+       />
+    </div>
   );
 }
-
-

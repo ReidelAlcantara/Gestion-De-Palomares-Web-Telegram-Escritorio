@@ -1,13 +1,6 @@
 // ============================================
 // PANTALLA DE DETALLE DE REPRODUCCIÓN - PalomaGest
-// Muestra toda la información de una reproducción:
-// - Cabecera con estado y badges
-// - Información del macho y hembra (con links a perfiles)
-// - Información de corredores (si aplica)
-// - Timeline visual del progreso de la reproducción
-// - Lista de pichones nacidos (con links a perfiles)
-// - Botón para registrar pichones
-// - Botón para avanzar estado / marcar como fallida
+// Seguimiento de linaje con diseño "Statify Alpha Prime".
 // ============================================
 'use client';
 
@@ -27,6 +20,13 @@ import {
   AlertTriangle,
   Plus,
   Bird,
+  Activity,
+  Sparkles,
+  ArrowRight,
+  Clock,
+  History,
+  ShieldCheck,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,7 +45,7 @@ import type { BreedingCardData } from './BreedingCard';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Interfaz extendida para el detalle
+// Interfaz e Identidad Visual
 // ============================================
 interface BreedingDetail extends BreedingCardData {
   expectedHatchDate: string | null;
@@ -64,35 +64,38 @@ interface BreedingDetail extends BreedingCardData {
   }[];
 }
 
-// ============================================
-// Estados y configuración visual del timeline
-// ============================================
 const TIMELINE_STEPS = [
-  { key: 'CROSS_REGISTERED', label: 'Cruce', icon: Heart, color: 'bg-blue-500' },
-  { key: 'EGGS_LAID', label: 'Huevos', icon: Egg, color: 'bg-amber-500' },
-  { key: 'INCUBATING', label: 'Incubación', icon: Calendar, color: 'bg-purple-500' },
-  { key: 'CHICKS_BORN', label: 'Nacimiento', icon: Baby, color: 'bg-green-500' },
-  { key: 'COMPLETED', label: 'Completada', icon: CheckCircle2, color: 'bg-emerald-500' },
+  { key: 'CROSS_REGISTERED', label: 'Cruce', icon: Heart, gradient: 'from-blue-500 to-indigo-600', color: 'bg-blue-500', shadow: 'shadow-blue-500/20' },
+  { key: 'EGGS_LAID', label: 'Huevos', icon: Egg, gradient: 'from-amber-400 to-orange-600', color: 'bg-amber-500', shadow: 'shadow-amber-500/20' },
+  { key: 'INCUBATING', label: 'Incubación', icon: Calendar, gradient: 'from-purple-500 to-indigo-700', color: 'bg-purple-500', shadow: 'shadow-purple-500/20' },
+  { key: 'CHICKS_BORN', label: 'Nacimiento', icon: Baby, gradient: 'from-green-500 to-emerald-700', color: 'bg-green-500', shadow: 'shadow-green-500/20' },
+  { key: 'COMPLETED', label: 'Completada', icon: CheckCircle2, gradient: 'from-emerald-400 to-emerald-600', color: 'bg-emerald-500', shadow: 'shadow-emerald-500/20' },
 ];
 
-const STATE_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  CROSS_REGISTERED: { bg: 'bg-blue-500/15', text: 'text-blue-600 dark:text-blue-400', label: 'Cruce Registrado' },
-  EGGS_LAID: { bg: 'bg-amber-500/15', text: 'text-amber-600 dark:text-amber-400', label: 'Huevos Puestos' },
-  INCUBATING: { bg: 'bg-purple-500/15', text: 'text-purple-600 dark:text-purple-400', label: 'Incubando' },
-  CHICKS_BORN: { bg: 'bg-green-500/15', text: 'text-green-600 dark:text-green-400', label: 'Pichones Nacidos' },
-  COMPLETED: { bg: 'bg-emerald-500/15', text: 'text-emerald-600 dark:text-emerald-400', label: 'Completada' },
-  FAILED: { bg: 'bg-red-500/15', text: 'text-red-600 dark:text-red-400', label: 'Fallida' },
+const STATE_CONFIG: Record<string, { label: string; ring: string; text: string; bg: string }> = {
+  CROSS_REGISTERED: { label: 'Cruce Activo', ring: 'ring-blue-500/50', text: 'text-blue-500', bg: 'bg-blue-500/10' },
+  EGGS_LAID: { label: 'Con Huevos', ring: 'ring-amber-500/50', text: 'text-amber-500', bg: 'bg-amber-500/10' },
+  INCUBATING: { label: 'Incubando', ring: 'ring-purple-500/50', text: 'text-purple-500', bg: 'bg-purple-500/10' },
+  CHICKS_BORN: { label: 'Nacimiento', ring: 'ring-green-500/50', text: 'text-green-500', bg: 'bg-green-500/10' },
+  COMPLETED: { label: 'Exitoso', ring: 'ring-emerald-500/50', text: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+  FAILED: { label: 'Fallida', ring: 'ring-red-500/50', text: 'text-red-500', bg: 'bg-red-500/10' },
 };
 
-// ============================================
-// Obtener el índice del paso actual en el timeline
-// ============================================
-function getStepIndex(state: string): number {
+function getStepIndex(state: string) {
   if (state === 'COMPLETED') return TIMELINE_STEPS.length - 1;
   if (state === 'FAILED') return -1;
-  const idx = TIMELINE_STEPS.findIndex((s) => s.key === state);
-  return idx;
+  return TIMELINE_STEPS.findIndex((s) => s.key === state);
 }
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 15 },
+  visible: { opacity: 1, y: 0 },
+};
 
 export function BreedingDetailScreen() {
   const navigate = useAppStore((s) => s.navigate);
@@ -102,78 +105,60 @@ export function BreedingDetailScreen() {
   const [breeding, setBreeding] = useState<BreedingDetail | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Estado para el diálogo de registrar pichón
+  // Modales
   const [showChickDialog, setShowChickDialog] = useState(false);
   const [chickName, setChickName] = useState('');
   const [chickBirthDate, setChickBirthDate] = useState('');
   const [isSubmittingChick, setIsSubmittingChick] = useState(false);
 
-  // Estado para el diálogo de fallida
   const [showFailDialog, setShowFailDialog] = useState(false);
   const [failReason, setFailReason] = useState('');
   const [isFailing, setIsFailing] = useState(false);
 
-  // ============================================
-  // Cargar detalle de la reproducción
-  // ============================================
   const loadBreeding = useCallback(async () => {
     if (!selectedBreedingId) return;
     setLoading(true);
     try {
       const res = await apiFetch(`/api/breedings/${selectedBreedingId}`);
       if (res.ok) {
-        const data = await res.json();
-        setBreeding(data);
+        setBreeding(await res.json());
       } else {
-        toast.error('Error al cargar la reproducción');
+        toast.error('Sesión caducada o registro no encontrado');
         navigate('reproduccion');
       }
     } catch {
-      toast.error('Error de conexión');
+      toast.error('Error de red');
     } finally {
       setLoading(false);
     }
   }, [selectedBreedingId, navigate]);
 
-  useEffect(() => {
-    loadBreeding();
-  }, [loadBreeding]);
+  useEffect(() => { loadBreeding(); }, [loadBreeding]);
 
-  // ============================================
-  // Avanzar al siguiente estado
-  // ============================================
   const handleAdvanceState = async () => {
     if (!breeding) return;
-    const nextStates: Record<string, string> = {
-      CROSS_REGISTERED: 'EGGS_LAID',
-      EGGS_LAID: 'INCUBATING',
-      INCUBATING: 'CHICKS_BORN',
-      CHICKS_BORN: 'COMPLETED',
-    };
-    const next = nextStates[breeding.state];
-    if (!next) return;
-
+    const steps = ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN', 'COMPLETED'];
+    const currentIdx = steps.indexOf(breeding.state);
+    if (currentIdx === -1 || currentIdx === steps.length - 1) return;
+    
+    const next = steps[currentIdx + 1];
     try {
       const res = await apiFetch(`/api/breedings/${breeding.id}/state`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state: next }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || 'Error al cambiar estado');
-        return;
+      if (res.ok) {
+        toast.success(`Evolución: ${next.replace('_', ' ')}`);
+        loadBreeding();
+      } else {
+        toast.error('Error al actualizar fase');
       }
-      toast.success(data.message);
-      loadBreeding();
     } catch {
-      toast.error('Error de conexión');
+      toast.error('Fallo en la comunicación');
     }
   };
 
-  // ============================================
-  // Marcar como fallida
-  // ============================================
   const handleFail = async () => {
     if (!breeding) return;
     setIsFailing(true);
@@ -183,25 +168,18 @@ export function BreedingDetailScreen() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ failedReason: failReason.trim() || undefined }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || 'Error al marcar como fallida');
-        setIsFailing(false);
-        return;
+      if (res.ok) {
+        toast.error('Reproducción marcada como fallida');
+        setShowFailDialog(false);
+        loadBreeding();
       }
-      toast.success('Reproducción marcada como fallida');
-      setShowFailDialog(false);
-      loadBreeding();
     } catch {
-      toast.error('Error de conexión');
+      toast.error('Error al procesar baja');
     } finally {
       setIsFailing(false);
     }
   };
 
-  // ============================================
-  // Registrar pichón
-  // ============================================
   const handleRegisterChick = async () => {
     if (!breeding) return;
     setIsSubmittingChick(true);
@@ -213,465 +191,425 @@ export function BreedingDetailScreen() {
           chicks: [{ name: chickName.trim() || undefined, birthDate: chickBirthDate || undefined }],
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || 'Error al registrar pichón');
-        setIsSubmittingChick(false);
-        return;
+      if (res.ok) {
+        toast.success('Pichón vinculado al linaje');
+        setShowChickDialog(false);
+        setChickName('');
+        setChickBirthDate('');
+        loadBreeding();
       }
-      toast.success(data.message);
-      setShowChickDialog(false);
-      setChickName('');
-      setChickBirthDate('');
-      loadBreeding();
     } catch {
-      toast.error('Error de conexión');
+      toast.error('Error al registrar cría');
     } finally {
       setIsSubmittingChick(false);
     }
   };
 
-  // Navegar al perfil de una paloma
-  const goToPigeon = (pigeonId: string) => {
-    setSelectedPigeonId(pigeonId);
+  const goToPigeon = (id: string) => {
+    setSelectedPigeonId(id);
     navigate('mi-palomar-profile');
   };
 
-  // ============================================
-  // Pantalla de carga
-  // ============================================
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin size-6 border-2 border-pink-500 border-t-transparent rounded-full" />
-      </div>
-    );
-  }
+  if (loading) return (
+    <div className="fixed inset-0 flex items-center justify-center bg-background">
+       <div className="relative">
+          <div className="size-16 rounded-full border-4 border-pink-500/10 border-t-pink-500 animate-spin" />
+          <Heart className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-6 text-pink-500 animate-pulse" />
+       </div>
+    </div>
+  );
 
-  if (!breeding) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Reproducción no encontrada</p>
-      </div>
-    );
-  }
+  if (!breeding) return null;
 
-  const stateStyle = STATE_STYLES[breeding.state] || STATE_STYLES.CROSS_REGISTERED;
   const currentStepIndex = getStepIndex(breeding.state);
   const isFailed = breeding.state === 'FAILED';
   const isCompleted = breeding.state === 'COMPLETED';
-  const nextStates: Record<string, string> = {
-    CROSS_REGISTERED: 'EGGS_LAID',
-    EGGS_LAID: 'INCUBATING',
-    INCUBATING: 'CHICKS_BORN',
-    CHICKS_BORN: 'COMPLETED',
-  };
-  const nextLabel: Record<string, string> = {
-    CROSS_REGISTERED: 'Huevos Puestos',
-    EGGS_LAID: 'Incubando',
-    INCUBATING: 'Pichones Nacidos',
-    CHICKS_BORN: 'Completar',
-  };
+  const conf = STATE_CONFIG[breeding.state] || STATE_CONFIG.CROSS_REGISTERED;
 
-  function formatDate(dateStr: string | null): string | null {
-    if (!dateStr) return null;
-    return new Date(dateStr).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
-  }
+  const formatDate = (d: string | null) => d ? new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : null;
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="min-h-screen pb-28"
+      className="min-h-screen bg-background pb-32 overflow-x-hidden"
     >
-      {/* Botón volver */}
-      <div className="px-4 pt-4">
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => navigate('reproduccion')}
-          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="size-4" />
-          Volver a Reproducción
-        </motion.button>
-      </div>
+       {/* Hero Premium Header */}
+       <div className="relative h-[45vh] w-full overflow-hidden">
+          {/* Background Background */}
+          <div className="absolute inset-0 bg-neutral-950">
+             <div className="absolute top-0 right-0 size-[500px] bg-pink-600/10 rounded-full blur-[120px] -mr-48 -mt-48" />
+             <div className="absolute bottom-0 left-0 size-[500px] bg-blue-600/10 rounded-full blur-[120px] -ml-48 -mb-48 opacity-40" />
+          </div>
 
-      {/* Cabecera con estado */}
-      <div className="px-4 mt-3">
-        <div className="flex items-center justify-between">
-          <Badge
-            variant="secondary"
-            className={`text-xs px-2.5 py-1 font-medium rounded-lg ${stateStyle.bg} ${stateStyle.text}`}
-          >
-            {stateStyle.label}
-          </Badge>
-          <span className="text-[10px] text-muted-foreground">
-            {formatDate(breeding.createdAt)}
-          </span>
-        </div>
-      </div>
+          {/* Header UI */}
+          <div className="absolute top-10 left-0 right-0 z-20 px-6 flex items-center justify-between">
+             <motion.button 
+               whileTap={{ scale: 0.9 }}
+               onClick={() => navigate('reproduccion')}
+               className="size-10 rounded-2xl glass-card flex items-center justify-center border border-white/10"
+             >
+                <ArrowLeft className="size-5" />
+             </motion.button>
+             <div className={`px-4 py-1.5 rounded-full glass-card border border-white/5 flex items-center gap-2 ${conf.ring} ring-1 shadow-glow`}>
+                <div className={`size-2 rounded-full ${conf.bg.replace('/10', '')} animate-pulse`} />
+                <span className={`text-[10px] font-black uppercase tracking-widest ${conf.text}`}>{conf.label}</span>
+             </div>
+          </div>
 
-      {/* Timeline visual */}
-      <div className="px-4 mt-5">
-        <div className="glass-card rounded-xl p-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Progreso</p>
-          <div className="flex items-center justify-between">
-            {TIMELINE_STEPS.map((step, idx) => {
-              const isReached = !isFailed && idx <= currentStepIndex;
-              const isCurrent = !isFailed && idx === currentStepIndex;
-              const Icon = step.icon;
-              return (
-                <div key={step.key} className="flex items-center flex-1 last:flex-none">
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`
-                        size-8 rounded-full flex items-center justify-center transition-all
-                        ${isReached ? step.color + ' text-white' : 'bg-muted text-muted-foreground'}
-                        ${isCurrent ? 'ring-2 ring-offset-2 ring-offset-background ring-current scale-110' : ''}
-                      `}
+          {/* Visual: The Pair */}
+          <div className="absolute inset-0 flex items-center justify-center z-10 px-6 pt-12">
+             <div className="flex items-center gap-4 relative">
+                {/* Macho */}
+                <motion.div 
+                  initial={{ x: -50, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  onClick={() => goToPigeon(breeding.male.id)}
+                  className="relative group cursor-pointer"
+                >
+                   <div className="size-32 rounded-[2.5rem] bg-gradient-to-br from-blue-600/20 to-blue-900/40 border-2 border-blue-500/30 flex items-center justify-center p-1 shadow-2xl shadow-blue-900/50">
+                      <div className="size-full rounded-[2.2rem] overflow-hidden bg-neutral-900 flex items-center justify-center">
+                         <Users className="size-10 text-blue-500/50" />
+                      </div>
+                   </div>
+                   <div className="absolute -bottom-2 -left-2 bg-blue-500 text-white size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background">
+                      <span className="text-[14px] font-black italic">♂</span>
+                   </div>
+                   <div className="mt-4 text-center">
+                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32">{breeding.male.name}</p>
+                      <p className="text-[9px] font-bold text-blue-400 uppercase tracking-widest opacity-60">Padre</p>
+                   </div>
+                </motion.div>
+
+                {/* Love Connector */}
+                <div className="relative">
+                   <div className="size-12 rounded-full glass-card border border-white/10 flex items-center justify-center shadow-2xl z-10 relative">
+                      <Heart className="size-6 text-pink-500 animate-pulse" fill="currentColor" />
+                   </div>
+                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+                </div>
+
+                {/* Hembra */}
+                <motion.div 
+                  initial={{ x: 50, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  onClick={() => goToPigeon(breeding.female.id)}
+                  className="relative group cursor-pointer"
+                >
+                   <div className="size-32 rounded-[2.5rem] bg-gradient-to-br from-pink-600/20 to-pink-900/40 border-2 border-pink-500/30 flex items-center justify-center p-1 shadow-2xl shadow-pink-900/50">
+                      <div className="size-full rounded-[2.2rem] overflow-hidden bg-neutral-900 flex items-center justify-center">
+                         <Users className="size-10 text-pink-500/50" />
+                      </div>
+                   </div>
+                   <div className="absolute -bottom-2 -right-2 bg-pink-500 text-white size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background">
+                      <span className="text-[14px] font-black italic">♀</span>
+                   </div>
+                   <div className="mt-4 text-center">
+                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32">{breeding.female.name}</p>
+                      <p className="text-[9px] font-bold text-pink-400 uppercase tracking-widest opacity-60">Madre</p>
+                   </div>
+                </motion.div>
+             </div>
+          </div>
+       </div>
+
+       {/* Content Sections */}
+       <motion.div 
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="px-6 -mt-6 relative z-30 space-y-6"
+       >
+          {/* Phase Tracker (Refined Timeline) */}
+          <motion.div variants={itemVariants} className="glass-card rounded-[2.5rem] p-6 shadow-2xl">
+             <div className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-2">
+                   <Activity className="size-4 text-primary" />
+                   <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Fase de Evolución</h2>
+                </div>
+                {!isFailed && (
+                   <div className="text-[10px] font-black text-primary uppercase italic">
+                      {Math.round(((currentStepIndex + 1) / TIMELINE_STEPS.length) * 100)}% Completado
+                   </div>
+                )}
+             </div>
+
+             <div className="relative flex justify-between items-center px-2">
+                {/* Connecting Line */}
+                <div className="absolute top-5 left-0 right-0 h-0.5 bg-muted rounded-full overflow-hidden px-4">
+                   <motion.div 
+                     initial={{ width: 0 }}
+                     animate={{ width: isFailed ? '0%' : `${(currentStepIndex / (TIMELINE_STEPS.length - 1)) * 100}%` }}
+                     className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-emerald-500"
+                   />
+                </div>
+
+                {TIMELINE_STEPS.map((step, idx) => {
+                   const isReached = !isFailed && idx <= currentStepIndex;
+                   const isCurrent = !isFailed && idx === currentStepIndex;
+                   const Icon = step.icon;
+                   return (
+                      <div key={step.key} className="relative z-10 flex flex-col items-center">
+                         <motion.div 
+                           whileTap={{ scale: 0.9 }}
+                           className={`
+                              size-10 rounded-2xl flex items-center justify-center transition-all duration-500 border-2
+                              ${isReached ? `bg-gradient-to-br ${step.gradient} border-white/20 shadow-lg ${step.shadow} text-white` : 'bg-background border-muted text-muted-foreground'}
+                              ${isCurrent ? 'scale-125 ring-4 ring-background shadow-2xl' : ''}
+                           `}
+                         >
+                            <Icon className={`size-5 ${isCurrent ? 'animate-pulse' : ''}`} />
+                         </motion.div>
+                         <span className={`text-[8px] font-black uppercase tracking-tighter mt-3 ${isReached ? 'text-foreground' : 'text-muted-foreground opacity-50'}`}>
+                            {step.label}
+                         </span>
+                      </div>
+                   );
+                })}
+             </div>
+             
+             {isFailed && (
+                <div className="mt-8 p-4 bg-red-500/10 rounded-2xl border border-red-500/20 flex items-center gap-3">
+                   <AlertTriangle className="size-5 text-red-500" />
+                   <div>
+                      <p className="text-[10px] font-black uppercase text-red-500 tracking-wider">Cruce Fallido</p>
+                      <p className="text-[11px] text-red-400/80 italic">"{breeding.failedReason || 'Sin motivo especificado'}"</p>
+                   </div>
+                </div>
+             )}
+          </motion.div>
+
+          {/* Stats & Dates Grid */}
+          <div className="grid grid-cols-2 gap-4">
+             <motion.div variants={itemVariants} className="glass-card rounded-3xl p-5 border border-white/5 relative overflow-hidden group">
+                <div className="size-16 bg-amber-500/10 rounded-full blur-2xl absolute -top-8 -right-4 group-hover:bg-amber-500/20 transition-colors" />
+                <div className="flex items-center gap-2 mb-3">
+                   <Egg className="size-3 text-amber-500" />
+                   <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-60">Postura</span>
+                </div>
+                <div className="space-y-1">
+                   <div className="flex items-center justify-between">
+                      <span className="text-[8px] font-bold text-muted-foreground uppercase">1°</span>
+                      <span className="text-xs font-black text-foreground">{formatDate(breeding.firstEggDate) || '—'}</span>
+                   </div>
+                   <div className="flex items-center justify-between">
+                      <span className="text-[8px] font-bold text-muted-foreground uppercase">2°</span>
+                      <span className="text-xs font-black text-foreground">{formatDate(breeding.secondEggDate) || '—'}</span>
+                   </div>
+                </div>
+             </motion.div>
+
+             <motion.div variants={itemVariants} className="glass-card rounded-3xl p-5 border border-white/5 relative overflow-hidden group">
+                <div className="size-16 bg-purple-500/10 rounded-full blur-2xl absolute -top-8 -right-4 group-hover:bg-purple-500/20 transition-colors" />
+                <div className="flex items-center gap-2 mb-3">
+                   <Clock className="size-3 text-purple-500" />
+                   <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-60">Previsión</span>
+                </div>
+                <div className="space-y-0.5">
+                   <p className="text-[8px] font-bold text-muted-foreground uppercase">Nacimiento Estimado</p>
+                   <p className="text-xs font-black text-purple-500 italic tracking-tight">{formatDate(breeding.expectedHatchDate) || 'Sin huevo'}</p>
+                </div>
+             </motion.div>
+          </div>
+
+          {/* Nodrizas (If active) */}
+          {breeding.useFosters && (breeding.fosterMale || breeding.fosterFemale) && (
+             <motion.div variants={itemVariants} className="glass-card rounded-3xl p-5 border border-white/5 overflow-hidden">
+                <div className="flex items-center justify-between mb-4">
+                   <div className="flex items-center gap-2">
+                      <Users className="size-4 text-violet-500" />
+                      <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Sistema de Nodrizas</h3>
+                   </div>
+                   <Badge variant="outline" className="text-[8px] font-black uppercase border-violet-500/50 text-violet-500 h-4">Activo</Badge>
+                </div>
+                <div className="flex items-center gap-6">
+                   {breeding.fosterMale && (
+                      <div className="flex items-center gap-2">
+                         <div className="size-8 rounded-lg bg-violet-500/5 border border-violet-500/10 flex items-center justify-center text-violet-500 font-bold text-[10px]">♂</div>
+                         <p className="text-xs font-black uppercase tracking-tighter truncate w-24">{breeding.fosterMale.name}</p>
+                      </div>
+                   )}
+                   {breeding.fosterFemale && (
+                      <div className="flex items-center gap-2">
+                         <div className="size-8 rounded-lg bg-violet-500/5 border border-violet-500/10 flex items-center justify-center text-violet-500 font-bold text-[10px]">♀</div>
+                         <p className="text-xs font-black uppercase tracking-tighter truncate w-24">{breeding.fosterFemale.name}</p>
+                      </div>
+                   )}
+                </div>
+             </motion.div>
+          )}
+
+          {/* Pichones Vinculados */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                   <Baby className="size-4 text-green-500" />
+                   <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Pichones de Camada ({breeding.chicks.length})</h3>
+                </div>
+                {!isFailed && !isCompleted && (
+                   <motion.button 
+                     whileTap={{ scale: 0.9 }}
+                     onClick={() => setShowChickDialog(true)}
+                     className="size-8 rounded-full bg-green-500 text-white flex items-center justify-center shadow-lg shadow-green-500/40"
+                   >
+                      <Plus className="size-5" />
+                   </motion.button>
+                )}
+             </div>
+
+             {breeding.chicks.length === 0 ? (
+               <div className="glass-card rounded-[2rem] p-8 text-center border border-dashed border-white/5">
+                  <div className="size-12 rounded-2xl bg-neutral-900 border border-white/5 flex items-center justify-center mx-auto mb-4 opacity-30">
+                     <Bird className="size-6" />
+                  </div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-40">Esperando nacimientos...</p>
+               </div>
+             ) : (
+               <div className="space-y-3">
+                  {breeding.chicks.map((chick, idx) => (
+                    <motion.div
+                      key={chick.id}
+                      initial={{ x: -20, opacity: 0 }}
+                      animate={{ x: 0, opacity: 1 }}
+                      transition={{ delay: idx * 0.1 }}
+                      onClick={() => goToPigeon(chick.id)}
+                      className="glass-card rounded-3xl p-4 flex items-center justify-between group cursor-pointer hover:border-green-500/20 transition-all"
                     >
-                      <Icon className="size-4" />
-                    </div>
-                    <span className={`text-[9px] mt-1 ${isReached ? 'text-foreground font-medium' : 'text-muted-foreground'}`}>
-                      {step.label}
-                    </span>
-                  </div>
-                  {/* Línea conectora entre pasos */}
-                  {idx < TIMELINE_STEPS.length - 1 && (
-                    <div
-                      className={`
-                        flex-1 h-0.5 mx-1 rounded-full transition-all
-                        ${!isFailed && idx < currentStepIndex ? 'bg-primary' : 'bg-muted'}
-                      `}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Indicador de fallida */}
-          {isFailed && (
-            <div className="mt-3 flex items-center gap-2 p-2 rounded-lg bg-destructive/10">
-              <XCircle className="size-4 text-destructive" />
-              <span className="text-xs text-destructive font-medium">Reproducción fallida</span>
-              {breeding.failedReason && (
-                <span className="text-xs text-destructive/70">— {breeding.failedReason}</span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Información de la pareja */}
-      <div className="px-4 mt-4">
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Pareja Reproductora</p>
-        <div className="grid grid-cols-2 gap-3">
-          {/* Macho */}
-          <motion.div
-            whileTap={{ scale: 0.97 }}
-            onClick={() => goToPigeon(breeding.male.id)}
-            className="glass-card rounded-xl p-3 cursor-pointer"
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div className="size-8 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <Bird className="size-4 text-blue-500" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate">{breeding.male.name}</p>
-                <p className="text-[10px] text-muted-foreground">♂ Macho</p>
-              </div>
-            </div>
-            <p className="text-[10px] text-muted-foreground">{breeding.male.color} · {breeding.male.role}</p>
+                       <div className="flex items-center gap-4">
+                          <div className="size-12 rounded-2xl bg-green-500/10 border border-green-500/20 flex items-center justify-center shadow-inner">
+                             <Baby className="size-6 text-green-500" />
+                          </div>
+                          <div>
+                             <p className="text-sm font-black uppercase tracking-tight">{chick.name}</p>
+                             <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-[9px] font-bold text-muted-foreground uppercase">{chick.color}</span>
+                                {chick.age && (
+                                   <Badge className="bg-green-500 text-white text-[8px] h-3.5 px-1 font-black uppercase">{chick.age.label}</Badge>
+                                )}
+                             </div>
+                          </div>
+                       </div>
+                       <ChevronRight className="size-5 text-muted-foreground/30 group-hover:text-green-500 transition-colors" />
+                    </motion.div>
+                  ))}
+               </div>
+             )}
           </motion.div>
 
-          {/* Hembra */}
-          <motion.div
-            whileTap={{ scale: 0.97 }}
-            onClick={() => goToPigeon(breeding.female.id)}
-            className="glass-card rounded-xl p-3 cursor-pointer"
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div className="size-8 rounded-lg bg-pink-500/10 flex items-center justify-center">
-                <Bird className="size-4 text-pink-500" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate">{breeding.female.name}</p>
-                <p className="text-[10px] text-muted-foreground">♀ Hembra</p>
-              </div>
-            </div>
-            <p className="text-[10px] text-muted-foreground">{breeding.female.color} · {breeding.female.role}</p>
-          </motion.div>
-        </div>
-      </div>
-
-      {/* Corredores */}
-      {breeding.useFosters && (breeding.fosterMale || breeding.fosterFemale) && (
-        <div className="px-4 mt-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-            <Users className="size-3 inline mr-1" />
-            Corredores
-          </p>
-          <div className="glass-card rounded-xl p-3">
-            <div className="flex items-center gap-4">
-              {breeding.fosterMale && (
-                <motion.div
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => goToPigeon(breeding.fosterMale!.id)}
-                  className="flex items-center gap-2 cursor-pointer"
-                >
-                  <div className="size-7 rounded-lg bg-violet-500/10 flex items-center justify-center">
-                    <Bird className="size-3.5 text-violet-500" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium">{breeding.fosterMale.name}</p>
-                    <p className="text-[10px] text-muted-foreground">♂ Corredor</p>
-                  </div>
-                </motion.div>
-              )}
-              {breeding.fosterMale && breeding.fosterFemale && (
-                <span className="text-muted-foreground">+</span>
-              )}
-              {breeding.fosterFemale && (
-                <motion.div
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => goToPigeon(breeding.fosterFemale!.id)}
-                  className="flex items-center gap-2 cursor-pointer"
-                >
-                  <div className="size-7 rounded-lg bg-violet-500/10 flex items-center justify-center">
-                    <Bird className="size-3.5 text-violet-500" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium">{breeding.fosterFemale.name}</p>
-                    <p className="text-[10px] text-muted-foreground">♀ Corredora</p>
-                  </div>
-                </motion.div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Fechas importantes */}
-      <div className="px-4 mt-4">
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-          <Calendar className="size-3 inline mr-1" />
-          Fechas Importantes
-        </p>
-        <div className="glass-card rounded-xl p-3 space-y-2">
-          {breeding.firstEggDate && (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Primer Huevo</span>
-              <span className="text-xs font-medium">{formatDate(breeding.firstEggDate)}</span>
-            </div>
-          )}
-          {breeding.secondEggDate && (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Segundo Huevo</span>
-              <span className="text-xs font-medium">{formatDate(breeding.secondEggDate)}</span>
-            </div>
-          )}
-          {breeding.expectedHatchDate && (
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-purple-500">Eclosión Esperada</span>
-              <span className="text-xs font-medium text-purple-500">{formatDate(breeding.expectedHatchDate)}</span>
-            </div>
-          )}
-          {!breeding.firstEggDate && !breeding.secondEggDate && (
-            <p className="text-xs text-muted-foreground text-center">Sin fechas de huevos registradas</p>
-          )}
-        </div>
-      </div>
-
-      {/* Notas */}
-      {breeding.notes && (
-        <div className="px-4 mt-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-            <FileText className="size-3 inline mr-1" />
-            Notas
-          </p>
-          <div className="glass-card rounded-xl p-3">
-            <p className="text-sm text-foreground">{breeding.notes}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Pichones nacidos */}
-      <div className="px-4 mt-4">
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            <Baby className="size-3 inline mr-1" />
-            Pichones ({breeding.chickCount})
-          </p>
-          {!isFailed && !isCompleted && (
-            <motion.button
-              whileTap={{ scale: 0.9 }}
-              onClick={() => setShowChickDialog(true)}
-              className="flex items-center gap-1 text-xs text-primary font-medium"
-            >
-              <Plus className="size-3" />
-              Registrar
-            </motion.button>
-          )}
-        </div>
-
-        {breeding.chicks.length === 0 ? (
-          <div className="glass-card rounded-xl p-4 text-center">
-            <Baby className="size-6 text-muted-foreground/30 mx-auto mb-1" />
-            <p className="text-xs text-muted-foreground">No hay pichones registrados aún</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {breeding.chicks.map((chick) => (
-              <motion.div
-                key={chick.id}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => goToPigeon(chick.id)}
-                className="glass-card rounded-xl p-3 cursor-pointer flex items-center justify-between"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-lg bg-green-500/10 flex items-center justify-center">
-                    <Baby className="size-4 text-green-500" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">{chick.name}</p>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-muted-foreground">{chick.color}</span>
-                      {chick.birthDate && (
-                        <span className="text-[10px] text-muted-foreground">• {formatDate(chick.birthDate)}</span>
-                      )}
-                      {chick.age && (
-                        <span className="text-[10px] text-green-500">{chick.age.label}</span>
-                      )}
-                    </div>
-                  </div>
+          {/* Notes Section */}
+          {breeding.notes && (
+             <motion.div variants={itemVariants} className="glass-card rounded-3xl p-6 border border-white/5">
+                <div className="flex items-center gap-2 mb-3">
+                   <FileText className="size-4 text-primary" />
+                   <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Notas de Bitácora</h3>
                 </div>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </motion.div>
-            ))}
-          </div>
-        )}
-      </div>
+                <p className="text-xs leading-relaxed text-foreground/80 italic">"{breeding.notes}"</p>
+             </motion.div>
+          )}
+       </motion.div>
 
-      {/* Botones de acción */}
-      {!isFailed && !isCompleted && (
-        <div className="fixed bottom-0 left-0 right-0 z-10">
-          <div className="max-w-[480px] mx-auto glass-card rounded-none border-x-0 border-b-0 px-4 py-3 space-y-2">
-            {/* Botón avanzar estado */}
-            {nextStates[breeding.state] && (
-              <Button
-                className="w-full rounded-lg bg-gradient-to-r from-pink-500 to-rose-500 text-white"
-                onClick={handleAdvanceState}
-              >
-                <CheckCircle2 className="size-4 mr-1.5" />
-                Avanzar a: {nextLabel[breeding.state]}
-              </Button>
-            )}
-            {/* Botón registrar pichón */}
-            {breeding.state === 'EGGS_LAID' || breeding.state === 'INCUBATING' || breeding.state === 'CHICKS_BORN' ? (
-              <Button
-                variant="outline"
-                className="w-full rounded-lg"
-                onClick={() => setShowChickDialog(true)}
-              >
-                <Plus className="size-4 mr-1.5" />
-                Registrar Pichón
-              </Button>
-            ) : null}
-            {/* Botón marcar como fallida */}
-            <Button
-              variant="outline"
-              className="w-full rounded-lg text-destructive border-destructive/30 hover:bg-destructive/10"
-              onClick={() => setShowFailDialog(true)}
-            >
-              <AlertTriangle className="size-4 mr-1.5" />
-              Marcar como Fallida
-            </Button>
+       {/* Floating Action Menu */}
+       {!isFailed && !isCompleted && (
+          <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+             <div className="flex gap-4">
+                <Button 
+                   variant="outline" 
+                   onClick={() => setShowFailDialog(true)}
+                   className="h-16 w-16 min-w-16 rounded-2xl border-red-500/20 bg-red-500/5 text-red-500 hover:bg-red-500/10"
+                >
+                   <AlertTriangle className="size-5" />
+                </Button>
+                
+                <Button 
+                   onClick={handleAdvanceState}
+                   className="flex-1 h-16 rounded-2xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-pink-600/30 group"
+                >
+                   <div className="flex items-center justify-center gap-3">
+                      <div className="text-left">
+                         <p className="text-[8px] opacity-70 group-hover:opacity-100 transition-opacity">Siguiente Fase</p>
+                         <p className="text-[11px] tracking-normal">Avanzar a {currentStepIndex < TIMELINE_STEPS.length - 1 ? TIMELINE_STEPS[currentStepIndex + 1].label : 'Finalizar'}</p>
+                      </div>
+                      <ArrowRight className="size-5 group-hover:translate-x-1 transition-transform" />
+                   </div>
+                </Button>
+             </div>
           </div>
-        </div>
-      )}
+       )}
 
-      {/* Diálogo para registrar pichón */}
-      <Dialog open={showChickDialog} onOpenChange={setShowChickDialog}>
-        <DialogContent className="max-w-[400px] mx-auto rounded-xl">
-          <DialogHeader>
-            <DialogTitle>Registrar Pichón</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="space-y-1.5">
-              <Label className="text-sm">Nombre (opcional)</Label>
-              <Input
-                value={chickName}
-                onChange={(e) => setChickName(e.target.value)}
-                placeholder="Se generará automáticamente si lo dejas vacío"
-                className="rounded-lg"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-sm">Fecha de nacimiento (opcional)</Label>
-              <Input
-                type="date"
-                value={chickBirthDate}
-                onChange={(e) => setChickBirthDate(e.target.value)}
-                className="rounded-lg"
-                max={new Date().toISOString().split('T')[0]}
-              />
-              {!chickBirthDate && (
-                <p className="text-xs text-muted-foreground">Se usará la fecha de hoy</p>
-              )}
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" className="flex-1 rounded-lg" onClick={() => setShowChickDialog(false)}>
-              Cancelar
-            </Button>
-            <Button
-              className="flex-1 rounded-lg bg-gradient-to-r from-green-500 to-emerald-500 text-white"
-              onClick={handleRegisterChick}
-              disabled={isSubmittingChick}
-            >
-              {isSubmittingChick ? 'Registrando...' : 'Registrar'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+       {/* Register Chick Dialog */}
+       <Dialog open={showChickDialog} onOpenChange={setShowChickDialog}>
+          <DialogContent className="max-w-[400px] border-white/10 bg-neutral-900/95 backdrop-blur-3xl rounded-[2.5rem]">
+             <DialogHeader>
+                <div className="size-16 rounded-2xl bg-green-500/10 flex items-center justify-center mb-4 mx-auto border border-green-500/20">
+                   <Baby className="size-8 text-green-500" />
+                </div>
+                <DialogTitle className="text-xl font-black uppercase tracking-tighter text-center">Registrar Pichón</DialogTitle>
+                <p className="text-xs text-muted-foreground text-center">Vincula una nueva vida a este linaje.</p>
+             </DialogHeader>
+             <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest opacity-50 ml-1">Nombre / Identificador</Label>
+                   <Input 
+                      value={chickName} 
+                      onChange={e => setChickName(e.target.value)}
+                      placeholder="Se generará automáticamente si lo dejas vacío"
+                      className="h-14 rounded-2xl bg-white/5 border-none font-bold"
+                   />
+                </div>
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest opacity-50 ml-1">Fecha Nacimiento</Label>
+                   <Input 
+                      type="date" 
+                      value={chickBirthDate} 
+                      onChange={e => setChickBirthDate(e.target.value)}
+                      className="h-14 rounded-2xl bg-white/5 border-none font-bold"
+                   />
+                </div>
+             </div>
+             <DialogFooter className="flex-row gap-3">
+                <Button variant="outline" className="flex-1 h-14 rounded-2xl border-white/5" onClick={() => setShowChickDialog(false)}>Cancelar</Button>
+                <Button 
+                   onClick={handleRegisterChick}
+                   disabled={isSubmittingChick}
+                   className="flex-1 h-14 rounded-2xl bg-green-600 text-white font-black uppercase tracking-widest text-[10px]"
+                >
+                   {isSubmittingChick ? <Loader2 className="size-4 animate-spin" /> : 'Confirmar'}
+                </Button>
+             </DialogFooter>
+          </DialogContent>
+       </Dialog>
 
-      {/* Diálogo para confirmar fallida */}
-      <Dialog open={showFailDialog} onOpenChange={setShowFailDialog}>
-        <DialogContent className="max-w-[400px] mx-auto rounded-xl">
-          <DialogHeader>
-            <DialogTitle className="text-destructive">Marcar como Fallida</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <p className="text-sm text-muted-foreground">
-              Esta acción no se puede deshacer. La reproducción quedará marcada como fallida permanentemente.
-            </p>
-            <div className="space-y-1.5">
-              <Label className="text-sm">Motivo (opcional)</Label>
-              <Input
-                value={failReason}
-                onChange={(e) => setFailReason(e.target.value)}
-                placeholder="Describe por qué falló..."
-                className="rounded-lg"
-              />
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" className="flex-1 rounded-lg" onClick={() => setShowFailDialog(false)}>
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              className="flex-1 rounded-lg"
-              onClick={handleFail}
-              disabled={isFailing}
-            >
-              {isFailing ? 'Marcando...' : 'Confirmar'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+       {/* Fail Dialog */}
+       <Dialog open={showFailDialog} onOpenChange={setShowFailDialog}>
+          <DialogContent className="max-w-[400px] border-white/10 bg-neutral-900/95 backdrop-blur-3xl rounded-[2.5rem]">
+             <DialogHeader>
+                <div className="size-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-4 mx-auto border border-red-500/20">
+                   <AlertTriangle className="size-8 text-red-500" />
+                </div>
+                <DialogTitle className="text-xl font-black uppercase tracking-tighter text-center text-red-500">¿Cruce Fallido?</DialogTitle>
+                <p className="text-xs text-muted-foreground text-center">Esta acción marcará el registro como fallido permanentemente.</p>
+             </DialogHeader>
+             <div className="py-4">
+                <Label className="text-[9px] font-black uppercase tracking-widest opacity-50 ml-1">Motivo / Causa</Label>
+                <Input 
+                   value={failReason} 
+                   onChange={e => setFailReason(e.target.value)}
+                   placeholder="Ej: Huevo infértil, abandono, etc."
+                   className="h-14 rounded-2xl bg-white/5 border-none font-bold mt-2"
+                />
+             </div>
+             <DialogFooter className="flex-row gap-3">
+                <Button variant="outline" className="flex-1 h-14 rounded-2xl border-white/5" onClick={() => setShowFailDialog(false)}>Cerrar</Button>
+                <Button 
+                   onClick={handleFail}
+                   disabled={isFailing}
+                   className="flex-1 h-14 rounded-2xl bg-red-600 text-white font-black uppercase tracking-widest text-[10px]"
+                >
+                   {isFailing ? <Loader2 className="size-4 animate-spin" /> : 'Confirmar Baja'}
+                </Button>
+             </DialogFooter>
+          </DialogContent>
+       </Dialog>
     </motion.div>
   );
 }

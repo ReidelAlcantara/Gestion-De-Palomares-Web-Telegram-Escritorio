@@ -1,21 +1,11 @@
 // ============================================
 // PANTALLA DE DETALLE DE CAPTURAS - PalomaGest
-// Muestra el detalle completo de capturas de una
-// paloma captora específica.
-//
-// Contenido:
-//   - Cabecera: foto, nombre, rol y estado de la paloma
-//   - Estadísticas: total capturas, este mes, este año
-//   - Gráfico de barras por mes (últimos 6 meses)
-//   - Lista cronológica de todas las capturas:
-//     - Fecha, hora, nombre capturada, anilla
-//     - Color, sexo, clima, observaciones
-//   - Botón volver atrás
+// Análisis de rendimiento cinegético "Statify Alpha Prime".
 // ============================================
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   Bird,
@@ -27,6 +17,12 @@ import {
   FileText,
   Target,
   TrendingUp,
+  ChevronRight,
+  Sparkles,
+  Search,
+  Activity,
+  History,
+  ShieldCheck,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -34,7 +30,7 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender, getRoleColor, getSexLabel } from '@/lib/age-calculator';
 
 // ============================================
-// Interfaz para los datos de estadísticas
+// Interfaces e Identidad
 // ============================================
 interface CaptureStats {
   total: number;
@@ -44,9 +40,6 @@ interface CaptureStats {
   monthlyCounts: { month: string; count: number }[];
 }
 
-// ============================================
-// Interfaz para una captura individual
-// ============================================
 interface CaptureItem {
   id: string;
   capturedName: string;
@@ -60,9 +53,6 @@ interface CaptureItem {
   observations: string | null;
 }
 
-// ============================================
-// Interfaz para los datos de la paloma
-// ============================================
 interface PigeonData {
   id: string;
   name: string;
@@ -73,6 +63,16 @@ interface PigeonData {
   status: string;
 }
 
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, scale: 0.95, y: 15 },
+  visible: { opacity: 1, scale: 1, y: 0 },
+};
+
 export function CaptureDetailScreen() {
   const goBack = useAppStore((s) => s.goBack);
   const selectedPigeonId = useAppStore((s) => s.selectedPigeonId);
@@ -82,21 +82,15 @@ export function CaptureDetailScreen() {
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
   const [stats, setStats] = useState<CaptureStats | null>(null);
 
-  // ============================================
-  // Cargar datos de capturas de la paloma
-  // ============================================
   useEffect(() => {
     if (!selectedPigeonId) {
       setLoading(false);
       return;
     }
-
     async function fetchData() {
       setLoading(true);
       try {
-        const res = await fetch(
-          `/api/captures/by-pigeon?pigeonId=${selectedPigeonId}`
-        );
+        const res = await fetch(`/api/captures/by-pigeon?pigeonId=${selectedPigeonId}`);
         if (res.ok) {
           const data = await res.json();
           setPigeon(data.pigeon);
@@ -112,227 +106,246 @@ export function CaptureDetailScreen() {
     fetchData();
   }, [selectedPigeonId]);
 
-  // ============================================
-  // Calcular el valor máximo para el gráfico de barras
-  // ============================================
-  const maxCount = stats
-    ? Math.max(...stats.monthlyCounts.map((m) => m.count), 1)
-    : 1;
+  const maxCount = stats ? Math.max(...stats.monthlyCounts.map((m) => m.count), 1) : 1;
+
+  if (loading) return (
+    <div className="fixed inset-0 bg-background px-6 pt-24 space-y-8 overflow-hidden no-scrollbar">
+       <Skeleton className="h-48 w-full rounded-[2.5rem] bg-white/5" />
+       <div className="grid grid-cols-3 gap-4">
+          <Skeleton className="h-28 rounded-3xl bg-white/5" />
+          <Skeleton className="h-28 rounded-3xl bg-white/5" />
+          <Skeleton className="h-28 rounded-3xl bg-white/5" />
+       </div>
+       <div className="space-y-4">
+          <Skeleton className="h-24 w-full rounded-3xl bg-white/5" />
+          <Skeleton className="h-24 w-full rounded-3xl bg-white/5" />
+       </div>
+    </div>
+  );
+
+  if (!pigeon || !stats) return (
+    <div className="fixed inset-0 flex items-center justify-center bg-background p-6">
+       <div className="text-center space-y-4">
+          <div className="size-20 rounded-3xl bg-neutral-900 border border-white/5 flex items-center justify-center mx-auto opacity-30">
+             <Bird className="size-10" />
+          </div>
+          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Registro no encontrado</p>
+          <Button variant="outline" onClick={goBack} className="rounded-full h-10 px-6 border-white/10 text-[10px] font-black uppercase tracking-widest">Regresar</Button>
+       </div>
+    </div>
+  );
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="min-h-screen bg-background"
+      className="min-h-screen bg-background pb-32 overflow-x-hidden no-scrollbar"
     >
-      {/* Cabecera con botón volver */}
-      <div className="sticky top-0 z-10 glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={goBack}
-            className="size-8 flex items-center justify-center rounded-lg hover:bg-muted"
-          >
-            <ArrowLeft className="size-5 text-foreground" />
-          </motion.button>
-          <h1 className="text-lg font-bold text-foreground">Capturas</h1>
-        </div>
-      </div>
+       {/* Background Visuals */}
+       <div className="fixed inset-0 pointer-events-none opacity-40">
+          <div className="absolute top-0 right-0 size-[500px] bg-cyan-600/10 rounded-full blur-[120px] -mr-48 -mt-48" />
+          <div className="absolute bottom-0 left-0 size-[500px] bg-teal-600/10 rounded-full blur-[120px] -ml-48 -mb-48" />
+       </div>
 
-      {loading ? (
-        // Skeleton de carga
-        <div className="px-4 py-4 space-y-4">
-          <Skeleton className="h-24 w-full rounded-xl" />
-          <div className="grid grid-cols-3 gap-3">
-            <Skeleton className="h-20 rounded-xl" />
-            <Skeleton className="h-20 rounded-xl" />
-            <Skeleton className="h-20 rounded-xl" />
-          </div>
-          <Skeleton className="h-32 w-full rounded-xl" />
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-24 w-full rounded-xl" />
-          ))}
-        </div>
-      ) : !pigeon || !stats ? (
-        // Sin datos
-        <div className="flex flex-col items-center justify-center px-4 mt-20">
-          <Bird className="size-12 text-muted-foreground/30" />
-          <p className="text-sm text-muted-foreground mt-3">
-            No se encontraron datos de la paloma
-          </p>
-          <button
-            onClick={goBack}
-            className="mt-4 text-sm text-primary font-medium"
-          >
-            Volver atrás
-          </button>
-        </div>
-      ) : (
-        <div className="px-4 py-4 space-y-5 pb-8">
-          {/* Cabecera de la paloma captora */}
-          <div className="glass-card rounded-xl p-4">
-            <div className="flex items-center gap-3">
-              {pigeon.photo ? (
-                <img
-                  src={pigeon.photo}
-                  alt={pigeon.name}
-                  className="size-14 rounded-xl object-cover"
-                />
-              ) : (
-                <div className="size-14 rounded-xl bg-gradient-to-br from-cyan-500/20 to-teal-500/20 flex items-center justify-center">
-                  <Bird className="size-7 text-cyan-500" />
+       {/* Floating Navigation */}
+       <div className="sticky top-0 z-50 px-6 pt-10 pb-4 bg-background/80 backdrop-blur-3xl border-b border-white/5">
+          <div className="flex items-center justify-between">
+             <div className="flex items-center gap-3">
+                <motion.button 
+                  whileTap={{ scale: 0.9 }}
+                  onClick={goBack}
+                  className="size-10 rounded-2xl glass-card flex items-center justify-center border border-white/10 shadow-xl"
+                >
+                   <ArrowLeft className="size-5" />
+                </motion.button>
+                <div>
+                   <h1 className="text-xl font-black uppercase tracking-tighter">Historial de Éxitos</h1>
+                   <div className="flex items-center gap-2">
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Cinegética / Capturas</p>
+                      <Sparkles className="size-2.5 text-cyan-500 animate-pulse" />
+                   </div>
                 </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <h2 className="text-base font-bold text-foreground truncate">
-                  {pigeon.name}
-                </h2>
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge
-                    variant="secondary"
-                    className={`text-[10px] px-1.5 py-0 rounded-full border-0 ${getRoleColor(pigeon.role)}`}
-                  >
-                    {conditionRoleGender(pigeon.role, pigeon.sex)}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {pigeon.color}
-                  </span>
+             </div>
+             <div className="flex -space-x-1">
+                <div className="size-2 rounded-full bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.6)]" />
+                <div className="size-2 rounded-full bg-cyan-500/30" />
+                <div className="size-2 rounded-full bg-cyan-500/10" />
+             </div>
+          </div>
+       </div>
+
+       <motion.div 
+         variants={containerVariants}
+         initial="hidden"
+         animate="visible"
+         className="px-6 py-6 space-y-8 relative z-10"
+       >
+          {/* Hero Profile Card */}
+          <motion.div variants={itemVariants} className="glass-card rounded-[2.5rem] p-6 shadow-2xl relative overflow-hidden group border border-white/5">
+             <div className="absolute top-0 right-0 size-48 bg-cyan-500/10 rounded-full blur-[80px] -mr-24 -mt-24 group-hover:bg-cyan-500/20 transition-all duration-700" />
+             
+             <div className="flex items-center gap-6 relative">
+                <div className="relative">
+                   <div className="size-24 rounded-[2rem] bg-gradient-to-br from-cyan-600/20 to-teal-900/40 border-2 border-cyan-500/30 flex items-center justify-center p-1 shadow-2xl">
+                      {pigeon.photo ? (
+                         <img src={pigeon.photo} alt={pigeon.name} className="size-full rounded-[1.8rem] object-cover" />
+                      ) : (
+                         <div className="size-full rounded-[1.8rem] bg-neutral-900 flex items-center justify-center">
+                            <Bird className="size-8 text-cyan-500/50" />
+                         </div>
+                      )}
+                   </div>
+                   <div className="absolute -bottom-2 -right-2 bg-cyan-500 text-white px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest shadow-lg border-2 border-background">
+                      VIP
+                   </div>
                 </div>
-              </div>
-            </div>
+
+                <div className="flex-1 min-w-0">
+                   <h2 className="text-2xl font-black uppercase tracking-tighter truncate leading-none mb-2">{pigeon.name}</h2>
+                   <div className="flex flex-wrap gap-2">
+                      <Badge className={`text-[8px] font-black uppercase border-0 ${getRoleColor(pigeon.role)} h-5 px-2`}>
+                         {conditionRoleGender(pigeon.role, pigeon.sex)}
+                      </Badge>
+                      <Badge variant="outline" className="text-[8px] font-black uppercase border-cyan-500/20 text-cyan-500 h-5 px-2">
+                         {pigeon.color}
+                      </Badge>
+                   </div>
+                </div>
+             </div>
+          </motion.div>
+
+          {/* Stats Grid Refined */}
+          <div className="grid grid-cols-3 gap-4">
+             {[
+               { icon: Target, label: 'Total', value: stats.total, color: 'text-cyan-500', bg: 'bg-cyan-500/10' },
+               { icon: TrendingUp, label: 'Mes', value: stats.thisMonth, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+               { icon: Calendar, label: 'Año', value: stats.thisYear, color: 'text-primary', bg: 'bg-primary/10' },
+             ].map((s, i) => (
+                <motion.div key={i} variants={itemVariants} className="glass-card rounded-[2rem] p-4 text-center border border-white/5 relative group hover:border-white/10 transition-colors">
+                   <div className={`size-8 ${s.bg} rounded-xl flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform`}>
+                      <s.icon className={`size-4 ${s.color}`} />
+                   </div>
+                   <p className="text-xl font-black text-foreground drop-shadow-sm leading-none mb-1">{s.value}</p>
+                   <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-60">{s.label}</p>
+                </motion.div>
+             ))}
           </div>
 
-          {/* Tarjetas de estadísticas */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="glass-card rounded-xl p-3 text-center">
-              <Target className="size-4 text-cyan-500 mx-auto mb-1" />
-              <p className="text-lg font-bold text-foreground">{stats.total}</p>
-              <p className="text-[10px] text-muted-foreground">Total</p>
-            </div>
-            <div className="glass-card rounded-xl p-3 text-center">
-              <TrendingUp className="size-4 text-emerald-500 mx-auto mb-1" />
-              <p className="text-lg font-bold text-foreground">{stats.thisMonth}</p>
-              <p className="text-[10px] text-muted-foreground">Este Mes</p>
-            </div>
-            <div className="glass-card rounded-xl p-3 text-center">
-              <Calendar className="size-4 text-primary mx-auto mb-1" />
-              <p className="text-lg font-bold text-foreground">{stats.thisYear}</p>
-              <p className="text-[10px] text-muted-foreground">Este Año</p>
-            </div>
-          </div>
-
-          {/* Gráfico de barras por mes */}
+          {/* Chart Section */}
           {stats.monthlyCounts.length > 0 && (
-            <div className="glass-card rounded-xl p-4">
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-                Capturas por Mes
-              </h3>
-              <div className="flex items-end justify-between gap-1 h-24">
-                {stats.monthlyCounts.map((m, i) => (
-                  <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                    <motion.div
-                      initial={{ height: 0 }}
-                      animate={{ height: `${(m.count / maxCount) * 100}%` }}
-                      transition={{ delay: i * 0.05, duration: 0.3 }}
-                      className="w-full rounded-t-sm bg-gradient-to-t from-cyan-500 to-teal-400 min-h-[2px]"
-                    />
-                    <span className="text-[8px] text-muted-foreground">{m.count > 0 ? m.count : ''}</span>
-                    <span className="text-[8px] text-muted-foreground leading-none">
-                      {m.month.split(' ')[0]}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+             <motion.div variants={itemVariants} className="glass-card rounded-[2.5rem] p-6 shadow-xl border border-white/5">
+                <div className="flex items-center justify-between mb-8">
+                   <div className="flex items-center gap-2">
+                      <Activity className="size-4 text-cyan-500" />
+                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Progreso Mensual</h3>
+                   </div>
+                </div>
+
+                <div className="flex items-end justify-between gap-1 h-32 px-2">
+                   {stats.monthlyCounts.map((m, i) => (
+                      <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
+                         <div className="relative w-full flex justify-center">
+                            <motion.div
+                               initial={{ height: 0 }}
+                               animate={{ height: `${(m.count / maxCount) * 100}%` }}
+                               transition={{ delay: 0.3 + i * 0.1, duration: 0.8, ease: "easeOut" }}
+                               className="w-1.5 rounded-full bg-gradient-to-t from-cyan-600/20 via-cyan-500 to-teal-400 group-hover:w-3 transition-all relative"
+                            >
+                               <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-full mb-1 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                                  <span className="text-[10px] font-black text-cyan-400">{m.count}</span>
+                               </div>
+                            </motion.div>
+                         </div>
+                         <div className="flex flex-col items-center">
+                            <span className="text-[8px] font-black text-muted-foreground uppercase opacity-40 group-hover:opacity-100 transition-opacity">
+                               {m.month.split(' ')[0].substring(0, 3)}
+                            </span>
+                         </div>
+                      </div>
+                   ))}
+                </div>
+             </motion.div>
           )}
 
-          {/* Lista cronológica de capturas */}
-          <div>
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 px-1">
-              Historial de Capturas
-            </h3>
+          {/* Timeline Section */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                   <History className="size-4 text-primary" />
+                   <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Logros Históricos</h3>
+                </div>
+                <Badge variant="outline" className="text-[8px] font-black uppercase opacity-50 px-2 h-5">Total {captures.length}</Badge>
+             </div>
 
-            {captures.length === 0 ? (
-              <div className="glass-card rounded-xl p-6 text-center">
-                <Target className="size-8 text-muted-foreground/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  Esta paloma aún no tiene capturas registradas
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {captures.map((capture, index) => (
-                  <motion.div
-                    key={capture.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.05 }}
-                    className="glass-card rounded-xl p-4 space-y-2"
-                  >
-                    {/* Nombre y fecha de la captura */}
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">
-                          {capture.capturedName}
-                        </p>
-                        {capture.capturedBreed && (
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {capture.capturedBreed}
-                          </p>
-                        )}
-                      </div>
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-xs font-medium text-foreground">
-                          {new Date(capture.captureDate).toLocaleDateString('es-ES', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
-                        </p>
-                        {capture.captureTime && (
-                          <p className="text-[10px] text-muted-foreground">
-                            {capture.captureTime}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+             <div className="space-y-4">
+                {captures.length === 0 ? (
+                   <div className="glass-card rounded-[2.5rem] p-12 text-center border border-dashed border-white/5">
+                      <Target className="size-12 text-muted-foreground/10 mx-auto mb-4" />
+                      <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-30">Aún sin éxitos registrados</p>
+                   </div>
+                ) : (
+                   captures.map((capture, idx) => (
+                      <motion.div
+                        key={capture.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: 0.5 + idx * 0.1 }}
+                        className="glass-card rounded-[2rem] p-6 relative group overflow-hidden group hover:border-cyan-500/20 transition-all shadow-lg"
+                      >
+                         <div className="flex items-start justify-between relative z-10">
+                            <div className="flex items-center gap-4">
+                               <div className="size-12 rounded-2xl bg-cyan-500/5 border border-cyan-500/10 flex items-center justify-center group-hover:bg-cyan-500/10 transition-colors">
+                                  <Target className="size-6 text-cyan-500/80" />
+                               </div>
+                               <div>
+                                  <h4 className="text-sm font-black uppercase tracking-tight text-foreground/90 group-hover:text-cyan-400 transition-colors">{capture.capturedName}</h4>
+                                  <div className="flex items-center gap-2 mt-0.5">
+                                     <span className="text-[9px] font-bold text-muted-foreground uppercase opacity-60 flex items-center gap-1">
+                                        <Palette className="size-2.5" /> {capture.capturedColor}
+                                     </span>
+                                     <span className="text-[9px] font-bold text-cyan-500/50 uppercase tracking-widest">•</span>
+                                     <span className="text-[9px] font-bold text-muted-foreground uppercase opacity-60">
+                                        {getSexLabel(capture.capturedSex)}
+                                     </span>
+                                  </div>
+                               </div>
+                            </div>
+                            <div className="text-right">
+                               <p className="text-[11px] font-black text-foreground/80">{new Date(capture.captureDate).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })}</p>
+                               <p className="text-[8px] font-bold text-muted-foreground uppercase opacity-50">{capture.captureTime || '--:--'}</p>
+                            </div>
+                         </div>
 
-                    {/* Detalles de la captura */}
-                    <div className="flex flex-wrap gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <Palette className="size-3" />
-                        {capture.capturedColor}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        {getSexLabel(capture.capturedSex)}
-                      </span>
-                      {capture.ringNumber && (
-                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <Tag className="size-3" />
-                          {capture.ringNumber}
-                        </span>
-                      )}
-                      {capture.weatherConditions && (
-                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <CloudSun className="size-3" />
-                          {capture.weatherConditions}
-                        </span>
-                      )}
-                    </div>
+                         {/* Extras Chips */}
+                         {(capture.ringNumber || capture.weatherConditions) && (
+                            <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-white/5">
+                               {capture.ringNumber && (
+                                  <div className="bg-neutral-900 border border-white/5 px-2 py-1 rounded-lg flex items-center gap-1.5">
+                                     <Tag className="size-2.5 text-muted-foreground" />
+                                     <span className="text-[8px] font-black uppercase tracking-widest opacity-60">{capture.ringNumber}</span>
+                                  </div>
+                               )}
+                               {capture.weatherConditions && (
+                                  <div className="bg-neutral-900 border border-white/5 px-2 py-1 rounded-lg flex items-center gap-1.5">
+                                     <CloudSun className="size-2.5 text-muted-foreground" />
+                                     <span className="text-[8px] font-black uppercase tracking-widest opacity-60">{capture.weatherConditions}</span>
+                                  </div>
+                               )}
+                            </div>
+                         )}
 
-                    {/* Observaciones si existen */}
-                    {capture.observations && (
-                      <p className="text-xs text-muted-foreground pt-1 border-t border-border/50">
-                        {capture.observations}
-                      </p>
-                    )}
-                  </motion.div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+                         {/* Observations */}
+                         {capture.observations && (
+                            <p className="mt-4 text-[10px] leading-relaxed text-muted-foreground italic border-l-2 border-cyan-500/20 pl-3">
+                               "{capture.observations}"
+                            </p>
+                         )}
+                      </motion.div>
+                   ))
+                )}
+             </div>
+          </motion.div>
+       </motion.div>
     </motion.div>
   );
 }
