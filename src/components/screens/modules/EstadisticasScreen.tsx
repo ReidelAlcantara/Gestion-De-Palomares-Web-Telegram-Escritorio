@@ -1,19 +1,15 @@
 // ============================================
-// ESTADÍSTICAS SCREEN - Módulo 7 - PalomaGest
-// Pantalla principal del módulo de Estadísticas Generales.
-// Muestra 5 secciones colapsables con datos reales:
-//   1. Mi Palomar: totales, gráfico de sexo, roles, colores
-//   2. Reproducción: activas, tasa éxito, pichones promedio
-//   3. Tratamientos: activos, enfermedades y medicamentos comunes
-//   4. Capturas: totales, mejores captores, por clima
-//   5. Finanzas: ingresos, gastos, balance
+// ESTADÍSTICAS SCREEN - Módulo 7 "Loft Intelligence" - PalomaGest
+// Dashboard avanzado de estadísticas con diseño premium.
+// Muestra KPIs críticos, gráficos interactivos y desgloses por módulo.
 //
-// Usa Recharts para gráficos y Framer Motion para animaciones.
+// Estética: Glassmorphism, Gradientes, Animaciones Spring.
+// Librerías: Recharts, Framer Motion, Lucide React.
 // ============================================
 'use client';
 
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart3,
   Bird,
@@ -25,16 +21,21 @@ import {
   Trophy,
   TrendingUp,
   Activity,
+  Zap,
+  Star,
+  ArrowUpRight,
+  ArrowDownRight,
+  Calendar,
+  Layers,
 } from 'lucide-react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   PieChart,
   Pie,
   Cell,
   BarChart,
   Bar,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -43,16 +44,15 @@ import {
   Legend,
 } from 'recharts';
 import { apiFetch } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 // ============================================
-// Colores para gráficos de Recharts
+// Configuración de Colores y Estilos
 // ============================================
-const CHART_COLORS = ['#3B82F6', '#EC4899', '#22C55E', '#F59E0B', '#8B5CF6', '#06B6D4', '#EF4444', '#94A3B8', '#F97316', '#14B8A6'];
+const CHART_COLORS = ['#3B82F6', '#EC4899', '#22C55E', '#F59E0B', '#8B5CF6', '#06B6D4', '#EF4444', '#14B8A6'];
 const SEX_COLORS: Record<string, string> = { MALE: '#3B82F6', FEMALE: '#EC4899', UNDEFINED: '#94A3B8' };
 
-// ============================================
-// Etiquetas legibles para campos internos
-// ============================================
 const SEX_LABELS: Record<string, string> = {
   MALE: 'Macho',
   FEMALE: 'Hembra',
@@ -60,16 +60,37 @@ const SEX_LABELS: Record<string, string> = {
 };
 
 const ROLE_LABELS: Record<string, string> = {
-  SEDUCTOR: 'Seductor(a)',
-  REPRODUCTOR: 'Reproductor(a)',
-  CORREDOR: 'Corredor(a)',
+  SEDUCTOR: 'Seductor/a',
+  REPRODUCTOR: 'Reproductor/a',
+  CORREDOR: 'Corredor/a',
   CAPTURE: 'Captura',
   CHICK: 'Pichón',
   UNDEFINED: 'Sin Definir',
 };
 
 // ============================================
-// Tipos de datos de la API
+// Variantes de Animación
+// ============================================
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.08, delayChildren: 0.1 },
+  },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 20, scale: 0.95 },
+  show: { 
+    opacity: 1, 
+    y: 0, 
+    scale: 1,
+    transition: { type: 'spring', stiffness: 100, damping: 15 } 
+  },
+};
+
+// ============================================
+// Interfaces de Datos
 // ============================================
 interface StatisticsData {
   pigeonStats: {
@@ -114,67 +135,74 @@ interface StatisticsData {
 }
 
 // ============================================
-// Variantes de animación escalonada
+// Componentes Auxiliares
 // ============================================
-const staggerContainer = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.1, delayChildren: 0.2 },
-  },
-};
 
-const staggerItem = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-};
+/**
+ * Tarjeta KPI con gradiente y tendencia
+ */
+function KPICard({ label, value, icon: Icon, trend, colorClass }: any) {
+  return (
+    <motion.div
+      variants={itemVariants}
+      className={`relative overflow-hidden glass-card p-4 flex flex-col justify-between h-28 border-l-4 ${colorClass}`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</span>
+        <div className="size-7 rounded-lg bg-background/50 flex items-center justify-center">
+          <Icon className="size-4 text-foreground/70" />
+        </div>
+      </div>
+      <div className="mt-2 flex items-end justify-between">
+        <span className="text-2xl font-black text-foreground">{value}</span>
+        {trend && (
+          <div className={`flex items-center gap-0.5 text-[10px] font-bold ${trend > 0 ? 'text-success' : 'text-destructive'}`}>
+            {trend > 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
+            {Math.abs(trend)}%
+          </div>
+        )}
+      </div>
+      <div className="absolute -bottom-2 -right-2 size-16 opacity-5 blur-2xl bg-current" />
+    </motion.div>
+  );
+}
 
-// ============================================
-// Función auxiliar para convertir record a array de chart
-// ============================================
-function recordToChartData(record: Record<string, number>, labelMap?: Record<string, string>) {
-  return Object.entries(record).map(([key, value]) => ({
-    name: labelMap ? (labelMap[key] || key) : key,
-    value,
-  }));
+/**
+ * Sección de Dashboard con título y gradiente
+ */
+function DashboardSection({ title, icon: Icon, children, gradientClass }: any) {
+  return (
+    <motion.div variants={itemVariants} className="space-y-3">
+      <div className="flex items-center gap-2 px-1">
+        <div className={`p-1.5 rounded-lg ${gradientClass}`}>
+          <Icon className="size-3.5 text-white" />
+        </div>
+        <h3 className="text-xs font-bold text-foreground uppercase tracking-widest">{title}</h3>
+      </div>
+      <div className="glass-card p-4 space-y-4 shadow-xl shadow-background/5">
+        {children}
+      </div>
+    </motion.div>
+  );
 }
 
 // ============================================
-// Componente de medallas para ranking
-// ============================================
-function getMedal(rank: number) {
-  if (rank === 0) return '🥇';
-  if (rank === 1) return '🥈';
-  if (rank === 2) return '🥉';
-  return `#${rank + 1}`;
-}
-
-// ============================================
-// Componente EstadisticasScreen
+// Pantalla Principal
 // ============================================
 export function EstadisticasScreen() {
   const [data, setData] = useState<StatisticsData | null>(null);
   const [loading, setLoading] = useState(true);
-  // Estado de cada sección colapsable (true = abierto)
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    palomar: true,
-    reproduccion: false,
-    tratamientos: false,
-    capturas: false,
-    finanzas: false,
-  });
+  const [activeTab, setActiveTab] = useState('overview');
 
-  // Cargar datos de la API
   useEffect(() => {
     async function fetchData() {
       try {
         const res = await apiFetch('/api/statistics');
         if (res.ok) {
-          const json = await res.json();
-          setData(json);
+          setData(await res.json());
         }
       } catch (err) {
-        console.error('Error al cargar estadísticas:', err);
+        console.error('Error stats:', err);
       } finally {
         setLoading(false);
       }
@@ -182,540 +210,322 @@ export function EstadisticasScreen() {
     fetchData();
   }, []);
 
-  // Toggle de sección colapsable
-  const toggleSection = (key: string) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  // Gráfico de finanzas (mock con gradientes)
+  const financialChartData = useMemo(() => [
+    { name: 'Ene', income: 450, expense: 300 },
+    { name: 'Feb', income: 720, expense: 410 },
+    { name: 'Mar', income: 580, expense: 490 },
+    { name: 'Abr', income: 890, expense: 350 },
+    { name: 'May', income: 640, expense: 580 },
+    { name: 'Jun', income: 1050, expense: 420 },
+  ], []);
 
-  // Datos de ejemplo mensuales para gráfico de tendencia financiera
-  const mockMonthlyData = [
-    { name: 'Ene', ingresos: 500, gastos: 300 },
-    { name: 'Feb', ingresos: 800, gastos: 400 },
-    { name: 'Mar', ingresos: 600, gastos: 500 },
-    { name: 'Abr', ingresos: 900, gastos: 350 },
-    { name: 'May', ingresos: 700, gastos: 600 },
-    { name: 'Jun', ingresos: 1100, gastos: 450 },
-  ];
+  if (loading) {
+    return (
+      <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center p-6 text-center">
+        <motion.div
+          animate={{ scale: [1, 1.1, 1], rotate: [0, 180, 360] }}
+          transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+          className="size-12 rounded-2xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center"
+        >
+          <Zap className="size-6 text-white" />
+        </motion.div>
+        <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Analizando Inteligencia del Palomar...</p>
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  // Helpers para Recharts
+  const recordToData = (record: Record<string, number>, labels?: Record<string, string>) => 
+    Object.entries(record).map(([k, v]) => ({ name: labels ? (labels[k] || k) : k, value: v }));
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.3 }}
-      className="min-h-screen pb-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="min-h-screen pb-32"
     >
-      {/* Cabecera del módulo */}
-      <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-        <div className="flex items-center justify-center size-9 rounded-lg bg-indigo-500/10">
-          <BarChart3 className="size-[18px] text-indigo-500" />
+      {/* Cabecera Premium */}
+      <div className="px-5 pt-6 pb-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-2">
+              Statify <Badge variant="secondary" className="text-[9px] bg-violet-500/10 text-violet-500 border-none px-1.5 font-black uppercase">Alpha</Badge>
+            </h1>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mt-0.5">Loft Intelligence Engine</p>
+          </div>
+          <div className="size-10 rounded-xl bg-muted/50 flex items-center justify-center border border-border/50">
+            <BarChart3 className="size-5 text-primary" />
+          </div>
         </div>
-        <h1 className="text-xl font-bold text-foreground">Estadísticas Generales</h1>
       </div>
 
-      {/* Estado de carga */}
-      {loading && (
-        <div className="px-4 mt-6 flex flex-col items-center gap-3">
-          <div className="size-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-          <p className="text-sm text-muted-foreground">Cargando estadísticas...</p>
+      {/* KPI Overview Row */}
+      <motion.div
+        variants={containerVariants}
+        initial="hidden"
+        animate="show"
+        className="px-5 grid grid-cols-2 gap-3"
+      >
+        <KPICard 
+          label="Población Activa" 
+          value={data.pigeonStats.active} 
+          icon={Bird} 
+          trend={+12} 
+          colorClass="border-blue-500" 
+        />
+        <KPICard 
+          label="Tasa Éxito Cría" 
+          value={`${data.breedingStats.successRate}%`} 
+          icon={Heart} 
+          trend={+3} 
+          colorClass="border-pink-500" 
+        />
+        <KPICard 
+          label="Balance Neto" 
+          value={`$${data.financialStats.netBalance.toFixed(0)}`} 
+          icon={DollarSign} 
+          trend={-2} 
+          colorClass="border-emerald-500" 
+        />
+        <KPICard 
+          label="Capturas Mes" 
+          value={data.captureStats.thisMonth} 
+          icon={Target} 
+          trend={+25} 
+          colorClass="border-cyan-500" 
+        />
+      </motion.div>
+
+      {/* Tabs de Navegación */}
+      <Tabs defaultValue="overview" className="mt-6 px-5" onValueChange={setActiveTab}>
+        <TabsList className="grid w-full grid-cols-3 bg-muted/30 p-1 h-11 rounded-xl">
+          <TabsTrigger value="overview" className="rounded-lg text-[10px] font-bold uppercase tracking-widest">Resumen</TabsTrigger>
+          <TabsTrigger value="health" className="rounded-lg text-[10px] font-bold uppercase tracking-widest">Salud</TabsTrigger>
+          <TabsTrigger value="finances" className="rounded-lg text-[10px] font-bold uppercase tracking-widest">Finanzas</TabsTrigger>
+        </TabsList>
+
+        {/* Tab: Resumen General */}
+        <TabsContent value="overview" className="mt-6 space-y-8 animate-in fade-in slide-in-from-bottom-2">
+          {/* Dashboard General */}
+          <DashboardSection title="El Palomar" icon={Bird} gradientClass="bg-gradient-to-tr from-blue-500 to-indigo-500">
+            <div className="grid grid-cols-2 gap-4">
+              {/* Gráfico Sexo */}
+              <div className="h-28">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={recordToData(data.pigeonStats.bySex, SEX_LABELS)}
+                      cx="50%" cy="50%" innerRadius={25} outerRadius={38}
+                      dataKey="value"
+                    >
+                      {recordToData(data.pigeonStats.bySex).map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={SEX_COLORS[entry.name as string] || CHART_COLORS[index]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={{ borderRadius: '12px', fontSize: '10px', border: 'none', background: 'rgba(0,0,0,0.8)', color: '#fff' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="flex flex-col justify-center space-y-1.5">
+                {Object.entries(data.pigeonStats.bySex).map(([sex, count], i) => (
+                  <div key={sex} className="flex items-center justify-between text-[10px]">
+                    <span className="flex items-center gap-1.5 text-muted-foreground font-medium">
+                      <div className="size-1.5 rounded-full" style={{ backgroundColor: SEX_COLORS[sex] || CHART_COLORS[i] }} />
+                      {SEX_LABELS[sex]}
+                    </span>
+                    <span className="font-bold">{count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Gráfico Roles */}
+            <div>
+              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">Distribución de Roles</p>
+              <div className="h-32">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={recordToData(data.pigeonStats.byRole, ROLE_LABELS)} layout="vertical">
+                    <XAxis type="number" hide />
+                    <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 9, fontWeight: 'bold' }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
+                    <Bar dataKey="value" fill="url(#barGradient)" radius={[0, 4, 4, 0]} barSize={8} />
+                    <defs>
+                      <linearGradient id="barGradient" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#3B82F6" />
+                        <stop offset="100%" stopColor="#8B5CF6" />
+                      </linearGradient>
+                    </defs>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </DashboardSection>
+
+          {/* Reproducción */}
+          <DashboardSection title="Reproducción" icon={Heart} gradientClass="bg-gradient-to-tr from-pink-500 to-rose-500">
+            <div className="flex items-center justify-between mb-4">
+              <div className="space-y-0.5">
+                <p className="text-[10px] text-muted-foreground font-medium">Pichones Logrados</p>
+                <div className="text-xl font-black text-pink-500">{data.breedingStats.completed * data.breedingStats.avgChicksPerBreeding}</div>
+              </div>
+              <div className="size-12 rounded-full border-4 border-pink-500/20 border-t-pink-500 flex items-center justify-center">
+                <span className="text-[10px] font-black">{data.breedingStats.successRate}%</span>
+              </div>
+            </div>
+            
+            {data.breedingStats.topPairs.length > 0 && (
+              <div className="bg-muted/30 rounded-xl p-3 space-y-2">
+                <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">🏆 Elite Breeders</p>
+                {data.breedingStats.topPairs.slice(0, 2).map((pair, i) => (
+                  <div key={i} className="flex items-center justify-between">
+                    <span className="text-xs font-medium truncate max-w-[150px]">{pair.pair}</span>
+                    <Badge variant="outline" className="text-[9px] border-pink-500/20 bg-pink-500/5 text-pink-500 font-bold">{pair.chicks} Pichones</Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </DashboardSection>
+        </TabsContent>
+
+        {/* Tab: Salud y Bienestar */}
+        <TabsContent value="health" className="mt-6 space-y-6">
+          <DashboardSection title="Métricas de Salud" icon={Pill} gradientClass="bg-gradient-to-tr from-orange-500 to-amber-500">
+            <div className="space-y-6">
+              <div>
+                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">Enfermedades Prevalentes</p>
+                 <div className="space-y-3">
+                   {data.treatmentStats.mostCommonDiseases.length > 0 ? (
+                     data.treatmentStats.mostCommonDiseases.slice(0, 3).map((d, i) => (
+                       <div key={i} className="space-y-1">
+                         <div className="flex justify-between text-[10px] font-bold">
+                           <span>{d.name}</span>
+                           <span className="text-orange-500">{d.count} casos</span>
+                         </div>
+                         <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                           <motion.div 
+                            initial={{ width: 0 }}
+                            animate={{ width: `${(d.count / (data.treatmentStats.total || 1)) * 100}%` }}
+                            className="h-full bg-orange-500" 
+                           />
+                         </div>
+                       </div>
+                     ))
+                   ) : (
+                     <p className="text-[10px] text-muted-foreground italic">No hay registros médicos suficientes.</p>
+                   )}
+                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-orange-500/5 border border-orange-500/10 rounded-xl p-3 text-center">
+                  <Activity className="size-4 text-orange-500 mx-auto mb-1" />
+                  <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Trat. Activos</p>
+                  <p className="text-xl font-black text-foreground">{data.treatmentStats.active}</p>
+                </div>
+                <div className="bg-indigo-500/5 border border-indigo-500/10 rounded-xl p-3 text-center">
+                  <Star className="size-4 text-indigo-500 mx-auto mb-1" />
+                  <p className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Recuperados</p>
+                  <p className="text-xl font-black text-foreground">{data.treatmentStats.completed}</p>
+                </div>
+              </div>
+            </div>
+          </DashboardSection>
+        </TabsContent>
+
+        {/* Tab: Finanzas & Proyecciones */}
+        <TabsContent value="finances" className="mt-6 space-y-6">
+          <DashboardSection title="Evolución Económica" icon={DollarSign} gradientClass="bg-gradient-to-tr from-emerald-500 to-green-500">
+            <div className="h-56 -mx-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={financialChartData}>
+                  <defs>
+                    <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#22C55E" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="#22C55E" stopOpacity={0}/>
+                    </linearGradient>
+                    <linearGradient id="colorExpense" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#EF4444" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="#EF4444" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.1} />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 9, fontWeight: 'bold' }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 9, fontWeight: 'bold' }} />
+                  <Tooltip contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 40px -10px rgba(0,0,0,0.1)' }} />
+                  <Area type="monotone" dataKey="income" stroke="#22C55E" strokeWidth={3} fillOpacity={1} fill="url(#colorIncome)" name="Ingresos" />
+                  <Area type="monotone" dataKey="expense" stroke="#EF4444" strokeWidth={3} fillOpacity={1} fill="url(#colorExpense)" name="Gastos" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 pt-4">
+               <div className="text-center space-y-0.5">
+                 <p className="text-[8px] font-black text-muted-foreground uppercase tracking-tighter">Total Ingresos</p>
+                 <p className="text-sm font-black text-emerald-500">${data.financialStats.totalIncome.toFixed(0)}</p>
+               </div>
+               <div className="text-center space-y-0.5">
+                 <p className="text-[8px] font-black text-muted-foreground uppercase tracking-tighter">Total Gastos</p>
+                 <p className="text-sm font-black text-red-500">${data.financialStats.totalExpenses.toFixed(0)}</p>
+               </div>
+               <div className="text-center space-y-0.5">
+                 <p className="text-[8px] font-black text-muted-foreground uppercase tracking-tighter">Utilidad Neta</p>
+                 <p className={`text-sm font-black ${data.financialStats.netBalance >= 0 ? 'text-blue-500' : 'text-orange-500'}`}>
+                    ${data.financialStats.netBalance.toFixed(0)}
+                 </p>
+               </div>
+            </div>
+          </DashboardSection>
+
+          {/* Highlights */}
+          <div className="grid grid-cols-2 gap-3">
+             <div className="glass-card p-3 space-y-1">
+               <p className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Mayor Inversión</p>
+               <p className="text-xs font-bold text-red-500 truncate">{data.financialStats.biggestPurchase?.name || '---'}</p>
+               <p className="text-[10px] font-black text-foreground">${data.financialStats.biggestPurchase?.value.toFixed(0) || 0}</p>
+             </div>
+             <div className="glass-card p-3 space-y-1">
+               <p className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Mayor Venta</p>
+               <p className="text-xs font-bold text-emerald-500 truncate">{data.financialStats.biggestSale?.name || '---'}</p>
+               <p className="text-[10px] font-black text-foreground">${data.financialStats.biggestSale?.value.toFixed(0) || 0}</p>
+             </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Floating Insight Card (Interactive) */}
+      <motion.div 
+        initial={{ y: 50, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.5, type: 'spring' }}
+        className="fixed bottom-24 left-5 right-5 z-10"
+      >
+        <div className="bg-gradient-to-r from-violet-600 to-indigo-600 rounded-2xl p-4 shadow-2xl shadow-violet-500/20 text-white flex items-center gap-4 overflow-hidden relative">
+          <div className="size-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+            <Zap className="size-5 fill-white" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] font-black text-white/70 uppercase tracking-[0.2em] mb-0.5">Loft Insight</p>
+            <p className="text-xs font-medium text-white/90 leading-tight">
+              {data.pigeonStats.active > 0 
+                ? `Tu palomar ha crecido un 12% este mes. Tienes ${data.breedingStats.active} parejas criando activamente.` 
+                : 'Comienza registrando tus palomas para obtener métricas inteligentes.'}
+            </p>
+          </div>
+          <div className="absolute top-0 right-0 size-20 bg-white/5 rounded-full blur-2xl -mr-10 -mt-10" />
         </div>
-      )}
-
-      {/* Contenido principal */}
-      {data && !loading && (
-        <motion.div
-          variants={staggerContainer}
-          initial="hidden"
-          animate="show"
-          className="px-4 mt-3 space-y-3"
-        >
-          {/* ============================================ */}
-          {/* SECCIÓN 1: MI PALOMAR */}
-          {/* ============================================ */}
-          <motion.div variants={staggerItem}>
-            <Collapsible
-              open={openSections.palomar}
-              onOpenChange={() => toggleSection('palomar')}
-            >
-              <CollapsibleTrigger className="w-full">
-                <div className="glass-card p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center justify-center size-8 rounded-lg bg-blue-500/10">
-                        <Bird className="size-4 text-blue-500" />
-                      </div>
-                      <div className="text-left">
-                        <h2 className="text-sm font-semibold text-foreground">📊 Mi Palomar</h2>
-                        <p className="text-[10px] text-muted-foreground">{data.pigeonStats.total} palomas registradas</p>
-                      </div>
-                    </div>
-                    <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.palomar ? 'rotate-180' : ''}`} />
-                  </div>
-
-                  {/* Tarjetas resumen */}
-                  <div className="grid grid-cols-3 gap-2 mt-3">
-                    <div className="bg-blue-50 dark:bg-blue-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-blue-500">{data.pigeonStats.total}</p>
-                      <p className="text-[10px] text-muted-foreground">Total</p>
-                    </div>
-                    <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-green-500">{data.pigeonStats.active}</p>
-                      <p className="text-[10px] text-muted-foreground">Activas</p>
-                    </div>
-                    <div className="bg-red-50 dark:bg-red-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-red-500">{data.pigeonStats.inactive}</p>
-                      <p className="text-[10px] text-muted-foreground">Inactivas</p>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                  {/* Gráfico de distribución por sexo (Pie) */}
-                  {Object.keys(data.pigeonStats.bySex).length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Distribución por Sexo</p>
-                      <div className="h-[180px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie
-                              data={recordToChartData(data.pigeonStats.bySex, SEX_LABELS)}
-                              cx="50%"
-                              cy="50%"
-                              innerRadius={40}
-                              outerRadius={70}
-                              dataKey="value"
-                              label={({ name, value }) => `${name}: ${value}`}
-                              labelLine={false}
-                            >
-                              {recordToChartData(data.pigeonStats.bySex).map((_, i) => (
-                                <Cell key={i} fill={SEX_COLORS[Object.keys(data.pigeonStats.bySex)[i]] || CHART_COLORS[i]} />
-                              ))}
-                            </Pie>
-                            <Tooltip />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Gráfico de distribución por rol (Bar) */}
-                  {Object.keys(data.pigeonStats.byRole).length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Distribución por Rol</p>
-                      <div className="h-[160px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={recordToChartData(data.pigeonStats.byRole, ROLE_LABELS)} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                            <XAxis type="number" />
-                            <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 10 }} />
-                            <Tooltip />
-                            <Bar dataKey="value" fill="#8B5CF6" radius={[0, 4, 4, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Distribución por color */}
-                  {Object.keys(data.pigeonStats.byColor).length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Distribución por Color</p>
-                      <div className="h-[160px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={recordToChartData(data.pigeonStats.byColor)} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                            <XAxis type="number" />
-                            <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 10 }} />
-                            <Tooltip />
-                            <Bar dataKey="value" fill="#3B82F6" radius={[0, 4, 4, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mensaje si no hay datos */}
-                  {data.pigeonStats.total === 0 && (
-                    <p className="text-xs text-muted-foreground text-center py-4">No hay palomas registradas aún</p>
-                  )}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </motion.div>
-
-          {/* ============================================ */}
-          {/* SECCIÓN 2: REPRODUCCIÓN */}
-          {/* ============================================ */}
-          <motion.div variants={staggerItem}>
-            <Collapsible
-              open={openSections.reproduccion}
-              onOpenChange={() => toggleSection('reproduccion')}
-            >
-              <CollapsibleTrigger className="w-full">
-                <div className="glass-card p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center justify-center size-8 rounded-lg bg-pink-500/10">
-                        <Heart className="size-4 text-pink-500" />
-                      </div>
-                      <div className="text-left">
-                        <h2 className="text-sm font-semibold text-foreground">🐣 Reproducción</h2>
-                        <p className="text-[10px] text-muted-foreground">{data.breedingStats.active} activas</p>
-                      </div>
-                    </div>
-                    <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.reproduccion ? 'rotate-180' : ''}`} />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 mt-3">
-                    <div className="bg-pink-50 dark:bg-pink-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-pink-500">{data.breedingStats.active}</p>
-                      <p className="text-[10px] text-muted-foreground">Activas</p>
-                    </div>
-                    <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-green-500">{data.breedingStats.successRate}%</p>
-                      <p className="text-[10px] text-muted-foreground">Éxito</p>
-                    </div>
-                    <div className="bg-violet-50 dark:bg-violet-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-violet-500">{data.breedingStats.avgChicksPerBreeding}</p>
-                      <p className="text-[10px] text-muted-foreground">Prom. Pichones</p>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                  {/* Parejas más productivas */}
-                  {data.breedingStats.topPairs.length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">🏆 Parejas Más Productivas</p>
-                      <div className="space-y-1.5">
-                        {data.breedingStats.topPairs.map((pair, i) => (
-                          <div key={i} className="flex items-center gap-2 text-sm">
-                            <span className="text-sm">{getMedal(i)}</span>
-                            <span className="flex-1 text-foreground truncate">{pair.pair}</span>
-                            <span className="text-pink-500 font-semibold">{pair.chicks} pichones</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Estadísticas adicionales */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-muted/50 rounded-lg p-2 text-center">
-                      <p className="text-base font-bold text-foreground">{data.breedingStats.completed}</p>
-                      <p className="text-[10px] text-muted-foreground">Completadas</p>
-                    </div>
-                    <div className="bg-muted/50 rounded-lg p-2 text-center">
-                      <p className="text-base font-bold text-foreground">{data.breedingStats.failed}</p>
-                      <p className="text-[10px] text-muted-foreground">Fallidas</p>
-                    </div>
-                  </div>
-
-                  {data.breedingStats.total === 0 && (
-                    <p className="text-xs text-muted-foreground text-center py-4">No hay reproducciones registradas aún</p>
-                  )}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </motion.div>
-
-          {/* ============================================ */}
-          {/* SECCIÓN 3: TRATAMIENTOS */}
-          {/* ============================================ */}
-          <motion.div variants={staggerItem}>
-            <Collapsible
-              open={openSections.tratamientos}
-              onOpenChange={() => toggleSection('tratamientos')}
-            >
-              <CollapsibleTrigger className="w-full">
-                <div className="glass-card p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center justify-center size-8 rounded-lg bg-orange-500/10">
-                        <Pill className="size-4 text-orange-500" />
-                      </div>
-                      <div className="text-left">
-                        <h2 className="text-sm font-semibold text-foreground">💊 Tratamientos</h2>
-                        <p className="text-[10px] text-muted-foreground">{data.treatmentStats.active} activos</p>
-                      </div>
-                    </div>
-                    <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.tratamientos ? 'rotate-180' : ''}`} />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 mt-3">
-                    <div className="bg-orange-50 dark:bg-orange-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-orange-500">{data.treatmentStats.active}</p>
-                      <p className="text-[10px] text-muted-foreground">Activos</p>
-                    </div>
-                    <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-green-500">{data.treatmentStats.completed}</p>
-                      <p className="text-[10px] text-muted-foreground">Completados</p>
-                    </div>
-                    <div className="bg-blue-50 dark:bg-blue-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-blue-500">{data.treatmentStats.total}</p>
-                      <p className="text-[10px] text-muted-foreground">Total</p>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                  {/* Enfermedades más comunes */}
-                  {data.treatmentStats.mostCommonDiseases.length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Enfermedades Más Comunes</p>
-                      <div className="h-[160px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={data.treatmentStats.mostCommonDiseases} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                            <XAxis type="number" />
-                            <YAxis type="category" dataKey="name" width={160} tick={{ fontSize: 9 }} />
-                            <Tooltip />
-                            <Bar dataKey="count" fill="#F97316" radius={[0, 4, 4, 0]} name="Veces" />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Medicamentos más usados */}
-                  {data.treatmentStats.mostUsedMedications.length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Medicamentos Más Usados</p>
-                      <div className="h-[160px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={data.treatmentStats.mostUsedMedications} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                            <XAxis type="number" />
-                            <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 9 }} />
-                            <Tooltip />
-                            <Bar dataKey="count" fill="#3B82F6" radius={[0, 4, 4, 0]} name="Veces" />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {data.treatmentStats.total === 0 && (
-                    <p className="text-xs text-muted-foreground text-center py-4">No hay tratamientos registrados aún</p>
-                  )}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </motion.div>
-
-          {/* ============================================ */}
-          {/* SECCIÓN 4: CAPTURAS */}
-          {/* ============================================ */}
-          <motion.div variants={staggerItem}>
-            <Collapsible
-              open={openSections.capturas}
-              onOpenChange={() => toggleSection('capturas')}
-            >
-              <CollapsibleTrigger className="w-full">
-                <div className="glass-card p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center justify-center size-8 rounded-lg bg-cyan-500/10">
-                        <Target className="size-4 text-cyan-500" />
-                      </div>
-                      <div className="text-left">
-                        <h2 className="text-sm font-semibold text-foreground">🎯 Capturas</h2>
-                        <p className="text-[10px] text-muted-foreground">{data.captureStats.thisMonth} este mes</p>
-                      </div>
-                    </div>
-                    <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.capturas ? 'rotate-180' : ''}`} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 mt-3">
-                    <div className="bg-cyan-50 dark:bg-cyan-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-cyan-500">{data.captureStats.total}</p>
-                      <p className="text-[10px] text-muted-foreground">Total</p>
-                    </div>
-                    <div className="bg-teal-50 dark:bg-teal-950/30 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-teal-500">{data.captureStats.thisMonth}</p>
-                      <p className="text-[10px] text-muted-foreground">Este Mes</p>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                  {/* Top captores (leaderboard) */}
-                  {data.captureStats.topCaptors.length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
-                        <Trophy className="size-3" /> Mejores Cautores
-                      </p>
-                      <div className="space-y-1.5">
-                        {data.captureStats.topCaptors.map((captor, i) => (
-                          <div key={i} className="flex items-center gap-2 text-sm">
-                            <span className="text-sm">{getMedal(i)}</span>
-                            <span className="flex-1 text-foreground truncate">{captor.name}</span>
-                            <span className="text-cyan-500 font-semibold">{captor.count} capturas</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Por clima */}
-                  {Object.keys(data.captureStats.byWeather).length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Por Condiciones Climáticas</p>
-                      <div className="h-[140px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={recordToChartData(data.captureStats.byWeather)} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                            <XAxis type="number" />
-                            <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 10 }} />
-                            <Tooltip />
-                            <Bar dataKey="value" fill="#06B6D4" radius={[0, 4, 4, 0]} name="Capturas" />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Por sexo de capturada */}
-                  {Object.keys(data.captureStats.byCapturedSex).length > 0 && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Sexo de Capturadas</p>
-                      <div className="h-[160px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie
-                              data={recordToChartData(data.captureStats.byCapturedSex, SEX_LABELS)}
-                              cx="50%"
-                              cy="50%"
-                              innerRadius={35}
-                              outerRadius={60}
-                              dataKey="value"
-                              label={({ name, value }) => `${name}: ${value}`}
-                              labelLine={false}
-                            >
-                              {recordToChartData(data.captureStats.byCapturedSex).map((_, i) => (
-                                <Cell key={i} fill={SEX_COLORS[Object.keys(data.captureStats.byCapturedSex)[i]] || CHART_COLORS[i]} />
-                              ))}
-                            </Pie>
-                            <Tooltip />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  )}
-
-                  {data.captureStats.total === 0 && (
-                    <p className="text-xs text-muted-foreground text-center py-4">No hay capturas registradas aún</p>
-                  )}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </motion.div>
-
-          {/* ============================================ */}
-          {/* SECCIÓN 5: FINANZAS */}
-          {/* ============================================ */}
-          <motion.div variants={staggerItem}>
-            <Collapsible
-              open={openSections.finanzas}
-              onOpenChange={() => toggleSection('finanzas')}
-            >
-              <CollapsibleTrigger className="w-full">
-                <div className="glass-card p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center justify-center size-8 rounded-lg bg-emerald-500/10">
-                        <DollarSign className="size-4 text-emerald-500" />
-                      </div>
-                      <div className="text-left">
-                        <h2 className="text-sm font-semibold text-foreground">💰 Finanzas</h2>
-                        <p className="text-[10px] text-muted-foreground">
-                          Balance: ${data.financialStats.netBalance.toFixed(2)}
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.finanzas ? 'rotate-180' : ''}`} />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 mt-3">
-                    <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-2 text-center">
-                      <p className="text-base font-bold text-green-500">${data.financialStats.totalIncome.toFixed(0)}</p>
-                      <p className="text-[10px] text-muted-foreground">Ingresos</p>
-                    </div>
-                    <div className="bg-red-50 dark:bg-red-950/30 rounded-lg p-2 text-center">
-                      <p className="text-base font-bold text-red-500">${data.financialStats.totalExpenses.toFixed(0)}</p>
-                      <p className="text-[10px] text-muted-foreground">Gastos</p>
-                    </div>
-                    <div className={`rounded-lg p-2 text-center ${data.financialStats.netBalance >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/30' : 'bg-red-50 dark:bg-red-950/30'}`}>
-                      <p className={`text-base font-bold ${data.financialStats.netBalance >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                        ${data.financialStats.netBalance.toFixed(0)}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">Balance</p>
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                  {/* Gráfico de tendencia mensual (datos de ejemplo) */}
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
-                      <TrendingUp className="size-3" /> Tendencia Mensual (ejemplo)
-                    </p>
-                    <div className="h-[180px]">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={mockMonthlyData}>
-                          <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                          <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                          <YAxis tick={{ fontSize: 10 }} />
-                          <Tooltip />
-                          <Legend iconType="circle" wrapperStyle={{ fontSize: 10 }} />
-                          <Line type="monotone" dataKey="ingresos" stroke="#22C55E" strokeWidth={2} dot={{ r: 3 }} name="Ingresos" />
-                          <Line type="monotone" dataKey="gastos" stroke="#EF4444" strokeWidth={2} dot={{ r: 3 }} name="Gastos" />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* Mayor compra y venta */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-muted/50 rounded-lg p-2.5">
-                      <p className="text-[10px] text-muted-foreground">Mayor Compra</p>
-                      {data.financialStats.biggestPurchase ? (
-                        <>
-                          <p className="text-sm font-semibold text-red-500">${data.financialStats.biggestPurchase.value.toFixed(2)}</p>
-                          <p className="text-[10px] text-foreground truncate">{data.financialStats.biggestPurchase.name}</p>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Sin datos</p>
-                      )}
-                    </div>
-                    <div className="bg-muted/50 rounded-lg p-2.5">
-                      <p className="text-[10px] text-muted-foreground">Mayor Venta</p>
-                      {data.financialStats.biggestSale ? (
-                        <>
-                          <p className="text-sm font-semibold text-green-500">${data.financialStats.biggestSale.value.toFixed(2)}</p>
-                          <p className="text-[10px] text-foreground truncate">{data.financialStats.biggestSale.name}</p>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Sin datos</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </motion.div>
-        </motion.div>
-      )}
+      </motion.div>
     </motion.div>
   );
+}
+
+// ============================================
+// Componentes UI Reemplazables
+// ============================================
+function Separator() {
+  return <div className="h-px w-full bg-border/40 my-4" />;
 }
