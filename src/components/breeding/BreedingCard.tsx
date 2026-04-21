@@ -77,22 +77,25 @@ export function BreedingCard({ breeding, index = 0 }: BreedingCardProps) {
     >
       <div className="p-4">
         {/* Cabecera: Pareja */}
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-             <div className="flex -space-x-2 shrink-0">
-                <div className="size-9 rounded-full border-2 border-background bg-blue-500/10 flex items-center justify-center text-blue-500 font-black text-[10px] shadow-sm">♂</div>
-                <div className="size-9 rounded-full border-2 border-background bg-pink-500/10 flex items-center justify-center text-pink-500 font-black text-[10px] shadow-sm">♀</div>
-             </div>
-             <div className="min-w-0 flex-1">
-               <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
+        <div className="flex items-start gap-4 mb-4">
+           {/* Iconos de Sexo - Separados y con diseño premium */}
+           <div className="flex gap-2 shrink-0 pt-1">
+              <div className="size-8 rounded-full border border-blue-500/20 bg-blue-500/5 flex items-center justify-center text-blue-500 font-black text-[10px] shadow-sm">♂</div>
+              <div className="size-8 rounded-full border border-pink-500/20 bg-pink-500/5 flex items-center justify-center text-pink-500 font-black text-[10px] shadow-sm">♀</div>
+           </div>
+
+           {/* Info Pareja */}
+           <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight mb-1">
                  {breeding.male.name} <span className="text-muted-foreground/30">×</span> {breeding.female.name}
-               </h3>
-               <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50 truncate">Linaje en proceso</p>
-             </div>
-          </div>
-          <Badge className={`border-none text-[9px] font-black uppercase tracking-widest h-5 shrink-0 whitespace-nowrap ${config.color}`}>
-             {config.label}
-          </Badge>
+              </h3>
+              <div className="flex items-center gap-2">
+                 <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50 truncate">Linaje en proceso</p>
+                 <Badge className={`border-none text-[8px] font-black uppercase tracking-widest h-4 px-1.5 shrink-0 whitespace-nowrap ${config.color}`}>
+                    {config.label}
+                 </Badge>
+              </div>
+           </div>
         </div>
 
         {/* Timeline Visual de Huevos */}
