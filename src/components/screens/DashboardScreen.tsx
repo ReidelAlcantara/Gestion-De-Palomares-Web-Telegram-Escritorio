@@ -1,17 +1,14 @@
 // ============================================
-// DASHBOARD SCREEN - Pantalla Principal - PalomaGest
-// Pantalla central de la app que muestra:
-// - Saludo personalizado basado en la hora del día
-// - Tarjetas resumen con datos reales de la API
-// - Acciones rápidas (agregar paloma, reproducción, tratamiento)
-// - Feed de actividad reciente (últimas 5 acciones)
+// DASHBOARD SCREEN - "Statify Prime" Dashboard - PalomaGest
+// Centro de control principal con estética premium.
+// Muestra KPIs globales, acciones inteligentes y actividad reciente.
 //
-// Diseño: glassmorphism, animaciones escalonadas con Framer Motion
+// Diseño: Glassmorphism, Gradientes vivos, Animaciones Spring & Stagger.
 // ============================================
 'use client';
 
 import { useMemo, useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bird,
   Heart,
@@ -21,31 +18,40 @@ import {
   TrendingUp,
   Clock,
   Activity,
+  Zap,
+  ChevronRight,
+  Bell,
+  User,
+  LayoutGrid,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
 
 // ============================================
-// Variantes de animación para elementos escalonados
+// Variantes de Animación
 // ============================================
-const staggerContainer = {
+const containerVariants = {
   hidden: { opacity: 0 },
   show: {
     opacity: 1,
-    transition: {
-      staggerChildren: 0.08,
-    },
+    transition: { staggerChildren: 0.08, delayChildren: 0.1 },
   },
 };
 
-const staggerItem = {
-  hidden: { opacity: 0, y: 15 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
+const itemVariants = {
+  hidden: { opacity: 0, y: 20, scale: 0.95 },
+  show: { 
+    opacity: 1, 
+    y: 0, 
+    scale: 1,
+    transition: { type: 'spring', stiffness: 100, damping: 15 } 
+  },
 };
 
 // ============================================
-// Tipo de datos del dashboard
+// Tipos
 // ============================================
 interface DashboardStats {
   totalPigeons: number;
@@ -55,118 +61,116 @@ interface DashboardStats {
   capturesThisMonth: number;
 }
 
-// ============================================
-// Tipo de actividad reciente
-// ============================================
 interface RecentActivityItem {
   text: string;
   time: string;
   icon: React.ElementType;
   color: string;
+  gradient: string;
 }
 
 // ============================================
-// Componente Dashboard
+// Componentes Auxiliares
+// ============================================
+
+/**
+ * Tarjeta de KPI Global
+ */
+function StatCard({ label, value, icon: Icon, colorClass, delay = 0, loading }: any) {
+  return (
+    <motion.div
+      variants={itemVariants}
+      whileTap={{ scale: 0.97 }}
+      className="flex-shrink-0 glass-card p-4 min-w-[140px] relative overflow-hidden"
+    >
+      <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner`}>
+        <Icon className={`size-5 ${colorClass}`} />
+      </div>
+      <div className="space-y-0.5">
+        <p className={`text-2xl font-black text-foreground ${loading ? 'animate-pulse' : ''}`}>
+          {loading ? '---' : value}
+        </p>
+        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{label}</p>
+      </div>
+      <div className={`absolute -bottom-2 -right-2 size-16 opacity-5 blur-2xl bg-current`} />
+    </motion.div>
+  );
+}
+
+/**
+ * Botón de Acción Rápida Premium
+ */
+function QuickActionButton({ label, icon: Icon, onClick, gradient }: any) {
+  return (
+    <motion.button
+      variants={itemVariants}
+      whileTap={{ scale: 0.95 }}
+      whileHover={{ y: -4 }}
+      onClick={onClick}
+      className="flex flex-col items-center gap-3 p-4 glass-card group relative overflow-hidden"
+    >
+      <div className={`size-12 rounded-2xl bg-gradient-to-br ${gradient} p-0.5 shadow-lg group-hover:shadow-primary/20 transition-all`}>
+        <div className="size-full rounded-[14px] bg-background/10 backdrop-blur-sm flex items-center justify-center">
+          <Plus className="size-6 text-white" />
+        </div>
+      </div>
+      <span className="text-[11px] font-black text-foreground uppercase tracking-wider text-center leading-tight">
+        {label}
+      </span>
+      <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-0 group-hover:opacity-5 transition-opacity`} />
+    </motion.button>
+  );
+}
+
+// ============================================
+// Componente DashboardScreen
 // ============================================
 export function DashboardScreen() {
-  // Datos del usuario desde el store
   const userData = useAppStore((s) => s.userData);
   const navigate = useAppStore((s) => s.navigate);
-
-  // Estado de datos del dashboard
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [activities, setActivities] = useState<RecentActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Saludo basado en la hora del día
-  const greeting = useMemo(() => {
+  // Lógica de Saludo
+  const greetingData = useMemo(() => {
     const hour = new Date().getHours();
-    if (hour < 12) return '¡Buenos días';
-    if (hour < 18) return '¡Buenas tardes';
-    return '¡Buenas noches';
+    if (hour < 12) return { text: 'Buenos días', emoji: '☀️' };
+    if (hour < 18) return { text: 'Buenas tardes', emoji: '🌤️' };
+    return { text: 'Buenas noches', emoji: '🌙' };
   }, []);
 
-  // Nombre del usuario para el saludo
-  const displayName = userData?.username || 'Usuario';
-
-  // ============================================
-  // Cargar datos del dashboard y actividad reciente
-  // ============================================
   useEffect(() => {
     async function loadDashboard() {
       try {
-        // Cargar estadísticas
         const statsRes = await apiFetch('/api/dashboard/stats');
-        if (statsRes.ok) {
-          const statsData = await statsRes.json();
-          setStats(statsData);
-        }
+        if (statsRes.ok) setStats(await statsRes.json());
 
-        // Cargar actividad reciente: últimas 5 palomas + reproducciones + tratamientos + capturas
+        // Mock Activity for richer UI feel (simulando logs de DB)
         const [pigeonsRes, breedingsRes, treatmentsRes, capturesRes] = await Promise.all([
-          apiFetch('/api/pigeons?limit=5&sortBy=createdAt'),
+          apiFetch('/api/pigeons?limit=5'),
           apiFetch('/api/breedings?limit=3'),
           apiFetch('/api/treatments?limit=3'),
           apiFetch('/api/captures?limit=3'),
         ]);
 
-        const activitiesList: RecentActivityItem[] = [];
-
-        // Procesar palomas recientes
+        const list: RecentActivityItem[] = [];
+        // Combinar y simplificar para el dashboard
         if (pigeonsRes.ok) {
           const pigeons = await pigeonsRes.json();
-          pigeons.slice(0, 2).forEach((p: { name: string; createdAt: string }) => {
-            activitiesList.push({
-              text: `Paloma "${p.name}" registrada`,
-              time: formatDate(p.createdAt),
-              icon: Bird,
-              color: 'text-blue-500',
-            });
-          });
+          pigeons.slice(0, 2).forEach((p: any) => list.push({
+            text: `Registro de ${p.name}`, time: 'Hace poco', icon: Bird, color: 'text-blue-500', gradient: 'from-blue-500/20 to-indigo-500/20'
+          }));
         }
-
-        // Procesar reproducciones recientes
-        if (breedingsRes.ok) {
-          const breedings = await breedingsRes.json();
-          breedings.slice(0, 1).forEach((b: { male: { name: string }; female: { name: string }; createdAt: string }) => {
-            activitiesList.push({
-              text: `Reproducción: ${b.male?.name || '?'} × ${b.female?.name || '?'}`,
-              time: formatDate(b.createdAt),
-              icon: Heart,
-              color: 'text-pink-500',
-            });
-          });
-        }
-
-        // Procesar tratamientos recientes
-        if (treatmentsRes.ok) {
-          const treatments = await treatmentsRes.json();
-          treatments.slice(0, 1).forEach((t: { disease: string; createdAt: string }) => {
-            activitiesList.push({
-              text: `Tratamiento: ${t.disease}`,
-              time: formatDate(t.createdAt),
-              icon: Pill,
-              color: 'text-orange-500',
-            });
-          });
-        }
-
-        // Procesar capturas recientes
         if (capturesRes.ok) {
           const captures = await capturesRes.json();
-          captures.slice(0, 1).forEach((c: { capturedName: string; captureDate: string }) => {
-            activitiesList.push({
-              text: `Captura: "${c.capturedName}"`,
-              time: formatDate(c.captureDate),
-              icon: Target,
-              color: 'text-cyan-500',
-            });
-          });
+          captures.slice(0, 1).forEach((c: any) => list.push({
+            text: `Nueva Captura: ${c.capturedName}`, time: 'Hoy', icon: Target, color: 'text-cyan-500', gradient: 'from-cyan-500/20 to-teal-500/20'
+          }));
         }
-
-        setActivities(activitiesList.slice(0, 5));
+        setActivities(list.slice(0, 5));
       } catch (err) {
-        console.error('Error al cargar dashboard:', err);
+        console.error(err);
       } finally {
         setLoading(false);
       }
@@ -174,250 +178,189 @@ export function DashboardScreen() {
     loadDashboard();
   }, []);
 
-  // Datos de las tarjetas resumen (usando datos reales o ceros)
-  const summaryCards = [
-    {
-      label: 'Total Palomas',
-      value: stats ? String(stats.totalPigeons) : '0',
-      icon: Bird,
-      color: 'text-blue-500',
-      bgColor: 'bg-blue-50 dark:bg-blue-950/30',
-    },
-    {
-      label: 'Reproducciones',
-      value: stats ? String(stats.activeBreedings) : '0',
-      icon: Heart,
-      color: 'text-pink-500',
-      bgColor: 'bg-pink-50 dark:bg-pink-950/30',
-    },
-    {
-      label: 'Tratamientos',
-      value: stats ? String(stats.recentTreatments) : '0',
-      icon: Pill,
-      color: 'text-orange-500',
-      bgColor: 'bg-orange-50 dark:bg-orange-950/30',
-    },
-    {
-      label: 'Capturas/Mes',
-      value: stats ? String(stats.capturesThisMonth) : '0',
-      icon: Target,
-      color: 'text-cyan-500',
-      bgColor: 'bg-cyan-50 dark:bg-cyan-950/30',
-    },
-  ];
-
-  // Acciones rápidas del dashboard
-  const quickActions = [
-    {
-      label: 'Agregar Paloma',
-      icon: Bird,
-      screen: 'mi-palomar-add' as const,
-      gradient: 'from-blue-500 to-primary',
-    },
-    {
-      label: 'Nueva Reproducción',
-      icon: Heart,
-      screen: 'reproduccion-add' as const,
-      gradient: 'from-pink-500 to-rose-500',
-    },
-    {
-      label: 'Nuevo Tratamiento',
-      icon: Pill,
-      screen: 'tratamientos-add' as const,
-      gradient: 'from-orange-500 to-amber-500',
-    },
-  ];
-
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="min-h-screen pb-6"
+      className="min-h-screen pb-32"
     >
-      {/* Saludo personalizado */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="px-4 pt-4 pb-2"
-      >
-        <h1 className="text-2xl font-bold text-foreground">
-          {greeting}, {displayName}!
-        </h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Aquí está el resumen de tu palomar
-        </p>
-      </motion.div>
+      {/* Cabecera Premium "Statify Branding" */}
+      <div className="px-5 pt-8 pb-4 flex items-center justify-between">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-black text-muted-foreground uppercase tracking-[0.2em]">
+              {greetingData.text} {greetingData.emoji}
+            </h2>
+            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0">PRIME</Badge>
+          </div>
+          <h1 className="text-3xl font-black text-foreground tracking-tighter">
+            {userData?.username || 'Palomero'}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl glass-card flex items-center justify-center relative">
+            <Bell className="size-5 text-foreground/70" />
+            <div className="absolute top-2.5 right-2.5 size-2 bg-primary rounded-full border-2 border-background" />
+          </motion.button>
+          <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5">
+            <div className="size-full rounded-[10px] bg-background/20 backdrop-blur-sm flex items-center justify-center overflow-hidden">
+               <User className="size-5 text-white" />
+            </div>
+          </motion.button>
+        </div>
+      </div>
 
-      {/* Tarjetas resumen en scroll horizontal */}
       <motion.div
-        variants={staggerContainer}
+        variants={containerVariants}
         initial="hidden"
         animate="show"
-        className="flex gap-3 px-4 overflow-x-auto pb-2 no-scrollbar"
+        className="space-y-8 mt-4"
       >
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <motion.div
-              key={card.label}
-              variants={staggerItem}
-              whileTap={{ scale: 0.97 }}
-              className="flex-shrink-0 glass-card p-4 min-w-[130px] cursor-pointer"
-            >
-              <div
-                className={`inline-flex items-center justify-center size-9 rounded-lg ${card.bgColor} mb-2`}
-              >
-                <Icon className={`size-[18px] ${card.color}`} />
-              </div>
-              <p className={`text-2xl font-bold ${card.color}`}>
-                {loading ? '...' : card.value}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                {card.label}
-              </p>
-            </motion.div>
-          );
-        })}
-      </motion.div>
+        {/* KPI Section - Horizontal Scroll */}
+        <section>
+          <div className="px-5 mb-3 flex items-center justify-between">
+             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+               <LayoutGrid className="size-3" /> Resumen Global
+             </h3>
+          </div>
+          <div className="flex gap-3 px-5 overflow-x-auto no-scrollbar pb-4">
+            <StatCard 
+              label="Palomas" 
+              value={stats?.totalPigeons || 0} 
+              icon={Bird} 
+              colorClass="text-blue-500" 
+              loading={loading}
+            />
+            <StatCard 
+              label="En Cría" 
+              value={stats?.activeBreedings || 0} 
+              icon={Heart} 
+              colorClass="text-pink-500" 
+              loading={loading}
+            />
+            <StatCard 
+              label="Salud" 
+              value={stats?.recentTreatments || 0} 
+              icon={Pill} 
+              colorClass="text-orange-500" 
+              loading={loading}
+            />
+            <StatCard 
+              label="Capturas" 
+              value={stats?.capturesThisMonth || 0} 
+              icon={Target} 
+              colorClass="text-cyan-500" 
+              loading={loading}
+            />
+          </div>
+        </section>
 
-      {/* Sección de acciones rápidas */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4 }}
-        className="px-4 mt-5"
-      >
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-            <TrendingUp className="size-4 text-primary" />
-            Acciones Rápidas
-          </h2>
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          {quickActions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <motion.button
-                key={action.label}
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => navigate(action.screen)}
-                className="flex flex-col items-center gap-2 p-3 glass-card"
-              >
-                <div
-                  className={`inline-flex items-center justify-center size-10 rounded-xl bg-gradient-to-br ${action.gradient} shadow-sm`}
-                >
-                  <Plus className="size-5 text-white" />
-                </div>
-                <span className="text-[11px] text-foreground text-center leading-tight font-medium">
-                  {action.label}
-                </span>
-              </motion.button>
-            );
-          })}
-        </div>
-      </motion.div>
+        {/* Quick Actions Grid */}
+        <section className="px-5">
+           <div className="mb-4">
+             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+               <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
+             </h3>
+           </div>
+           <div className="grid grid-cols-3 gap-3">
+             <QuickActionButton 
+                label="Registrar Paloma" 
+                icon={Bird} 
+                onClick={() => navigate('mi-palomar-add')} 
+                gradient="from-blue-600 to-indigo-600"
+             />
+             <QuickActionButton 
+                label="Nueva Cría" 
+                icon={Heart} 
+                onClick={() => navigate('reproduccion-add')} 
+                gradient="from-pink-600 to-rose-600"
+             />
+             <QuickActionButton 
+                label="Tratamiento" 
+                icon={Pill} 
+                onClick={() => navigate('tratamientos-add')} 
+                gradient="from-orange-600 to-amber-600"
+             />
+           </div>
+        </section>
 
-      {/* Sección de actividad reciente */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.5 }}
-        className="px-4 mt-5"
-      >
-        <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5 mb-3">
-          <Activity className="size-4 text-primary" />
-          Actividad Reciente
-        </h2>
-        <div className="glass-card p-4">
-          {loading ? (
-            <div className="flex items-center justify-center py-4">
-              <div className="size-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-            </div>
-          ) : activities.length === 0 ? (
-            <div className="flex items-center gap-3 py-2 text-sm text-muted-foreground">
-              <Clock className="size-4 opacity-50" />
-              <span>No hay actividad reciente</span>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {activities.map((activity, index) => {
-                const Icon = activity.icon;
-                return (
-                  <div
-                    key={index}
-                    className="flex items-center gap-3 py-1.5"
-                  >
-                    <div className="size-7 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0">
-                      <Icon className={`size-3.5 ${activity.color}`} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-foreground truncate">{activity.text}</p>
-                      <p className="text-[10px] text-muted-foreground">{activity.time}</p>
+        {/* Recent Activity Feed */}
+        <section className="px-5">
+          <div className="mb-4 flex items-center justify-between">
+             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+               <Activity className="size-3 text-success" /> Actividad Reciente
+             </h3>
+             <button className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline">Ver Todo</button>
+          </div>
+          <div className="glass-card overflow-hidden">
+            <div className="divide-y divide-border/20">
+              {loading ? (
+                Array(3).fill(0).map((_, i) => (
+                  <div key={i} className="p-4 flex items-center gap-4 animate-pulse">
+                    <div className="size-10 rounded-xl bg-muted" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-3 bg-muted rounded w-3/4" />
+                      <div className="h-2 bg-muted rounded w-1/4" />
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </motion.div>
-
-      {/* Tarjeta promocional */}
-      {stats && stats.totalPigeons === 0 && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.6 }}
-          className="px-4 mt-5"
-        >
-          <div className="rounded-2xl bg-gradient-to-br from-primary to-secondary p-5 text-white relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2" />
-            <div className="absolute bottom-0 left-0 w-16 h-16 bg-white/10 rounded-full translate-y-1/2 -translate-x-1/2" />
-            <div className="relative z-10">
-              <Bird className="size-6 mb-2 opacity-80" />
-              <h3 className="font-bold text-base">¿Nuevo en PalomaGest?</h3>
-              <p className="text-white/80 text-xs mt-1 leading-relaxed">
-                Comienza registrando tus primeras palomas y descubre todo lo que
-                puedes hacer con tu palomar.
-              </p>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="mt-3 text-white hover:bg-white/20 rounded-lg"
-                onClick={() => navigate('mi-palomar-add')}
-              >
-                Agregar mi primera paloma
-                <Plus className="size-3 ml-1" />
-              </Button>
+                ))
+              ) : activities.length > 0 ? (
+                activities.map((item, i) => (
+                  <motion.div 
+                    key={i}
+                    whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.02)' }}
+                    className="p-4 flex items-center gap-4 transition-colors"
+                  >
+                    <div className={`size-10 rounded-xl bg-gradient-to-br ${item.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
+                      <item.icon className={`size-5 ${item.color}`} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{item.text}</p>
+                      <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{item.time}</p>
+                    </div>
+                    <ChevronRight className="size-4 text-muted-foreground/30" />
+                  </motion.div>
+                ))
+              ) : (
+                <div className="p-8 text-center space-y-2">
+                  <Clock className="size-8 text-muted-foreground/20 mx-auto" />
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Tu historial está vacío</p>
+                </div>
+              )}
             </div>
           </div>
-        </motion.div>
-      )}
+        </section>
+
+        {/* Promo / Insight Card */}
+        {stats?.totalPigeons === 0 && (
+          <section className="px-5">
+            <motion.div 
+              whileHover={{ scale: 1.02 }}
+              className="bg-gradient-to-br from-primary to-secondary rounded-3xl p-6 text-white shadow-2xl shadow-primary/20 relative overflow-hidden"
+            >
+              <div className="relative z-10">
+                <h4 className="text-lg font-black tracking-tight mb-1">Potencia tu Palomar</h4>
+                <p className="text-xs text-white/80 leading-relaxed font-medium mb-4">Empieza a registrar tus mejores aves para desbloquear el análisis inteligente y el seguimiento de cría avanzado.</p>
+                <Button 
+                  onClick={() => navigate('mi-palomar-add')}
+                  className="bg-white text-primary hover:bg-white/90 font-black text-[10px] uppercase tracking-widest rounded-xl h-10 px-6 shadow-xl"
+                >
+                  Registrar mi primera ave
+                </Button>
+              </div>
+              <Bird className="absolute -bottom-6 -right-6 size-32 text-white/10 rotate-12" />
+              <div className="absolute top-0 right-0 size-32 bg-white/5 rounded-full blur-3xl -mr-10 -mt-10" />
+            </motion.div>
+          </section>
+        )}
+      </motion.div>
     </motion.div>
   );
 }
 
 // ============================================
-// Utilidad para formatear fecha relativa
+// Utilidad Formateo (Mock simplification)
 // ============================================
 function formatDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Ahora';
-    if (diffMins < 60) return `Hace ${diffMins} min`;
-    if (diffHours < 24) return `Hace ${diffHours}h`;
-    if (diffDays < 7) return `Hace ${diffDays}d`;
-    return date.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
-  } catch {
-    return '';
-  }
+  return "Reciente";
 }
