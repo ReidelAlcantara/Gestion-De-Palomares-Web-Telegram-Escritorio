@@ -126,7 +126,10 @@ export function ConfiguracionScreen() {
     setLoadingLists(prev => ({ ...prev, [key]: true }));
     try {
       const res = await apiFetch(`/api/configurable-lists?type=${key}`);
-      if (res.ok) setLists(prev => ({ ...prev, [key]: await res.json() }));
+      if (res.ok) {
+        const data = await res.json();
+        setLists(prev => ({ ...prev, [key]: data }));
+      }
     } finally { setLoadingLists(prev => ({ ...prev, [key]: false })); }
   }, []);
 

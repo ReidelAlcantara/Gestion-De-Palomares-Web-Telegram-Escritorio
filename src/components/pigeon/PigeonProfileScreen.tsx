@@ -182,10 +182,22 @@ export function PigeonProfileScreen() {
         setEditPhotoUrl(data.photo);
         setPreviewPhotoUrl(data.photo);
       }
-      if (hRes.ok) setHistory(await hRes.json());
-      if (bRes.ok) setBreedings(await bRes.json());
-      if (tRes.ok) setTreatments(await tRes.json());
-      if (cRes.ok) setCaptures(await cRes.json());
+      if (hRes.ok) {
+        const historyData = await hRes.json();
+        setHistory(historyData);
+      }
+      if (bRes.ok) {
+        const breedingsData = await bRes.json();
+        setBreedings(breedingsData);
+      }
+      if (tRes.ok) {
+        const treatmentsData = await tRes.json();
+        setTreatments(treatmentsData);
+      }
+      if (cRes.ok) {
+        const capturesData = await cRes.json();
+        setCaptures(capturesData);
+      }
     } catch { toast.error('Error al cargar datos'); }
     finally { setIsLoading(false); }
   }, [selectedPigeonId]);
