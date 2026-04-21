@@ -277,22 +277,6 @@ export function MiPalomarScreen() {
           )}
         </AnimatePresence>
       </div>
-
-      {/* Floating Action Button (FAB) Smart */}
-      <AnimatePresence>
-        {pigeons.length > 3 && (
-          <motion.button
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={() => navigate('mi-palomar-add')}
-            className="fixed bottom-24 right-5 z-40 size-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-2xl shadow-blue-500/40 flex items-center justify-center"
-          >
-            <Plus className="size-7" />
-          </motion.button>
-        )}
-      </AnimatePresence>
     </motion.div>
   );
 }

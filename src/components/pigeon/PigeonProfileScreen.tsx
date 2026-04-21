@@ -366,7 +366,7 @@ export function PigeonProfileScreen() {
       </div>
 
       {/* Attributes Grid (KPIs) */}
-      <div className="px-5 -mt-4 grid grid-cols-4 gap-2 relative z-20">
+      <div className="px-5 mt-2 grid grid-cols-4 gap-2 relative z-20">
          <div className="glass-card p-3 rounded-2xl text-center space-y-1">
             <Calendar className="size-3.5 text-primary mx-auto mb-1 opacity-50" />
             <p className="text-[14px] font-black leading-none">{pigeon.age?.label.split(' ')[0] || '?'}</p>
@@ -600,7 +600,7 @@ export function PigeonProfileScreen() {
              </div>
           </TabsContent>
 
-          <TabsContent value="history" className="mt-0">
+           <TabsContent value="history" className="mt-0">
              <div className="space-y-2">
                 {history.map((entry, i) => (
                   <div key={entry.id} className="glass-card p-4 rounded-2xl flex items-center gap-4">
@@ -616,26 +616,26 @@ export function PigeonProfileScreen() {
              </div>
           </TabsContent>
         </Tabs>
-      </div>
 
-      {/* Floating Danger Zone / Management */}
-      <div className="fixed bottom-10 left-5 right-5 z-40">
-         <div className="glass-card p-3 rounded-3xl flex items-center gap-3 backdrop-blur-xl border border-white/10 shadow-2xl">
-            {isActive ? (
-              <Button variant="destructive" className="flex-1 h-12 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-red-500/10 border-none text-red-500 shadow-none" onClick={() => setShowBajaDialog(true)}>
-                <Skull className="size-4 mr-2" />
-                Registrar Baja
-              </Button>
-            ) : pigeon.bajaType === 'LOSS' ? (
-              <Button className="flex-1 h-12 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-success text-white" onClick={() => loadPigeonData()}>
-                 <RotateCcw className="size-4 mr-2" /> Recuperar Paloma
-              </Button>
-            ) : (
-              <div className="flex-1 text-center py-2">
-                 <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">Ejemplar en Archivo Histórico</p>
-              </div>
-            )}
-         </div>
+        {/* Management Zone - Fixed at the end of content (not floating) */}
+        <div className="mt-8 mb-10">
+           <div className="glass-card p-4 rounded-[2rem] flex flex-col gap-3 border border-white/5 bg-background/20">
+              {isActive ? (
+                <Button variant="destructive" className="w-full h-14 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-red-500/10 border-none text-red-500 shadow-none" onClick={() => setShowBajaDialog(true)}>
+                  <Skull className="size-4 mr-2" />
+                  Registrar Baja de Ejemplar
+                </Button>
+              ) : pigeon.bajaType === 'LOSS' ? (
+                <Button className="w-full h-14 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-success text-white" onClick={() => loadPigeonData()}>
+                   <RotateCcw className="size-4 mr-2" /> Recuperar Paloma
+                </Button>
+              ) : (
+                <div className="w-full text-center py-4 bg-muted/10 rounded-2xl">
+                   <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">Ejemplar en Archivo Histórico</p>
+                </div>
+              )}
+           </div>
+        </div>
       </div>
 
       {/* Dialogo Baja */}
