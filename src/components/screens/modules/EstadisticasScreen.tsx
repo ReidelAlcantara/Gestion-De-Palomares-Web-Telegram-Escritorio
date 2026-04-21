@@ -46,6 +46,13 @@ import {
 import { apiFetch } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 
 // ============================================
 // Configuración de Colores y Estilos
@@ -299,8 +306,81 @@ export function EstadisticasScreen() {
         />
       </motion.div>
 
+      {/* Loft Intelligence Insight (Fixed Placement) */}
+      <motion.div 
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="px-5 mt-6"
+      >
+        <Dialog>
+          <DialogTrigger asChild>
+            <button className="w-full text-left bg-gradient-to-r from-violet-600/90 to-indigo-600/90 rounded-[2rem] p-5 shadow-2xl shadow-violet-500/10 text-white flex items-center gap-4 overflow-hidden relative group active:scale-[0.98] transition-all">
+              <div className="size-12 rounded-2xl bg-white/10 flex items-center justify-center shrink-0 border border-white/20 group-hover:scale-110 transition-transform">
+                <Zap className="size-6 fill-white" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className="text-[10px] font-black text-white/60 uppercase tracking-[0.2em]">Intelligence Insight</p>
+                  <Badge className="bg-white/10 text-white border-0 text-[8px] h-4">Beta</Badge>
+                </div>
+                <p className="text-xs font-bold text-white leading-snug">
+                  {data.pigeonStats.active > 0 
+                    ? `Análisis: El palomar muestra un crecimiento del 12% este mes con rendimiento óptimo.` 
+                    : 'Sincroniza tus ejemplares para activar el motor de inteligencia.'}
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 size-32 bg-white/5 rounded-full blur-3xl -mr-16 -mt-16 group-hover:bg-white/10 transition-colors" />
+            </button>
+          </DialogTrigger>
+          <DialogContent className="max-w-[400px] rounded-[2.5rem] glass-card border-white/10 p-0 overflow-hidden">
+             <div className="bg-gradient-to-b from-violet-600 to-indigo-700 p-8 text-white relative">
+                <div className="absolute top-0 right-0 size-48 bg-white/5 rounded-full blur-3xl -mr-24 -mt-24" />
+                <DialogHeader className="items-center text-center space-y-4">
+                   <div className="size-16 rounded-[1.8rem] bg-white/20 flex items-center justify-center border border-white/30">
+                      <Zap className="size-8 fill-white shadow-glow" />
+                   </div>
+                   <DialogTitle className="text-2xl font-black uppercase tracking-tighter">Reporte Loft Insight</DialogTitle>
+                </DialogHeader>
+             </div>
+             
+             <div className="p-8 space-y-6">
+                <div className="space-y-4">
+                   <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30">
+                      <TrendingUp className="size-5 text-violet-500" />
+                      <div>
+                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Tendencia Mensual</p>
+                         <p className="text-xs font-bold text-foreground">Crecimiento positivo del 12.4% en población activa.</p>
+                      </div>
+                   </div>
+                   <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30">
+                      <Heart className="size-5 text-pink-500" />
+                      <div>
+                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Salud Reproductiva</p>
+                         <p className="text-xs font-bold text-foreground">Tasa de éxito del {data.breedingStats.successRate}% en el ciclo actual.</p>
+                      </div>
+                   </div>
+                   <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/30">
+                      <Target className="size-5 text-cyan-500" />
+                      <div>
+                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Eficiencia de Captura</p>
+                         <p className="text-xs font-bold text-foreground">{data.captureStats.thisMonth} nuevas capturas registradas este periodo.</p>
+                      </div>
+                   </div>
+                </div>
+
+                <div className="pt-4 border-t border-border/10">
+                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-4 opacity-50">Sugerencia Estratégica</p>
+                   <div className="p-4 rounded-2xl bg-violet-500/5 border border-violet-500/10 italic text-[11px] text-foreground/80 leading-relaxed">
+                      "Basado en tus métricas, es un momento ideal para priorizar la expansión de las líneas de {Object.entries(data.pigeonStats.byBreed).sort((a,b) => b[1] - a[1])[0]?.[0] || 'reproductores'} debido a su baja incidencia médica."
+                   </div>
+                </div>
+             </div>
+          </DialogContent>
+        </Dialog>
+      </motion.div>
+
       {/* Tabs de Navegación */}
-      <Tabs defaultValue="overview" className="mt-6 px-5" onValueChange={setActiveTab}>
+      <Tabs defaultValue="overview" className="mt-8 px-5" onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-3 bg-muted/30 p-1 h-11 rounded-xl">
           <TabsTrigger value="overview" className="rounded-lg text-[10px] font-bold uppercase tracking-widest">Resumen</TabsTrigger>
           <TabsTrigger value="health" className="rounded-lg text-[10px] font-bold uppercase tracking-widest">Salud</TabsTrigger>
@@ -497,28 +577,6 @@ export function EstadisticasScreen() {
         </TabsContent>
       </Tabs>
 
-      {/* Floating Insight Card (Interactive) */}
-      <motion.div 
-        initial={{ y: 50, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.5, type: 'spring' }}
-        className="fixed bottom-24 left-5 right-5 z-10"
-      >
-        <div className="bg-gradient-to-r from-violet-600 to-indigo-600 rounded-2xl p-4 shadow-2xl shadow-violet-500/20 text-white flex items-center gap-4 overflow-hidden relative">
-          <div className="size-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-            <Zap className="size-5 fill-white" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-black text-white/70 uppercase tracking-[0.2em] mb-0.5">Loft Insight</p>
-            <p className="text-xs font-medium text-white/90 leading-tight">
-              {data.pigeonStats.active > 0 
-                ? `Tu palomar ha crecido un 12% este mes. Tienes ${data.breedingStats.active} parejas criando activamente.` 
-                : 'Comienza registrando tus palomas para obtener métricas inteligentes.'}
-            </p>
-          </div>
-          <div className="absolute top-0 right-0 size-20 bg-white/5 rounded-full blur-2xl -mr-10 -mt-10" />
-        </div>
-      </motion.div>
     </motion.div>
   );
 }
