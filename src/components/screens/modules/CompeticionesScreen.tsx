@@ -121,11 +121,3 @@ export function CompeticionesScreen() {
     </div>
   );
 }
-
-function Badge({ children, variant, className }: any) {
-  return (
-    <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${className}`}>
-      {children}
-    </span>
-  );
-}
