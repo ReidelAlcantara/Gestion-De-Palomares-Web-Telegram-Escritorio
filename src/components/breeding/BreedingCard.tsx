@@ -77,20 +77,20 @@ export function BreedingCard({ breeding, index = 0 }: BreedingCardProps) {
     >
       <div className="p-4">
         {/* Cabecera: Pareja */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-             <div className="flex -space-x-3">
-                <div className="size-10 rounded-full border-2 border-background bg-blue-500/10 flex items-center justify-center text-blue-500 font-black text-[10px] shadow-sm">♂</div>
-                <div className="size-10 rounded-full border-2 border-background bg-pink-500/10 flex items-center justify-center text-pink-500 font-black text-[10px] shadow-sm">♀</div>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+             <div className="flex -space-x-2 shrink-0">
+                <div className="size-9 rounded-full border-2 border-background bg-blue-500/10 flex items-center justify-center text-blue-500 font-black text-[10px] shadow-sm">♂</div>
+                <div className="size-9 rounded-full border-2 border-background bg-pink-500/10 flex items-center justify-center text-pink-500 font-black text-[10px] shadow-sm">♀</div>
              </div>
-             <div className="min-w-0">
+             <div className="min-w-0 flex-1">
                <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
                  {breeding.male.name} <span className="text-muted-foreground/30">×</span> {breeding.female.name}
                </h3>
-               <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">Linaje en proceso</p>
+               <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50 truncate">Linaje en proceso</p>
              </div>
           </div>
-          <Badge className={`border-none text-[9px] font-black uppercase tracking-widest h-5 ${config.color}`}>
+          <Badge className={`border-none text-[9px] font-black uppercase tracking-widest h-5 shrink-0 whitespace-nowrap ${config.color}`}>
              {config.label}
           </Badge>
         </div>
