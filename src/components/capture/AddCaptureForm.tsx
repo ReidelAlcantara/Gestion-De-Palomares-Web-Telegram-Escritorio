@@ -285,7 +285,7 @@ export function AddCaptureForm() {
 
                 {/* Sexo Selector */}
                 <div className="space-y-2">
-                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Sexo del Ejemplar</Heading>
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Sexo del Ejemplar</Label>
                    <div className="grid grid-cols-3 gap-2">
                       {SEX_OPTIONS.map((opt) => (
                          <motion.button
