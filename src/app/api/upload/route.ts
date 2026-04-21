@@ -5,8 +5,8 @@
 // Recibe una imagen base64, la valida y la sube a Cloudinary.
 // Retorna la URL segura de la imagen optimizada.
 // 
-// Body: { image: string (base64), filename?: string, folder?: string }
-// Response: { url: string, public_id: string }
+// AISLAMIENTO: Las imágenes se guardan en carpetas por usuario:
+// palomagest/users/{userId}/...
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,7 +14,7 @@ import cloudinary from '@/lib/cloudinary';
 import { extractUserId } from '@/lib/auth';
 
 // ============================================
-// POST - Subir imagen a Cloudinary
+// POST - Subir imagen a Cloudinary (aislada por usuario)
 // ============================================
 export async function POST(request: NextRequest) {
   try {
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { image, filename, folder = 'palomagest' } = body;
+    const { image, filename, folder = 'pigeons' } = body;
 
     if (!image) {
       return NextResponse.json(
@@ -39,18 +39,20 @@ export async function POST(request: NextRequest) {
     // Validar formato base64
     if (!image.startsWith('data:image/')) {
       return NextResponse.json(
-        { error: 'Formato de imagen inválido. Debe ser base64 data URL' },
+        { error: 'Formato de imagen inválido' },
         { status: 400 }
       );
     }
 
+    // Definir ruta aislada por usuario
+    // Formato: palomagest/users/{userId}/{folder}
+    const userFolder = `palomagest/users/${userId}/${folder}`;
+
     // Subir a Cloudinary
-    // Cloudinary acepta directamente el Data URL (base64 con prefix)
     const uploadResponse = await cloudinary.uploader.upload(image, {
-      folder: folder,
+      folder: userFolder,
       public_id: filename ? `${filename}-${Date.now()}` : undefined,
       resource_type: 'image',
-      // Optimizaciones automáticas:
       transformation: [
         { quality: 'auto', fetch_format: 'auto' }
       ]
@@ -72,7 +74,7 @@ export async function POST(request: NextRequest) {
 }
 
 // ============================================
-// DELETE - Eliminar imagen de Cloudinary
+// DELETE - Eliminar imagen de Cloudinary (con verificación de dueño)
 // ============================================
 export async function DELETE(request: NextRequest) {
   try {
@@ -94,23 +96,28 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Extraer public_id de la URL de Cloudinary
-    // Formato típico: https://res.cloudinary.com/cloud_name/image/upload/v1234567/folder/public_id.jpg
-    // Necesitamos: folder/public_id
+    // Extraer public_id de la URL
     try {
       const parts = url.split('/');
-      const lastPart = parts[parts.length - 1]; // public_id.jpg
-      const publicIdWithFolder = parts.slice(parts.indexOf('upload') + 2).join('/'); // folder/public_id.jpg
-      const publicId = publicIdWithFolder.split('.')[0]; // folder/public_id
+      const publicIdWithFolder = parts.slice(parts.indexOf('upload') + 2).join('/');
+      const publicId = publicIdWithFolder.split('.')[0]; 
 
       if (!publicId) throw new Error('No se pudo extraer el public_id');
 
+      // VERIFICACIÓN DE SEGURIDAD:
+      // El publicId DEBE contener la carpeta del usuario actual
+      // Ruta esperada: palomagest/users/{userId}/...
+      const expectedPrefix = `palomagest/users/${userId}`;
+      if (!publicId.startsWith(expectedPrefix)) {
+        console.warn(`Intento de eliminación no autorizado: Usuario ${userId} intentó borrar ${publicId}`);
+        return NextResponse.json(
+          { error: 'No tienes permiso para eliminar esta imagen' },
+          { status: 403 }
+        );
+      }
+
       // Eliminar de Cloudinary
       const result = await cloudinary.uploader.destroy(publicId);
-
-      if (result.result !== 'ok') {
-        console.warn('Advertencia al eliminar en Cloudinary:', result);
-      }
 
       return NextResponse.json({
         success: true,
@@ -118,9 +125,8 @@ export async function DELETE(request: NextRequest) {
         result: result.result
       });
     } catch (parseError) {
-      console.error('Error parseando URL de Cloudinary:', parseError);
       return NextResponse.json(
-        { error: 'URL de Cloudinary no válida o malformada' },
+        { error: 'URL de imagen no válida' },
         { status: 400 }
       );
     }
@@ -128,9 +134,10 @@ export async function DELETE(request: NextRequest) {
   } catch (error: any) {
     console.error('Error eliminando imagen en Cloudinary:', error);
     return NextResponse.json(
-      { error: error.message || 'Error interno al eliminar imagen' },
+      { error: 'Error interno al eliminar imagen' },
       { status: 500 }
     );
   }
 }
+
 

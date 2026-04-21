@@ -328,26 +328,71 @@ export function MiPalomarScreen() {
             </motion.div>
           ) : (
             // ============================================
-            // Grilla de tarjetas de paloma
-            // 2 columnas en pantallas anchas, 1 en estrechas
+            // Grilla de tarjetas de paloma - Separada por estado
             // ============================================
-            <motion.div
-              key="grid"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-            >
-              <AnimatePresence>
-                {pigeons.map((pigeon, index) => (
-                  <PigeonCard
-                    key={pigeon.id}
-                    pigeon={pigeon}
-                    index={index}
-                  />
-                ))}
-              </AnimatePresence>
-            </motion.div>
+            <div className="flex flex-col gap-6">
+              {/* Sección de Palomas Activas */}
+              {pigeons.filter(p => p.status === 'ACTIVE').length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 px-1">
+                    <div className="size-1.5 rounded-full bg-success animate-pulse" />
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Activas en el palomar
+                    </h2>
+                  </div>
+                  <motion.div
+                    key="active-grid"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    <AnimatePresence>
+                      {pigeons
+                        .filter(p => p.status === 'ACTIVE')
+                        .map((pigeon, index) => (
+                          <PigeonCard
+                            key={pigeon.id}
+                            pigeon={pigeon}
+                            index={index}
+                          />
+                        ))}
+                    </AnimatePresence>
+                  </motion.div>
+                </div>
+              )}
+
+              {/* Sección de Palomas Inactivas (Bajas) */}
+              {pigeons.filter(p => p.status === 'INACTIVE').length > 0 && (
+                <div className="space-y-3 pt-2 border-t border-dashed border-muted">
+                  <div className="flex items-center gap-2 px-1">
+                    <div className="size-1.5 rounded-full bg-destructive" />
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Bajas / Inactivas
+                    </h2>
+                  </div>
+                  <motion.div
+                    key="inactive-grid"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    <AnimatePresence>
+                      {pigeons
+                        .filter(p => p.status === 'INACTIVE')
+                        .map((pigeon, index) => (
+                          <PigeonCard
+                            key={pigeon.id}
+                            pigeon={pigeon}
+                            index={index}
+                          />
+                        ))}
+                    </AnimatePresence>
+                  </motion.div>
+                </div>
+              )}
+            </div>
           )}
         </AnimatePresence>
       </div>
