@@ -1,22 +1,11 @@
 // ============================================
-// TARJETA DE PALOMA - PalomaGest
-// Componente de tarjeta glassmorphism que muestra la
-// información resumida de una paloma en la grilla del
-// módulo Mi Palomar.
-//
-// Características:
-// - Diseño glassmorphism con backdrop-blur
-// - Muestra: foto (o placeholder Bird), nombre, rol (con badge coloreado),
-//   edad calculada, color de la paloma
-// - Indicador de estado: activo (punto verde) / inactivo (punto rojo + tipo de baja)
-// - Acondicionamiento de género en roles (Seductora/Seductor)
-// - Framer Motion: whileTap (scale), hover (elevación)
-// - Al tocar → navega al perfil de la paloma
+// TARJETA DE PALOMA "STATIFY DESIGN" - PalomaGest
+// Componente de tarjeta premium con glassmorphism y micro-detalles.
 // ============================================
 'use client';
 
 import { motion } from 'framer-motion';
-import { Bird, Calendar, Palette } from 'lucide-react';
+import { Bird, Calendar, Palette, ChevronRight, Zap, Target, Heart } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import {
@@ -27,7 +16,7 @@ import {
 } from '@/lib/age-calculator';
 
 // ============================================
-// Interfaz de los datos de la paloma recibidos
+// Interfaz de los datos
 // ============================================
 export interface PigeonCardData {
   id: string;
@@ -44,13 +33,8 @@ export interface PigeonCardData {
   age: AgeResult | null;
 }
 
-// ============================================
-// Props del componente PigeonCard
-// ============================================
 interface PigeonCardProps {
-  // Datos de la paloma a mostrar
   pigeon: PigeonCardData;
-  // Índice para animación escalonada (stagger)
   index?: number;
 }
 
@@ -58,126 +42,121 @@ interface PigeonCardProps {
 // Componente PigeonCard
 // ============================================
 export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
-  // Obtener función de navegación del store
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
 
-  // Determinar si la paloma está activa
   const isActive = pigeon.status === 'ACTIVE';
-
-  // Condicionar el género del rol según el sexo
   const displayRole = conditionRoleGender(pigeon.role, pigeon.sex);
-
-  // Obtener la clase de color para el badge del rol
   const roleColorClass = getRoleColor(displayRole);
 
-  // Manejar toque en la tarjeta → navegar al perfil
   const handleTap = () => {
     setSelectedPigeonId(pigeon.id);
     navigate('mi-palomar-profile');
   };
 
+  // Icono dinámico según el rol para el mini-badge
+  const RoleIcon = useMemo(() => {
+    if (pigeon.role === 'SEDUCTOR') return Zap;
+    if (pigeon.role === 'REPRODUCTOR') return Heart;
+    if (pigeon.role === 'CORREDOR') return Target;
+    return Bird;
+  }, [pigeon.role]);
+
   return (
-    // Contenedor animado con stagger y efectos de toque
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
       transition={{
-        delay: index * 0.06,
-        duration: 0.3,
-        ease: 'easeOut',
+        delay: index * 0.04,
+        type: 'spring',
+        stiffness: 100,
+        damping: 15
       }}
-      whileTap={{ scale: 0.97 }}
-      whileHover={{
-        y: -2,
-        boxShadow: '0 8px 25px -5px rgba(0, 0, 0, 0.1)',
-      }}
+      whileTap={{ scale: 0.96 }}
       onClick={handleTap}
       className={`
-        glass-card overflow-hidden cursor-pointer transition-shadow
-        ${!isActive ? 'opacity-70' : ''}
+        relative glass-card group cursor-pointer transition-all duration-300
+        ${!isActive ? 'opacity-60 saturate-50' : 'hover:shadow-xl hover:shadow-primary/5'}
       `}
     >
-      <div className="p-3">
-        {/* Fila superior: Foto + Nombre + Badge de estado */}
-        <div className="flex items-start gap-3">
-          {/* Foto de la paloma o icono placeholder */}
-          <div className={`
-            flex-shrink-0 size-12 rounded-xl overflow-hidden
-            bg-gradient-to-br from-primary/10 to-secondary/10
-            flex items-center justify-center
-          `}>
-            {pigeon.photo ? (
-              <img
-                src={pigeon.photo}
-                alt={pigeon.name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Bird className="size-6 text-primary/40" strokeWidth={1.5} />
-            )}
+      <div className="p-3.5">
+        <div className="flex items-center gap-4">
+          {/* Avatar Premium con Gradiente de Borde */}
+          <div className="relative shrink-0">
+             <div className="size-16 rounded-2xl bg-gradient-to-tr from-primary/20 to-secondary/20 p-1 shadow-inner">
+               <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
+                 {pigeon.photo ? (
+                   <img
+                     src={pigeon.photo}
+                     alt={pigeon.name}
+                     className="w-full h-full object-cover transition-transform group-hover:scale-110 duration-500"
+                   />
+                 ) : (
+                   <Bird className="size-8 text-primary/40" strokeWidth={1} />
+                 )}
+               </div>
+             </div>
+             {/* Status Badge flotante */}
+             <div className={`absolute -bottom-1 -right-1 size-4 rounded-full border-2 border-background flex items-center justify-center ${isActive ? 'bg-success' : 'bg-destructive'}`}>
+               {isActive && <div className="size-1.5 bg-white rounded-full animate-pulse" />}
+             </div>
           </div>
 
-          {/* Información principal: nombre y badge de rol */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-foreground truncate">
+          {/* Info Principal */}
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-foreground truncate tracking-tight uppercase">
                 {pigeon.name}
               </h3>
-              {/* Indicador de estado (punto verde/rojo) */}
-              <span
-                className={`
-                  flex-shrink-0 size-2 rounded-full
-                  ${isActive ? 'bg-success' : 'bg-destructive'}
-                `}
-              />
+              <ChevronRight className="size-4 text-muted-foreground/30 group-hover:translate-x-1 transition-transform" />
             </div>
 
-            {/* Badge del rol con color condicionado */}
-            <Badge
-              variant="secondary"
-              className={`mt-1 text-[10px] px-1.5 py-0 h-5 font-medium rounded-md ${roleColorClass}`}
-            >
-              {displayRole}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge
+                variant="secondary"
+                className={`text-[9px] font-black uppercase tracking-widest px-1.5 h-4 border-none ${roleColorClass}`}
+              >
+                <RoleIcon className="size-2.5 mr-1" />
+                {displayRole}
+              </Badge>
+              {pigeon.sex && (
+                <Badge variant="outline" className="text-[9px] font-black border-border/50 h-4 px-1.5 text-muted-foreground uppercase">
+                  {pigeon.sex === 'MALE' ? '♂ Macho' : '♀ Hembra'}
+                </Badge>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+               {pigeon.age && (
+                 <div className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground">
+                   <Calendar className="size-3" />
+                   {pigeon.age.label}
+                 </div>
+               )}
+               <div className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground">
+                 <Palette className="size-3" />
+                 {pigeon.color}
+               </div>
+            </div>
           </div>
         </div>
 
-        {/* Fila de detalles: color, edad, raza */}
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
-          {/* Etiqueta de color */}
-          <div className="flex items-center gap-1">
-            <Palette className="size-3 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">{pigeon.color}</span>
-          </div>
-
-          {/* Etiqueta de edad (si tiene fecha de nacimiento) */}
-          {pigeon.age && (
-            <div className="flex items-center gap-1">
-              <Calendar className="size-3 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">
-                {pigeon.age.label}
-              </span>
-            </div>
-          )}
-
-          {/* Etiqueta de raza (si tiene) */}
-          {pigeon.breed && (
-            <span className="text-xs text-muted-foreground">
-              {pigeon.breed}
-            </span>
-          )}
-        </div>
-
-        {/* Badge de baja (solo si está inactiva) */}
+        {/* Detalles Inactivos (Baja) */}
         {!isActive && pigeon.bajaType && (
-          <div className="mt-2">
-            <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-5 rounded-md">
-              Baja: {getBajaTypeLabel(pigeon.bajaType)}
+          <div className="mt-3 pt-2 border-t border-dashed border-border/30 flex items-center justify-between">
+            <span className="text-[9px] font-black text-destructive uppercase tracking-widest">Estado: De Baja</span>
+            <Badge variant="destructive" className="bg-destructive/10 text-destructive text-[9px] font-black h-4 px-1.5 border-none">
+              {getBajaTypeLabel(pigeon.bajaType)}
             </Badge>
           </div>
         )}
       </div>
+
+      {/* Efecto decorativo de fondo */}
+      <div className="absolute top-0 right-0 size-20 bg-primary/5 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity" />
     </motion.div>
   );
 }
+
+// React import needed for useMemo
+import { useMemo } from 'react';

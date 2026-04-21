@@ -1,43 +1,23 @@
 // ============================================
-// TARJETA DE GRUPO DE CAPTURA - PalomaGest
-// Componente que muestra un resumen de capturas agrupadas
-// por la paloma captora.
-//
-// Muestra:
-//   - Nombre y foto de la paloma captora
-//   - Badge de rol con color semántico
-//   - Contador de capturas totales
-//   - Fecha de la última captura
-//   - Indicador de flecha para navegar al detalle
+// TARJETA DE GRUPO DE CAPTURA "STATIFY DESIGN" - PalomaGest
+// Componente premium para mostrar el rendimiento de captura por palomo.
 // ============================================
 'use client';
 
 import { motion } from 'framer-motion';
-import { Bird, ChevronRight, Calendar, Target } from 'lucide-react';
+import { Bird, ChevronRight, Calendar, Target, Trophy, Zap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { getRoleColor, conditionRoleGender } from '@/lib/age-calculator';
 
-// ============================================
-// Interfaz para los datos del grupo de capturas
-// ============================================
 interface CaptureGroupCardProps {
-  // ID de la paloma captora
   pigeonId: string;
-  // Nombre de la paloma captora
   pigeonName: string;
-  // Foto de la paloma captora (opcional)
   pigeonPhoto?: string | null;
-  // Rol de la paloma captora
   pigeonRole: string;
-  // Sexo de la paloma captora (para acondicionar rol)
   pigeonSex: string;
-  // Color de la paloma captora
   pigeonColor: string;
-  // Número total de capturas
   captureCount: number;
-  // Fecha de la última captura (ISO string o null)
   lastCaptureDate?: string | null;
-  // Callback al hacer clic en la tarjeta
   onClick: () => void;
 }
 
@@ -51,11 +31,9 @@ export function CaptureGroupCard({
   lastCaptureDate,
   onClick,
 }: CaptureGroupCardProps) {
-  // Acondicionar el rol según el sexo
   const displayRole = conditionRoleGender(pigeonRole, pigeonSex);
   const roleLabel = displayRole === 'UNDEFINED' ? 'Sin Definir' : displayRole;
 
-  // Formatear la fecha de última captura
   const formattedDate = lastCaptureDate
     ? new Date(lastCaptureDate).toLocaleDateString('es-ES', {
         day: 'numeric',
@@ -67,60 +45,72 @@ export function CaptureGroupCard({
     <motion.button
       type="button"
       whileTap={{ scale: 0.98 }}
+      whileHover={{ y: -2 }}
       onClick={onClick}
-      className="w-full text-left glass-card rounded-xl p-4 flex items-center gap-3 transition-all hover:shadow-md active:shadow-sm"
+      className="w-full text-left glass-card p-4 flex items-center gap-4 transition-all hover:shadow-xl hover:shadow-cyan-500/5 relative overflow-hidden group border-r-4 border-r-cyan-500/20"
     >
-      {/* Foto o placeholder de la paloma captora */}
-      <div className="relative flex-shrink-0">
-        {pigeonPhoto ? (
-          <img
-            src={pigeonPhoto}
-            alt={pigeonName}
-            className="size-12 rounded-xl object-cover"
-          />
-        ) : (
-          <div className="size-12 rounded-xl bg-gradient-to-br from-cyan-500/20 to-teal-500/20 flex items-center justify-center">
-            <Bird className="size-6 text-cyan-500" />
+      {/* Avatar Principal con Aro de Captura */}
+      <div className="relative shrink-0">
+        <div className="size-16 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-teal-500/20 p-1">
+          <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
+            {pigeonPhoto ? (
+              <img
+                src={pigeonPhoto}
+                alt={pigeonName}
+                className="w-full h-full object-cover transition-transform group-hover:scale-110"
+              />
+            ) : (
+              <Bird className="size-8 text-cyan-500/40" strokeWidth={1} />
+            )}
           </div>
-        )}
-        {/* Badge de capturas superpuesto */}
-        <div className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-cyan-500 text-white flex items-center justify-center">
-          <Target className="size-3" />
+        </div>
+        
+        {/* Count Badge Premium */}
+        <div className="absolute -top-1 -right-1 size-6 rounded-lg bg-cyan-600 text-white flex items-center justify-center shadow-lg border-2 border-background font-black text-[10px]">
+           {captureCount}
         </div>
       </div>
 
-      {/* Información principal */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-0.5">
-          <span className="text-sm font-semibold text-foreground truncate">
-            {pigeonName}
-          </span>
+      {/* Info Central */}
+      <div className="flex-1 min-w-0 space-y-1.5">
+        <div className="flex items-center justify-between">
+           <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
+             {pigeonName}
+           </h3>
+           <ChevronRight className="size-4 text-muted-foreground/30 group-hover:text-cyan-500 transition-colors" />
         </div>
-        <div className="flex items-center gap-2 mb-1">
+
+        <div className="flex items-center gap-2">
           <Badge
             variant="secondary"
-            className={`text-[10px] px-1.5 py-0 rounded-full border-0 ${getRoleColor(pigeonRole)}`}
+            className={`text-[9px] font-black uppercase tracking-widest px-1.5 h-4 border-none bg-cyan-500/10 text-cyan-500`}
           >
+            <Zap className="size-2.5 mr-1" />
             {roleLabel}
           </Badge>
-          <span className="text-xs text-muted-foreground">{pigeonColor}</span>
+          <span className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">{pigeonColor}</span>
         </div>
-        {/* Contador de capturas y fecha */}
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium text-cyan-600 dark:text-cyan-400">
-            {captureCount} captura{captureCount !== 1 ? 's' : ''}
-          </span>
-          {formattedDate && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Calendar className="size-3" />
-              {formattedDate}
-            </span>
-          )}
+
+        <div className="flex items-center gap-4 pt-1">
+           <div className="flex items-center gap-1.5">
+              <Target className="size-3 text-cyan-500" />
+              <span className="text-[10px] font-black text-foreground uppercase tracking-widest">
+                {captureCount} Total
+              </span>
+           </div>
+           {formattedDate && (
+             <div className="flex items-center gap-1.5">
+                <Calendar className="size-3 text-muted-foreground" />
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
+                  {formattedDate}
+                </span>
+             </div>
+           )}
         </div>
       </div>
 
-      {/* Indicador de flecha */}
-      <ChevronRight className="size-4 text-muted-foreground flex-shrink-0" />
+      {/* BG Deco */}
+      <div className="absolute -bottom-4 -right-4 size-24 bg-cyan-500/5 rounded-full blur-3xl group-hover:bg-cyan-500/10 transition-colors" />
     </motion.button>
   );
 }

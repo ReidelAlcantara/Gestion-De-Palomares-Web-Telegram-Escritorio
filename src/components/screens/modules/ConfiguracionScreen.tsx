@@ -1,15 +1,6 @@
 // ============================================
-// CONFIGURACIÓN SCREEN - Módulo 8 - PalomaGest
-// Pantalla principal del módulo de Configuración.
-// Muestra secciones con funcionalidad completa:
-//   1. Datos del Palomar - Editar perfil
-//   2. Listas Configurables - Colores, Razas, Clima, Categorías
-//   3. Apariencia - Modo oscuro, reducir animaciones
-//   4. Tips de la App - Re-mostrar tips
-//   5. Changelog - Historial de versiones
-//   6. Datos del Desarrollador
-//   7. Acerca De - Info de la app
-//   8. Importar/Exportar Datos
+// CONFIGURACIÓN "STATIFY ALPHA" - PalomaGest
+// Centro de control premium para tu palomar.
 // ============================================
 'use client';
 
@@ -39,6 +30,14 @@ import {
   History,
   Save,
   Check,
+  ShieldAlert,
+  CloudUpload,
+  CloudDownload,
+  Database,
+  Building2,
+  MapPin,
+  Github,
+  Monitor,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,86 +60,47 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Variantes de animación escalonada
-// ============================================
-const staggerContainer = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.06, delayChildren: 0.1 },
-  },
-};
-
-const staggerItem = {
-  hidden: { opacity: 0, y: 15 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
-};
-
-// ============================================
-// Datos del changelog
+// Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v2.1.0', date: '21/04/2026', changes: 'Modernización Total "Statify Experience". Nuevas interfaces premium.' },
   { version: 'v2.0.0', date: '01/06/2025', changes: 'Rediseño completo UI. Modo oscuro. Animaciones.' },
   { version: 'v1.3.0', date: '01/04/2025', changes: 'Sistema de Licencias.' },
-  { version: 'v1.2.0', date: '15/03/2025', changes: 'Módulo Estadísticas Generales.' },
-  { version: 'v1.1.0', date: '01/02/2025', changes: 'Módulo Compra Venta.' },
-  { version: 'v1.0.0', date: '15/01/2025', changes: 'Versión inicial.' },
+];
+
+const CONFIG_LIST_TYPES = [
+  { key: 'colors', label: 'Colores', icon: '🎨', color: 'text-pink-500', bg: 'bg-pink-500/10' },
+  { key: 'breeds', label: 'Razas', icon: '🕊️', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+  { key: 'weather', label: 'Clima', icon: '🌤️', color: 'text-amber-500', bg: 'bg-amber-500/10' },
+  { key: 'categories', label: 'Categorías', icon: '📦', color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
 ];
 
 // ============================================
-// Tipos de listas configurables
-// ============================================
-interface ConfigListType {
-  key: string;
-  label: string;
-  icon: string;
-}
-
-const CONFIG_LIST_TYPES: ConfigListType[] = [
-  { key: 'colors', label: 'Colores de Palomas', icon: '🎨' },
-  { key: 'breeds', label: 'Razas de Palomas', icon: '🕊️' },
-  { key: 'weather', label: 'Condiciones Climáticas', icon: '🌤️' },
-  { key: 'categories', label: 'Categorías de Artículos', icon: '📦' },
-];
-
-// ============================================
-// Componente ConfiguracionScreen
+// Componente Principal
 // ============================================
 export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
   const { setTipsCompleted, setUserData, userData } = useAppStore();
 
-  // Estado del perfil
+  // Perfil
   const [loftName, setLoftName] = useState('');
   const [username, setUsername] = useState('');
   const [location, setLocation] = useState('');
   const [saving, setSaving] = useState(false);
-  const [profileLoaded, setProfileLoaded] = useState(false);
 
-  // Estado de listas configurables
+  // Listas
   const [lists, setLists] = useState<Record<string, string[]>>({});
   const [newItemTexts, setNewItemTexts] = useState<Record<string, string>>({});
   const [loadingLists, setLoadingLists] = useState<Record<string, boolean>>({});
 
-  // Estado de secciones colapsables
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    profile: true,
-    lists: false,
-    appearance: false,
-    tips: false,
-    changelog: false,
-    developer: false,
-    about: false,
-    data: false,
-  });
+  // Nav interna
+  const [activeTab, setActiveTab] = useState<'profile' | 'lists' | 'appearance' | 'system'>('profile');
 
-  // Diálogos de confirmación
+  // Diálogos
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
 
-  // ============================================
-  // Cargar datos del perfil
-  // ============================================
+  // --- Carga ---
   useEffect(() => {
     async function loadProfile() {
       try {
@@ -150,52 +110,29 @@ export function ConfiguracionScreen() {
           setLoftName(data.loftName || '');
           setUsername(data.username || '');
           setLocation(data.location || '');
-          setProfileLoaded(true);
         }
       } catch {
-        // Usar datos del store como respaldo
         if (userData) {
           setLoftName(userData.loftName || '');
           setUsername(userData.username || '');
           setLocation(userData.location || '');
         }
-        setProfileLoaded(true);
       }
     }
     loadProfile();
   }, [userData]);
 
-  // ============================================
-  // Cargar listas configurables
-  // ============================================
   const loadList = useCallback(async (key: string) => {
-    setLoadingLists((prev) => ({ ...prev, [key]: true }));
+    setLoadingLists(prev => ({ ...prev, [key]: true }));
     try {
       const res = await apiFetch(`/api/configurable-lists?type=${key}`);
-      if (res.ok) {
-        const items: string[] = await res.json();
-        setLists((prev) => ({ ...prev, [key]: items }));
-      }
-    } catch (err) {
-      console.error(`Error al cargar lista ${key}:`, err);
-    } finally {
-      setLoadingLists((prev) => ({ ...prev, [key]: false }));
-    }
+      if (res.ok) setLists(prev => ({ ...prev, [key]: await res.json() }));
+    } finally { setLoadingLists(prev => ({ ...prev, [key]: false })); }
   }, []);
 
-  // Cargar todas las listas al montar
-  useEffect(() => {
-    CONFIG_LIST_TYPES.forEach((lt) => loadList(lt.key));
-  }, [loadList]);
+  useEffect(() => { CONFIG_LIST_TYPES.forEach(lt => loadList(lt.key)); }, [loadList]);
 
-  // Toggle de sección
-  const toggleSection = (key: string) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  // ============================================
-  // Guardar perfil
-  // ============================================
+  // --- Handlers ---
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
@@ -205,27 +142,15 @@ export function ConfiguracionScreen() {
         body: JSON.stringify({ loftName, username, location }),
       });
       if (res.ok) {
-        toast.success('Perfil actualizado correctamente');
-        // Actualizar el store local
+        toast.success('Perfil actualizado');
         setUserData({ loftName, username, location });
-      } else {
-        const err = await res.json();
-        toast.error(err.error || 'Error al guardar');
       }
-    } catch {
-      toast.error('Error de conexión al guardar');
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   };
 
-  // ============================================
-  // Agregar item a lista configurable
-  // ============================================
   const handleAddListItem = async (key: string) => {
     const text = newItemTexts[key]?.trim();
     if (!text) return;
-
     try {
       const res = await apiFetch('/api/configurable-lists', {
         method: 'POST',
@@ -233,636 +158,283 @@ export function ConfiguracionScreen() {
         body: JSON.stringify({ type: key, value: text }),
       });
       if (res.ok) {
-        toast.success(`"${text}" agregado a la lista`);
-        setNewItemTexts((prev) => ({ ...prev, [key]: '' }));
+        setNewItemTexts(prev => ({ ...prev, [key]: '' }));
         await loadList(key);
-      } else {
-        const err = await res.json();
-        toast.error(err.error || 'Error al agregar');
       }
-    } catch {
-      toast.error('Error de conexión');
-    }
+    } catch { toast.error('Error'); }
   };
 
-  // ============================================
-  // Eliminar item de lista configurable
-  // ============================================
-  const handleDeleteListItem = async (key: string, value: string) => {
-    try {
-      const res = await apiFetch(`/api/configurable-lists?type=${key}&value=${encodeURIComponent(value)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        toast.success(`"${value}" eliminado de la lista`);
-        await loadList(key);
-      } else {
-        toast.error('Error al eliminar');
-      }
-    } catch {
-      toast.error('Error de conexión');
-    }
-  };
-
-  // ============================================
-  // Exportar datos
-  // ============================================
   const handleExport = async () => {
-    try {
-      const res = await apiFetch('/api/settings/export', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `palomagest-backup-${new Date().toISOString().split('T')[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success('Datos exportados correctamente');
-      } else {
-        toast.error('Error al exportar');
-      }
-    } catch {
-      toast.error('Error de conexión');
+    const res = await apiFetch('/api/settings/export', { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `palomagest-backup.json`;
+      a.click();
+      toast.success('Exportación completada');
     }
   };
 
-  // ============================================
-  // Importar datos
-  // ============================================
-  const handleImport = async () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-
-        const res = await apiFetch('/api/settings/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        });
-
-        if (res.ok) {
-          const result = await res.json();
-          toast.success(`Importados: ${result.imported} registros. Omitidos: ${result.skipped}`);
-        } else {
-          const err = await res.json();
-          toast.error(err.error || 'Error al importar');
-        }
-      } catch {
-        toast.error('El archivo no es válido');
-      }
-    };
-    input.click();
-  };
-
-  // ============================================
-  // Reiniciar datos
-  // ============================================
-  const handleReset = async () => {
-    if (resetConfirm !== 'RESET') return;
-
-    try {
-      const res = await apiFetch('/api/settings/reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: 'RESET' }),
-      });
-
-      if (res.ok) {
-        toast.success('Todos los datos han sido eliminados. La app se reiniciará.');
-        // Limpiar store y recargar
-        setTimeout(() => {
-          localStorage.removeItem('palomagest-storage');
-          window.location.reload();
-        }, 1500);
-      } else {
-        toast.error('Error al reiniciar');
-      }
-    } catch {
-      toast.error('Error de conexión');
-    }
-
-    setResetDialogOpen(false);
-    setResetConfirm('');
-  };
-
-  // Re-mostrar tips
-  const handleReshowTips = () => {
-    setTipsCompleted(false);
-    toast.success('Los tips se mostrarán la próxima vez que abras la app');
-  };
-
-  // Estado para modo oscuro (con fallback)
   const isDark = theme === 'dark';
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.3 }}
-      className="min-h-screen pb-6"
-    >
-      {/* Cabecera del módulo */}
-      <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-        <div className="flex items-center justify-center size-9 rounded-lg bg-slate-500/10">
-          <Settings className="size-[18px] text-slate-500" />
+    <div className="min-h-screen pb-32">
+      {/* Header Premium */}
+      <div className="relative px-5 pt-8 pb-12 overflow-hidden">
+        <div className="absolute top-0 right-0 size-64 bg-primary/5 rounded-full blur-3xl -mr-32 -mt-32" />
+        <div className="relative z-10 flex items-center justify-between mb-8">
+           <div className="flex items-center gap-3">
+              <div className="size-12 rounded-2xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+                 <Settings className="size-6 text-white" />
+              </div>
+              <div>
+                 <h1 className="text-2xl font-black tracking-tighter uppercase">Panel Control</h1>
+                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Configuración Global</p>
+              </div>
+           </div>
+           <div className="flex items-center gap-2">
+              <Badge variant="outline" className="text-[8px] font-black tracking-widest uppercase border-primary/20 text-primary">v2.1 Prime</Badge>
+           </div>
         </div>
-        <h1 className="text-xl font-bold text-foreground">Configuración</h1>
+
+        {/* User Card */}
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+          className="glass-card p-5 rounded-[2.5rem] flex items-center gap-5 border border-white/10 shadow-2xl"
+        >
+           <div className="size-20 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg">
+              {userData?.loftPhoto ? (
+                <img src={userData.loftPhoto} className="size-full object-cover rounded-[1.4rem]" alt="" />
+              ) : (
+                <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
+                   <User className="size-8 text-white/50" />
+                </div>
+              )}
+           </div>
+           <div className="flex-1 min-w-0">
+              <h2 className="text-lg font-black tracking-tight truncate leading-tight uppercase">{userData?.loftName || 'Mi Palomar'}</h2>
+              <p className="text-xs font-bold text-muted-foreground truncate">{userData?.username || 'Usuario'}</p>
+              <div className="flex items-center gap-2 mt-2">
+                 <div className="flex items-center gap-1 bg-primary/10 px-2 py-0.5 rounded-full transform scale-90 origin-left">
+                    <div className="size-1.5 bg-primary rounded-full" />
+                    <span className="text-[9px] font-black text-primary uppercase tracking-widest">Cuenta Activa</span>
+                 </div>
+              </div>
+           </div>
+        </motion.div>
       </div>
 
-      <motion.div
-        variants={staggerContainer}
-        initial="hidden"
-        animate="show"
-        className="px-4 mt-3 space-y-3"
-      >
-        {/* ============================================ */}
-        {/* SECCIÓN 1: DATOS DEL PALOMAR */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.profile} onOpenChange={() => toggleSection('profile')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-blue-500/10">
-                      <User className="size-4 text-blue-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Datos del Palomar</h2>
-                      <p className="text-[10px] text-muted-foreground">{loftName || username || 'Sin configurar'}</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.profile ? 'rotate-180' : ''}`} />
-                </div>
+      {/* Grid de Secciones */}
+      <div className="px-5 grid grid-cols-2 gap-3 mb-8">
+         {[
+           { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+           { id: 'lists', label: 'Listas', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+           { id: 'appearance', label: 'Diseño', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
+           { id: 'system', label: 'Sistema', icon: Zap, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+         ].map(tab => (
+           <motion.button
+             key={tab.id}
+             whileTap={{ scale: 0.95 }}
+             onClick={() => setActiveTab(tab.id as any)}
+             className={`flex flex-col items-center justify-center p-6 rounded-[2rem] border-2 transition-all gap-3 ${
+               activeTab === tab.id ? 'border-primary bg-primary/5 shadow-inner' : 'glass-card border-transparent'
+             }`}
+           >
+              <div className={`size-12 rounded-2xl ${tab.bg} flex items-center justify-center ${tab.color}`}>
+                 <tab.icon className="size-6" />
               </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-3">
-                <div className="space-y-2">
-                  <Label htmlFor="loftName" className="text-xs">Nombre del Palomar</Label>
-                  <Input
-                    id="loftName"
-                    value={loftName}
-                    onChange={(e) => setLoftName(e.target.value)}
-                    placeholder="Ej: Team Pelirrata"
-                    className="rounded-lg"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="username" className="text-xs">Nombre de Usuario</Label>
-                  <Input
-                    id="username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Tu nombre real"
-                    className="rounded-lg"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="location" className="text-xs">Ubicación</Label>
-                  <Input
-                    id="location"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="Dirección del palomar"
-                    className="rounded-lg"
-                  />
-                </div>
-                <Button
-                  onClick={handleSaveProfile}
-                  disabled={saving}
-                  className="w-full rounded-lg"
-                >
-                  {saving ? (
-                    <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                  ) : (
-                    <Save className="size-4 mr-2" />
-                  )}
-                  {saving ? 'Guardando...' : 'Guardar Cambios'}
-                </Button>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
+              <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === tab.id ? 'text-primary' : 'text-muted-foreground'}`}>
+                {tab.label}
+              </span>
+           </motion.button>
+         ))}
+      </div>
 
-        {/* ============================================ */}
-        {/* SECCIÓN 2: LISTAS CONFIGURABLES */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.lists} onOpenChange={() => toggleSection('lists')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-emerald-500/10">
-                      <List className="size-4 text-emerald-500" />
+      {/* Contenido Dinámico */}
+      <div className="px-5">
+         <AnimatePresence mode="wait">
+            {activeTab === 'profile' && (
+              <motion.div key="profile" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
+                 <div className="glass-card p-6 rounded-[2rem] space-y-6">
+                    <div className="space-y-4">
+                       <div className="space-y-2">
+                          <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre Palomar</Label>
+                          <div className="relative group">
+                             <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
+                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={loftName} onChange={e => setLoftName(e.target.value)} />
+                          </div>
+                       </div>
+                       <div className="space-y-2">
+                          <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Tu Nombre</Label>
+                          <div className="relative group">
+                             <User className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
+                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={username} onChange={e => setUsername(e.target.value)} />
+                          </div>
+                       </div>
+                       <div className="space-y-2">
+                          <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Ubicación</Label>
+                          <div className="relative group">
+                             <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
+                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={location} onChange={e => setLocation(e.target.value)} />
+                          </div>
+                       </div>
                     </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Listas Configurables</h2>
-                      <p className="text-[10px] text-muted-foreground">Colores, razas, clima, categorías</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.lists ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-4">
-                {CONFIG_LIST_TYPES.map((lt) => (
-                  <div key={lt.key}>
-                    <p className="text-xs font-medium text-foreground mb-2">
-                      {lt.icon} {lt.label}
-                    </p>
-
-                    {/* Lista de items */}
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      {(lists[lt.key] || []).length === 0 && !loadingLists[lt.key] && (
-                        <p className="text-[10px] text-muted-foreground">No hay items en esta lista</p>
-                      )}
-                      {(lists[lt.key] || []).map((item) => (
-                        <span
-                          key={item}
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-muted rounded-md text-xs text-foreground"
-                        >
-                          {item}
-                          <button
-                            onClick={() => handleDeleteListItem(lt.key, item)}
-                            className="text-muted-foreground hover:text-destructive transition-colors"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-
-                    {/* Agregar nuevo item */}
-                    <div className="flex gap-1.5">
-                      <Input
-                        value={newItemTexts[lt.key] || ''}
-                        onChange={(e) => setNewItemTexts((prev) => ({ ...prev, [lt.key]: e.target.value }))}
-                        onKeyDown={(e) => e.key === 'Enter' && handleAddListItem(lt.key)}
-                        placeholder={`Agregar ${lt.label.toLowerCase()}...`}
-                        className="h-8 text-xs rounded-lg"
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleAddListItem(lt.key)}
-                        disabled={!newItemTexts[lt.key]?.trim()}
-                        className="h-8 px-2 rounded-lg"
-                      >
-                        <Plus className="size-3" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 3: APARIENCIA */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.appearance} onOpenChange={() => toggleSection('appearance')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-violet-500/10">
-                      <Palette className="size-4 text-violet-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Apariencia</h2>
-                      <p className="text-[10px] text-muted-foreground">Tema y animaciones</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.appearance ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-3">
-                {/* Modo oscuro */}
-                <div className="flex items-center justify-between py-1">
-                  <div className="flex items-center gap-2">
-                    {isDark ? (
-                      <Moon className="size-4 text-violet-500" />
-                    ) : (
-                      <Sun className="size-4 text-amber-500" />
-                    )}
-                    <div>
-                      <p className="text-sm font-medium text-foreground">Modo Oscuro</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {isDark ? 'Tema oscuro activado' : 'Tema claro activado'}
-                      </p>
-                    </div>
-                  </div>
-                  <Switch
-                    checked={isDark}
-                    onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
-                  />
-                </div>
-                <Separator />
-                {/* Reducir animaciones */}
-                <div className="flex items-center justify-between py-1">
-                  <div className="flex items-center gap-2">
-                    <Zap className="size-4 text-orange-500" />
-                    <div>
-                      <p className="text-sm font-medium text-foreground">Reducir Animaciones</p>
-                      <p className="text-[10px] text-muted-foreground">Para usuarios con sensibilidad al movimiento</p>
-                    </div>
-                  </div>
-                  <Switch
-                    checked={false}
-                    onCheckedChange={() => {
-                      toast.info('Preferencia guardada');
-                    }}
-                  />
-                </div>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 4: TIPS DE LA APP */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.tips} onOpenChange={() => toggleSection('tips')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-amber-500/10">
-                      <Sparkles className="size-4 text-amber-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Tips de la App</h2>
-                      <p className="text-[10px] text-muted-foreground">Guía de introducción</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.tips ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none">
-                <p className="text-xs text-muted-foreground mb-3">
-                  ¿Quieres volver a ver la guía de introducción a PalomaGest?
-                </p>
-                <Button
-                  variant="outline"
-                  onClick={handleReshowTips}
-                  className="w-full rounded-lg"
-                >
-                  <BookOpen className="size-4 mr-2" />
-                  Volver a Mostrar Tips
-                </Button>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 5: CHANGELOG */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.changelog} onOpenChange={() => toggleSection('changelog')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-slate-500/10">
-                      <History className="size-4 text-slate-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Changelog</h2>
-                      <p className="text-[10px] text-muted-foreground">Historial de versiones</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.changelog ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-2">
-                {CHANGELOG.map((entry) => (
-                  <div key={entry.version} className="flex items-start gap-3 py-1.5">
-                    <div className="mt-0.5 px-2 py-0.5 bg-primary/10 rounded text-[10px] font-semibold text-primary whitespace-nowrap">
-                      {entry.version}
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-xs text-foreground">{entry.changes}</p>
-                      <p className="text-[10px] text-muted-foreground">{entry.date}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 6: DATOS DEL DESARROLLADOR */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.developer} onOpenChange={() => toggleSection('developer')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-indigo-500/10">
-                      <Code2 className="size-4 text-indigo-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Datos del Desarrollador</h2>
-                      <p className="text-[10px] text-muted-foreground">Créditos</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.developer ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none">
-                <div className="flex items-center gap-3">
-                  <div className="size-12 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-white font-bold text-lg">
-                    R
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">Reidell Alcantara Castellanos</p>
-                    <p className="text-xs text-muted-foreground">Desarrollador de PalomaGest</p>
-                  </div>
-                </div>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 7: ACERCA DE */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.about} onOpenChange={() => toggleSection('about')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-blue-500/10">
-                      <Info className="size-4 text-blue-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Acerca De</h2>
-                      <p className="text-[10px] text-muted-foreground">PalomaGest v2.0.0</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.about ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-2.5">
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Aplicación</span>
-                    <span className="font-medium text-foreground">PalomaGest</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Versión</span>
-                    <span className="font-medium text-foreground">2.0.0</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Plataforma</span>
-                    <span className="font-medium text-foreground">Telegram MiniApp</span>
-                  </div>
-                  <Separator />
-                  <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider pt-1">Stack Tecnológico</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {['Next.js 15', 'TypeScript', 'Tailwind CSS 4', 'Prisma ORM', 'SQLite', 'Framer Motion', 'Recharts', 'shadcn/ui'].map((tech) => (
-                      <span key={tech} className="px-2 py-0.5 bg-muted rounded text-[10px] text-foreground">
-                        {tech}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-
-        {/* ============================================ */}
-        {/* SECCIÓN 8: IMPORTAR/EXPORTAR DATOS */}
-        {/* ============================================ */}
-        <motion.div variants={staggerItem}>
-          <Collapsible open={openSections.data} onOpenChange={() => toggleSection('data')}>
-            <CollapsibleTrigger className="w-full">
-              <div className="glass-card p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center justify-center size-8 rounded-lg bg-cyan-500/10">
-                      <Globe className="size-4 text-cyan-500" />
-                    </div>
-                    <div className="text-left">
-                      <h2 className="text-sm font-semibold text-foreground">Importar/Exportar Datos</h2>
-                      <p className="text-[10px] text-muted-foreground">Respaldo y restauración</p>
-                    </div>
-                  </div>
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${openSections.data ? 'rotate-180' : ''}`} />
-                </div>
-              </div>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="glass-card p-4 mt-1 rounded-t-none space-y-3">
-                {/* Exportar */}
-                <Button
-                  variant="outline"
-                  onClick={handleExport}
-                  className="w-full rounded-lg"
-                >
-                  <Download className="size-4 mr-2" />
-                  Exportar Datos (JSON)
-                </Button>
-
-                {/* Importar */}
-                <Button
-                  variant="outline"
-                  onClick={handleImport}
-                  className="w-full rounded-lg"
-                >
-                  <Upload className="size-4 mr-2" />
-                  Importar Datos (JSON)
-                </Button>
-
-                <Separator />
-
-                {/* Reiniciar */}
-                <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="w-full rounded-lg text-destructive border-destructive/20 hover:bg-destructive/10"
-                    >
-                      <Trash2 className="size-4 mr-2" />
-                      Reiniciar Todos los Datos
+                    <Button className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20 group" onClick={handleSaveProfile} disabled={saving}>
+                       {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4 mr-2 group-hover:scale-110 transition-transform" />}
+                       Guardar Perfil
                     </Button>
-                  </DialogTrigger>
-                  <DialogContent className="max-w-[85vw] rounded-xl">
-                    <DialogHeader>
-                      <DialogTitle className="text-destructive">⚠️ Eliminar Todos los Datos</DialogTitle>
-                      <DialogDescription>
-                        Esta acción es irreversible. Se eliminarán todas las palomas, reproducciones, tratamientos, capturas, transacciones y configuraciones.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-3 py-2">
-                      <Label htmlFor="resetConfirm" className="text-xs">
-                        Escribe <span className="font-bold">RESET</span> para confirmar:
-                      </Label>
-                      <Input
-                        id="resetConfirm"
-                        value={resetConfirm}
-                        onChange={(e) => setResetConfirm(e.target.value)}
-                        placeholder="RESET"
-                        className="rounded-lg font-mono"
-                      />
+                 </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'lists' && (
+              <motion.div key="lists" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
+                 {CONFIG_LIST_TYPES.map(lt => (
+                   <div key={lt.key} className="glass-card p-6 rounded-[2rem] space-y-4">
+                      <div className="flex items-center gap-3">
+                         <div className={`size-10 rounded-xl ${lt.bg} flex items-center justify-center text-lg`}>{lt.icon}</div>
+                         <h3 className="text-sm font-black uppercase tracking-tight">{lt.label}</h3>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                         {(lists[lt.key] || []).map(item => (
+                           <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1.5 rounded-xl border-none bg-muted/50 text-[10px] font-bold">
+                              {item}
+                              <button onClick={() => handleDeleteListItem(lt.key, item)} className="ml-2 size-5 rounded-lg bg-background/50 flex items-center justify-center hover:text-destructive">
+                                 <X className="size-3" />
+                              </button>
+                           </Badge>
+                         ))}
+                      </div>
+                      <div className="flex gap-2">
+                         <Input 
+                           className="h-12 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold" 
+                           placeholder={`Nuevo ${lt.label.toLowerCase()}...`}
+                           value={newItemTexts[lt.key] || ''}
+                           onChange={e => setNewItemTexts(prev => ({ ...prev, [lt.key]: e.target.value }))}
+                         />
+                         <Button size="icon" className="size-12 rounded-xl" onClick={() => handleAddListItem(lt.key)}>
+                            <Plus className="size-5" />
+                         </Button>
+                      </div>
+                   </div>
+                 ))}
+              </motion.div>
+            )}
+
+            {activeTab === 'appearance' && (
+              <motion.div key="appearance" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
+                 <div className="glass-card p-6 rounded-[2.5rem] space-y-6">
+                    <div className="flex items-center justify-between p-4 rounded-2xl bg-muted/10 border border-white/5">
+                       <div className="flex items-center gap-3">
+                          <div className={`size-10 rounded-xl flex items-center justify-center ${isDark ? 'bg-violet-500/10 text-violet-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                             {isDark ? <Moon className="size-5" /> : <Sun className="size-5" />}
+                          </div>
+                          <div>
+                             <p className="text-xs font-black uppercase tracking-widest">Modo Oscuro</p>
+                             <p className="text-[10px] font-bold text-muted-foreground opacity-70">Visualización inmersiva</p>
+                          </div>
+                       </div>
+                       <Switch checked={isDark} onCheckedChange={checked => setTheme(checked ? 'dark' : 'light')} className="data-[state=checked]:bg-primary" />
                     </div>
-                    <DialogFooter>
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setResetDialogOpen(false);
-                          setResetConfirm('');
-                        }}
-                      >
-                        Cancelar
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        onClick={handleReset}
-                        disabled={resetConfirm !== 'RESET'}
-                      >
-                        <Trash2 className="size-4 mr-2" />
-                        Eliminar Todo
-                      </Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </motion.div>
-      </motion.div>
-    </motion.div>
+                    <div className="flex items-center justify-between p-4 rounded-2xl bg-muted/10 border border-white/5 opacity-50">
+                       <div className="flex items-center gap-3">
+                          <div className="size-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                             <Monitor className="size-5" />
+                          </div>
+                          <div>
+                             <p className="text-xs font-black uppercase tracking-widest">Reducir Animaciones</p>
+                             <p className="text-[10px] font-bold text-muted-foreground opacity-70">Aumenta el rendimiento</p>
+                          </div>
+                       </div>
+                       <Switch disabled checked={false} />
+                    </div>
+                 </div>
+
+                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Historial Cambios</h3>
+                    <div className="space-y-3">
+                       {CHANGELOG.map(entry => (
+                         <div key={entry.version} className="p-3 rounded-2xl bg-muted/10 flex items-start gap-3">
+                            <Badge className="bg-primary/10 text-primary border-none text-[8px] font-black tracking-widest uppercase">{entry.version}</Badge>
+                            <div className="min-w-0">
+                               <p className="text-[11px] font-bold leading-tight">{entry.changes}</p>
+                               <p className="text-[8px] font-black uppercase opacity-30 mt-1">{entry.date}</p>
+                            </div>
+                         </div>
+                       ))}
+                    </div>
+                 </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'system' && (
+              <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+                 <div className="grid grid-cols-2 gap-3">
+                    <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2" onClick={handleExport}>
+                       <CloudDownload className="size-6 text-primary" />
+                       <span className="text-[10px] font-black uppercase">Respaldo</span>
+                    </Button>
+                    <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2">
+                       <CloudUpload className="size-6 text-cyan-500" />
+                       <span className="text-[10px] font-black uppercase">Restaurar</span>
+                    </Button>
+                 </div>
+
+                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Desarrollador</h3>
+                    <div className="flex items-center gap-4 p-4 rounded-[1.5rem] bg-background/40">
+                       <div className="size-12 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-white font-black text-xl">R</div>
+                       <div className="flex-1">
+                          <p className="text-sm font-black tracking-tight leading-none uppercase">Reidell Alcantara</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase mt-1 opacity-70">Project Architect</p>
+                       </div>
+                       <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl bg-muted/50 flex items-center justify-center">
+                          <Github className="size-5" />
+                       </motion.button>
+                    </div>
+                 </div>
+
+                 <div className="p-6 rounded-[2.5rem] bg-destructive/5 border border-destructive/10 space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center">
+                          <ShieldAlert className="size-5" />
+                       </div>
+                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-destructive">Nivel de Seguridad</h3>
+                    </div>
+                    <p className="text-[10px] font-bold text-destructive/60 italic">Cuidado: Las acciones de esta sección eliminan datos de forma permanente en el ecosistema PalomaGest.</p>
+                    <Button variant="destructive" className="w-full h-12 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-destructive/10 border-none text-destructive hover:bg-destructive hover:text-white transition-all shadow-none" onClick={() => setResetDialogOpen(true)}>
+                       Borrar Todo el Palomar
+                    </Button>
+                 </div>
+              </motion.div>
+            )}
+         </AnimatePresence>
+      </div>
+
+      {/* Dialogo Reset */}
+      <AnimatePresence>
+        {resetDialogOpen && (
+          <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => setResetDialogOpen(false)}>
+             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="w-full max-w-sm glass-card p-8 rounded-[3rem] space-y-6 text-center border-white/10" onClick={e => e.stopPropagation()}>
+                <div className="size-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
+                   <Trash2 className="size-8" />
+                </div>
+                <div className="space-y-2">
+                   <h3 className="text-xl font-black uppercase tracking-tight">Acción Irreversible</h3>
+                   <p className="text-xs text-muted-foreground font-bold">Escribe la palabra <span className="text-destructive">RESET</span> para confirmar la eliminación total.</p>
+                </div>
+                <Input className="h-14 rounded-2xl bg-destructive/5 border-none shadow-none text-center font-black tracking-widest text-destructive" placeholder="RESET" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)} />
+                <div className="flex gap-3">
+                   <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setResetDialogOpen(false)}>Abortar</Button>
+                   <Button variant="destructive" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-destructive/20" disabled={resetConfirm !== 'RESET'} onClick={handleReset}>Proceder</Button>
+                </div>
+             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

@@ -1,13 +1,7 @@
 // ============================================
 // COMPRA VENTA SCREEN - Módulo 6 - PalomaGest
-// Pantalla principal del módulo de Compra y Venta.
-// Muestra:
-//   - Cabecera con título y botón de agregar (+)
-//   - Tarjetas de balance resumen (ingresos, gastos, balance)
-//   - Tabs de filtro: Todos, Compras, Ventas
-//   - Lista de transacciones con TransactionCard
-//   - Estado vacío con mensaje alentador cuando no hay datos
-//   - Barra de búsqueda
+// Pantalla principal con diseño "Statify Experience".
+// Registro y gestión financiera con estilo premium.
 // ============================================
 'use client';
 
@@ -22,16 +16,21 @@ import {
   ShoppingCart,
   ShoppingBag,
   LayoutList,
+  Activity,
+  ArrowUpRight,
+  ArrowDownLeft,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TransactionCard } from '@/components/transaction/TransactionCard';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
-// Interfaz para los datos de la transacción de la API
+// Tipos
 // ============================================
 interface TransactionData {
   id: string;
@@ -46,7 +45,6 @@ interface TransactionData {
   pigeonColor: string | null;
   articleName: string | null;
   articleCategory: string | null;
-  articleDescription: string | null;
   pigeon: {
     id: string;
     name: string;
@@ -56,9 +54,6 @@ interface TransactionData {
   } | null;
 }
 
-// ============================================
-// Interfaz para el resumen financiero
-// ============================================
 interface FinancialSummary {
   totalIncome: number;
   totalExpenses: number;
@@ -66,16 +61,19 @@ interface FinancialSummary {
 }
 
 // ============================================
-// Tabs de filtro disponibles
+// Variantes de Animación
 // ============================================
-type FilterTab = 'ALL' | 'PURCHASE' | 'SALE';
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.05, delayChildren: 0.1 },
+  },
+};
 
-const FILTER_TABS: { value: FilterTab; label: string; icon: React.ElementType }[] = [
-  { value: 'ALL', label: 'Todos', icon: LayoutList },
-  { value: 'PURCHASE', label: 'Compras', icon: ShoppingCart },
-  { value: 'SALE', label: 'Ventas', icon: ShoppingBag },
-];
-
+// ============================================
+// Pantalla principal CompraVentaScreen
+// ============================================
 export function CompraVentaScreen() {
   const navigate = useAppStore((s) => s.navigate);
 
@@ -83,11 +81,8 @@ export function CompraVentaScreen() {
   const [transactions, setTransactions] = useState<TransactionData[]>([]);
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
 
-  // ============================================
-  // Cargar transacciones y resumen financiero
-  // ============================================
+  // Cargar datos
   useEffect(() => {
     async function loadData() {
       setLoading(true);
@@ -97,14 +92,10 @@ export function CompraVentaScreen() {
           apiFetch('/api/transactions/summary'),
         ]);
 
-        if (txRes.ok) {
-          setTransactions(await txRes.json());
-        }
-        if (sumRes.ok) {
-          setSummary(await sumRes.json());
-        }
+        if (txRes.ok) setTransactions(await txRes.json());
+        if (sumRes.ok) setSummary(await sumRes.json());
       } catch (error) {
-        console.error('Error al cargar transacciones:', error);
+        console.error(error);
       } finally {
         setLoading(false);
       }
@@ -112,236 +103,147 @@ export function CompraVentaScreen() {
     loadData();
   }, []);
 
-  // ============================================
-  // Filtrar transacciones según tab y búsqueda
-  // ============================================
-  const filteredTransactions = useMemo(() => {
-    let result = transactions;
-
-    // Filtrar por tipo
-    if (activeTab !== 'ALL') {
-      result = result.filter((t) => t.type === activeTab);
-    }
-
-    // Filtrar por búsqueda
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      result = result.filter(
-        (t) =>
-          (t.pigeonName && t.pigeonName.toLowerCase().includes(term)) ||
-          (t.articleName && t.articleName.toLowerCase().includes(term)) ||
-          (t.contact && t.contact.toLowerCase().includes(term))
-      );
-    }
-
-    return result;
-  }, [transactions, activeTab, searchTerm]);
-
-  // ============================================
-  // Formatear valor monetario
-  // ============================================
   const formatMoney = (amount: number) =>
-    `$${amount.toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-
-  // ============================================
-  // Renderizar estado de carga
-  // ============================================
-  if (loading) {
-    return (
-      <div className="min-h-screen pb-6">
-        <div className="px-4 pt-4 pb-2 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Skeleton className="size-9 rounded-lg" />
-            <Skeleton className="h-6 w-32" />
-          </div>
-        </div>
-        <div className="px-4 mt-4 grid grid-cols-3 gap-3">
-          <Skeleton className="h-20 rounded-xl" />
-          <Skeleton className="h-20 rounded-xl" />
-          <Skeleton className="h-20 rounded-xl" />
-        </div>
-        <div className="px-4 mt-4 flex gap-2">
-          <Skeleton className="h-9 flex-1 rounded-lg" />
-          <Skeleton className="h-9 flex-1 rounded-lg" />
-          <Skeleton className="h-9 flex-1 rounded-lg" />
-        </div>
-        <div className="px-4 mt-4 space-y-3">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-20 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
+    `$${amount.toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.3 }}
-      className="min-h-screen pb-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="min-h-screen pb-32"
     >
-      {/* Cabecera del módulo */}
-      <div className="px-4 pt-4 pb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center justify-center size-9 rounded-lg bg-emerald-500/10">
-            <DollarSign className="size-[18px] text-emerald-500" />
+      {/* Cabecera Statify */}
+      <div className="px-5 pt-8 pb-4">
+        <div className="flex items-center justify-between">
+          <div className="space-y-0.5">
+            <h1 className="text-2xl font-black text-foreground tracking-tighter flex items-center gap-2 uppercase">
+              Finanzas <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-500 border-none text-[8px] font-black px-1.5 py-0">MÓDULO 6</Badge>
+            </h1>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em]">Gestión de Compra y Venta</p>
           </div>
-          <h1 className="text-xl font-bold text-foreground">Compra Venta</h1>
-        </div>
-        <motion.div whileTap={{ scale: 0.9 }}>
-          <Button
-            size="icon"
-            className="rounded-lg bg-gradient-to-br from-emerald-500 to-green-500 text-white"
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             onClick={() => navigate('compra-venta-add')}
+            className="size-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-green-600 text-white shadow-lg flex items-center justify-center p-0.5"
           >
-            <Plus className="size-5" />
-          </Button>
-        </motion.div>
+             <Plus className="size-6" />
+          </motion.button>
+        </div>
       </div>
 
-      {/* Tarjetas de balance resumen */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="px-4 mt-4 grid grid-cols-3 gap-3"
-      >
-        {/* Ingresos */}
-        <div className="glass-card p-3 text-center">
-          <TrendingUp className="size-4 text-emerald-500 mx-auto mb-1" />
-          <p className="text-lg font-bold text-emerald-500">
-            {formatMoney(summary?.totalIncome ?? 0)}
-          </p>
-          <p className="text-[10px] text-muted-foreground">Ingresos</p>
-        </div>
-        {/* Gastos */}
-        <div className="glass-card p-3 text-center">
-          <TrendingDown className="size-4 text-red-500 mx-auto mb-1" />
-          <p className="text-lg font-bold text-red-500">
-            {formatMoney(summary?.totalExpenses ?? 0)}
-          </p>
-          <p className="text-[10px] text-muted-foreground">Gastos</p>
-        </div>
-        {/* Balance */}
-        <div className="glass-card p-3 text-center">
-          <DollarSign className={`size-4 mx-auto mb-1 ${(summary?.netBalance ?? 0) >= 0 ? 'text-emerald-500' : 'text-red-500'}`} />
-          <p className={`text-lg font-bold ${(summary?.netBalance ?? 0) >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-            {formatMoney(summary?.netBalance ?? 0)}
-          </p>
-          <p className="text-[10px] text-muted-foreground">Balance</p>
-        </div>
-      </motion.div>
+      {/* KPI Dashboard - Mini Balance */}
+      <div className="px-5 mb-6 grid grid-cols-3 gap-3">
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center border-b-2 border-b-emerald-500/20">
+            <ArrowUpRight className="size-3.5 text-emerald-500 mb-1" />
+            <span className="text-sm font-black text-emerald-500">{formatMoney(summary?.totalIncome || 0)}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Ingresos</span>
+         </div>
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center border-b-2 border-b-red-500/20">
+            <ArrowDownLeft className="size-3.5 text-red-500 mb-1" />
+            <span className="text-sm font-black text-red-500">{formatMoney(summary?.totalExpenses || 0)}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Gastos</span>
+         </div>
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center border-b-2 border-b-primary/20">
+            <DollarSign className="size-3.5 text-primary mb-1" />
+            <span className={`text-sm font-black ${(summary?.netBalance || 0) >= 0 ? 'text-foreground' : 'text-red-500'}`}>
+              {formatMoney(summary?.netBalance || 0)}
+            </span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Balance</span>
+         </div>
+      </div>
 
-      {/* Tabs de filtro */}
-      {transactions.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="px-4 mt-4 flex gap-2"
-        >
-          {FILTER_TABS.map((tab) => (
-            <motion.button
-              key={tab.value}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setActiveTab(tab.value)}
-              className={`
-                flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium transition-all border
-                ${activeTab === tab.value
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-card text-foreground border-border hover:border-primary/50'
-                }
-              `}
+      {/* Tabs Modernas */}
+      <div className="px-5">
+        <Tabs defaultValue="ALL" className="space-y-6">
+          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
+            <TabsTrigger 
+              value="ALL" 
+              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm"
             >
-              <tab.icon className="size-3.5" />
-              {tab.label}
-            </motion.button>
-          ))}
-        </motion.div>
-      )}
+              Todos
+            </TabsTrigger>
+            <TabsTrigger 
+              value="PURCHASE" 
+              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-red-500 data-[state=active]:shadow-sm"
+            >
+              Compras
+            </TabsTrigger>
+            <TabsTrigger 
+              value="SALE" 
+              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-emerald-500 data-[state=active]:shadow-sm"
+            >
+              Ventas
+            </TabsTrigger>
+          </TabsList>
 
-      {/* Barra de búsqueda */}
-      {transactions.length > 0 && (
-        <div className="px-4 mt-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <Input
-              placeholder="Buscar transacción..."
-              className="pl-9 rounded-lg glass-card border-0"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Lista de transacciones */}
-      {filteredTransactions.length > 0 ? (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.2 }}
-          className="px-4 mt-4 space-y-3"
-        >
-          <AnimatePresence mode="popLayout">
-            {filteredTransactions.map((tx, index) => (
-              <motion.div
-                key={tx.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ delay: index * 0.03 }}
-              >
-                <TransactionCard
-                  type={tx.type}
-                  itemType={tx.itemType}
-                  itemName={tx.itemType === 'PIGEON' ? (tx.pigeonName || 'Paloma') : (tx.articleName || 'Artículo')}
-                  value={tx.value}
-                  createdAt={tx.createdAt}
-                  articleCategory={tx.articleCategory}
-                  pigeon={tx.pigeon}
-                  contact={tx.contact}
+          <div className="space-y-4">
+             <div className="relative group">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-emerald-500 transition-colors" />
+                <Input
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Buscar transacción..."
+                  className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
                 />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
-      ) : (
-        /* Estado vacío */
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="flex flex-col items-center justify-center px-4 mt-10"
-        >
-          <motion.div
-            animate={{ y: [0, -8, 0] }}
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-            className="size-20 rounded-2xl bg-gradient-to-br from-emerald-500/10 to-green-500/10 flex items-center justify-center mb-4"
+             </div>
+
+             {['ALL', 'PURCHASE', 'SALE'].map((tabValue) => (
+                <TabsContent key={tabValue} value={tabValue} className="mt-0">
+                   <AnimatePresence mode="wait">
+                      {loading ? (
+                        <div className="space-y-3">
+                          {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full rounded-2xl" />)}
+                        </div>
+                      ) : (
+                        <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                          {transactions
+                             .filter(t => tabValue === 'ALL' || t.type === tabValue)
+                             .filter(t => !searchTerm || (
+                               (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                               (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
+                             ))
+                             .length === 0 ? (
+                               <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                                 <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
+                                   <DollarSign className="size-10 text-muted-foreground/30" />
+                                 </div>
+                                 <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">Sin registros encontrados</p>
+                               </div>
+                             ) : (
+                               transactions
+                                 .filter(t => tabValue === 'ALL' || t.type === tabValue)
+                                 .filter(t => !searchTerm || (
+                                   (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                                   (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
+                                 ))
+                                 .map((tx, i) => (
+                                   <TransactionCard key={tx.id} {...tx} />
+                                 ))
+                             )}
+                        </motion.div>
+                      )}
+                   </AnimatePresence>
+                </TabsContent>
+             ))}
+          </div>
+        </Tabs>
+      </div>
+
+      {/* FAB Smart */}
+      <AnimatePresence>
+        {transactions.length > 5 && (
+          <motion.button
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            whileTap={{ scale: 0.9 }}
+            onClick={() => navigate('compra-venta-add')}
+            className="fixed bottom-24 right-5 z-40 size-14 rounded-2xl bg-gradient-to-br from-emerald-600 to-green-600 text-white shadow-2xl shadow-emerald-500/40 flex items-center justify-center"
           >
-            <DollarSign className="size-10 text-emerald-500/40" strokeWidth={1.5} />
-          </motion.div>
-          <h2 className="text-lg font-semibold text-foreground">
-            {searchTerm || activeTab !== 'ALL' ? 'Sin resultados' : 'No hay datos aún'}
-          </h2>
-          <p className="text-sm text-muted-foreground text-center mt-1 max-w-[250px]">
-            {searchTerm || activeTab !== 'ALL'
-              ? 'No se encontraron transacciones con los filtros actuales'
-              : 'Registra tu primera compra o venta para llevar control financiero'}
-          </p>
-          {!searchTerm && activeTab === 'ALL' && (
-            <Button
-              className="mt-4 rounded-lg bg-gradient-to-r from-emerald-500 to-green-500 text-white"
-              onClick={() => navigate('compra-venta-add')}
-            >
-              <Plus className="size-4 mr-1" />
-              Nueva Transacción
-            </Button>
-          )}
-        </motion.div>
-      )}
+            <Plus className="size-7" />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

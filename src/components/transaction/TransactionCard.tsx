@@ -1,14 +1,6 @@
 // ============================================
-// TARJETA DE TRANSACCIÓN - PalomaGest
-// Componente que muestra una transacción de compra o venta.
-//
-// Muestra:
-//   - Indicador de tipo (flecha arriba = venta, flecha abajo = compra)
-//   - Nombre del ítem (paloma o artículo)
-//   - Monto coloreado (verde = venta, rojo = compra)
-//   - Fecha de la transacción
-//   - Si es paloma: avatar pequeño y datos
-//   - Badge de categoría
+// TARJETA DE TRANSACCIÓN "STATIFY DESIGN" - PalomaGest
+// Componente premium para la visualización financiera.
 // ============================================
 'use client';
 
@@ -19,26 +11,20 @@ import {
   Bird,
   Package,
   Calendar,
+  DollarSign,
+  User,
+  ArrowUpRight,
+  ArrowDownLeft,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
-// ============================================
-// Interfaz para los datos de la transacción
-// ============================================
 interface TransactionCardProps {
-  // Tipo de transacción: PURCHASE o SALE
   type: string;
-  // Tipo de ítem: PIGEON o ARTICLE
   itemType: string;
-  // Nombre del ítem (paloma o artículo)
   itemName: string;
-  // Valor monetario
   value: number;
-  // Fecha de creación (ISO string)
   createdAt: string;
-  // Categoría del artículo (opcional)
   articleCategory?: string | null;
-  // Datos de la paloma si aplica
   pigeon?: {
     id: string;
     name: string;
@@ -46,9 +32,7 @@ interface TransactionCardProps {
     photo: string | null;
     status: string;
   } | null;
-  // Contacto (opcional)
   contact?: string | null;
-  // Callback al hacer clic (opcional)
   onClick?: () => void;
 }
 
@@ -63,102 +47,82 @@ export function TransactionCard({
   contact,
   onClick,
 }: TransactionCardProps) {
-  // Determinar si es compra o venta
   const isSale = type === 'SALE';
   const isPigeon = itemType === 'PIGEON';
 
-  // Formatear la fecha
   const formattedDate = new Date(createdAt).toLocaleDateString('es-ES', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
   });
 
-  // Formatear el valor monetario
   const formattedValue = `$${value.toLocaleString('es-ES', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   })}`;
 
-  // Label de tipo de transacción
-  const typeLabel = isSale ? 'Venta' : 'Compra';
-  const categoryLabel = articleCategory || (isPigeon ? 'Paloma' : 'Artículo');
-
   return (
     <motion.div
       whileTap={onClick ? { scale: 0.98 } : undefined}
       onClick={onClick}
-      className={`glass-card rounded-xl p-4 flex items-start gap-3 transition-all ${
-        onClick ? 'cursor-pointer hover:shadow-md active:shadow-sm' : ''
+      className={`relative glass-card group p-4 flex items-center gap-4 transition-all duration-300 overflow-hidden ${
+        onClick ? 'cursor-pointer hover:shadow-xl hover:shadow-emerald-500/5' : ''
       }`}
     >
-      {/* Icono indicador de tipo */}
-      <div className="flex-shrink-0 mt-0.5">
-        {isSale ? (
-          <ArrowUpCircle className="size-7 text-emerald-500" />
-        ) : (
-          <ArrowDownCircle className="size-7 text-red-500" />
-        )}
+      {/* Icono de Flujo con Gradiente */}
+      <div className="shrink-0">
+         <div className={`size-12 rounded-2xl flex items-center justify-center shadow-inner relative ${
+           isSale ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'
+         }`}>
+            {isSale ? (
+              <ArrowUpRight className="size-6 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            ) : (
+              <ArrowDownLeft className="size-6 transition-transform group-hover:-translate-x-0.5 group-hover:translate-y-0.5" />
+            )}
+            <div className={`absolute inset-0 rounded-2xl opacity-10 blur-xl ${isSale ? 'bg-emerald-500' : 'bg-red-500'}`} />
+         </div>
       </div>
 
-      {/* Información principal */}
-      <div className="flex-1 min-w-0">
-        {/* Nombre del ítem */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-foreground truncate">
-              {itemName}
-            </p>
-            <div className="flex items-center gap-2 mt-0.5">
-              <Badge
-                variant="secondary"
-                className={`text-[10px] px-1.5 py-0 rounded-full border-0 ${
-                  isSale
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-red-500/10 text-red-600 dark:text-red-400'
-                }`}
-              >
-                {typeLabel}
-              </Badge>
-              <span className="text-[10px] text-muted-foreground">
-                {isPigeon ? (
-                  <span className="inline-flex items-center gap-0.5">
-                    <Bird className="size-2.5" />
-                    Paloma
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-0.5">
-                    <Package className="size-2.5" />
-                    {categoryLabel}
-                  </span>
-                )}
-              </span>
-            </div>
-          </div>
-
-          {/* Valor monetario */}
-          <span
-            className={`text-sm font-bold flex-shrink-0 ${
-              isSale ? 'text-emerald-500' : 'text-red-500'
-            }`}
-          >
-            {isSale ? '+' : '-'}{formattedValue}
-          </span>
+      {/* Info Central */}
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="flex items-center justify-between">
+           <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
+             {itemName}
+           </h3>
+           <span className={`text-sm font-black tracking-tighter ${isSale ? 'text-emerald-500' : 'text-red-500'}`}>
+             {isSale ? '+' : '-'}{formattedValue}
+           </span>
         </div>
 
-        {/* Información adicional */}
-        <div className="flex items-center gap-3 mt-2">
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Calendar className="size-3" />
-            {formattedDate}
-          </span>
-          {contact && (
-            <span className="text-xs text-muted-foreground truncate max-w-[120px]">
-              {contact}
-            </span>
-          )}
+        <div className="flex items-center gap-2">
+           <Badge variant="secondary" className={`text-[9px] font-black uppercase tracking-widest px-1.5 h-4 border-none ${
+             isSale ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-600'
+           }`}>
+             {isSale ? 'Ingreso' : 'Gasto'}
+           </Badge>
+           <span className="text-[9px] font-bold text-muted-foreground uppercase opacity-50 flex items-center gap-1">
+              {isPigeon ? <Bird className="size-2.5" /> : <Package className="size-2.5" />}
+              {articleCategory || (isPigeon ? 'Paloma' : 'Artículo')}
+           </span>
+        </div>
+
+        <div className="flex items-center gap-4 pt-1.5 opacity-60">
+           <div className="flex items-center gap-1.5 text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+              <Calendar className="size-3" />
+              {formattedDate}
+           </div>
+           {contact && (
+             <div className="flex items-center gap-1.5 text-[10px] font-black text-muted-foreground uppercase tracking-widest truncate">
+                <User className="size-3" />
+                {contact}
+             </div>
+           )}
         </div>
       </div>
+
+      {/* BG Deco */}
+      <div className={`absolute -bottom-4 -right-4 size-24 rounded-full blur-3xl opacity-5 transition-opacity ${
+        isSale ? 'bg-emerald-500' : 'bg-red-500'
+      }`} />
     </motion.div>
   );
 }

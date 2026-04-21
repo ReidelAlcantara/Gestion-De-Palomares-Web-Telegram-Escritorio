@@ -1,68 +1,60 @@
 // ============================================
 // TRATAMIENTOS SCREEN - Módulo 3 - PalomaGest
-// Pantalla principal del módulo de Tratamientos Médicos.
-// Muestra:
-// - Cabecera con título y botón de agregar (+)
-// - Búsqueda con debounce
-// - Calendario mensual con indicadores de tratamientos
-// - Tabs: "Activos" y "Completados"
-// - Tarjetas de estadísticas
-// - Tarjetas de tratamiento con datos reales de la API
-// - Estado vacío cuando no hay tratamientos
+// Pantalla principal con diseño "Statify Experience".
+// Gestión sanitaria con calendario inteligente.
 // ============================================
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion } from 'framer-motion';
-import { Pill, Plus, Search, ChevronLeft, ChevronRight, Activity, CheckCircle2, XCircle } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Pill, Plus, Search, ChevronLeft, ChevronRight, Activity, CheckCircle2, XCircle, LayoutGrid, Zap, History, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TreatmentCard, type TreatmentCardData } from '@/components/treatment/TreatmentCard';
 import { Skeleton } from '@/components/ui/skeleton';
+import { apiFetch } from '@/lib/api';
+
+const WEEK_DAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 
 // ============================================
-// Dias de la semana en español
+// Variantes de Animación
 // ============================================
-const WEEK_DAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.05, delayChildren: 0.1 },
+  },
+};
 
 export function TratamientosScreen() {
   const navigate = useAppStore((s) => s.navigate);
-
-  // --- Estado de datos ---
   const [treatments, setTreatments] = useState<TreatmentCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
 
-  // --- Estado del calendario ---
+  // Calendario
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
-  const [calendarTreatments, setCalendarTreatments] = useState<{
-    month: string;
-    year: number;
-    totalDaysInMonth: number;
-    treatments: { id: string; disease: string; medication: string; daysInMonth: number[]; isActive: boolean }[];
-  } | null>(null);
+  const [calendarTreatments, setCalendarTreatments] = useState<any>(null);
 
-  // ============================================
-  // Cargar tratamientos
-  // ============================================
+  // Cargar datos
   const loadTreatments = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
-      const res = await fetch(`/api/treatments?${params.toString()}`);
+      const res = await apiFetch(`/api/treatments?${params.toString()}`);
       if (res.ok) {
-        const data: TreatmentCardData[] = await res.json();
-        setTreatments(data);
+        setTreatments(await res.json());
       }
     } catch (error) {
-      console.error('Error al cargar tratamientos:', error);
+      console.error(error);
     } finally {
       setLoading(false);
     }
@@ -72,84 +64,50 @@ export function TratamientosScreen() {
     loadTreatments();
   }, [loadTreatments]);
 
-  // ============================================
-  // Cargar datos del calendario
-  // ============================================
   useEffect(() => {
     async function loadCalendar() {
       try {
-        const res = await fetch(`/api/treatments/calendar?month=${calendarMonth}`);
-        if (res.ok) {
-          const data = await res.json();
-          setCalendarTreatments(data);
-        }
-      } catch (error) {
-        console.error('Error al cargar calendario:', error);
-      }
+        const res = await apiFetch(`/api/treatments/calendar?month=${calendarMonth}`);
+        if (res.ok) setCalendarTreatments(await res.json());
+      } catch (err) { console.error(err); }
     }
     loadCalendar();
   }, [calendarMonth]);
 
-  // ============================================
-  // Filtrar tratamientos según tab
-  // ============================================
-  const filteredTreatments = useMemo(() => {
-    if (activeTab === 'active') {
-      return treatments.filter((t) => t.isActive);
-    }
-    return treatments.filter((t) => !t.isActive);
-  }, [treatments, activeTab]);
-
-  // ============================================
-  // Estadísticas
-  // ============================================
+  // KPIs
   const stats = useMemo(() => {
-    const activeCount = treatments.filter((t) => t.isActive).length;
-    const completedCount = treatments.filter((t) => !t.isActive).length;
-    const totalPigeons = treatments.reduce((sum, t) => sum + (t.isAllLoft ? 0 : t.pigeonCount), 0);
-    return { activeCount, completedCount, totalPigeons };
+    const active = treatments.filter(t => t.isActive).length;
+    const completed = treatments.filter(t => !t.isActive).length;
+    return { active, completed, total: treatments.length };
   }, [treatments]);
 
-  // ============================================
-  // Generar grilla del calendario
-  // ============================================
+  // Calendario Grid
   const calendarGrid = useMemo(() => {
     if (!calendarTreatments) return null;
-
     const [yearStr, monthStr] = calendarMonth.split('-');
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10) - 1;
     const firstDay = new Date(year, month, 1);
-    const totalDays = calendarTreatments.totalDaysInMonth;
-
-    // Ajustar: 0=domingo, 1=lunes... necesitamos que la semana empiece en lunes
     let startWeekday = firstDay.getDay() - 1;
     if (startWeekday < 0) startWeekday = 6;
-
-    // Crear mapa de días con tratamientos
     const dayMap = new Map<number, number>();
-    calendarTreatments.treatments.forEach((t) => {
-      t.daysInMonth.forEach((day) => {
+    calendarTreatments.treatments.forEach((t: any) => {
+      t.daysInMonth.forEach((day: number) => {
         dayMap.set(day, (dayMap.get(day) || 0) + 1);
       });
     });
-
-    // Generar celdas: espacios vacíos + días
     const cells: (number | null)[] = [];
     for (let i = 0; i < startWeekday; i++) cells.push(null);
-    for (let d = 1; d <= totalDays; d++) cells.push(d);
-
+    for (let d = 1; d <= calendarTreatments.totalDaysInMonth; d++) cells.push(d);
     return { cells, dayMap };
-  }, [calendarTreatments]);
+  }, [calendarTreatments, calendarMonth]);
 
-  // Nombre del mes
   const monthName = useMemo(() => {
     const [yearStr, monthStr] = calendarMonth.split('-');
     const date = new Date(parseInt(yearStr, 10), parseInt(monthStr, 10) - 1, 1);
     return date.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   }, [calendarMonth]);
 
-  // Navegar mes anterior/siguiente
   const prevMonth = () => {
     const [yearStr, monthStr] = calendarMonth.split('-');
     const d = new Date(parseInt(yearStr, 10), parseInt(monthStr, 10) - 2, 1);
@@ -161,209 +119,182 @@ export function TratamientosScreen() {
     setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
-  // Día actual para resaltar
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.3 }}
-      className="min-h-screen pb-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="min-h-screen pb-32"
     >
-      {/* Cabecera */}
-      <div className="px-4 pt-4 pb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center justify-center size-9 rounded-lg bg-orange-500/10">
-            <Pill className="size-[18px] text-orange-500" />
+      {/* Cabecera Statify */}
+      <div className="px-5 pt-8 pb-4">
+        <div className="flex items-center justify-between">
+          <div className="space-y-0.5">
+            <h1 className="text-2xl font-black text-foreground tracking-tighter flex items-center gap-2 uppercase">
+              Sanidad <Badge variant="secondary" className="bg-orange-500/10 text-orange-500 border-none text-[8px] font-black px-1.5 py-0">MÓDULO 3</Badge>
+            </h1>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em]">Tratamientos y Prevención</p>
           </div>
-          <h1 className="text-xl font-bold text-foreground">Tratamientos</h1>
-        </div>
-        <motion.div whileTap={{ scale: 0.9 }}>
-          <Button
-            size="icon"
-            className="rounded-lg bg-gradient-to-br from-orange-500 to-amber-500 text-white"
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             onClick={() => navigate('tratamientos-add')}
+            className="size-11 rounded-2xl bg-gradient-to-br from-orange-600 to-amber-600 text-white shadow-lg flex items-center justify-center p-0.5"
           >
-            <Plus className="size-5" />
-          </Button>
-        </motion.div>
-      </div>
-
-      {/* Búsqueda */}
-      <div className="px-4 mt-2">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por enfermedad o medicamento..."
-            className="pl-9 rounded-lg glass-card border-0"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+             <Plus className="size-6" />
+          </motion.button>
         </div>
       </div>
 
-      {/* Estadísticas */}
-      {!loading && treatments.length > 0 && (
-        <div className="px-4 mt-3 grid grid-cols-3 gap-2">
-          <div className="glass-card rounded-xl p-2.5 text-center">
-            <Activity className="size-4 text-green-500 mx-auto mb-1" />
-            <p className="text-lg font-bold text-foreground">{stats.activeCount}</p>
-            <p className="text-[10px] text-muted-foreground">Activos</p>
-          </div>
-          <div className="glass-card rounded-xl p-2.5 text-center">
-            <CheckCircle2 className="size-4 text-emerald-500 mx-auto mb-1" />
-            <p className="text-lg font-bold text-foreground">{stats.completedCount}</p>
-            <p className="text-[10px] text-muted-foreground">Completados</p>
-          </div>
-          <div className="glass-card rounded-xl p-2.5 text-center">
-            <Pill className="size-4 text-orange-500 mx-auto mb-1" />
-            <p className="text-lg font-bold text-foreground">{treatments.length}</p>
-            <p className="text-[10px] text-muted-foreground">Total</p>
-          </div>
-        </div>
-      )}
+      {/* KPI Dashboard - Health */}
+      <div className="px-5 mb-6 grid grid-cols-3 gap-3">
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
+            <Activity className="size-3.5 text-orange-500 mb-1" />
+            <span className="text-lg font-black text-foreground">{stats.active}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Activos</span>
+         </div>
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
+            <CheckCircle2 className="size-3.5 text-success mb-1" />
+            <span className="text-lg font-black text-foreground">{stats.completed}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Éxito</span>
+         </div>
+         <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
+            <Pill className="size-3.5 text-primary mb-1" />
+            <span className="text-lg font-black text-foreground">{stats.total}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Historial</span>
+         </div>
+      </div>
 
-      {/* Calendario mensual */}
-      {!loading && treatments.length > 0 && (
-        <div className="px-4 mt-4">
-          <div className="glass-card rounded-xl p-3">
-            {/* Navegación del mes */}
-            <div className="flex items-center justify-between mb-3">
-              <motion.button whileTap={{ scale: 0.9 }} onClick={prevMonth} className="size-7 flex items-center justify-center rounded-lg hover:bg-muted">
-                <ChevronLeft className="size-4" />
-              </motion.button>
-              <span className="text-sm font-semibold capitalize">{monthName}</span>
-              <motion.button whileTap={{ scale: 0.9 }} onClick={nextMonth} className="size-7 flex items-center justify-center rounded-lg hover:bg-muted">
-                <ChevronRight className="size-4" />
-              </motion.button>
-            </div>
-
-            {/* Encabezado de días */}
-            <div className="grid grid-cols-7 gap-1 mb-1">
-              {WEEK_DAYS.map((day) => (
-                <div key={day} className="text-center text-[9px] font-semibold text-muted-foreground uppercase">
-                  {day}
+      <div className="px-5 space-y-6">
+        {/* Calendario de Tratamientos Premium */}
+        {!loading && treatments.length > 0 && (
+          <div className="glass-card rounded-2xl p-4 space-y-4">
+             <div className="flex items-center justify-between border-b border-border/10 pb-3">
+                <div className="flex items-center gap-2">
+                   <Calendar className="size-3.5 text-orange-500" />
+                   <span className="text-[10px] font-black uppercase tracking-widest leading-none mt-0.5">{monthName}</span>
                 </div>
-              ))}
-            </div>
+                <div className="flex items-center gap-1">
+                   <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={prevMonth}><ChevronLeft className="size-4" /></Button>
+                   <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={nextMonth}><ChevronRight className="size-4" /></Button>
+                </div>
+             </div>
 
-            {/* Grilla del calendario */}
-            {calendarGrid && (
-              <div className="grid grid-cols-7 gap-1">
-                {calendarGrid.cells.map((day, idx) => (
-                  <div
-                    key={idx}
-                    className={`
-                      h-7 flex items-center justify-center rounded-md text-[10px] relative
-                      ${day === null ? '' : 'cursor-default'}
-                      ${day === today.getDate() && todayStr === calendarMonth ? 'bg-primary/15 text-primary font-bold' : 'text-foreground'}
-                    `}
-                  >
-                    {day !== null && (
-                      <>
-                        {day}
-                        {/* Indicador de tratamiento */}
-                        {calendarGrid.dayMap.get(day) && calendarGrid.dayMap.get(day)! > 0 && (
-                          <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 flex gap-0.5">
-                            {Array.from({ length: Math.min(calendarGrid.dayMap.get(day)!, 3) }).map((_, i) => (
-                              <div key={i} className="size-1 rounded-full bg-orange-500" />
-                            ))}
-                          </div>
-                        )}
-                      </>
+             <div className="grid grid-cols-7 gap-1">
+                {WEEK_DAYS.map(d => <div key={d} className="text-center text-[8px] font-black text-muted-foreground uppercase pb-1">{d}</div>)}
+                {calendarGrid?.cells.map((day, i) => (
+                  <div key={i} className={`h-8 flex flex-col items-center justify-center rounded-lg text-[10px] font-bold relative ${
+                    day === today.getDate() && todayStr === calendarMonth ? 'bg-orange-500/10 text-orange-500' : 'text-foreground/70'
+                  }`}>
+                    {day}
+                    {calendarGrid.dayMap.get(day || 0) && (
+                      <div className="absolute bottom-1 flex gap-0.5">
+                        {Array.from({ length: Math.min(calendarGrid.dayMap.get(day || 0) || 0, 3) }).map((_, j) => (
+                          <div key={j} className="size-1 rounded-full bg-orange-500" />
+                        ))}
+                      </div>
                     )}
                   </div>
                 ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tabs */}
-      {!loading && treatments.length > 0 && (
-        <div className="px-4 mt-4 flex gap-1">
-          <button
-            onClick={() => setActiveTab('active')}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-              activeTab === 'active' ? 'bg-orange-500 text-white' : 'bg-muted text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Activos ({stats.activeCount})
-          </button>
-          <button
-            onClick={() => setActiveTab('completed')}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-              activeTab === 'completed' ? 'bg-orange-500 text-white' : 'bg-muted text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Completados ({stats.completedCount})
-          </button>
-        </div>
-      )}
-
-      {/* Contenido */}
-      <div className="px-4 mt-3">
-        {loading ? (
-          <div className="space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="glass-card rounded-xl p-3">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="size-9 rounded-lg" />
-                  <div className="space-y-1.5 flex-1">
-                    <Skeleton className="h-4 w-3/4" />
-                    <Skeleton className="h-3 w-1/2" />
-                  </div>
-                  <Skeleton className="h-5 w-16 rounded-md" />
-                </div>
-                <Skeleton className="h-1.5 w-full mt-2 rounded-full" />
-              </div>
-            ))}
-          </div>
-        ) : treatments.length === 0 && !search ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="flex flex-col items-center justify-center mt-16"
-          >
-            <motion.div
-              animate={{ y: [0, -8, 0] }}
-              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-              className="size-20 rounded-2xl bg-gradient-to-br from-orange-500/10 to-amber-500/10 flex items-center justify-center mb-4"
-            >
-              <Pill className="size-10 text-orange-500/40" strokeWidth={1.5} />
-            </motion.div>
-            <h2 className="text-lg font-semibold text-foreground">No hay tratamientos</h2>
-            <p className="text-sm text-muted-foreground text-center mt-1 max-w-[250px]">
-              Registra el primer tratamiento médico para tus palomas
-            </p>
-            <Button
-              className="mt-4 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 text-white"
-              onClick={() => navigate('tratamientos-add')}
-            >
-              <Plus className="size-4 mr-1" />
-              Nuevo Tratamiento
-            </Button>
-          </motion.div>
-        ) : filteredTreatments.length === 0 ? (
-          <div className="flex flex-col items-center justify-center mt-12">
-            <XCircle className="size-10 text-muted-foreground/30 mb-3" />
-            <p className="text-sm text-muted-foreground">
-              {search ? 'No se encontraron resultados' : 'No hay tratamientos en esta sección'}
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredTreatments.map((treatment, index) => (
-              <TreatmentCard key={treatment.id} treatment={treatment} index={index} />
-            ))}
+             </div>
           </div>
         )}
+
+        {/* Tabs Moderna */}
+        <Tabs defaultValue="active" className="space-y-6">
+          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
+            <TabsTrigger 
+              value="active" 
+              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-orange-500 data-[state=active]:shadow-sm"
+            >
+              En Curso
+            </TabsTrigger>
+            <TabsTrigger 
+              value="history" 
+              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-muted-foreground data-[state=active]:shadow-sm"
+            >
+              Historial
+            </TabsTrigger>
+          </TabsList>
+
+          <div className="space-y-4">
+             <div className="relative group">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-orange-500 transition-colors" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar enfermedad o medicina..."
+                  className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
+                />
+             </div>
+
+             <TabsContent value="active" className="mt-0">
+               <AnimatePresence mode="wait">
+                  {loading ? (
+                    <div className="space-y-3">
+                       {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
+                    </div>
+                  ) : breedingsCount(treatments.filter(t => t.isActive)) === 0 ? (
+                    <EmptyState text="Sin tratamientos activos" icon={Zap} />
+                  ) : (
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                       {treatments.filter(t => t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
+                    </motion.div>
+                  )}
+               </AnimatePresence>
+             </TabsContent>
+
+             <TabsContent value="history" className="mt-0 opacity-80">
+               <AnimatePresence mode="wait">
+                  {loading ? (
+                     <div className="space-y-3">
+                        {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
+                     </div>
+                  ) : breedingsCount(treatments.filter(t => !t.isActive)) === 0 ? (
+                     <EmptyState text="Sin historial" icon={History} />
+                  ) : (
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                       {treatments.filter(t => !t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
+                    </motion.div>
+                  )}
+               </AnimatePresence>
+             </TabsContent>
+          </div>
+        </Tabs>
       </div>
+
+      {/* FAB Smart */}
+      <AnimatePresence>
+        {treatments.length > 5 && (
+          <motion.button
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            whileTap={{ scale: 0.9 }}
+            onClick={() => navigate('tratamientos-add')}
+            className="fixed bottom-24 right-5 z-40 size-14 rounded-2xl bg-gradient-to-br from-orange-600 to-amber-600 text-white shadow-2xl shadow-orange-500/40 flex items-center justify-center"
+          >
+            <Plus className="size-7" />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </motion.div>
+  );
+}
+
+function breedingsCount(list: any[]) { return list.length; }
+
+function EmptyState({ text, icon: Icon }: any) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+      <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
+        <Icon className="size-10 text-muted-foreground/30" />
+      </div>
+      <div className="space-y-1">
+        <h3 className="text-sm font-black text-foreground uppercase">Sanidad Limpia</h3>
+        <p className="text-xs text-muted-foreground max-w-[200px]">{text}</p>
+      </div>
+    </div>
   );
 }

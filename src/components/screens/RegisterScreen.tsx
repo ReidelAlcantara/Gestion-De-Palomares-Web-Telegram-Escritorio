@@ -1,21 +1,12 @@
 // ============================================
-// REGISTER SCREEN - Pantalla de Registro - PalomaGest
-// Formulario de registro que se muestra SOLO UNA VEZ
-// después de completar u omitir los tips.
-//
-// Registro automático con datos de Telegram:
-// - Nombre de usuario se autofill desde Telegram
-// - Foto de perfil se toma desde Telegram si está disponible
-// - El usuario SOLO ingresa el nombre del palomar (opcional)
-// - Ubicación (opcional)
-//
-// Al completar → va al Dashboard
+// REGISTER SCREEN "STATIFY ONBOARDING" - PalomaGest
+// El inicio del viaje hacia la gestión inteligente.
 // ============================================
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { Bird, MapPin, Camera, User, Building2 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Bird, MapPin, Camera, User, Building2, ChevronRight, Sparkles, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,60 +16,50 @@ import { useAppStore } from '@/store/app-store';
 import { useTelegram } from '@/components/providers/TelegramProvider';
 import { apiFetch } from '@/lib/api';
 
+const staggerContainer = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { staggerChildren: 0.1, delayChildren: 0.2 } },
+};
+
+const staggerItem = {
+  hidden: { opacity: 0, y: 20 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: 'easeOut' } },
+};
+
 export function RegisterScreen() {
-  // Estado local del formulario
   const [loftName, setLoftName] = useState('');
   const [username, setUsername] = useState('');
   const [location, setLocation] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
-  // Datos de Telegram
   const { user: telegramUser, initData, isReady } = useTelegram();
-
-  // Estado global
   const setUserData = useAppStore((s) => s.setUserData);
   const setRegistered = useAppStore((s) => s.setRegistered);
   const navigate = useAppStore((s) => s.navigate);
 
-  // Estado de envío
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ============================================
-  // Efecto: Autofill con datos de Telegram cuando estén disponibles
-  // ============================================
   useEffect(() => {
     if (telegramUser && isReady) {
-      // Autofill nombre de usuario desde Telegram
-      const defaultName = telegramUser.firstName || 
-        telegramUser.username || 
-        `Usuario_${telegramUser.id.toString().slice(-4)}`;
+      const defaultName = telegramUser.firstName || telegramUser.username || `User_${telegramUser.id.toString().slice(-4)}`;
       setUsername(defaultName);
-      
-      // Autofill foto de perfil si está disponible
-      if (telegramUser.photoUrl) {
-        setPhotoUrl(telegramUser.photoUrl);
-      }
+      if (telegramUser.photoUrl) setPhotoUrl(telegramUser.photoUrl);
     }
   }, [telegramUser, isReady]);
 
-  // Manejar envío del formulario
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Validar que el nombre de usuario sea obligatorio
     if (!username.trim()) return;
-
     setSubmitting(true);
     setError(null);
 
     try {
-      // 1. Validar que tenemos initData de Telegram
       if (!initData) {
-        setError('No se detectaron datos de Telegram. Abre la app desde Telegram.');
+        setError('Acceso denegado. Abre desde Telegram.');
         return;
       }
 
-      // 2. Autenticar con Telegram y crear/actualizar usuario
       const res = await fetch('/api/auth/telegram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -92,20 +73,12 @@ export function RegisterScreen() {
 
       if (!res.ok) {
         const data = await res.json();
-        const errorMessage = data.error || 'Error al crear el usuario';
-        const debugInfo = data.debug ? `\n\nDetalles: ${JSON.stringify(data.debug, null, 2)}` : '';
-        setError(errorMessage + debugInfo);
-        console.error('[RegisterScreen] Error del servidor:', data);
+        setError(data.error || 'Error en autenticación');
         return;
       }
 
-      const authData = await res.json();
-
-      // 3. Sembrar datos iniciales (enfermedades, medicamentos, colores, etc.)
-      // Usamos apiFetch para que incluya automáticamente initData (Telegram) y el backend sepa de quién es el seed
       await apiFetch('/api/seed', { method: 'POST' });
 
-      // 4. Guardar datos del usuario en el store (persistido en localStorage)
       setUserData({
         loftName: loftName.trim() || null,
         username: username.trim(),
@@ -114,142 +87,136 @@ export function RegisterScreen() {
       });
       setRegistered(true);
       navigate('dashboard');
-    } catch (err) {
-      console.error('Error al registrar:', err);
-      setError('Error de conexión. Intenta de nuevo.');
+    } catch {
+      setError('Error de conexión crítica.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Verificar si el formulario es válido para habilitar el botón
   const isValid = username.trim().length > 0;
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 30 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -30 }}
-      transition={{ duration: 0.4, ease: 'easeOut' }}
-      className="min-h-screen flex flex-col p-4"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="min-h-screen bg-background flex flex-col p-6 relative overflow-hidden"
     >
-      <div className="flex-1 flex flex-col items-center justify-center">
-        {/* Título de registro */}
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="text-center mb-6"
-        >
-          {/* Icono decorativo */}
-          <div className="inline-flex items-center justify-center size-14 rounded-2xl bg-gradient-to-br from-primary to-secondary mb-3 shadow-md">
-            <Bird className="size-7 text-white" strokeWidth={1.5} />
+      {/* Dynamic Background Elements */}
+      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[100px] -mr-40 -mt-40" />
+      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[100px] -ml-40 -mb-40" />
+
+      <motion.div 
+        variants={staggerContainer} initial="hidden" animate="show"
+        className="flex-1 flex flex-col items-center justify-center max-w-sm mx-auto w-full relative z-10"
+      >
+        {/* Logo Section */}
+        <motion.div variants={staggerItem} className="text-center mb-10">
+          <div className="inline-flex items-center justify-center size-20 rounded-[2.2rem] bg-gradient-to-br from-primary to-secondary p-1 mb-6 shadow-2xl shadow-primary/20">
+             <div className="size-full rounded-[2rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20 text-white">
+                <Bird className="size-10" strokeWidth={1} />
+             </div>
           </div>
-          <h1 className="text-2xl font-bold text-foreground">
-            Registra tu Palomar
+          <h1 className="text-3xl font-black tracking-tighter uppercase leading-none">
+            Configurar Palomar
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Cuéntanos sobre ti y tu palomar
+          <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground opacity-50 mt-3">
+             Paso Final • Identidad Digital
           </p>
         </motion.div>
 
-        {/* Tarjeta de formulario con glassmorphism */}
-        <motion.form
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.2, duration: 0.3 }}
+        {/* Profile Card Form */}
+        <motion.form 
+          variants={staggerItem}
           onSubmit={handleSubmit}
-          className="w-full max-w-sm glass-card p-6 space-y-5"
+          className="w-full glass-card p-8 rounded-[3rem] space-y-6 shadow-2xl border-white/10"
         >
-          {/* Foto del palomar (avatar con overlay de cámara) */}
-          <div className="flex flex-col items-center gap-2">
-            <div className="relative group cursor-pointer">
-              <Avatar className="size-20 border-2 border-dashed border-muted-foreground/30">
-                <AvatarImage src={photoUrl || undefined} alt={username} />
-                <AvatarFallback className="bg-muted text-muted-foreground">
-                  {photoUrl ? <User className="size-6" /> : <Camera className="size-6" />}
-                </AvatarFallback>
-              </Avatar>
-              {/* Overlay al pasar el cursor */}
-              <div className="absolute inset-0 rounded-full bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <Camera className="size-5 text-white" />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Toca para agregar foto del palomar
-            </p>
+          {/* Avatar Area */}
+          <div className="flex flex-col items-center gap-3">
+             <div className="relative group p-1.5 rounded-full bg-gradient-to-br from-primary via-primary/30 to-background shadow-lg shadow-primary/10">
+                <Avatar className="size-24 border-2 border-background">
+                   <AvatarImage src={photoUrl || undefined} />
+                   <AvatarFallback className="bg-muted text-muted-foreground">
+                      <User className="size-10" />
+                   </AvatarFallback>
+                </Avatar>
+                <div className="absolute inset-1.5 rounded-full border-2 border-white/20 pointer-events-none" />
+                <div className="absolute bottom-0 right-0 size-8 rounded-2xl bg-primary text-white flex items-center justify-center shadow-lg border-2 border-background">
+                   <Camera className="size-4" />
+                </div>
+             </div>
+             <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground text-center">Foto Sync desde Telegram</p>
           </div>
 
-          <Separator />
+          <Separator className="bg-white/5" />
 
-          {/* Campo: Nombre del Palomar */}
-          <div className="space-y-1.5">
-            <Label htmlFor="loftName" className="text-sm">
-              <Building2 className="size-3.5 inline mr-1.5" />
-              Nombre del Palomar
-            </Label>
-            <Input
-              id="loftName"
-              placeholder="Ej: Team Pelirrata"
-              value={loftName}
-              onChange={(e) => setLoftName(e.target.value)}
-              className="rounded-lg"
-            />
+          {/* Fields */}
+          <div className="space-y-5">
+             <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre del Palomar</Label>
+                <div className="relative group">
+                   <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                   <Input 
+                      placeholder="Ej: Sky Kingdom Loft"
+                      className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" 
+                      value={loftName} onChange={e => setLoftName(e.target.value)} 
+                   />
+                </div>
+             </div>
+
+             <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Tu Identidad <span className="text-primary">*</span></Label>
+                <div className="relative group">
+                   <User className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                   <Input 
+                      placeholder="Nombre de Usuario"
+                      required
+                      className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" 
+                      value={username} onChange={e => setUsername(e.target.value)} 
+                   />
+                </div>
+             </div>
+
+             <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Localización</Label>
+                <div className="relative group">
+                   <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                   <Input 
+                      placeholder="Ciudad, País"
+                      className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" 
+                      value={location} onChange={e => setLocation(e.target.value)} 
+                   />
+                </div>
+             </div>
           </div>
 
-          {/* Campo: Nombre de Usuario (OBLIGATORIO) - Autofill desde Telegram */}
-          <div className="space-y-1.5">
-            <Label htmlFor="username" className="text-sm">
-              <User className="size-3.5 inline mr-1.5" />
-              Nombre de Usuario
-              <span className="text-destructive ml-0.5">*</span>
-              {telegramUser && (
-                <span className="text-[10px] text-muted-foreground ml-1">
-                  (desde Telegram)
-                </span>
-              )}
-            </Label>
-            <Input
-              id="username"
-              placeholder="Tu nombre real"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              className="rounded-lg"
-            />
-          </div>
-
-          {/* Campo: Ubicación */}
-          <div className="space-y-1.5">
-            <Label htmlFor="location" className="text-sm">
-              <MapPin className="size-3.5 inline mr-1.5" />
-              Ubicación
-            </Label>
-            <Input
-              id="location"
-              placeholder="Dirección del palomar"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="rounded-lg"
-            />
-          </div>
-
-          {/* Botón principal: Comenzar */}
           {error && (
-            <p className="text-xs text-destructive text-center">{error}</p>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
+               {error}
+            </motion.div>
           )}
-          <Button
-            type="submit"
+
+          <Button 
+            type="submit" 
             disabled={!isValid || submitting}
-            className="w-full rounded-lg bg-gradient-to-r from-primary to-secondary text-white shadow-md hover:shadow-lg transition-all disabled:opacity-50"
+            className="w-full h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20 group"
           >
-            {submitting ? (
-              <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-1" />
-            ) : null}
-            {submitting ? 'Registrando...' : 'Comenzar'}
+             {submitting ? <Loader2 className="size-5 animate-spin" /> : (
+               <div className="flex items-center justify-center gap-2">
+                  <span>Inicializar</span>
+                  <ChevronRight className="size-5 group-hover:translate-x-1 transition-transform" />
+               </div>
+             )}
           </Button>
         </motion.form>
-      </div>
+
+        {/* Trust Badge */}
+        <motion.div variants={staggerItem} className="mt-8 flex items-center gap-2 opacity-30">
+           <ShieldCheck className="size-3" />
+           <span className="text-[8px] font-black uppercase tracking-[0.3em]">Ambiente Seguro & Protegido</span>
+        </motion.div>
+      </motion.div>
     </motion.div>
   );
 }

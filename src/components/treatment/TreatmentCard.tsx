@@ -1,26 +1,14 @@
 // ============================================
-// TARJETA DE TRATAMIENTO - PalomaGest
-// Componente de tarjeta glassmorphism que muestra la
-// información resumida de un tratamiento médico.
-//
-// Muestra:
-// - Nombre de enfermedad y medicamento
-// - Fechas de inicio y fin
-// - Barra de progreso (% días completados)
-// - Indicador de estado (activo=verde, completado=gris)
-// - Cantidad de palomas (o "Todo el palomar")
-// - Al tocar → navega al detalle del tratamiento
+// TARJETA DE TRATAMIENTO "STATIFY DESIGN" - PalomaGest
+// Componente premium para la gestión sanitaria.
 // ============================================
 'use client';
 
 import { motion } from 'framer-motion';
-import { Pill, Calendar, Bird, Users } from 'lucide-react';
+import { Pill, Calendar, Bird, Users, ChevronRight, Activity, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 
-// ============================================
-// Interfaz de datos del tratamiento
-// ============================================
 export interface TreatmentCardData {
   id: string;
   disease: string;
@@ -36,21 +24,15 @@ export interface TreatmentCardData {
   createdAt: string;
   progress: number;
   isActive: boolean;
-  pigeonCount: number; // -1 = todo el palomar
+  pigeonCount: number;
   pigeons: { id: string; name: string; color: string; sex: string; role: string }[];
 }
 
-// ============================================
-// Props del componente
-// ============================================
 interface TreatmentCardProps {
   treatment: TreatmentCardData;
   index?: number;
 }
 
-// ============================================
-// Formatear fecha corta
-// ============================================
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
 }
@@ -66,84 +48,90 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.06, duration: 0.3, ease: 'easeOut' }}
-      whileTap={{ scale: 0.97 }}
-      whileHover={{
-        y: -2,
-        boxShadow: '0 8px 25px -5px rgba(0, 0, 0, 0.1)',
-      }}
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: index * 0.05 }}
+      whileTap={{ scale: 0.98 }}
       onClick={handleTap}
-      className="glass-card overflow-hidden cursor-pointer transition-shadow"
+      className={`relative glass-card group cursor-pointer overflow-hidden border-l-4 transition-all duration-300 ${
+        treatment.isActive ? 'border-l-orange-500' : 'border-l-muted-foreground/30 opacity-70'
+      }`}
     >
-      <div className="p-3">
-        {/* Fila superior: Icono + Enfermedad + Badge de estado */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className={`flex-shrink-0 size-9 rounded-lg flex items-center justify-center ${treatment.isActive ? 'bg-green-500/10' : 'bg-muted'}`}>
-              <Pill className={`size-[18px] ${treatment.isActive ? 'text-green-500' : 'text-muted-foreground'}`} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground truncate">{treatment.disease}</p>
-              <p className="text-[10px] text-muted-foreground truncate">{treatment.medication}</p>
-            </div>
+      <div className="p-4">
+        {/* Cabecera: Info Médica */}
+        <div className="flex items-start justify-between mb-3">
+          <div className="flex items-center gap-3 min-w-0">
+             <div className={`size-10 rounded-xl flex items-center justify-center shrink-0 shadow-inner ${
+               treatment.isActive ? 'bg-orange-500/10 text-orange-500' : 'bg-muted text-muted-foreground'
+             }`}>
+                <Pill className="size-5" />
+             </div>
+             <div className="min-w-0">
+               <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
+                 {treatment.disease}
+               </h3>
+               <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50 tracking-wider">
+                 {treatment.medication}
+               </p>
+             </div>
           </div>
-          <Badge
-            variant="secondary"
-            className={`flex-shrink-0 text-[10px] px-1.5 py-0 h-5 font-medium rounded-md ${
-              treatment.isActive
-                ? 'bg-green-500/15 text-green-600 dark:text-green-400'
-                : 'bg-muted text-muted-foreground'
-            }`}
-          >
-            {treatment.isActive ? 'Activo' : 'Finalizado'}
+          <Badge className={`border-none text-[8px] font-black uppercase tracking-widest h-5 ${
+            treatment.isActive ? 'bg-orange-500/10 text-orange-500' : 'bg-muted text-muted-foreground'
+          }`}>
+             {treatment.isActive ? 'Activo' : 'Completado'}
           </Badge>
         </div>
 
-        {/* Barra de progreso */}
-        <div className="mt-2.5">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-muted-foreground">{treatment.dosage} · {treatment.frequency}</span>
-            <span className="text-[10px] font-medium text-foreground">{treatment.progress}%</span>
-          </div>
-          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${treatment.progress}%` }}
-              transition={{ duration: 0.8, ease: 'easeOut' }}
-              className={`h-full rounded-full ${
-                treatment.isActive
-                  ? 'bg-gradient-to-r from-green-500 to-emerald-500'
-                  : 'bg-muted-foreground/30'
-              }`}
-            />
-          </div>
+        {/* Progreso del Tratamiento */}
+        <div className="space-y-2 mb-4">
+           <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-widest">
+              <span className="text-muted-foreground">{treatment.dosage} — {treatment.frequency}</span>
+              <span className={treatment.isActive ? 'text-orange-500' : 'text-muted-foreground'}>{treatment.progress}%</span>
+           </div>
+           <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${treatment.progress}%` }}
+                transition={{ duration: 1, ease: 'easeOut', delay: index * 0.1 }}
+                className={`h-full rounded-full ${
+                  treatment.isActive ? 'bg-gradient-to-r from-orange-500 to-amber-500' : 'bg-muted-foreground/40'
+                }`}
+              />
+           </div>
         </div>
 
-        {/* Fechas y conteo de palomas */}
-        <div className="mt-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-1">
-            <Calendar className="size-3 text-muted-foreground" />
-            <span className="text-[10px] text-muted-foreground">
-              {formatDate(treatment.startDate)} — {formatDate(treatment.endDate)}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            {treatment.isAllLoft ? (
-              <>
-                <Users className="size-3 text-orange-500" />
-                <span className="text-[10px] text-orange-500 font-medium">Todo el palomar</span>
-              </>
-            ) : (
-              <>
-                <Bird className="size-3 text-muted-foreground" />
-                <span className="text-[10px] text-muted-foreground">{treatment.pigeonCount} paloma{treatment.pigeonCount !== 1 ? 's' : ''}</span>
-              </>
-            )}
-          </div>
+        {/* Footer: Meta & Calendario */}
+        <div className="flex items-center justify-between pt-2 border-t border-border/20">
+           <div className="flex items-center gap-4">
+              <div className="flex items-center gap-1.5">
+                 <Calendar className="size-3.5 text-muted-foreground/50" />
+                 <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                    {formatDate(treatment.startDate)} - {formatDate(treatment.endDate)}
+                 </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                 {treatment.isAllLoft ? (
+                   <div className="flex items-center gap-1 text-orange-500">
+                     <Users className="size-3.5" />
+                     <span className="text-[9px] font-black uppercase">Masivo</span>
+                   </div>
+                 ) : (
+                   <div className="flex items-center gap-1 text-muted-foreground/70">
+                     <Bird className="size-3.5" />
+                     <span className="text-[9px] font-black uppercase">{treatment.pigeonCount}</span>
+                   </div>
+                 )}
+              </div>
+           </div>
+           
+           <ChevronRight className="size-4 text-muted-foreground/20 group-hover:text-orange-500 transition-colors" />
         </div>
       </div>
+
+      {/* BG Deco */}
+      {treatment.isActive && (
+        <div className="absolute -bottom-4 -left-4 size-24 bg-orange-500/5 rounded-full blur-3xl" />
+      )}
     </motion.div>
   );
 }

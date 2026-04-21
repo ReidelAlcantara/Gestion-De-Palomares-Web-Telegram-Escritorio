@@ -1,25 +1,16 @@
 // ============================================
-// TARJETA DE REPRODUCCIÓN - PalomaGest
-// Componente de tarjeta glassmorphism que muestra la
-// información resumida de una reproducción.
-//
-// Muestra:
-// - Nombres del macho y hembra con iconos de sexo
-// - Badge de estado con color codificado
-// - Fechas de huevos (si registradas)
-// - Información de corredores (si aplica)
-// - Cantidad de pichones nacidos
-// - Al tocar → navega al detalle de la reproducción
+// TARJETA DE REPRODUCCIÓN "STATIFY DESIGN" - PalomaGest
+// Componente premium para mostrar la gestión de cría.
 // ============================================
 'use client';
 
 import { motion } from 'framer-motion';
-import { Heart, Egg, Baby, Users, AlertTriangle } from 'lucide-react';
+import { Heart, Egg, Baby, Users, AlertTriangle, ChevronRight, Calendar } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 
 // ============================================
-// Interfaz de datos de la reproducción
+// Interfaz de datos
 // ============================================
 export interface BreedingCardData {
   id: string;
@@ -40,45 +31,35 @@ export interface BreedingCardData {
   fosterFemale: { id: string; name: string; color: string } | null;
 }
 
-// ============================================
-// Props del componente
-// ============================================
 interface BreedingCardProps {
   breeding: BreedingCardData;
   index?: number;
 }
 
 // ============================================
-// Colores y etiquetas para cada estado
+// Estilos de Estado Premium
 // ============================================
-const STATE_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  CROSS_REGISTERED: { bg: 'bg-blue-500/15', text: 'text-blue-600 dark:text-blue-400', label: 'Cruce Registrado' },
-  EGGS_LAID: { bg: 'bg-amber-500/15', text: 'text-amber-600 dark:text-amber-400', label: 'Huevos Puestos' },
-  INCUBATING: { bg: 'bg-purple-500/15', text: 'text-purple-600 dark:text-purple-400', label: 'Incubando' },
-  CHICKS_BORN: { bg: 'bg-green-500/15', text: 'text-green-600 dark:text-green-400', label: 'Pichones Nacidos' },
-  COMPLETED: { bg: 'bg-emerald-500/15', text: 'text-emerald-600 dark:text-emerald-400', label: 'Completada' },
-  FAILED: { bg: 'bg-red-500/15', text: 'text-red-600 dark:text-red-400', label: 'Fallida' },
+const STATE_CONFIG: Record<string, { color: string; label: string; icon: any }> = {
+  CROSS_REGISTERED: { color: 'text-blue-500 bg-blue-500/10', label: 'Cruce', icon: Heart },
+  EGGS_LAID: { color: 'text-amber-500 bg-amber-500/10', label: 'Con Huevos', icon: Egg },
+  INCUBATING: { color: 'text-purple-500 bg-purple-500/10', label: 'Incubando', icon: Calendar },
+  CHICKS_BORN: { color: 'text-green-500 bg-green-500/10', label: 'Nacimientos', icon: Baby },
+  COMPLETED: { color: 'text-emerald-500 bg-emerald-500/10', label: 'Finalizado', icon: Users },
+  FAILED: { color: 'text-red-500 bg-red-500/10', label: 'Fallida', icon: AlertTriangle },
 };
 
-// ============================================
-// Formatear fecha a formato corto en español
-// ============================================
-function formatDate(dateStr: string | null): string | null {
-  if (!dateStr) return null;
+function formatDate(dateStr: string | null): string {
+  if (!dateStr) return '';
   const d = new Date(dateStr);
   return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
 }
 
-// ============================================
-// Componente BreedingCard
-// ============================================
 export function BreedingCard({ breeding, index = 0 }: BreedingCardProps) {
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedBreedingId = useAppStore((s) => s.setSelectedBreedingId);
 
-  const stateStyle = STATE_STYLES[breeding.state] || STATE_STYLES.CROSS_REGISTERED;
+  const config = STATE_CONFIG[breeding.state] || STATE_CONFIG.CROSS_REGISTERED;
 
-  // Navegar al detalle al tocar la tarjeta
   const handleTap = () => {
     setSelectedBreedingId(breeding.id);
     navigate('reproduccion-detail');
@@ -86,97 +67,77 @@ export function BreedingCard({ breeding, index = 0 }: BreedingCardProps) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.06, duration: 0.3, ease: 'easeOut' }}
-      whileTap={{ scale: 0.97 }}
-      whileHover={{
-        y: -2,
-        boxShadow: '0 8px 25px -5px rgba(0, 0, 0, 0.1)',
-      }}
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: index * 0.05 }}
+      whileTap={{ scale: 0.98 }}
       onClick={handleTap}
-      className="glass-card overflow-hidden cursor-pointer transition-shadow"
+      className="relative glass-card group cursor-pointer overflow-hidden border-l-4 transition-all"
+      style={{ borderLeftColor: `rgb(var(--primary-rgb) / ${breeding.state === 'FAILED' ? '0.5' : '1'})` }}
     >
-      <div className="p-3">
-        {/* Fila superior: Icono + Pareja + Badge de estado */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex-shrink-0 size-9 rounded-lg bg-pink-500/10 flex items-center justify-center">
-              <Heart className="size-[18px] text-pink-500" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground truncate">
-                {breeding.male.name} <span className="text-muted-foreground mx-0.5">×</span> {breeding.female.name}
-              </p>
-              <div className="flex items-center gap-1 mt-0.5">
-                <span className="text-[10px] text-muted-foreground">♂ {breeding.male.color}</span>
-                <span className="text-[10px] text-muted-foreground">•</span>
-                <span className="text-[10px] text-muted-foreground">♀ {breeding.female.color}</span>
-              </div>
-            </div>
+      <div className="p-4">
+        {/* Cabecera: Pareja */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-3">
+             <div className="flex -space-x-3">
+                <div className="size-10 rounded-full border-2 border-background bg-blue-500/10 flex items-center justify-center text-blue-500 font-black text-[10px] shadow-sm">♂</div>
+                <div className="size-10 rounded-full border-2 border-background bg-pink-500/10 flex items-center justify-center text-pink-500 font-black text-[10px] shadow-sm">♀</div>
+             </div>
+             <div className="min-w-0">
+               <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
+                 {breeding.male.name} <span className="text-muted-foreground/30">×</span> {breeding.female.name}
+               </h3>
+               <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">Linaje en proceso</p>
+             </div>
           </div>
-          <Badge
-            variant="secondary"
-            className={`flex-shrink-0 text-[10px] px-1.5 py-0 h-5 font-medium rounded-md ${stateStyle.bg} ${stateStyle.text}`}
-          >
-            {stateStyle.label}
+          <Badge className={`border-none text-[9px] font-black uppercase tracking-widest h-5 ${config.color}`}>
+             {config.label}
           </Badge>
         </div>
 
-        {/* Fechas de huevos */}
+        {/* Timeline Visual de Huevos */}
         {(breeding.firstEggDate || breeding.secondEggDate) && (
-          <div className="mt-2.5 flex items-center gap-3">
-            {breeding.firstEggDate && (
-              <div className="flex items-center gap-1">
-                <Egg className="size-3 text-amber-500" />
-                <span className="text-xs text-muted-foreground">
-                  1er: {formatDate(breeding.firstEggDate)}
-                </span>
-              </div>
-            )}
-            {breeding.secondEggDate && (
-              <div className="flex items-center gap-1">
-                <Egg className="size-3 text-amber-500" />
-                <span className="text-xs text-muted-foreground">
-                  2do: {formatDate(breeding.secondEggDate)}
-                </span>
-              </div>
-            )}
+          <div className="flex gap-2 mb-4">
+             {breeding.firstEggDate && (
+               <div className="flex-1 p-2 rounded-xl bg-amber-500/5 border border-amber-500/10 flex items-center gap-2">
+                 <Egg className="size-3 text-amber-500" />
+                 <span className="text-[10px] font-bold text-amber-600/70 uppercase">1º: {formatDate(breeding.firstEggDate)}</span>
+               </div>
+             )}
+             {breeding.secondEggDate && (
+               <div className="flex-1 p-2 rounded-xl bg-amber-500/5 border border-amber-500/10 flex items-center gap-2">
+                 <Egg className="size-3 text-amber-500" />
+                 <span className="text-[10px] font-bold text-amber-600/70 uppercase">2º: {formatDate(breeding.secondEggDate)}</span>
+               </div>
+             )}
           </div>
         )}
 
-        {/* Información de corredores */}
-        {breeding.useFosters && (breeding.fosterMale || breeding.fosterFemale) && (
-          <div className="mt-2 flex items-center gap-1">
-            <Users className="size-3 text-violet-500" />
-            <span className="text-[10px] text-violet-500 font-medium">
-              Corredores: {breeding.fosterMale?.name || '?'} × {breeding.fosterFemale?.name || '?'}
-            </span>
-          </div>
-        )}
-
-        {/* Conteo de pichones o indicador de fallida */}
-        <div className="mt-2 flex items-center justify-between">
-          {breeding.state === 'FAILED' ? (
-            <div className="flex items-center gap-1">
-              <AlertTriangle className="size-3 text-destructive" />
-              <span className="text-[10px] text-destructive">Fallida</span>
-            </div>
-          ) : breeding.chickCount > 0 ? (
-            <div className="flex items-center gap-1">
-              <Baby className="size-3 text-green-500" />
-              <span className="text-xs text-muted-foreground">
-                {breeding.chickCount} pichón{breeding.chickCount !== 1 ? 'es' : ''}
-              </span>
-            </div>
-          ) : null}
-
-          {/* Fecha esperada de eclosión */}
-          {breeding.expectedHatchDate && !breeding.chickCount && breeding.state !== 'FAILED' && breeding.state !== 'COMPLETED' && (
-            <span className="text-[10px] text-purple-500 font-medium">
-              Eclosión: {formatDate(breeding.expectedHatchDate)}
-            </span>
-          )}
+        {/* Footer: Stats & Meta */}
+        <div className="flex items-center justify-between pt-2 border-t border-border/20">
+           <div className="flex items-center gap-4">
+              {breeding.chickCount > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <Baby className="size-3.5 text-success" />
+                  <span className="text-xs font-black text-foreground">{breeding.chickCount}</span>
+                  <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">Nacidos</span>
+                </div>
+              )}
+              {breeding.expectedHatchDate && breeding.state === 'INCUBATING' && (
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="size-3.5 text-primary" />
+                  <span className="text-[9px] font-black text-primary uppercase tracking-widest italic">Nace: {formatDate(breeding.expectedHatchDate)}</span>
+                </div>
+              )}
+           </div>
+           
+           {breeding.useFosters && (
+             <Badge variant="outline" className="text-[8px] font-black uppercase tracking-tighter border-violet-500/30 text-violet-500 px-1.5 h-4">
+               Con Nodrizas
+             </Badge>
+           )}
+           
+           <ChevronRight className="size-4 text-muted-foreground/20 group-hover:text-primary transition-colors" />
         </div>
       </div>
     </motion.div>
