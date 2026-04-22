@@ -93,127 +93,118 @@ export function Drawer() {
     <Sheet open={isDrawerOpen} onOpenChange={(open) => !open && closeDrawer()}>
       <SheetContent
         side="left"
-        className="w-[60%] max-w-[280px] p-0 rounded-r-2xl overflow-hidden"
+        className="w-[75%] max-w-[300px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-white/10 bg-background/95 backdrop-blur-3xl"
       >
         <SheetHeader className="p-0">
-          {/* Cabecera del drawer con fondo degradado */}
+          {/* Cabecera del drawer con fondo degradado premium */}
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
-            className="relative bg-gradient-to-br from-primary to-secondary p-5 pb-4"
+            className="relative bg-gradient-to-br from-primary via-primary/90 to-secondary p-8 pb-10 overflow-hidden"
           >
-            <SheetTitle className="text-white text-lg font-bold">
-              PalomaGest
+            {/* Decoration */}
+            <div className="absolute top-0 right-0 size-32 bg-white/10 rounded-full blur-3xl -mr-16 -mt-16" />
+            
+            <SheetTitle className="text-white text-2xl font-black tracking-[-0.05em] uppercase leading-none italic">
+              Paloma<span className="opacity-70">Gest</span>
             </SheetTitle>
-            <SheetDescription className="text-white/80 text-xs mt-0.5">
-              Gestión Integral de Palomares
+            <SheetDescription className="text-white/60 text-[9px] font-black uppercase tracking-[0.3em] mt-2 ml-0.5">
+              Loft Intelligence
             </SheetDescription>
-
-            {/* Avatar y datos del usuario/palomar */}
-            <div className="flex items-center gap-3 mt-4">
-              <Avatar className="size-12 border-2 border-white/30">
-                <AvatarImage
-                  src={userData?.loftPhoto ?? undefined}
-                  alt={userData?.loftName ?? 'Palomar'}
-                />
-                <AvatarFallback className="bg-white/20 text-white font-semibold text-sm">
-                  {userData?.loftName
-                    ? getInitials(userData.loftName)
-                    : 'PG'}
-                </AvatarFallback>
-              </Avatar>
+ 
+            {/* Avatar y datos del usuario/palomar con diseño premium */}
+            <div className="flex items-center gap-4 mt-8">
+              <div className="relative group">
+                <Avatar className="size-16 border-2 border-white/30 shadow-2xl">
+                  <AvatarImage
+                    src={userData?.loftPhoto ?? undefined}
+                    alt={userData?.loftName ?? 'Palomar'}
+                  />
+                  <AvatarFallback className="bg-white/10 text-white font-black text-lg">
+                    {userData?.loftName
+                      ? getInitials(userData.loftName)
+                      : 'PG'}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="absolute -bottom-1 -right-1 size-5 rounded-lg bg-white text-primary flex items-center justify-center shadow-lg border-2 border-primary/20">
+                   {isPremium ? <Key className="size-2.5" /> : <Settings className="size-2.5" />}
+                </div>
+              </div>
               <div className="flex-1 min-w-0">
-                <p className="text-white font-semibold text-sm truncate">
+                <p className="text-white font-black text-sm truncate uppercase tracking-tight leading-tight">
                   {userData?.loftName ?? 'Mi Palomar'}
                 </p>
-                <p className="text-white/70 text-xs truncate">
-                  {userData?.username ?? 'Usuario'}
+                <p className="text-white/50 text-[10px] font-bold truncate mt-0.5">
+                  @{userData?.username || 'usuario'}
                 </p>
-                {userData?.location && (
-                  <div className="flex items-center gap-1 mt-0.5">
-                    <MapPin className="size-3 text-white/50" />
-                    <p className="text-white/50 text-[10px] truncate">
-                      {userData.location}
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
           </motion.div>
         </SheetHeader>
-
+ 
         {/* Lista de módulos del drawer */}
-        <ScrollArea className="flex-1 custom-scrollbar">
-          <div className="py-2 px-2">
+        <ScrollArea className="flex-1 py-6 px-4 no-scrollbar">
+          <div className="space-y-1.5 pb-10">
             {drawerModules.map((module, index) => {
               const Icon = module.icon;
-              // Determinar si el módulo actual está activo
               const isActive = currentScreen === module.id ||
                 (module.id === 'mi-palomar' && currentScreen?.startsWith('mi-palomar')) ||
                 (module.id === 'reproduccion' && currentScreen?.startsWith('reproduccion')) ||
                 (module.id === 'tratamientos' && currentScreen?.startsWith('tratamientos')) ||
                 (module.id === 'capturas' && currentScreen?.startsWith('capturas')) ||
                 (module.id === 'compra-venta' && currentScreen?.startsWith('compra-venta'));
-
-              // Determinar si el módulo está bloqueado (Trial expirado)
+ 
               const isLocked = !isPremium && module.id !== 'licencia' && module.id !== 'configuracion';
-
+ 
               return (
                 <motion.button
                   key={module.id}
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, delay: index * 0.04 }}
+                  transition={{ duration: 0.3, delay: index * 0.05 }}
                   onClick={() => handleModuleClick(module.id)}
                   className={cn(
-                    'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium',
-                    'transition-all duration-200 ripple-container',
+                    'w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.15em]',
+                    'transition-all duration-300 relative group overflow-hidden',
                     isActive
-                      ? 'bg-primary/10 text-primary dark:bg-primary/20'
+                      ? 'bg-primary text-white shadow-lg shadow-primary/20'
                       : isLocked
-                        ? 'opacity-40 grayscale cursor-not-allowed'
-                        : 'text-foreground/70 hover:bg-muted hover:text-foreground'
+                        ? 'opacity-30 grayscale cursor-not-allowed'
+                        : 'text-muted-foreground hover:bg-primary/5 hover:text-primary'
                   )}
                 >
                   {/* Icono del módulo */}
-                  <div
-                    className={cn(
-                      'flex items-center justify-center size-9 rounded-lg transition-colors',
-                      isActive
-                        ? 'bg-primary/15 text-primary'
-                        : 'bg-muted text-muted-foreground'
-                    )}
-                  >
-                    <Icon className="size-[18px]" />
-                  </div>
-
+                  <Icon className={cn("size-4 shrink-0", isActive ? "text-white" : "text-primary/70 group-hover:text-primary")} />
+ 
                   {/* Nombre del módulo */}
                   <span className="flex-1 text-left truncate">
                     {module.label}
                   </span>
-
-                  {/* Badge opcional (ej: "En Desarrollo") */}
+ 
+                  {/* Badge opcional */}
                   {module.badge && (
                     <Badge
                       variant="outline"
-                      className="text-[9px] px-1.5 py-0 h-4 font-normal border-primary/30 text-primary"
+                      className="text-[7px] px-1.5 py-0 h-3.5 font-black border-primary/30 text-primary uppercase tracking-tighter"
                     >
                       {module.badge}
                     </Badge>
                   )}
+                  {isActive && <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-4 bg-white/30 rounded-l-full" />}
                 </motion.button>
               );
             })}
           </div>
         </ScrollArea>
-
-        <Separator />
-
+ 
+        <Separator className="opacity-5" />
+ 
         {/* Pie del drawer: versión y crédito */}
-        <div className="p-3 px-4">
-          <p className="text-[10px] text-muted-foreground text-center">
-            v2.0.0 · Reidell Alcantara Castellanos
+        <div className="p-6 text-center">
+          <p className="text-[8px] font-black text-muted-foreground/30 uppercase tracking-[0.2em] leading-loose">
+            v2.1 Prime · Reidell Alcantara<br />
+            Architected in Cuba
           </p>
         </div>
       </SheetContent>

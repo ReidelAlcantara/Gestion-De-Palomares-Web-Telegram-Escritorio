@@ -57,15 +57,15 @@ export function Header() {
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="sticky top-0 z-40 w-full"
     >
-      {/* Fondo glassmorphism: blur + semitransparente */}
-      <div className="glass-card rounded-none border-x-0 border-t-0 px-4 py-3">
+      {/* Fondo glassmorphism: blur + semitransparente con borde inferior sutil */}
+      <div className="glass-card rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl bg-background/70">
         <div className="flex items-center justify-between">
-          {/* Título de la app */}
+          {/* Título de la app con branding Statify */}
           <motion.h1
-            className="text-lg font-bold text-primary tracking-tight"
+            className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none"
             whileTap={{ scale: 0.98 }}
           >
-            PalomaGest
+            Paloma<span className="text-primary italic">Gest</span>
           </motion.h1>
 
           {/* Acciones a la derecha: notificaciones y menú */}

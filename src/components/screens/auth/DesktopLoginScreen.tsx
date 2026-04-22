@@ -129,40 +129,53 @@ export function DesktopLoginScreen() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="min-h-screen flex flex-col items-center justify-center p-6 relative overflow-hidden"
+      className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
     >
-      {/* Fondo decorativo */}
-      <div className="absolute inset-0 animated-gradient-bg opacity-5" />
-
-      <div className="relative z-10 w-full max-w-sm">
-        {/* Logo y título */}
+      {/* Dynamic Background Elements */}
+      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[100px] -mr-40 -mt-40" />
+      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[100px] -ml-40 -mb-40" />
+ 
+      <div className="relative z-10 w-full max-w-sm flex flex-col items-center">
+        {/* Animated Brand Mark from Splash */}
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="flex flex-col items-center gap-4 mb-8"
+          className="flex flex-col items-center gap-6 mb-12"
         >
-          <div className="relative size-16 flex items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-secondary shadow-lg">
-            <Bird className="size-8 text-white" strokeWidth={1.5} />
-          </div>
-          <div className="text-center">
-            <h1 className="text-2xl font-bold tracking-tight bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-              PalomaGest
-            </h1>
-            <div className="flex items-center gap-1.5 justify-center mt-1">
-              <Monitor className="size-3.5 text-muted-foreground" />
-              <p className="text-xs text-muted-foreground">
-                Versión de Escritorio
-              </p>
+          <div className="relative">
+            {/* Pulse Rings */}
+            {[1, 2].map((i) => (
+              <motion.div
+                key={i}
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: [1, 1.8], opacity: [0.3, 0] }}
+                transition={{ duration: 3, repeat: Infinity, delay: i * 1.5, ease: "easeOut" }}
+                className="absolute inset-0 rounded-2xl bg-primary/20"
+              />
+            ))}
+            <div className="relative size-20 flex items-center justify-center rounded-[2.2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/20">
+               <div className="size-full rounded-[2rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20 text-white">
+                  <Bird className="size-10" strokeWidth={1} />
+               </div>
             </div>
           </div>
+          
+          <div className="text-center">
+            <h1 className="text-3xl font-black tracking-[-0.05em] uppercase leading-none italic">
+              Paloma<span className="text-primary italic">Gest</span>
+            </h1>
+            <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-50 mt-2">
+              Escritorio Prime
+            </p>
+          </div>
         </motion.div>
-
-        {/* Card de login con glassmorphism */}
+ 
+        {/* Card de login con glassmorphism premium */}
         <motion.div
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.2 }}
-          className="rounded-2xl border border-border/50 bg-card/80 backdrop-blur-xl shadow-xl p-6"
+          className="w-full glass-card p-8 rounded-[3rem] shadow-2xl border-white/10"
         >
           <AnimatePresence mode="wait">
             {/* ============================================ */}
@@ -174,67 +187,66 @@ export function DesktopLoginScreen() {
                 initial={{ x: 20, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -20, opacity: 0 }}
-                className="space-y-4"
+                className="space-y-6"
               >
-                <div className="text-center space-y-1">
-                  <h2 className="text-lg font-semibold">Iniciar Sesión</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Ingresa tu ID numérico de Telegram para recibir un código de verificación
+                <div className="text-center space-y-2">
+                  <h2 className="text-xl font-black uppercase tracking-tight">Acceso Seguro</h2>
+                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 leading-relaxed">
+                    Ingresa tu ID de Telegram para vincular tu terminal inteligente.
                   </p>
                 </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">
-                      ID de Telegram
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="Ej: 123456789"
-                      value={telegramId}
-                      onChange={(e) => {
-                        setTelegramId(e.target.value.replace(/\D/g, ''));
-                        setError('');
-                      }}
-                      onKeyDown={(e) => e.key === 'Enter' && handleRequestCode()}
-                      className="w-full px-4 py-3 rounded-xl bg-background border border-border/50 text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-base"
-                      autoFocus
-                    />
+ 
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">ID de Telegram</Label>
+                    <div className="relative group">
+                       <Monitor className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+                       <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Ej: 123456789"
+                          value={telegramId}
+                          onChange={(e) => {
+                            setTelegramId(e.target.value.replace(/\D/g, ''));
+                            setError('');
+                          }}
+                          onKeyDown={(e) => e.key === 'Enter' && handleRequestCode()}
+                          className="w-full h-14 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold text-base focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+                          autoFocus
+                       />
+                    </div>
                   </div>
-
-                  <p className="text-xs text-muted-foreground/70">
-                    💡 Puedes obtener tu ID enviando <code className="bg-muted px-1 rounded">/start</code> al bot <code className="bg-muted px-1 rounded">@userinfobot</code> en Telegram
-                  </p>
-
+ 
+                  <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10">
+                     <p className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest leading-relaxed">
+                       💡 Envía <code className="bg-primary/10 px-1 rounded text-primary">/start</code> al bot <code className="bg-primary/10 px-1 rounded text-primary">@userinfobot</code> para obtener tu ID.
+                     </p>
+                  </div>
+ 
                   {error && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-sm text-destructive bg-destructive/10 p-2.5 rounded-lg"
-                    >
-                      {error}
-                    </motion.p>
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
+                       {error}
+                    </motion.div>
                   )}
-
-                  <button
+ 
+                  <Button
                     onClick={handleRequestCode}
                     disabled={isLoading || !telegramId.trim()}
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-primary to-secondary text-white font-medium flex items-center justify-center gap-2 hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20 group"
                   >
                     {isLoading ? (
                       <Loader2 className="size-5 animate-spin" />
                     ) : (
-                      <>
-                        <Send className="size-4" />
-                        Enviar Código
-                      </>
+                      <div className="flex items-center justify-center gap-2">
+                        <span>Generar Código</span>
+                        <Send className="size-4 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                      </div>
                     )}
-                  </button>
+                  </Button>
                 </div>
               </motion.div>
             )}
-
+ 
             {/* ============================================ */}
             {/* PASO 2: Ingresar código de verificación */}
             {/* ============================================ */}
@@ -244,20 +256,18 @@ export function DesktopLoginScreen() {
                 initial={{ x: 20, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -20, opacity: 0 }}
-                className="space-y-4"
+                className="space-y-6"
               >
-                <div className="text-center space-y-1">
-                  <h2 className="text-lg font-semibold">Código de Verificación</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {username ? `¡Hola ${username}! ` : ''}Se ha enviado un código de 6 dígitos a tu Telegram
+                <div className="text-center space-y-2">
+                  <h2 className="text-xl font-black uppercase tracking-tight">Verificación</h2>
+                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 leading-relaxed">
+                    {username ? `¡Hola ${username}! ` : ''}Revisa tu Telegram y escribe el código de 6 dígitos.
                   </p>
                 </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">
-                      Código de 6 dígitos
-                    </label>
+ 
+                <div className="space-y-5">
+                  <div className="space-y-2">
+                    <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50 text-center block">Código Digital</Label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -269,56 +279,52 @@ export function DesktopLoginScreen() {
                         setError('');
                       }}
                       onKeyDown={(e) => e.key === 'Enter' && handleVerifyCode()}
-                      className="w-full px-4 py-3 rounded-xl bg-background border border-border/50 text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-center text-2xl font-mono tracking-[0.5em]"
+                      className="w-full h-16 px-4 rounded-2xl bg-background/50 border-none shadow-sm text-center text-3xl font-black tracking-[0.3em] text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                       autoFocus
                     />
                   </div>
-
+ 
                   {error && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-sm text-destructive bg-destructive/10 p-2.5 rounded-lg"
-                    >
-                      {error}
-                    </motion.p>
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
+                       {error}
+                    </motion.div>
                   )}
-
-                  <button
+ 
+                  <Button
                     onClick={handleVerifyCode}
                     disabled={isLoading || code.length !== 6}
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-primary to-secondary text-white font-medium flex items-center justify-center gap-2 hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20 group"
                   >
                     {isLoading ? (
                       <Loader2 className="size-5 animate-spin" />
                     ) : (
-                      <>
-                        <KeyRound className="size-4" />
-                        Verificar Código
-                      </>
+                      <div className="flex items-center justify-center gap-2">
+                        <span>Vincular Cuenta</span>
+                        <KeyRound className="size-4 group-hover:rotate-12 transition-transform" />
+                      </div>
                     )}
-                  </button>
-
-                  <div className="flex items-center justify-between">
+                  </Button>
+ 
+                  <div className="flex items-center justify-between px-2">
                     <button
                       onClick={() => { setStep('telegram-id'); setCode(''); setError(''); }}
-                      className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                      className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
                     >
-                      <ArrowLeft className="size-3.5" />
+                      <ArrowLeft className="size-3" />
                       Volver
                     </button>
                     <button
                       onClick={() => { setCode(''); setError(''); handleRequestCode(); }}
                       disabled={isLoading}
-                      className="text-sm text-primary hover:text-primary/80 transition-colors"
+                      className="text-[9px] font-black uppercase tracking-widest text-primary hover:opacity-70 transition-colors"
                     >
-                      Reenviar código
+                      Reenviar
                     </button>
                   </div>
                 </div>
               </motion.div>
             )}
-
+ 
             {/* ============================================ */}
             {/* PASO 3: Éxito */}
             {/* ============================================ */}
@@ -327,19 +333,23 @@ export function DesktopLoginScreen() {
                 key="success"
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                className="flex flex-col items-center gap-4 py-4"
+                className="flex flex-col items-center gap-6 py-8"
               >
-                <motion.div
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-                >
-                  <CheckCircle2 className="size-16 text-emerald-500" />
-                </motion.div>
-                <div className="text-center">
-                  <h2 className="text-lg font-semibold">¡Bienvenido{username ? `, ${username}` : ''}!</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Sesión iniciada correctamente
+                <div className="relative">
+                   <motion.div
+                     initial={{ scale: 0 }}
+                     animate={{ scale: 1 }}
+                     transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+                     className="size-24 rounded-[2.5rem] bg-emerald-500/10 flex items-center justify-center text-emerald-500 shadow-inner"
+                   >
+                     <CheckCircle2 className="size-12" />
+                   </motion.div>
+                   <div className="absolute inset-0 rounded-[2.5rem] bg-emerald-500 animate-ping opacity-10" />
+                </div>
+                <div className="text-center space-y-2">
+                  <h2 className="text-2xl font-black uppercase tracking-tight italic">¡Vinculado!</h2>
+                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">
+                    Sincronizando palomar de {username}...
                   </p>
                 </div>
                 <div className="win11-spinner" />
@@ -347,16 +357,22 @@ export function DesktopLoginScreen() {
             )}
           </AnimatePresence>
         </motion.div>
-
+ 
         {/* Footer */}
-        <motion.p
+        <motion.div
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          animate={{ opacity: 0.3 }}
           transition={{ delay: 0.5 }}
-          className="text-center text-xs text-muted-foreground/50 mt-6"
+          className="text-center mt-10 space-y-2"
         >
-          Gestión Integral de Palomares · v0.2.0
-        </motion.p>
+          <div className="flex items-center justify-center gap-2">
+             <ShieldCheck className="size-3" />
+             <span className="text-[8px] font-black uppercase tracking-[0.4em]">Ecosistema PalomaGest Prime</span>
+          </div>
+          <p className="text-[7px] font-bold text-muted-foreground uppercase tracking-[0.2em]">
+            v2.1 · Architected in Cuba
+          </p>
+        </motion.div>
       </div>
     </motion.div>
   );

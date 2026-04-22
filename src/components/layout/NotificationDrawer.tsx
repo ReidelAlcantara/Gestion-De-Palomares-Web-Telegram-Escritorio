@@ -101,81 +101,82 @@ export function NotificationDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[90vh]">
-        <DrawerHeader className="px-6 border-b pb-4">
+      <DrawerContent className="max-h-[90vh] bg-background/95 backdrop-blur-3xl border-t-white/10 rounded-t-[3rem]">
+        <DrawerHeader className="px-8 pb-6 pt-10">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-primary/10">
-                <Bell className="h-5 w-5 text-primary" />
+            <div className="flex items-center gap-4">
+              <div className="p-3 rounded-2xl bg-primary/10 shadow-inner">
+                <Bell className="h-6 w-6 text-primary" />
               </div>
               <div>
-                <DrawerTitle className="text-xl">Notificaciones</DrawerTitle>
-                <DrawerDescription>Mantente al día con tu palomar</DrawerDescription>
+                <DrawerTitle className="text-2xl font-black uppercase tracking-tighter leading-none italic">Centro <span className="text-primary italic">Noticias</span></DrawerTitle>
+                <DrawerDescription className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40 mt-1.5">Intelligence Feed</DrawerDescription>
               </div>
             </div>
-            <Button variant="ghost" size="icon" className="rounded-xl">
-              <Settings className="h-5 w-5" />
+            <Button variant="ghost" size="icon" className="size-12 rounded-2xl bg-muted/30 hover:bg-muted/50 transition-colors">
+              <Settings className="h-5 w-5 opacity-40" />
             </Button>
           </div>
         </DrawerHeader>
-
-        <ScrollArea className="flex-1 px-4 py-4 min-h-[400px]">
+ 
+        <ScrollArea className="flex-1 px-5 py-4 min-h-[400px] no-scrollbar">
           {isLoading ? (
-            <div className="space-y-4">
+            <div className="space-y-4 px-3">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="flex gap-4 p-4 rounded-2xl border bg-card/50">
-                  <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
-                  <div className="space-y-2 flex-1">
-                    <Skeleton className="h-4 w-1/3" />
-                    <Skeleton className="h-3 w-full" />
-                    <Skeleton className="h-3 w-1/4" />
+                <div key={i} className="flex gap-4 p-5 rounded-[2rem] border-none bg-muted/20 animate-pulse">
+                  <Skeleton className="h-12 w-12 rounded-2xl shrink-0 bg-muted/50" />
+                  <div className="space-y-3 flex-1 pt-1">
+                    <Skeleton className="h-3 w-1/3 bg-muted/50" />
+                    <Skeleton className="h-4 w-full bg-muted/50" />
+                    <Skeleton className="h-2 w-1/4 bg-muted/50 text-[10px]" />
                   </div>
                 </div>
               ))}
             </div>
           ) : notifications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-              <div className="p-6 rounded-full bg-muted/30">
-                <Bell className="h-12 w-12 text-muted-foreground/30" />
+            <div className="flex flex-col items-center justify-center py-24 text-center space-y-6">
+              <div className="p-8 rounded-[2.5rem] bg-muted/20 relative">
+                <Bell className="h-14 w-14 text-muted-foreground/20" />
+                <div className="absolute top-0 right-0 size-4 bg-muted animate-ping rounded-full opacity-20" />
               </div>
-              <div className="space-y-1">
-                <p className="font-semibold text-lg">No hay notificaciones</p>
-                <p className="text-sm text-muted-foreground">Te avisaremos cuando ocurra algo importante.</p>
+              <div className="space-y-2">
+                <p className="font-black text-lg uppercase tracking-tight italic">Silencio Absoluto</p>
+                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 max-w-[200px]">Sin alertas de inteligencia registradas.</p>
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-4 px-3 pb-20">
               {notifications.map((notif) => (
                 <motion.div
                   key={notif.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex gap-4 p-4 rounded-2xl border bg-card hover:bg-accent/5 transition-colors relative group"
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="flex gap-5 p-6 rounded-[2.5rem] bg-card/40 border border-white/5 hover:bg-primary/5 transition-all relative group overflow-hidden"
                 >
                   <div className={cn(
-                    "h-10 w-10 rounded-xl flex items-center justify-center shrink-0",
-                    "bg-muted/50"
+                    "size-14 rounded-[1.5rem] flex items-center justify-center shrink-0 shadow-inner",
+                    "bg-background/50 border border-white/5"
                   )}>
                     {getIcon(notif.type)}
                   </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-bold text-sm truncate uppercase tracking-wider text-muted-foreground/80">
+                  <div className="flex-1 min-w-0 flex flex-col justify-center">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-2 py-0.5 tracking-widest">
                         {notif.type.replace('_', ' ')}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground font-medium">
+                      </Badge>
+                      <span className="text-[9px] text-muted-foreground font-black uppercase opacity-30">
                         {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
-                    <h4 className="font-semibold text-base text-foreground leading-tight">
+                    <h4 className="font-black text-[15px] text-foreground tracking-tight leading-tight">
                       {notif.title}
                     </h4>
-                    <p className="text-sm text-muted-foreground leading-normal">
+                    <p className="text-[11px] font-bold text-muted-foreground/70 leading-relaxed mt-1 italic">
                       {notif.body}
                     </p>
-                    <div className="pt-1">
-                      <p className="text-[11px] font-medium text-primary/70">
-                        {new Date(notif.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                    <div className="pt-3">
+                      <p className="text-[9px] font-black uppercase tracking-widest text-primary/40">
+                        {new Date(notif.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </p>
                     </div>
                   </div>
@@ -184,13 +185,13 @@ export function NotificationDrawer({
             </div>
           )}
         </ScrollArea>
-
-        <DrawerFooter className="px-6 pt-2 pb-8 flex-row gap-3 border-t">
-          <Button variant="outline" className="flex-1 h-12 rounded-xl font-semibold" onClick={() => onOpenChange(false)}>
-            Cerrar
+ 
+        <DrawerFooter className="px-8 pt-6 pb-12 flex-row gap-4 bg-background/50 backdrop-blur-3xl border-t border-white/5">
+          <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] border-none bg-muted/30 hover:bg-muted" onClick={() => onOpenChange(false)}>
+            Cerrar Panel
           </Button>
-          <Button className="flex-1 h-12 rounded-xl font-semibold bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-            Marcar todo leido
+          <Button className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] bg-primary text-white shadow-xl shadow-primary/20">
+            Limpiar Feed
           </Button>
         </DrawerFooter>
       </DrawerContent>
