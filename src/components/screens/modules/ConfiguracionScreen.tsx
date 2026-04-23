@@ -82,7 +82,7 @@ const CONFIG_LIST_TYPES = [
 // ============================================
 export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
-  const { setTipsCompleted, setUserData, userData } = useAppStore();
+  const { setTipsCompleted, setUserData, userData, setRegistered, setLicenseStatus, navigate } = useAppStore();
 
   // Perfil
   const [loftName, setLoftName] = useState('');
@@ -167,6 +167,45 @@ export function ConfiguracionScreen() {
         await loadList(key);
       }
     } catch { toast.error('Error'); }
+  };
+
+  const handleDeleteListItem = async (key: string, item: string) => {
+    try {
+      const res = await apiFetch(`/api/configurable-lists?type=${key}&value=${encodeURIComponent(item)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        await loadList(key);
+      }
+    } catch {
+      toast.error('Error al eliminar ítem');
+    }
+  };
+
+  const handleReset = async () => {
+    try {
+      const res = await apiFetch('/api/settings/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'RESET' }),
+      });
+      if (res.ok) {
+        toast.success('Todos los datos han sido eliminados');
+        // Limpiar store local
+        setUserData({ loftName: null, username: '', loftPhoto: null, location: null });
+        setRegistered(false);
+        setTipsCompleted(false);
+        setLicenseStatus(false, null, null, false, null);
+        // Cerrar diálogo y navegar
+        setResetDialogOpen(false);
+        navigate('splash');
+      } else {
+        const errorData = await res.json();
+        toast.error(errorData.error || 'Error al reiniciar datos');
+      }
+    } catch (error) {
+      toast.error('Error de conexión al servidor');
+    }
   };
 
   const handleExport = async () => {
