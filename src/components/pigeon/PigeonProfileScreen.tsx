@@ -87,6 +87,10 @@ export interface PigeonData {
   fatherId: string | null;
   motherName: string | null;
   fatherName: string | null;
+  mother?: { id: string; name: string; color: string; role: string; sex: string };
+  father?: { id: string; name: string; color: string; role: string; sex: string };
+  children?: { id: string; name: string; color: string; role: string; sex: string; birthDate: string | null }[];
+  sons?: { id: string; name: string; color: string; role: string; sex: string; birthDate: string | null }[];
   age: AgeResult | null;
   colorEditableAt: string | null;
   sexEditableAt: string | null;
@@ -273,6 +277,36 @@ export function PigeonProfileScreen() {
     finally { setIsProcessingBaja(false); }
   };
 
+  const handleDownloadProfile = () => {
+    if (!pigeon) return;
+    const content = `PERFIL DE PALOMA: ${pigeon.name}
+Raza: ${pigeon.breed || 'Cruza / Desconocida'}
+Color: ${pigeon.color}
+Sexo: ${getSexLabel(pigeon.sex)}
+Rol: ${pigeon.role}
+Nacimiento: ${pigeon.birthDate ? new Date(pigeon.birthDate).toLocaleDateString() : 'No registrada'}
+Padre: ${pigeon.father?.name || pigeon.fatherName || 'Desconocido'}
+Madre: ${pigeon.mother?.name || pigeon.motherName || 'Desconocida'}
+Observaciones: ${pigeon.observations || 'Ninguna'}
+
+-- Descendencia Registrada --
+${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ? 
+  [...(pigeon.children || []), ...(pigeon.sons || [])].map(desc => `- ${desc.name} (${desc.color}, ${getSexLabel(desc.sex)})`).join('\n') 
+  : 'Sin descendencia'}
+`;
+    
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Perfil_${pigeon.name.replace(/\s+/g, '_')}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success('Perfil descargado');
+  };
+
   const canEditColor = pigeon && (!pigeon.colorEditableAt || new Date() >= new Date(pigeon.colorEditableAt));
   const canEditSex = pigeon && (!pigeon.sexEditableAt || new Date() >= new Date(pigeon.sexEditableAt));
   const canEditRole = pigeon && (!pigeon.roleEditableAt || new Date() >= new Date(pigeon.roleEditableAt));
@@ -317,6 +351,7 @@ export function PigeonProfileScreen() {
            <h2 className="text-[10px] font-black uppercase tracking-[0.3em] opacity-30">Pigeon Sentinel ID</h2>
            <motion.button 
              whileTap={{ scale: 0.9 }}
+             onClick={handleDownloadProfile}
              className="size-10 rounded-xl glass-card flex items-center justify-center"
            >
               <Download className="size-5 text-muted-foreground" />
@@ -433,7 +468,7 @@ export function PigeonProfileScreen() {
                          <p className="text-xs text-foreground/80 leading-relaxed italic">{pigeon.observations}</p>
                       </div>
                     )}
-                    {(pigeon.fatherName || pigeon.motherName) && (
+                    {(pigeon.fatherName || pigeon.motherName || pigeon.father || pigeon.mother) && (
                       <div className="glass-card p-5 rounded-2xl space-y-4">
                          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                             <Activity className="size-3" /> Genealogía (Linaje)
@@ -441,12 +476,33 @@ export function PigeonProfileScreen() {
                          <div className="grid grid-cols-2 gap-4">
                             <div className="p-3 rounded-xl bg-blue-500/5 border border-blue-500/10">
                                <p className="text-[8px] font-black uppercase text-blue-500 mb-1">♂ Padre</p>
-                               <p className="text-xs font-bold truncate">{pigeon.fatherName || 'Desconocido'}</p>
+                               <p className="text-xs font-bold truncate">{pigeon.father?.name || pigeon.fatherName || 'Desconocido'}</p>
                             </div>
                             <div className="p-3 rounded-xl bg-pink-500/5 border border-pink-500/10">
                                <p className="text-[8px] font-black uppercase text-pink-500 mb-1">♀ Madre</p>
-                               <p className="text-xs font-bold truncate">{pigeon.motherName || 'Desconocida'}</p>
+                               <p className="text-xs font-bold truncate">{pigeon.mother?.name || pigeon.motherName || 'Desconocida'}</p>
                             </div>
+                         </div>
+                      </div>
+                    )}
+                    {pigeon.children && pigeon.sons && (pigeon.children.length > 0 || pigeon.sons.length > 0) && (
+                      <div className="glass-card p-5 rounded-2xl space-y-4">
+                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                            <Activity className="size-3" /> Árbol Genealógico (Descendencia)
+                         </p>
+                         <div className="grid grid-cols-1 gap-2">
+                            {[...(pigeon.children || []), ...(pigeon.sons || [])].map(desc => (
+                               <div key={desc.id} className="p-3 rounded-xl bg-white/5 border border-white/10 flex justify-between items-center cursor-pointer hover:bg-white/10 transition-colors" onClick={() => {
+                                 // Navegar al perfil del descendiente
+                                 useAppStore.getState().setSelectedPigeonId(desc.id);
+                               }}>
+                                  <div>
+                                     <p className="text-xs font-bold">{desc.name}</p>
+                                     <p className="text-[9px] font-black uppercase text-muted-foreground">{desc.color} · {getSexLabel(desc.sex)}</p>
+                                  </div>
+                                  <ChevronRight className="size-4 text-muted-foreground" />
+                               </div>
+                            ))}
                          </div>
                       </div>
                     )}

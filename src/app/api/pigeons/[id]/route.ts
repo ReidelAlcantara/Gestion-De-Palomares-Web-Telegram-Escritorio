@@ -40,6 +40,9 @@ export async function GET(
         mother: { select: { id: true, name: true, color: true, role: true, sex: true } },
         // Incluir datos del padre (si existe)
         father: { select: { id: true, name: true, color: true, role: true, sex: true } },
+        // Incluir descendencia (como madre y como padre)
+        children: { select: { id: true, name: true, color: true, role: true, sex: true, birthDate: true } },
+        sons: { select: { id: true, name: true, color: true, role: true, sex: true, birthDate: true } },
         // Incluir historial permanente del perfil ordenado por fecha descendente
         profileHistory: {
           orderBy: { createdAt: 'desc' },
