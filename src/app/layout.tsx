@@ -20,6 +20,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import { StatsigProviderWrapper } from "@/components/providers/StatsigProviderWrapper";
 import { Analytics } from "@vercel/analytics/next";
 
 const geistSans = Geist({
@@ -58,7 +59,9 @@ export default function RootLayout({
       >
         <TelegramProvider>
           <AuthProvider>
-            {children}
+            <StatsigProviderWrapper>
+              {children}
+            </StatsigProviderWrapper>
           </AuthProvider>
         </TelegramProvider>
         <Toaster />
