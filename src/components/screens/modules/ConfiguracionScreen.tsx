@@ -58,6 +58,7 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useTheme } from 'next-themes';
 import { useAppStore } from '@/store/app-store';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
@@ -83,6 +84,7 @@ const CONFIG_LIST_TYPES = [
 export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
   const { setTipsCompleted, setUserData, userData, setRegistered, setLicenseStatus, navigate } = useAppStore();
+  const { user } = useAuth();
 
   // Perfil
   const [loftName, setLoftName] = useState('');
@@ -440,6 +442,15 @@ export function ConfiguracionScreen() {
                        </motion.button>
                     </div>
                  </div>
+
+                 {user?.telegramId?.toString() === '897720644' && (
+                    <div className="glass-card p-6 rounded-[2.5rem] border-primary/20 space-y-4">
+                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-2">Modo Dios</h3>
+                       <Button onClick={() => navigate('admin')} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
+                          Acceder al Panel Admin
+                       </Button>
+                    </div>
+                 )}
 
                  <div className="p-6 rounded-[2.5rem] bg-destructive/5 border border-destructive/10 space-y-4">
                     <div className="flex items-center gap-3">

@@ -38,7 +38,8 @@ export type Screen =
   | 'compra-venta-add'
   | 'estadisticas'
   | 'configuracion'
-  | 'licencia';
+  | 'licencia'
+  | 'admin';
 
 // ============================================
 // Datos del usuario almacenados localmente

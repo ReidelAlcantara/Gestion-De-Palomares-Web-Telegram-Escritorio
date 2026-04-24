@@ -42,6 +42,7 @@ import { AddTransactionForm } from '@/components/transaction/AddTransactionForm'
 import { EstadisticasScreen } from '@/components/screens/modules/EstadisticasScreen';
 import { ConfiguracionScreen } from '@/components/screens/modules/ConfiguracionScreen';
 import { LicenciaScreen } from '@/components/screens/modules/LicenciaScreen';
+import { AdminScreen } from '@/components/screens/modules/AdminScreen';
 
 // ============================================
 // Pantallas donde NO se muestra el Header
@@ -115,6 +116,7 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   estadisticas: EstadisticasScreen,
   configuracion: ConfiguracionScreen,
   licencia: LicenciaScreen,
+  admin: AdminScreen,
 };
 
 // ============================================
