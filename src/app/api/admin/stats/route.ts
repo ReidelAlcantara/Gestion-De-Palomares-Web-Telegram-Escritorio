@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       db.treatment.count(),
       db.capture.count(),
       db.transaction.count(),
-      db.license.count({ where: { status: 'ACTIVE' } })
+      db.license.count({ where: { isActive: true } })
     ]);
 
     return NextResponse.json({
