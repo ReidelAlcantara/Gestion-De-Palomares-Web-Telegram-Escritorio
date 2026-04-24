@@ -59,6 +59,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { useTheme } from 'next-themes';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 
@@ -85,6 +86,9 @@ export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
   const { setTipsCompleted, setUserData, userData, setRegistered, setLicenseStatus, navigate } = useAppStore();
   const { user } = useAuth();
+  const telegram = useTelegram();
+
+  const isAdmin = telegram.user?.id?.toString() === '897720644' || user?.telegramId?.toString() === '897720644';
 
   // Perfil
   const [loftName, setLoftName] = useState('');
@@ -443,7 +447,7 @@ export function ConfiguracionScreen() {
                     </div>
                  </div>
 
-                 {user?.telegramId?.toString() === '897720644' && (
+                 {isAdmin && (
                     <div className="glass-card p-6 rounded-[2.5rem] border-primary/20 space-y-4">
                        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-2">Modo Dios</h3>
                        <Button onClick={() => navigate('admin')} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
