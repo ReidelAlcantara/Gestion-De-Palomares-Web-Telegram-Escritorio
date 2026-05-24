@@ -16,7 +16,9 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "build:tauri": "next build",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "tauri:android": "tauri android build",
+    "tauri:android:dev": "tauri android dev"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
