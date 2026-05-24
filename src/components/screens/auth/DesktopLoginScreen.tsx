@@ -14,9 +14,12 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bird, Send, KeyRound, ArrowLeft, Monitor, Loader2, CheckCircle2 } from 'lucide-react';
+import { Bird, Send, KeyRound, ArrowLeft, Monitor, Loader2, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
+import { apiFetch } from '@/lib/api';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 
 // ============================================
 // Estados del flujo de login
@@ -49,7 +52,7 @@ export function DesktopLoginScreen() {
     setError('');
 
     try {
-      const res = await fetch('/api/auth/desktop/request-code', {
+      const res = await apiFetch('/api/auth/desktop/request-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ telegramId: telegramId.trim() }),
@@ -83,7 +86,7 @@ export function DesktopLoginScreen() {
     setError('');
 
     try {
-      const res = await fetch('/api/auth/desktop/verify-code', {
+      const res = await apiFetch('/api/auth/desktop/verify-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ telegramId: telegramId.trim(), code: code.trim() }),
@@ -132,8 +135,8 @@ export function DesktopLoginScreen() {
       className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
     >
       {/* Dynamic Background Elements */}
-      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[100px] -mr-40 -mt-40" />
-      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[100px] -ml-40 -mb-40" />
+      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[50px] -mr-40 -mt-40" />
+      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[50px] -ml-40 -mb-40" />
  
       <div className="relative z-10 w-full max-w-sm flex flex-col items-center">
         {/* Animated Brand Mark from Splash */}

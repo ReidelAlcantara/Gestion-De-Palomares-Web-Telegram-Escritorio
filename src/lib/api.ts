@@ -10,6 +10,7 @@
 import { detectPlatform } from './platform';
 
 const DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
+const API_BASE_URL = 'https://gestion-de-palomares-web-telegram-e.vercel.app';
 
 interface FetchOptions extends RequestInit {
   // Opciones adicionales si se necesitan
@@ -39,8 +40,13 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     }
   }
 
+  // Desktop/Mobile (local Tauri build) necesita URLs absolutas al backend en Vercel
+  const fullUrl = (platform === 'desktop' || platform === 'mobile') && !url.startsWith('http')
+    ? `${API_BASE_URL}${url}`
+    : url;
+
   // Ejecutar petición
-  const response = await fetch(url, {
+  const response = await fetch(fullUrl, {
     ...options,
     headers,
   });

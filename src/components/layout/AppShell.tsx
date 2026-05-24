@@ -136,7 +136,8 @@ export function AppShell() {
   // Redirigir a desktop-login si es desktop y no autenticado
   // ============================================
   useEffect(() => {
-    if (authLoading || isCheckingLicense) return; // Esperar a que terminen de cargar Auth o Licencia
+    // No bloquear si está cargando licencia, dejar que el renderizado fluya
+    if (authLoading) return; 
 
     if ((platform === 'desktop' || platform === 'mobile') && !isAuthenticated) {
       // En desktop/mobile sin autenticación: mostrar login

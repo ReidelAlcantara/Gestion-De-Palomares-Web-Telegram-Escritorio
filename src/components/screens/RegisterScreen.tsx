@@ -104,8 +104,8 @@ export function RegisterScreen() {
       className="min-h-screen bg-background flex flex-col p-6 relative overflow-hidden"
     >
       {/* Dynamic Background Elements */}
-      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[100px] -mr-40 -mt-40" />
-      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[100px] -ml-40 -mb-40" />
+      <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[50px] -mr-40 -mt-40" />
+      <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[50px] -ml-40 -mb-40" />
 
       <motion.div 
         variants={staggerContainer} initial="hidden" animate="show"

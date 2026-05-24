@@ -1,6 +1,6 @@
 {
   "name": "nextjs_tailwind_shadcn_ts",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
@@ -15,6 +15,7 @@
     "vercel-migrate": "prisma migrate deploy",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
+    "build:tauri": "next build",
     "tauri:build": "tauri build"
   },
   "dependencies": {

@@ -16,9 +16,19 @@ export function SplashScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (!tipsCompleted) navigate('tips');
-      else if (!isRegistered) navigate('register');
-      else navigate('dashboard');
+      console.log('SplashScreen: Fin del tiempo, decidiendo navegación...', { tipsCompleted, isRegistered });
+      if (!tipsCompleted) {
+        console.log('SplashScreen: Navegando a TIPS');
+        navigate('tips');
+      }
+      else if (!isRegistered) {
+        console.log('SplashScreen: Navegando a REGISTER');
+        navigate('register');
+      }
+      else {
+        console.log('SplashScreen: Navegando a DASHBOARD');
+        navigate('dashboard');
+      }
     }, 3000); // 3 segundos para una intro épica
     return () => clearTimeout(timer);
   }, [tipsCompleted, isRegistered, navigate]);
@@ -32,8 +42,8 @@ export function SplashScreen() {
     >
       {/* Background Decor */}
       <div className="absolute top-0 left-0 w-full h-full pointer-events-none">
-         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-96 bg-primary/10 rounded-full blur-[120px]" />
-         <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 size-96 bg-secondary/10 rounded-full blur-[120px]" />
+         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-96 bg-primary/10 rounded-full blur-[60px]" />
+         <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 size-96 bg-secondary/10 rounded-full blur-[60px]" />
       </div>
 
       <div className="relative z-10 flex flex-col items-center gap-12">

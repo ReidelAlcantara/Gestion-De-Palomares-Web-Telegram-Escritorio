@@ -87,7 +87,7 @@ export function TipsScreen() {
   return (
     <div className="min-h-screen bg-background flex flex-col p-6 overflow-hidden relative">
       {/* Background Decor */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-96 bg-primary/5 rounded-full blur-[120px] pointer-events-none" />
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-96 bg-primary/5 rounded-full blur-[60px] pointer-events-none" />
 
       {/* Header Info */}
       <div className="pt-8 flex items-center justify-between z-10">

@@ -1,10 +1,10 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "PalomaGest",
-  "version": "0.1.0",
-  "identifier": "com.palomagest.app",
+  "version": "0.2.2",
+  "identifier": "com.palomagest.desktop",
   "build": {
-    "frontendDist": "https://gestion-de-palomares-web-telegram-escritorio.vercel.app",
+    "frontendDist": "https://gestion-de-palomares-web-telegram-e.vercel.app",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": ""
@@ -19,12 +19,14 @@
         "minHeight": 640,
         "resizable": true,
         "fullscreen": false,
-        "center": true
+        "center": true,
+        "devtools": true
       }
     ],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,

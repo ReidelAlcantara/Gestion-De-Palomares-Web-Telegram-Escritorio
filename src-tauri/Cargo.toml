@@ -1,6 +1,6 @@
 [package]
 name = "palomagest"
-version = "0.1.0"
+version = "0.2.2"
 description = "PalomaGest - Gestión Integral de Palomares"
 authors = ["Reidell Alcantara Castellanos"]
 license = "MIT"
