@@ -6,11 +6,12 @@
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "shell:default"
   ],
   "remote": {
     "urls": [
-      "https://gestion-de-palomares-web-telegram-escritorio.vercel.app/*",
+      "https://gestion-de-palomares-web-telegram-e.vercel.app/*",
       "http://localhost:3000/*"
     ]
   }
