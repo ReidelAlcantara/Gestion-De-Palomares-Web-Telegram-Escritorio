@@ -65,6 +65,5 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
       </body>
-    </html>
   );
 }
