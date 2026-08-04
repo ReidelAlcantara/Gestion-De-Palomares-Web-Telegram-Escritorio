@@ -7,9 +7,18 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers (soporta Telegram initData y JWT Desktop)
     const userId = await extractUserId(request);
 
-    // Si no hay userId en los headers, buscamos el primero (fallback para compatibilidad o primer inicio)
-    const user = await db.user.findFirst({
-      where: userId ? { id: userId } : {},
+    // SEGURIDAD: No permitir acceso sin autenticación válida.
+    // Anteriormente existía un fallback a findFirst({}) que exponía datos
+    // del primer usuario registrado a cualquiera sin auth. Eliminado.
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado. Debes iniciar sesión.' },
+        { status: 401 }
+      );
+    }
+
+    const user = await db.user.findUnique({
+      where: { id: userId },
       include: {
         licenses: {
           where: {

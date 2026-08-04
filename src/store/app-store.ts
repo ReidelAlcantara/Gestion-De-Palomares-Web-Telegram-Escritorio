@@ -17,6 +17,7 @@ import { persist } from 'zustand/middleware';
 // ============================================
 export type Screen =
   | 'splash'
+  | 'landing'
   | 'tips'
   | 'register'
   | 'desktop-login'

@@ -1,14 +1,10 @@
 // ============================================
 // APP SHELL - Contenedor Principal - PalomaGest
-// Componente wrapper que orquesta toda la navegación SPA:
-// - Renderiza el Header (excepto en splash/tips/register/desktop-login)
-// - Renderiza el Drawer (Sheet lateral)
-// - Renderiza la pantalla actual según Zustand store
-// - AnimatePresence para transiciones suaves entre pantallas
-// - Contenedor máximo 480px centrado (mobile-first)
-// - Soporte multiplataforma: Telegram, Desktop (Tauri), Browser
-//
-// Este es el componente principal que se monta en page.tsx
+// - Header oculto en splash/tips/register/web-login/landing
+// - Drawer lateral
+// - AnimatePresence para transiciones suaves
+// - Mobile-first (max-width 480px)
+// - Plataformas: Telegram, Web/PWA, Browser
 // ============================================
 'use client';
 
@@ -22,7 +18,8 @@ import { Drawer } from './Drawer';
 import { SplashScreen } from '@/components/screens/SplashScreen';
 import { TipsScreen } from '@/components/screens/TipsScreen';
 import { RegisterScreen } from '@/components/screens/RegisterScreen';
-import { DesktopLoginScreen } from '@/components/screens/auth/DesktopLoginScreen';
+import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
+import { LandingScreen } from '@/components/screens/LandingScreen';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -53,6 +50,7 @@ const noHeaderScreens: Screen[] = [
   'tips',
   'register',
   'desktop-login',
+  'landing',
   // Los formularios modales de pantalla completa tampoco muestran header
   'mi-palomar-add',
   'mi-palomar-profile',
@@ -90,9 +88,10 @@ const pageVariants = {
 // ============================================
 const screenComponents: Record<Screen, React.ComponentType> = {
   splash: SplashScreen,
+  landing: LandingScreen,
   tips: TipsScreen,
   register: RegisterScreen,
-  'desktop-login': DesktopLoginScreen,
+  'desktop-login': WebLoginScreen,
   dashboard: DashboardScreen,
   // Módulo Mi Palomar: listado, formulario de alta y perfil
   'mi-palomar': MiPalomarScreen,
@@ -133,23 +132,20 @@ export function AppShell() {
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
 
   // ============================================
-  // Redirigir a desktop-login si es desktop y no autenticado
+  // Redirigir a web-login si es web y no autenticado
+  // (plataforma 'web' cubre navegador, PWA en escritorio y PWA en móvil)
   // ============================================
   useEffect(() => {
-    // No bloquear si está cargando licencia, dejar que el renderizado fluya
-    if (authLoading) return; 
+    if (authLoading) return;
 
-    if ((platform === 'desktop' || platform === 'mobile') && !isAuthenticated) {
-      // En desktop/mobile sin autenticación: mostrar login
+    if (platform === 'web' && !isAuthenticated) {
       if (currentScreen !== 'desktop-login') {
         navigate('desktop-login');
       }
     }
 
-    // 3. Si está autenticado pero NO es premium (y no estamos cargando auth/licencia),
-    // forzar ir a la pantalla de licencia (Bloqueo de app)
+    // Si está autenticado pero NO es premium, forzar licencia
     if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion') {
-      console.log('[AppShell] Acceso expirado. Redirigiendo a licencia.');
       navigate('licencia');
       return;
     }

@@ -3,4 +3,13 @@ node_modules
 .env
 .env*.local
 .next
-src-tauri/target
+# Service Worker generado por next-pwa en build (no versionar)
+public/sw.js
+public/workbox-*.js
+public/swe-worker-*.js
+# Build artifacts
+*.tsbuildinfo
+coverage
+.nyc_output
+test-results
+playwright-report

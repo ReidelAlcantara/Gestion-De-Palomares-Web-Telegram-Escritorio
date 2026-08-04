@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/notifications/process-pending",
-      "schedule": "0 12 * * *"
+      "schedule": "*/15 * * * *"
     },
     {
       "path": "/api/statistics/monthly-snapshot",

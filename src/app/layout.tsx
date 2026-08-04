@@ -1,19 +1,14 @@
 // ============================================
-// LAYOUT RAÍZ - PalomaGest (Multiplataforma)
-// Configuración principal de la aplicación:
+// LAYOUT RAÍZ - PalomaGest (Web App + PWA)
 // - idioma español (lang="es")
-// - metadatos de la app
+// - metadatos de la app + PWA (manifest, theme-color, icons)
+// - viewport optimizado para móvil y PWA instalable
 // - fuentes Geist (sans y mono)
 // - Toaster para notificaciones
 // - TelegramProvider: contexto de Telegram (en todos los entornos)
-// - AuthProvider: autenticación unificada multiplataforma
-//
-// Nota: El script de Telegram se carga siempre. En entornos
-// no-Telegram (Desktop/Browser), simplemente no encontrará
-// initData y TelegramProvider marcará platform='browser'.
-// Esto es seguro y no genera errores.
+// - AuthProvider: autenticación unificada (Telegram + Web JWT)
 // ============================================
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
@@ -33,12 +28,67 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Metadatos de la aplicación PalomaGest
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
+    { media: '(prefers-color-scheme: dark)', color: '#0F172A' },
+  ],
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'PalomaGest',
+  },
+};
+
 export const metadata: Metadata = {
-  title: "PalomaGest",
-  description: "Gestión Integral de Palomares - Tu asistente completo para gestionar tu palomar desde Telegram y escritorio.",
-  keywords: ["PalomaGest", "palomar", "palomas", "gestión", "Telegram MiniApp", "crianza", "reproducción", "escritorio", "desktop"],
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  ),
+  title: {
+    default: "PalomaGest",
+    template: "%s · PalomaGest",
+  },
+  description: "Gestión Integral de Palomares - Tu asistente completo para gestionar tu palomar: palomas, reproducción, tratamientos médicos, capturas, estadísticas y más.",
+  applicationName: "PalomaGest",
+  keywords: ["PalomaGest", "palomar", "palomas", "gestión", "Telegram MiniApp", "PWA", "crianza", "reproducción", "palomas mensajeras"],
   authors: [{ name: "Reidell Alcantara Castellanos" }],
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'PalomaGest',
+  },
+  formatDetection: {
+    telephone: false,
+    email: false,
+    address: false,
+  },
+  icons: {
+    icon: [
+      { url: '/icons/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icons/favicon-16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [
+      { url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+    ],
+    shortcut: ['/favicon.ico'],
+  },
+  appleTouchIcon: '/icons/apple-touch-icon.png',
+  other: {
+    'mobile-web-app-capable': 'yes',
+    'apple-mobile-web-app-capable': 'yes',
+    'apple-mobile-web-app-status-bar-style': 'black-translucent',
+    'apple-mobile-web-app-title': 'PalomaGest',
+    'application-name': 'PalomaGest',
+    'msapplication-TileColor': '#0F172A',
+    'msapplication-tap-highlight': 'no',
+  },
 };
 
 export default function RootLayout({
@@ -47,6 +97,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
+    <html lang="es" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
@@ -59,11 +110,11 @@ export default function RootLayout({
         </TelegramProvider>
         <Toaster />
         <Analytics />
-        {/* Script de Telegram al final y con carga asíncrona */}
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="afterInteractive"
         />
       </body>
+    </html>
   );
 }

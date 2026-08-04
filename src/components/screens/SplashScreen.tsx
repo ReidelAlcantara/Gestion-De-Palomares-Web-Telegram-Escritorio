@@ -16,17 +16,18 @@ export function SplashScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      console.log('SplashScreen: Fin del tiempo, decidiendo navegación...', { tipsCompleted, isRegistered });
+      // Flujo de navegación inicial:
+      // 1. Si no completó tips → LANDING (página de presentación)
+      //    (la landing decide si inicia trial o va a registro)
+      // 2. Si completó tips pero no está registrado → REGISTER
+      // 3. Si está registrado → DASHBOARD
       if (!tipsCompleted) {
-        console.log('SplashScreen: Navegando a TIPS');
-        navigate('tips');
+        navigate('landing');
       }
       else if (!isRegistered) {
-        console.log('SplashScreen: Navegando a REGISTER');
         navigate('register');
       }
       else {
-        console.log('SplashScreen: Navegando a DASHBOARD');
         navigate('dashboard');
       }
     }, 3000); // 3 segundos para una intro épica

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PalomaGest - Sin conexión</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0F172A;
+      color: #FFFFFF;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 32px;
+      padding: 48px 32px;
+    }
+    .icon {
+      width: 96px; height: 96px;
+      margin: 0 auto 24px;
+      background: linear-gradient(135deg, #3B82F6, #1E40AF);
+      border-radius: 24px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 48px;
+      box-shadow: 0 20px 60px rgba(59, 130, 246, 0.3);
+    }
+    h1 { font-size: 28px; font-weight: 900; letter-spacing: -0.02em; margin-bottom: 12px; text-transform: uppercase; }
+    h1 .accent { color: #3B82F6; font-style: italic; }
+    p { font-size: 14px; color: rgba(255, 255, 255, 0.6); line-height: 1.6; margin-bottom: 24px; }
+    .retry-btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: #3B82F6; color: #FFFFFF; border: none;
+      padding: 14px 28px; border-radius: 16px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .retry-btn:hover { background: #2563EB; transform: translateY(-1px); }
+    .footer { margin-top: 32px; font-size: 11px; color: rgba(255, 255, 255, 0.3); text-transform: uppercase; letter-spacing: 0.3em; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">🕊️</div>
+    <h1>Paloma<span class="accent">Gest</span></h1>
+    <p>No tienes conexión a Internet.<br>PalomaGest funciona en modo offline limitado.<br>Algunas funciones pueden no estar disponibles.</p>
+    <button class="retry-btn" onclick="window.location.reload()">Reintentar conexión</button>
+    <div class="footer">v3.0 · Web + PWA · Architected in Cuba</div>
+  </div>
+  <script>
+    window.addEventListener('online', () => window.location.reload());
+  </script>
+</body>
+</html>

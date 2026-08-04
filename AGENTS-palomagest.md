@@ -92,12 +92,11 @@ PalomaGest es una aplicación móvil dentro del ecosistema de Telegram diseñada
 | Tecnología | Notas |
 |---|---|
 | **Telegram initData** | Validación de autenticación del usuario |
-| **Google Apps Script + Google Sheets** | Generación offline de licencias con semilla secreta |
-| **HMAC-SHA256** | Algoritmo de generación de claves de licencia |
+| **JWT + HMAC-SHA256** | Generación de claves de licencia y sesiones web |
 
 ### Nota importante sobre licencias
 
-Las licencias se generan de forma local mediante un script con una semilla secreta (HMAC-SHA256). **NO** están vinculadas a correo electrónico ni número de teléfono. El sistema verifica duplicados en Google Sheets vía Google Apps Script, permitiendo máximo 2 dispositivos por licencia.
+Las licencias se gestionan en la base de datos PostgreSQL (modelo `License`) con activación local por clave alfanumérica de 16 caracteres. **NO** están vinculadas a correo electrónico ni número de teléfono. El sistema permite máximo 2 dispositivos por licencia, controlado mediante `deviceFingerprint` almacenado en la BD. La activación puede ser por: (1) clave de regalo (GIFT), (2) solicitud manual aprobada por admin (MANUAL), o (3) pago con Telegram Stars (STARS).
 
 ---
 
@@ -981,39 +980,43 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
 
 | Aspecto | Detalle |
 |---|---|
-| **Registro** | En línea con verificación de duplicados |
-| **Backend** | Google Apps Script + Google Sheets |
-| **Dispositivos máximos** | 2 por licencia |
-| **Generación** | Local mediante script con semilla secreta |
+| **Registro** | En línea con verificación en PostgreSQL |
+| **Backend** | Next.js API Routes + Prisma |
+| **Dispositivos máximos** | 1 por licencia (deviceFingerprint) |
+| **Generación** | Clave alfanumérica de 16 caracteres |
 | **Asociación** | NO vinculada a email ni teléfono |
-| **Algoritmo** | HMAC-SHA256 con semilla secreta |
+| **Algoritmo** | JWT HMAC-SHA256 para sesiones web |
+| **Trial** | 30 días automáticos desde el registro del usuario |
 
 ### Formato de Licencia
 
 - Código alfanumérico de 16 caracteres.
-- Generado con HMAC-SHA256 usando una semilla secreta.
-- Incluye huella digital del dispositivo para detección de duplicados.
-- Fecha de expiración integrada en la licencia.
+- Almacenado en el modelo `License` con `licenseKey @unique`.
+- Incluye huella digital del dispositivo (`deviceFingerprint`) para detección de duplicados.
+- Fecha de expiración (`expiresAt`) calculada al activar (+1 año).
+- Tres tipos: STARS (Telegram Stars), MANUAL (admin), GIFT (clave de regalo).
 
 ### Flujo de Licencia
 
 ```
-1. El usuario ingresa la clave de licencia en la app.
-2. La app envía la clave al backend de Google Apps Script.
-3. Google Apps Script valida contra Google Sheets:
-   a. ¿La clave existe?
-   b. ¿Está activa (no expirada)?
-   c. ¿Tiene menos de 2 dispositivos registrados?
-   d. ¿Este dispositivo ya está registrado?
-4. Si válida → la app se desbloquea. Se registra la huella del dispositivo.
+1. El usuario ingresa la clave de licencia en la app (método GIFT).
+2. La app envía la clave al endpoint POST /api/license/validate.
+3. El backend valida en PostgreSQL:
+   a. ¿La clave existe? (license.findUnique)
+   b. ¿Está activa (isActive=true)?
+   c. ¿No ha expirado (expiresAt > now)?
+   d. ¿No está vinculada a otro usuario? (userId null o igual)
+   e. ¿No está vinculada a otro dispositivo? (deviceFingerprint)
+4. Si válida → se activa por 1 año, se vincula al usuario y dispositivo.
 5. Si inválida/expirada → se muestra mensaje solicitando compra.
+6. Trial de 30 días automático desde el registro del usuario.
 ```
 
 ### Huella Digital del Dispositivo
 
-- Se genera a partir de parámetros disponibles en el navegador del Telegram WebApp.
-- Parámetros sugeridos: `platform`, `userAgent`, resolución de pantalla, `WebApp.initDataUnsafe.user.id`.
-- Hash SHA-256 de la combinación para generar un identificador único.
+- Generada a partir de `User-Agent` + `sec-ch-ua-platform` del navegador.
+- Codificada en base64 y almacenada en `License.deviceFingerprint`.
+- Permite máximo 1 dispositivo por licencia activa (ampliable a 2 si se requiere).
 
 ---
 
@@ -2086,14 +2089,27 @@ TELEGRAM_BOT_TOKEN_INIT="123456789:ABCDefGHIjklMNOpqrsTUVwxyz"
 # URL de la aplicación desplegada
 NEXT_PUBLIC_APP_URL="https://palomagest.vercel.app"
 
-# Semilla secreta para generación de licencias
+# Semilla secreta para JWT de sesiones web
 LICENSE_SECRET_SEED="tu-semilla-secreta-muy-segura"
 
-# Vercel Blob Storage
+# Cloudinary (subida de imágenes)
+CLOUDINARY_CLOUD_NAME="tu-cloud-name"
+CLOUDINARY_API_KEY="tu-api-key"
+CLOUDINARY_API_SECRET="tu-api-secret"
+
+# Vercel Blob Storage (legacy, opcional)
 BLOB_READ_WRITE_TOKEN="vercel_blob_rw_xxxxxxxxxxxx"
 
-# Google Apps Script URL para validación de licencias
-GOOGLE_APPS_SCRIPT_URL="https://script.google.com/macros/s/xxxxx/exec"
+# Telegram Bot (webhook + notificaciones)
+TELEGRAM_BOT_TOKEN="123456789:ABCDef..."
+TELEGRAM_WEBHOOK_SECRET="tu-webhook-secret"
+ADMIN_TELEGRAM_ID="123456789"
+
+# Cron job auth (procesa notificaciones pendientes)
+CRON_SECRET="tu-cron-secret"
+
+# Statsig (feature flags, opcional)
+NEXT_PUBLIC_STATSIG_CLIENT_KEY="client-xxxxx"
 ```
 
 ### Configuración de Vercel (`vercel.json`)

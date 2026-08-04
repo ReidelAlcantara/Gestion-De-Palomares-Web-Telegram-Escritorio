@@ -4,21 +4,18 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "prisma generate && prisma db push --accept-data-loss && next build",
+    "build": "prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "vercel-build": "prisma generate && prisma db push --accept-data-loss && next build",
-    "vercel-migrate": "prisma migrate deploy",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "build:tauri": "next build",
-    "tauri:build": "tauri build",
-    "tauri:android": "tauri android build",
-    "tauri:android:dev": "tauri android dev"
+    "vercel-build": "prisma generate && prisma migrate deploy && next build --webpack",
+    "vercel-migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -99,15 +96,22 @@
     "zustand": "^5.0.6"
   },
   "devDependencies": {
+    "@ducanh2912/next-pwa": "^10.2.9",
+    "@playwright/test": "^1.49.0",
     "@tailwindcss/postcss": "^4",
-    "@tauri-apps/cli": "^2.10.1",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^4.3.4",
     "bun-types": "^1.3.4",
     "eslint": "^9",
     "eslint-config-next": "^16.1.1",
+    "jsdom": "^25.0.1",
     "tailwindcss": "^4",
     "tw-animate-css": "^1.3.5",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^2.1.8"
   }
 }
