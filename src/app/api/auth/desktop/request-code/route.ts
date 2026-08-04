@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { generateVerificationCode } from '@/lib/auth';
+import { checkRequestCodeRateLimit } from '@/lib/rate-limit';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 
@@ -24,6 +25,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Se requiere el ID de Telegram' },
         { status: 400 }
+      );
+    }
+
+    // ============================================
+    // Rate limiting: máximo 3 códigos por 10 minutos por telegramId
+    // Evita spam de códigos al mismo usuario
+    // ============================================
+    const rateLimit = checkRequestCodeRateLimit(telegramId.toString());
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados códigos solicitados. Intenta nuevamente en ${rateLimit.retryAfter} segundos.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(rateLimit.retryAfter || 60),
+          },
+        }
       );
     }
 

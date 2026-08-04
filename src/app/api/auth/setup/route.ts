@@ -17,9 +17,31 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { checkAuthSetupRateLimit, getClientIP } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
+    // ============================================
+    // Rate limiting: máximo 5 setups por hora por IP
+    // Evita abuso del endpoint de configuración inicial
+    // ============================================
+    const clientIP = getClientIP(request);
+    const rateLimit = checkAuthSetupRateLimit(clientIP);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiadas solicitudes desde esta IP. Intenta nuevamente en ${rateLimit.retryAfter} segundos.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(rateLimit.retryAfter || 60),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
 
     // Validar campos requeridos

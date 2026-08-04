@@ -64,11 +64,43 @@ export function LicenciaScreen() {
 
   // --- Handlers ---
   const handleStarsPayment = async () => {
-    if (!isTelegram()) {
-      toast.error('Usa Telegram para el pago con Estrellas.');
-      return;
+    // El pago con Stars funciona tanto dentro de Telegram como fuera
+    // (fuera de Telegram, se abre en el navegador el invoice link)
+    setLoading(true);
+    try {
+      const res = await apiFetch('/api/license/stars-payment', {
+        method: 'POST',
+      });
+      const data = await res.json();
+
+      if (res.ok && data.invoiceUrl) {
+        // Dentro de Telegram: usar openInvoice para UX nativa
+        // Fuera de Telegram: abrir en nueva pestaña
+        const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
+        if (tg && typeof (tg as any).openInvoice === 'function' && isTelegram()) {
+          (tg as any).openInvoice(data.invoiceUrl, (status: string) => {
+            if (status === 'paid') {
+              toast.success('¡Pago exitoso! Activando licencia...');
+              // El webhook ya activó la licencia; refrescamos estado
+              setTimeout(() => window.location.reload(), 1500);
+            } else if (status === 'failed') {
+              toast.error('El pago falló. Intenta nuevamente.');
+            }
+            // 'pending' = el usuario cerró sin pagar, no hacer nada
+          });
+        } else {
+          // Fuera de Telegram: abrir en nueva pestaña
+          window.open(data.invoiceUrl, '_blank');
+          toast.info('Te redirigimos a Telegram para completar el pago.');
+        }
+      } else {
+        toast.error(data.error || 'Error al iniciar el pago.');
+      }
+    } catch {
+      toast.error('Error de conexión. Verifica tu Internet.');
+    } finally {
+      setLoading(false);
     }
-    toast.info('Iniciando pago...');
   };
 
   const handleManualRequest = async () => {
@@ -82,9 +114,23 @@ export function LicenciaScreen() {
       });
       if (res.ok) {
         toast.success('Solicitud enviada');
-        window.location.reload();
+        // Actualizar estado en lugar de recargar la página
+        setLicenseStatus(
+          isPremium,
+          licenseActivatedAt,
+          licenseExpiresAt,
+          true, // hasPendingRequest = true tras enviar
+          trialInfo || undefined
+        );
+      } else {
+        const data = await res.json();
+        toast.error(data.error || 'Error al enviar la solicitud');
       }
-    } finally { setLoading(false); }
+    } catch {
+      toast.error('Error de conexión. Verifica tu Internet.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleGiftActivation = async () => {
@@ -99,9 +145,26 @@ export function LicenciaScreen() {
       });
       if (res.ok) {
         toast.success('¡Activación Exitosa! 🎉');
-        window.location.reload();
+        // Actualizar estado en lugar de recargar la página
+        const expiresAt = new Date();
+        expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+        setLicenseStatus(
+          true, // isPremium = true
+          new Date().toISOString(),
+          expiresAt.toISOString(),
+          false, // hasPendingRequest = false
+          trialInfo || undefined
+        );
+        setGiftKey('');
+      } else {
+        const data = await res.json();
+        toast.error(data.error || 'Clave inválida');
       }
-    } finally { setLoading(false); }
+    } catch {
+      toast.error('Error de conexión. Verifica tu Internet.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const formatDate = (dateStr: string | null) => {
@@ -244,10 +307,22 @@ export function LicenciaScreen() {
                        <Sparkles className="size-10 text-amber-500 mx-auto animate-pulse" />
                        <div className="space-y-1">
                           <h4 className="text-lg font-black uppercase">PalomaGest Premium 1 Año</h4>
-                          <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">Activación mediante Telegram API</p>
+                          <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">Activación mediante Telegram Stars</p>
                        </div>
-                       <Button onClick={handleStarsPayment} className="w-full h-14 rounded-2xl bg-amber-500 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-amber-500/10">
-                          Pagar con Estrellas Hub
+                       <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/10">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-amber-500 mb-1">Precio</p>
+                          <p className="text-3xl font-black tracking-tight">500 ⭐ Stars</p>
+                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ $6.50 USD · 1 año de acceso premium</p>
+                       </div>
+                       <Button onClick={handleStarsPayment} disabled={loading} className="w-full h-14 rounded-2xl bg-amber-500 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-amber-500/10">
+                          {loading ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <>
+                              <Sparkles className="size-4 mr-2" />
+                              Pagar 500 Stars
+                            </>
+                          )}
                        </Button>
                     </div>
                  )}

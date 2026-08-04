@@ -1,7 +1,7 @@
 // ============================================
 // UTILIDADES DE AUTENTICACIÓN - PalomaGest
 // Funciones compartidas para manejar JWT tokens
-// de sesión desktop y validación de autenticación
+// de sesión web y validación de autenticación
 // en API routes (soporta initData + JWT).
 // ============================================
 
@@ -18,8 +18,44 @@ if (!JWT_SECRET) {
 }
 
 // ============================================
+// Cache en memoria para extractUserId
+// Reduce queries a la BD cuando múltiples endpoints
+// validan al mismo usuario en la misma invocation.
+// TTL: 60 segundos (balance entre frescura y rendimiento).
+//
+// Nota: en Vercel serverless Functions, este cache es por
+// instancia (cada instancia tiene su propio mapa). Aun así
+// reduce drásticamente las queries en requests concurrentes.
+// ============================================
+const userIdCache = new Map<string, { userId: string; expiresAt: number }>();
+const CACHE_TTL_MS = 60 * 1000; // 60 segundos
+
+function getCachedUserId(key: string): string | null {
+  const entry = userIdCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    userIdCache.delete(key);
+    return null;
+  }
+  return entry.userId;
+}
+
+function setCachedUserId(key: string, userId: string): void {
+  userIdCache.set(key, {
+    userId,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
+  // Limpieza periódica del mapa para evitar memory leaks
+  if (userIdCache.size > 1000) {
+    const now = Date.now();
+    for (const [k, v] of userIdCache) {
+      if (now > v.expiresAt) userIdCache.delete(k);
+    }
+  }
+}
+
+// ============================================
 // Crear token JWT simple (HMAC-SHA256)
-// No usamos librería externa para mantener bundle ligero
 // ============================================
 export function createJWT(payload: Record<string, unknown>, expiresInDays = 30): string {
   const header = { alg: 'HS256', typ: 'JWT' };
@@ -48,17 +84,14 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 
     const [headerB64, payloadB64, signature] = parts;
 
-    // Verificar firma
     const expectedSignature = createHmac('sha256', JWT_SECRET)
       .update(`${headerB64}.${payloadB64}`)
       .digest('base64url');
 
     if (signature !== expectedSignature) return null;
 
-    // Decodificar payload
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
 
-    // Verificar expiración
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
 
     return payload;
@@ -71,11 +104,12 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 // Extraer userId de la request (soporta ambos métodos)
 // 1. initData de Telegram (header X-Telegram-Init-Data)
 // 2. JWT token (header Authorization: Bearer <token>)
-// Retorna el userId de la base de datos o null
+//
+// Usa cache en memoria para reducir queries a la BD.
 // ============================================
 export async function extractUserId(request: Request): Promise<string | null> {
   try {
-    // Método 1: JWT token (desktop/mobile)
+    // Método 1: JWT token (web/PWA)
     const authHeader = request.headers.get('Authorization');
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
@@ -88,15 +122,14 @@ export async function extractUserId(request: Request): Promise<string | null> {
     // Método 2: initData de Telegram
     const initDataHeader = request.headers.get('X-Telegram-Init-Data');
     if (initDataHeader) {
+      // Validar firma criptográfica (sin cache — la validación es CPU-bound, rápida)
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         if (!botToken) {
           console.warn('[AUTH] TELEGRAM_BOT_TOKEN no configurado, no se puede validar la firma.');
           return null;
         }
-        
-        // Validar la firma criptográfica
-        validate(initDataHeader, botToken, { expiresIn: 86400 }); // Validar init data (opcionalmente le puedes agregar expiresIn)
+        validate(initDataHeader, botToken, { expiresIn: 86400 });
       } catch (validationError) {
         console.error('[AUTH] Firma de Telegram Init Data inválida:', validationError);
         return null;
@@ -107,17 +140,27 @@ export async function extractUserId(request: Request): Promise<string | null> {
       if (userStr) {
         const userData = JSON.parse(userStr);
         if (userData?.id) {
+          const telegramId = userData.id.toString();
+          // Cache lookup: evitar query a BD si ya resolvimos este telegramId hace <60s
+          const cacheKey = `tg:${telegramId}`;
+          const cached = getCachedUserId(cacheKey);
+          if (cached) {
+            return cached;
+          }
+
           const user = await db.user.findUnique({
-            where: { telegramId: userData.id.toString() },
+            where: { telegramId },
             select: { id: true },
           });
-          return user?.id || null;
+
+          if (user?.id) {
+            setCachedUserId(cacheKey, user.id);
+            return user.id;
+          }
+          return null;
         }
       }
     }
-
-    // Método 3: userId en body (compatibilidad con endpoints existentes)
-    // Se maneja en cada route handler individual
 
     return null;
   } catch (error) {

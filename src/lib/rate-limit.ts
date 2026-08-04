@@ -1,0 +1,107 @@
+// ============================================
+// RATE LIMITING - PalomaGest
+// Rate limiting simple en memoria para proteger
+// endpoints sensibles (/auth/setup, /auth/desktop/request-code).
+//
+// En Vercel serverless Functions, este limitador es por
+// instancia. Para producción a alta escala, considera usar
+// Upstash Ratelimit (Redis-based) o Vercel KV.
+//
+// Para el volumen actual de PalomaGest (usuarios Telegram
+// individuales, no tráfico masivo público), este limitador
+// en memoria es suficiente y no requiere infraexterna.
+// ============================================
+
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+
+const rateLimitMap = new Map<string, RateLimitEntry>();
+
+// Limpieza periódica del mapa
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 minutos
+let lastCleanup = Date.now();
+
+function cleanupIfNeeded(): void {
+  const now = Date.now();
+  if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
+  for (const [key, entry] of rateLimitMap) {
+    if (now > entry.resetAt) {
+      rateLimitMap.delete(key);
+    }
+  }
+  lastCleanup = now;
+}
+
+// ============================================
+// Verifica si una acción puede ejecutarse o está rate-limited.
+// Retorna { allowed: true } si puede ejecutarse, o
+// { allowed: false, retryAfter } si está limitada.
+// ============================================
+export function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; retryAfter?: number; remaining: number } {
+  cleanupIfNeeded();
+
+  const now = Date.now();
+  const existing = rateLimitMap.get(key);
+
+  if (!existing || now > existing.resetAt) {
+    // Primera request o ventana expirada
+    rateLimitMap.set(key, {
+      count: 1,
+      resetAt: now + windowMs,
+    });
+    return { allowed: true, remaining: maxRequests - 1 };
+  }
+
+  if (existing.count >= maxRequests) {
+    // Rate limited
+    return {
+      allowed: false,
+      retryAfter: Math.ceil((existing.resetAt - now) / 1000),
+      remaining: 0,
+    };
+  }
+
+  // Incrementar contador
+  existing.count++;
+  return {
+    allowed: true,
+    remaining: maxRequests - existing.count,
+  };
+}
+
+// ============================================
+// Helpers para casos comunes
+// ============================================
+
+// /auth/setup: máximo 5 setups por hora por IP
+// (suficiente para desarrollo, evita abuso en producción)
+export function checkAuthSetupRateLimit(ip: string) {
+  return checkRateLimit(`auth-setup:${ip}`, 5, 60 * 60 * 1000);
+}
+
+// /auth/desktop/request-code: máximo 3 códigos por 10 minutos por telegramId
+// (evita spam de códigos al mismo usuario)
+export function checkRequestCodeRateLimit(telegramId: string) {
+  return checkRateLimit(`request-code:${telegramId}`, 3, 10 * 60 * 1000);
+}
+
+// ============================================
+// Extrae la IP del cliente de una request de Next.js
+// Considera el header X-Forwarded-For (cuando hay proxy/CDN)
+// ============================================
+export function getClientIP(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    // Tomar la primera IP de la lista (cliente original)
+    return forwarded.split(',')[0].trim();
+  }
+  const realIP = request.headers.get('x-real-ip');
+  if (realIP) return realIP;
+  return 'unknown';
+}
