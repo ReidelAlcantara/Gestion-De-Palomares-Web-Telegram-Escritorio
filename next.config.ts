@@ -28,10 +28,6 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
-  // Validación de ESLint durante build (warnings no bloquean)
-  eslint: {
-    ignoreDuringBuilds: false,
-  },
   reactStrictMode: false,
   // Headers para CORS en API routes + PWA
   async headers() {

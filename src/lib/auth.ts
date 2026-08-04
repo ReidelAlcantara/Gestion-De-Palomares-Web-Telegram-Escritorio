@@ -16,6 +16,8 @@ const JWT_SECRET = process.env.LICENSE_SECRET_SEED;
 if (!JWT_SECRET) {
   throw new Error('LICENSE_SECRET_SEED environment variable is required for JWT signing');
 }
+// Aserción de tipo: después del throw arriba, JWT_SECRET es string (no undefined)
+const JWT_SECRET_STRING: string = JWT_SECRET;
 
 // ============================================
 // Cache en memoria para extractUserId
@@ -67,7 +69,7 @@ export function createJWT(payload: Record<string, unknown>, expiresInDays = 30):
   const headerB64 = Buffer.from(JSON.stringify(header)).toString('base64url');
   const payloadB64 = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
 
-  const signature = createHmac('sha256', JWT_SECRET)
+  const signature = createHmac('sha256', JWT_SECRET_STRING)
     .update(`${headerB64}.${payloadB64}`)
     .digest('base64url');
 
@@ -84,7 +86,7 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 
     const [headerB64, payloadB64, signature] = parts;
 
-    const expectedSignature = createHmac('sha256', JWT_SECRET)
+    const expectedSignature = createHmac('sha256', JWT_SECRET_STRING)
       .update(`${headerB64}.${payloadB64}`)
       .digest('base64url');
 

@@ -67,7 +67,7 @@ export function Header() {
     <motion.header
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
+      transition={{ duration: 0.3, ease: 'easeOut' as const }}
       className="sticky top-0 z-40 w-full"
     >
       {/* Fondo glassmorphism: blur + semitransparente con borde inferior sutil */}
@@ -148,7 +148,7 @@ export function Header() {
                     y: isDrawerOpen ? 9 : 0,
                   }}
                   className="h-0.5 bg-foreground/80 rounded-full block origin-center"
-                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+                  transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
                 />
                 <motion.span
                   animate={{
@@ -165,7 +165,7 @@ export function Header() {
                     y: isDrawerOpen ? -9 : 0,
                   }}
                   className="h-0.5 bg-foreground/80 rounded-full block origin-center"
-                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+                  transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
                 />
               </div>
             </motion.button>

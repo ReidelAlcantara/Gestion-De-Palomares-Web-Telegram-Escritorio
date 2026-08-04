@@ -335,7 +335,7 @@ export function WebLoginScreen() {
                    <motion.div
                      initial={{ scale: 0 }}
                      animate={{ scale: 1 }}
-                     transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+                     transition={{ type: 'spring' as const, stiffness: 200, damping: 15 }}
                      className="size-24 rounded-[2.5rem] bg-emerald-500/10 flex items-center justify-center text-emerald-500 shadow-inner"
                    >
                      <CheckCircle2 className="size-12" />

@@ -115,7 +115,7 @@ export function TipsScreen() {
                  initial="enter"
                  animate="center"
                  exit="exit"
-                 transition={{ type: 'spring', stiffness: 200, damping: 25 }}
+                 transition={{ type: 'spring' as const, stiffness: 200, damping: 25 }}
                  className="glass-card p-10 rounded-[3rem] text-center border-white/10 shadow-2xl relative overflow-hidden"
                >
                   {/* Icon Area */}

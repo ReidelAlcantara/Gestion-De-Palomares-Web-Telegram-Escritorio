@@ -416,7 +416,7 @@ export function LandingScreen() {
           <motion.div
             initial={{ scale: 0.8, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+            transition={{ type: 'spring' as const, stiffness: 200, damping: 20 }}
             className="relative inline-block mb-8"
           >
             {[1, 2, 3].map((i) => (
@@ -424,7 +424,7 @@ export function LandingScreen() {
                 key={i}
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: [1, 1.8, 2.5], opacity: [0.5, 0.2, 0] }}
-                transition={{ duration: 3, repeat: Infinity, delay: i * 0.8, ease: 'easeOut' }}
+                transition={{ duration: 3, repeat: Infinity, delay: i * 0.8, ease: 'easeOut' as const }}
                 className="absolute inset-0 rounded-[2.5rem] bg-primary/20"
               />
             ))}

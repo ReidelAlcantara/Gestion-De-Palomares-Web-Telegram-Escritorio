@@ -68,7 +68,7 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
       animate={{ opacity: 1, scale: 1 }}
       transition={{
         delay: index * 0.04,
-        type: 'spring',
+        type: 'spring' as const,
         stiffness: 100,
         damping: 15
       }}

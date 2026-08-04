@@ -37,11 +37,6 @@ export const viewport: Viewport = {
     { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
     { media: '(prefers-color-scheme: dark)', color: '#0F172A' },
   ],
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'PalomaGest',
-  },
 };
 
 export const metadata: Metadata = {
@@ -79,7 +74,6 @@ export const metadata: Metadata = {
     ],
     shortcut: ['/favicon.ico'],
   },
-  appleTouchIcon: '/icons/apple-touch-icon.png',
   other: {
     'mobile-web-app-capable': 'yes',
     'apple-mobile-web-app-capable': 'yes',

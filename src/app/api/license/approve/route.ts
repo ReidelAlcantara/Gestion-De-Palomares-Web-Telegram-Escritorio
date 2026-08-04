@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 
 export async function POST(request: NextRequest) {
   try {

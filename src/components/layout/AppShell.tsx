@@ -162,6 +162,7 @@ export function AppShell() {
           const data = await res.json();
           setLicenseStatus(
             data.isPremium,
+            data.license?.activatedAt || null,
             data.license?.expiresAt || null,
             !!data.pendingRequest,
             data.trialInfo
@@ -248,8 +249,8 @@ export function AppShell() {
           animate="animate"
           exit="exit"
           transition={{
-            type: 'tween',
-            ease: 'easeInOut',
+            type: 'tween' as const,
+            ease: 'easeInOut' as const,
             duration: 0.25,
           }}
         >

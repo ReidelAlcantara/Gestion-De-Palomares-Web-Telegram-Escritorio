@@ -21,7 +21,9 @@ import { Badge } from '@/components/ui/badge';
 interface TransactionCardProps {
   type: string;
   itemType: string;
-  itemName: string;
+  itemName?: string;
+  pigeonName?: string | null;
+  articleName?: string | null;
   value: number;
   createdAt: string;
   articleCategory?: string | null;
@@ -40,6 +42,8 @@ export function TransactionCard({
   type,
   itemType,
   itemName,
+  pigeonName,
+  articleName,
   value,
   createdAt,
   articleCategory,
@@ -49,6 +53,9 @@ export function TransactionCard({
 }: TransactionCardProps) {
   const isSale = type === 'SALE';
   const isPigeon = itemType === 'PIGEON';
+
+  // Resolver el nombre a mostrar: priorizar itemName, luego pigeonName o articleName
+  const displayName = itemName || pigeonName || articleName || (isPigeon ? 'Paloma' : 'Artículo');
 
   const formattedDate = new Date(createdAt).toLocaleDateString('es-ES', {
     day: 'numeric',
@@ -86,7 +93,7 @@ export function TransactionCard({
       <div className="flex-1 min-w-0 space-y-1">
         <div className="flex items-center justify-between">
            <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">
-             {itemName}
+             {displayName}
            </h3>
            <span className={`text-sm font-black tracking-tighter ${isSale ? 'text-emerald-500' : 'text-red-500'}`}>
              {isSale ? '+' : '-'}{formattedValue}

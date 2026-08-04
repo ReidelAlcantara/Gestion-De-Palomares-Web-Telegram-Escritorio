@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender, getRoleColor, getSexLabel } from '@/lib/age-calculator';
 

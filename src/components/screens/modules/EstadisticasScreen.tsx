@@ -92,7 +92,7 @@ const itemVariants = {
     opacity: 1, 
     y: 0, 
     scale: 1,
-    transition: { type: 'spring', stiffness: 100, damping: 15 } 
+    transition: { type: 'spring' as const, stiffness: 100, damping: 15 } 
   },
 };
 
@@ -232,7 +232,7 @@ export function EstadisticasScreen() {
       <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center p-6 text-center">
         <motion.div
           animate={{ scale: [1, 1.1, 1], rotate: [0, 180, 360] }}
-          transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+          transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' as const }}
           className="size-12 rounded-2xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center"
         >
           <Zap className="size-6 text-white" />

@@ -201,7 +201,7 @@ export function ConfiguracionScreen() {
         setUserData({ loftName: null, username: '', loftPhoto: null, location: null });
         setRegistered(false);
         setTipsCompleted(false);
-        setLicenseStatus(false, null, null, false, null);
+        setLicenseStatus(false, null, null, false, undefined);
         // Cerrar diálogo y navegar
         setResetDialogOpen(false);
         navigate('splash');

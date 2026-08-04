@@ -32,10 +32,9 @@ export function StatsigProviderWrapper({ children }: Props) {
   }
 
   return (
-    <StatsigProvider 
-      sdkKey={clientKey} 
+    <StatsigProvider
+      sdkKey={clientKey}
       user={statsigUser}
-      waitForInitialization={false}
     >
       {children}
     </StatsigProvider>

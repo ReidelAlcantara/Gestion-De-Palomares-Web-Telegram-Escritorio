@@ -9,17 +9,6 @@
 
 export type Platform = 'telegram' | 'web' | 'browser';
 
-declare global {
-  interface Window {
-    Telegram?: {
-      WebApp?: {
-        initData?: string;
-        [key: string]: unknown;
-      };
-    };
-  }
-}
-
 export function detectPlatform(): Platform {
   if (typeof window === 'undefined') return 'browser';
 

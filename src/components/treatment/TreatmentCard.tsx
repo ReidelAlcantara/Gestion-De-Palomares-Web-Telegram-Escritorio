@@ -92,7 +92,7 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${treatment.progress}%` }}
-                transition={{ duration: 1, ease: 'easeOut', delay: index * 0.1 }}
+                transition={{ duration: 1, ease: 'easeOut' as const, delay: index * 0.1 }}
                 className={`h-full rounded-full ${
                   treatment.isActive ? 'bg-gradient-to-r from-orange-500 to-amber-500' : 'bg-muted-foreground/40'
                 }`}
