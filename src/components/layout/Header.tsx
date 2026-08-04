@@ -12,10 +12,11 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell } from 'lucide-react';
+import { Bell, WifiOff } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { NotificationDrawer } from './NotificationDrawer';
 import { apiFetch } from '@/lib/api';
+import { isOnline, onConnectivityChange } from '@/lib/platform';
 
 // ============================================
 // Componente Header
@@ -30,9 +31,9 @@ export function Header() {
   // Estado local para notificaciones
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [online, setOnline] = useState(true);
 
-  // Cargar contador de notificaciones (mock o real si existe campo 'seen')
-  // Por ahora, solo contamos cuántas hay.
+  // Cargar contador de notificaciones
   useEffect(() => {
     async function checkNotifications() {
       try {
@@ -50,6 +51,18 @@ export function Header() {
     return () => clearInterval(interval);
   }, []);
 
+  // ============================================
+  // Indicador de conectividad offline
+  // Muestra badge "Sin conexión" cuando se pierde Internet
+  // ============================================
+  useEffect(() => {
+    setOnline(isOnline());
+    const unsubscribe = onConnectivityChange((isOn) => {
+      setOnline(isOn);
+    });
+    return unsubscribe;
+  }, []);
+
   return (
     <motion.header
       initial={{ opacity: 0, y: -20 }}
@@ -60,13 +73,32 @@ export function Header() {
       {/* Fondo glassmorphism: blur + semitransparente con borde inferior sutil */}
       <div className="glass-card rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl bg-background/70">
         <div className="flex items-center justify-between">
-          {/* Título de la app con branding Statify */}
-          <motion.h1
-            className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none"
-            whileTap={{ scale: 0.98 }}
-          >
-            Paloma<span className="text-primary italic">Gest</span>
-          </motion.h1>
+          {/* Título de la app + indicador offline */}
+          <div className="flex items-center gap-2">
+            <motion.h1
+              className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none"
+              whileTap={{ scale: 0.98 }}
+            >
+              Paloma<span className="text-primary italic">Gest</span>
+            </motion.h1>
+
+            {/* Badge offline */}
+            <AnimatePresence>
+              {!online && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20"
+                >
+                  <WifiOff className="size-3 text-amber-500" />
+                  <span className="text-[8px] font-black uppercase tracking-widest text-amber-500">
+                    Sin conexión
+                  </span>
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* Acciones a la derecha: notificaciones y menú */}
           <div className="flex items-center gap-2">

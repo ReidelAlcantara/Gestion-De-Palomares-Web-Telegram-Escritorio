@@ -1,0 +1,886 @@
+// ============================================
+// LANDING SCREEN - PalomaGest
+// Página de presentación ultramoderna que precede al inicio de la app.
+// Muestra la propuesta de valor completa, módulos, características
+// y datos ultradetallados sobre la app.
+//
+// Desde aquí el usuario puede:
+// - Iniciar período de prueba (trial 30 días) → va a register
+// - Iniciar sesión si ya tiene cuenta (web/PWA) → va a web-login
+// - Abrir en Telegram si está fuera de Telegram
+//
+// Diseño: glassmorphism + gradientes + animaciones Framer Motion
+// consistente con el resto de la app.
+// ============================================
+'use client';
+
+import { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Bird,
+  Heart,
+  Pill,
+  Target,
+  DollarSign,
+  BarChart3,
+  Settings,
+  Key,
+  Trophy,
+  Sparkles,
+  ShieldCheck,
+  Zap,
+  ArrowRight,
+  CheckCircle2,
+  Star,
+  Bell,
+  Cloud,
+  Smartphone,
+  Globe,
+  Lock,
+  Clock,
+  ChevronDown,
+} from 'lucide-react';
+import { useAppStore } from '@/store/app-store';
+import { Button } from '@/components/ui/button';
+
+// ============================================
+// Configuración de módulos para la sección de features
+// ============================================
+const MODULES = [
+  {
+    id: 1,
+    name: 'Mi Palomar',
+    icon: Bird,
+    color: 'text-blue-500',
+    bg: 'bg-blue-500/10',
+    description: 'Registro completo de cada paloma con perfil permanente, genealogía (madre/padre/hijos), edad calculada automáticamente, foto, observaciones y estado (activa/inactiva).',
+    features: [
+      'CRUD completo con validaciones',
+      'Árbol genealógico automático',
+      'Restricciones de edición por edad (color +15d, sexo/rol +90d)',
+      'Baja por muerte (irreversible), pérdida (recuperable), venta',
+      'Historial inmutable de cada evento',
+    ],
+  },
+  {
+    id: 2,
+    name: 'Reproducción',
+    icon: Heart,
+    color: 'text-pink-500',
+    bg: 'bg-pink-500/10',
+    description: 'Gestión de cruces con flujo de estados: cruce → huevos → incubación → nacimiento → completado. Soporte para palomas corredoras (foster).',
+    features: [
+      'Validación de sexo (macho + hembra obligatorio)',
+      'Cálculo automático de eclosión (2do huevo + 17 días)',
+      'Palomas corredoras para incubación ajena',
+      'Registro de pichones con auto-población de fechas editables',
+      'Notificaciones automáticas en cada hito',
+    ],
+  },
+  {
+    id: 3,
+    name: 'Tratamientos Médicos',
+    icon: Pill,
+    color: 'text-rose-500',
+    bg: 'bg-rose-500/10',
+    description: 'Control médico individual o palomar completo, con calendario, base de conocimiento de 9 enfermedades y 11 medicamentos, y recordatorios automáticos.',
+    features: [
+      'Modo individual o "todo el palomar"',
+      'Detección de duplicados (misma enfermedad+medicamento)',
+      'Base precargada de enfermedades comunes',
+      'Recordatorios diarios vía Telegram',
+      'Vista calendario de tratamientos activos',
+    ],
+  },
+  {
+    id: 4,
+    name: 'Capturas',
+    icon: Target,
+    color: 'text-purple-500',
+    bg: 'bg-purple-500/10',
+    description: 'Registro de palomas captadas por tus seductores, con datos completos de la paloma externa, condiciones climáticas y análisis de patrones.',
+    features: [
+      'Auto-creación de paloma capturada (rol=CAPTURE)',
+      'Registro de condiciones climáticas',
+      'Análisis por paloma captora',
+      'Estadísticas de capturas por período',
+    ],
+  },
+  {
+    id: 5,
+    name: 'Compra y Venta',
+    icon: DollarSign,
+    color: 'text-emerald-500',
+    bg: 'bg-emerald-500/10',
+    description: 'Finanzas del palomar: compras (gastos) y ventas (ingresos) de palomas y artículos, con balance automático y reportes.',
+    features: [
+      'Compra de paloma → se agrega al palomar automáticamente',
+      'Venta de paloma → marca baja por venta',
+      'Transacciones de artículos (comida, accesorios, etc.)',
+      'Balance y resumen financiero',
+    ],
+  },
+  {
+    id: 6,
+    name: 'Estadísticas',
+    icon: BarChart3,
+    color: 'text-cyan-500',
+    bg: 'bg-cyan-500/10',
+    description: 'Dashboard avanzado con KPIs, gráficos interactivos (PieChart, BarChart, AreaChart) y desgloses por sexo, rol, color, raza y más.',
+    features: [
+      'Distribución por sexo, rol, color y raza',
+      'Tasa de éxito de reproducciones',
+      'Top parejas reproductoras',
+      'Snapshot mensual automático (cron job)',
+      'Tabs por módulo para análisis profundo',
+    ],
+  },
+  {
+    id: 7,
+    name: 'Competiciones',
+    icon: Trophy,
+    color: 'text-yellow-500',
+    bg: 'bg-yellow-500/10',
+    description: 'Módulo en desarrollo para registro de competiciones, seguimiento de posiciones en tiempo real y rankings globales.',
+    features: [
+      'Registro de competiciones locales e internacionales',
+      'Seguimiento de posiciones (próximamente)',
+      'Estadísticas avanzadas de rendimiento',
+      'Clasificaciones globales',
+    ],
+  },
+  {
+    id: 8,
+    name: 'Configuración',
+    icon: Settings,
+    color: 'text-violet-500',
+    bg: 'bg-violet-500/10',
+    description: 'Personalización total: perfil del palomar, listas configurables (colores, razas, enfermedades, medicamentos), export/import de datos y más.',
+    features: [
+      'Listas configurables por usuario (8 tipos)',
+      'Modo claro/oscuro con detección automática',
+      'Export/import completo en JSON',
+      'Reset total con confirmación',
+      'Panel admin oculto para gestión global',
+    ],
+  },
+  {
+    id: 9,
+    name: 'Licencia',
+    icon: Key,
+    color: 'text-amber-500',
+    bg: 'bg-amber-500/10',
+    description: 'Sistema de licencias con trial de 30 días, activación por clave de regalo, solicitud manual o pago con Telegram Stars.',
+    features: [
+      'Trial de 30 días automático al registrarse',
+      'Activación con clave de 16 caracteres (GIFT)',
+      'Pago con Telegram Stars (500 ⭐ / 1 año)',
+      'Solicitud manual aprobada por admin',
+      'Huella digital del dispositivo',
+    ],
+  },
+];
+
+// ============================================
+// Estadísticas destacadas (social proof / capacidad)
+// ============================================
+const STATS = [
+  { value: '9', label: 'Módulos Completos', icon: Sparkles },
+  { value: '46+', label: 'Endpoints API REST', icon: Globe },
+  { value: '14', label: 'Modelos de Base de Datos', icon: ShieldCheck },
+  { value: '22', label: 'Pantallas SPA', icon: Smartphone },
+];
+
+// ============================================
+// Características técnicas destacadas
+// ============================================
+const TECH_FEATURES = [
+  {
+    icon: Bell,
+    title: 'Notificaciones Automáticas',
+    description: 'Recordatorios diarios de tratamientos, alertas de eclosión, avisos de nacimiento y cierre de reproducciones. Todo vía Telegram Bot.',
+  },
+  {
+    icon: Cloud,
+    title: '100% en la Nube',
+    description: 'Desplegado en Vercel con PostgreSQL serverless (Neon). Sin servidores que mantener, escalado automático.',
+  },
+  {
+    icon: Smartphone,
+    title: 'PWA Instalable',
+    description: 'Funciona en navegador, instalación en escritorio y móvil (Add to Home Screen), soporte offline básico con Service Worker.',
+  },
+  {
+    icon: Lock,
+    title: 'Seguridad Multi-Capa',
+    description: 'Validación criptográfica de Telegram initData, JWT firmado con HMAC-SHA256, rate limiting y aislamiento de imágenes por usuario.',
+  },
+  {
+    icon: Clock,
+    title: 'Historial Permanente',
+    description: 'Cada evento en la vida de una paloma se registra de forma inmutable. Reconstruye el historial completo: nacimiento, cruces, tratamientos, bajas.',
+  },
+  {
+    icon: Zap,
+    title: 'Diseño Premium',
+    description: 'Glassmorphism, gradientes, animaciones fluidas con Framer Motion. Modo claro/oscuro. Mobile-first consistente en toda la app.',
+  },
+];
+
+// ============================================
+// Plan de precios
+// ============================================
+const PRICING = [
+  {
+    name: 'Trial',
+    price: 'Gratis',
+    period: '30 días',
+    description: 'Acceso completo a todas las funciones para evaluar la app.',
+    features: [
+      'Todos los módulos desbloqueados',
+      'Notificaciones vía Telegram',
+      'Sin tarjeta de crédito',
+      'Datos persistentes en la nube',
+    ],
+    cta: 'Iniciar Trial Gratis',
+    highlight: false,
+  },
+  {
+    name: 'Premium Anual',
+    price: '500 ⭐',
+    period: '1 año',
+    description: 'Licencia anual con acceso completo y soporte prioritario.',
+    features: [
+      'Todo lo del Trial, sin límite de tiempo',
+      'Activación instantánea con Telegram Stars',
+      'Sincronización multi-dispositivo',
+      'Soporte prioritario 24/7',
+      'Nuevas características primero',
+    ],
+    cta: 'Pagar con Telegram Stars',
+    highlight: true,
+  },
+  {
+    name: 'Manual / Gift',
+    price: 'Personalizado',
+    period: '1 año',
+    description: 'Para pagos por transferencia, efectivo o claves de regalo.',
+    features: [
+      'Solicitud directa al administrador',
+      'Activación con clave de 16 caracteres',
+      'Misma funcionalidad que Premium',
+      'Procesamiento en <24h laborables',
+    ],
+    cta: 'Solicitar Activación',
+    highlight: false,
+  },
+];
+
+// ============================================
+// Preguntas frecuentes
+// ============================================
+const FAQ = [
+  {
+    q: '¿Necesito tener Telegram para usar PalomaGest?',
+    a: 'No es obligatorio. Puedes usar la app web/PWA en cualquier navegador. Sin embargo, tener Telegram habilita las notificaciones automáticas (recordatorios de tratamientos, alertas de eclosión) y el pago con Stars. Para iniciar sesión en la web necesitas tu Telegram ID.',
+  },
+  {
+    q: '¿Qué pasa con mis datos si no renuevo la licencia?',
+    a: 'Tus datos se conservan indefinidamente. Si la licencia expira, pierdes acceso a la app pero tus palomas, reproducciones, tratamientos y estadísticas siguen en la base de datos. Al renovar, recuperas acceso completo a todo.',
+  },
+  {
+    q: '¿Puedo usar PalomaGest en varios dispositivos?',
+    a: 'Sí. La app funciona en navegador, PWA instalable en escritorio y móvil, y dentro de Telegram. Tu sesión se sincroniza: si registras una paloma desde el móvil, la verás al instante desde el escritorio.',
+  },
+  {
+    q: '¿Cómo se calculan las fechas de eclosión?',
+    a: 'Automáticamente: al registrar el segundo huevo de una reproducción, el sistema calcula la fecha esperada de eclosión sumando 17 días (promedio para palomas mensajeras). Recibirás una notificación el día esperado.',
+  },
+  {
+    q: '¿Puedo personalizar las listas de colores, razas y enfermedades?',
+    a: 'Sí. Todas las listas desplegables son configurables por usuario. Puedes agregar tus propios colores, razas, enfermedades, medicamentos, condiciones climáticas y categorías de artículos desde Configuración.',
+  },
+  {
+    q: '¿Mis datos están seguros?',
+    a: 'Sí. Usamos PostgreSQL serverless en Neon (con backups automáticos), imágenes aisladas por usuario en Cloudinary, validación criptográfica de Telegram initData y JWT firmado con HMAC-SHA256. El historial de cada paloma es inmutable: nunca se pierde un evento.',
+  },
+];
+
+export function LandingScreen() {
+  const navigate = useAppStore((s) => s.navigate);
+  const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
+  const [expandedFaq, setExpandedFaq] = useState<number | null>(0);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Detectar scroll para cambiar el estilo del header fijo
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 50);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // ============================================
+  // Iniciar trial: marcar tipsCompleted=true y navegar a register
+  // ============================================
+  const handleStartTrial = () => {
+    setTipsCompleted(true);
+    navigate('register');
+  };
+
+  // ============================================
+  // Iniciar sesión (web/PWA)
+  // ============================================
+  const handleLogin = () => {
+    navigate('desktop-login');
+  };
+
+  // ============================================
+  // Saltar a la app (si ya está autenticado o quiere entrar directo)
+  // ============================================
+  const handleSkipToApp = () => {
+    setTipsCompleted(true);
+    navigate('dashboard');
+  };
+
+  return (
+    <div className="min-h-screen bg-background relative overflow-x-hidden">
+      {/* ============================================ */}
+      {/* HEADER FIJO */}
+      {/* ============================================ */}
+      <motion.header
+        initial={{ y: -100 }}
+        animate={{ y: 0 }}
+        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+          scrolled
+            ? 'bg-background/80 backdrop-blur-xl border-b border-border/50'
+            : 'bg-transparent'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="size-9 rounded-xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center shadow-lg shadow-primary/20">
+              <Bird className="size-5 text-white" strokeWidth={1.5} />
+            </div>
+            <div>
+              <h1 className="text-base font-black tracking-tight uppercase leading-none">
+                Paloma<span className="text-primary italic">Gest</span>
+              </h1>
+              <p className="text-[8px] font-black uppercase tracking-[0.3em] text-muted-foreground opacity-50 leading-none mt-0.5">
+                Loft Intelligence
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLogin}
+              className="hidden sm:flex text-xs font-bold uppercase tracking-wider"
+            >
+              Iniciar Sesión
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleStartTrial}
+              className="bg-gradient-to-r from-primary to-secondary text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-primary/20"
+            >
+              Empezar Gratis
+              <ArrowRight className="size-3.5 ml-1.5" />
+            </Button>
+          </div>
+        </div>
+      </motion.header>
+
+      {/* ============================================ */}
+      {/* HERO SECTION */}
+      {/* ============================================ */}
+      <section className="relative pt-32 pb-20 px-5 overflow-hidden">
+        {/* Background decorations */}
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-[500px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
+        <div className="absolute bottom-1/4 right-0 size-[400px] bg-secondary/10 rounded-full blur-[100px] pointer-events-none" />
+
+        <div className="relative max-w-4xl mx-auto text-center">
+          {/* Badge */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card border border-primary/20 mb-8"
+          >
+            <Sparkles className="size-3.5 text-primary" />
+            <span className="text-[10px] font-black uppercase tracking-widest">
+              Gestión Integral de Palomares · v3.0
+            </span>
+          </motion.div>
+
+          {/* Logo animado */}
+          <motion.div
+            initial={{ scale: 0.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+            className="relative inline-block mb-8"
+          >
+            {[1, 2, 3].map((i) => (
+              <motion.div
+                key={i}
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: [1, 1.8, 2.5], opacity: [0.5, 0.2, 0] }}
+                transition={{ duration: 3, repeat: Infinity, delay: i * 0.8, ease: 'easeOut' }}
+                className="absolute inset-0 rounded-[2.5rem] bg-primary/20"
+              />
+            ))}
+            <div className="relative size-24 rounded-[2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center mx-auto">
+              <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
+                <Bird className="size-12 text-white" strokeWidth={1} />
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Título principal */}
+          <motion.h1
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            className="text-5xl sm:text-7xl font-black tracking-[-0.04em] uppercase leading-[0.9] mb-6"
+          >
+            Gestiona tu
+            <br />
+            <span className="bg-gradient-to-r from-primary via-secondary to-primary bg-clip-text text-transparent italic">
+              Palomar
+            </span>{' '}
+            como nunca
+          </motion.h1>
+
+          {/* Subtítulo */}
+          <motion.p
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.5 }}
+            className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto mb-10 leading-relaxed"
+          >
+            La plataforma todo-en-uno para criadores de palomas mensajeras y deportivas.
+            Registra palomas, gestiona reproducciones con genealogía completa, controla tratamientos médicos,
+            analiza estadísticas avanzadas y recibe notificaciones inteligentes. Todo desde Telegram, web o PWA.
+          </motion.p>
+
+          {/* CTAs */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.7 }}
+            className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8"
+          >
+            <Button
+              onClick={handleStartTrial}
+              size="lg"
+              className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-sm shadow-2xl shadow-primary/30 group"
+            >
+              <Sparkles className="size-4 mr-2 group-hover:rotate-12 transition-transform" />
+              Iniciar 30 Días Gratis
+              <ArrowRight className="size-4 ml-2 group-hover:translate-x-1 transition-transform" />
+            </Button>
+            <Button
+              onClick={handleLogin}
+              size="lg"
+              variant="outline"
+              className="w-full sm:w-auto h-14 px-8 rounded-2xl font-bold uppercase tracking-widest text-sm border-2"
+            >
+              Ya tengo cuenta
+            </Button>
+          </motion.div>
+
+          {/* Trust signals */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.9 }}
+            className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground"
+          >
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-success" />
+              Sin tarjeta de crédito
+            </span>
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-success" />
+              Datos en la nube
+            </span>
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-success" />
+              Cancela cuando quieras
+            </span>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* STATS SECTION */}
+      {/* ============================================ */}
+      <section className="py-16 px-5 border-y border-border/50 bg-muted/20">
+        <div className="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-6">
+          {STATS.map((stat, i) => (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: i * 0.1 }}
+              className="text-center"
+            >
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-primary/10 mb-3">
+                <stat.icon className="size-6 text-primary" />
+              </div>
+              <div className="text-4xl font-black tracking-tighter mb-1">{stat.value}</div>
+              <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                {stat.label}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* MODULES SECTION */}
+      {/* ============================================ */}
+      <section className="py-20 px-5">
+        <div className="max-w-6xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-center mb-16"
+          >
+            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+              9 Módulos,{' '}
+              <span className="text-primary italic">Una Solución</span>
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              Cada aspecto de la crianza de palomas, cubierto con profundidad y detalle.
+              Desde el registro de una cría hasta el análisis estadístico anual.
+            </p>
+          </motion.div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {MODULES.map((module, i) => (
+              <motion.div
+                key={module.id}
+                initial={{ opacity: 0, y: 30 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: (i % 3) * 0.1 }}
+                className="glass-card p-6 rounded-3xl border border-border/50 hover:border-primary/30 transition-all group"
+              >
+                <div className="flex items-start gap-4 mb-4">
+                  <div className={`size-12 rounded-2xl ${module.bg} flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform`}>
+                    <module.icon className={`size-6 ${module.color}`} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">
+                        Módulo {module.id}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-black uppercase tracking-tight leading-none">
+                      {module.name}
+                    </h3>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed mb-4">
+                  {module.description}
+                </p>
+                <ul className="space-y-1.5">
+                  {module.features.map((feature, fi) => (
+                    <li key={fi} className="flex items-start gap-2 text-[11px] text-foreground/80">
+                      <CheckCircle2 className="size-3 text-success shrink-0 mt-0.5" />
+                      <span className="leading-snug">{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* TECH FEATURES SECTION */}
+      {/* ============================================ */}
+      <section className="py-20 px-5 bg-muted/20 border-y border-border/50">
+        <div className="max-w-6xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-center mb-16"
+          >
+            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+              Tecnología{' '}
+              <span className="text-primary italic">de Punta</span>
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              Construido con el stack más moderno: Next.js 16, React 19, TypeScript,
+              Prisma, PostgreSQL serverless y PWA con Service Worker.
+            </p>
+          </motion.div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {TECH_FEATURES.map((feature, i) => (
+              <motion.div
+                key={feature.title}
+                initial={{ opacity: 0, scale: 0.95 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true }}
+                transition={{ delay: (i % 3) * 0.1 }}
+                className="p-6 rounded-3xl bg-background border border-border/50 hover:border-primary/30 transition-all"
+              >
+                <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center mb-4">
+                  <feature.icon className="size-5 text-primary" />
+                </div>
+                <h3 className="text-sm font-black uppercase tracking-tight mb-2">{feature.title}</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">{feature.description}</p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* PRICING SECTION */}
+      {/* ============================================ */}
+      <section className="py-20 px-5">
+        <div className="max-w-6xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-center mb-16"
+          >
+            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+              Planes{' '}
+              <span className="text-primary italic">Simples</span>
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              Empieza gratis por 30 días. Sin compromisos. Cuando estés listo,
+              elige el método de activación que más te convenga.
+            </p>
+          </motion.div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {PRICING.map((plan, i) => (
+              <motion.div
+                key={plan.name}
+                initial={{ opacity: 0, y: 30 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: i * 0.1 }}
+                className={`relative p-8 rounded-[2rem] border-2 transition-all ${
+                  plan.highlight
+                    ? 'border-primary bg-gradient-to-b from-primary/5 to-transparent shadow-2xl shadow-primary/10 scale-105'
+                    : 'border-border/50 glass-card'
+                }`}
+              >
+                {plan.highlight && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-primary to-secondary text-white text-[9px] font-black uppercase tracking-widest shadow-lg">
+                    ⭐ Recomendado
+                  </div>
+                )}
+                <div className="text-center mb-6">
+                  <h3 className="text-sm font-black uppercase tracking-widest text-muted-foreground mb-2">
+                    {plan.name}
+                  </h3>
+                  <div className="text-4xl font-black tracking-tighter mb-1">{plan.price}</div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                    {plan.period}
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground text-center mb-6 leading-relaxed">
+                  {plan.description}
+                </p>
+                <ul className="space-y-2 mb-8">
+                  {plan.features.map((feature, fi) => (
+                    <li key={fi} className="flex items-start gap-2 text-xs">
+                      <CheckCircle2 className="size-4 text-success shrink-0 mt-0.5" />
+                      <span className="leading-snug">{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  onClick={plan.name === 'Trial' ? handleStartTrial : handleStartTrial}
+                  className={`w-full h-12 rounded-2xl font-black uppercase tracking-widest text-xs ${
+                    plan.highlight
+                      ? 'bg-gradient-to-r from-primary to-secondary text-white shadow-lg shadow-primary/20'
+                      : 'bg-background border-2 border-border'
+                  }`}
+                >
+                  {plan.cta}
+                </Button>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* FAQ SECTION */}
+      {/* ============================================ */}
+      <section className="py-20 px-5 bg-muted/20 border-y border-border/50">
+        <div className="max-w-3xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-center mb-12"
+          >
+            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+              Preguntas{' '}
+              <span className="text-primary italic">Frecuentes</span>
+            </h2>
+          </motion.div>
+
+          <div className="space-y-3">
+            {FAQ.map((item, i) => (
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, y: 10 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: i * 0.05 }}
+                className="glass-card rounded-2xl border border-border/50 overflow-hidden"
+              >
+                <button
+                  onClick={() => setExpandedFaq(expandedFaq === i ? null : i)}
+                  className="w-full p-5 flex items-center justify-between text-left hover:bg-primary/5 transition-colors"
+                >
+                  <span className="text-sm font-bold pr-4">{item.q}</span>
+                  <ChevronDown
+                    className={`size-5 shrink-0 text-muted-foreground transition-transform ${
+                      expandedFaq === i ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                <AnimatePresence>
+                  {expandedFaq === i && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      className="overflow-hidden"
+                    >
+                      <p className="px-5 pb-5 text-xs text-muted-foreground leading-relaxed">
+                        {item.a}
+                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* FINAL CTA SECTION */}
+      {/* ============================================ */}
+      <section className="py-24 px-5 relative overflow-hidden">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[600px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
+
+        <div className="relative max-w-3xl mx-auto text-center">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            whileInView={{ opacity: 1, scale: 1 }}
+            viewport={{ once: true }}
+            className="inline-flex items-center justify-center size-20 rounded-[2rem] bg-gradient-to-br from-primary to-secondary p-1 shadow-2xl shadow-primary/30 mb-8 mx-auto"
+          >
+            <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
+              <Bird className="size-10 text-white" strokeWidth={1} />
+            </div>
+          </motion.div>
+
+          <motion.h2
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-4xl sm:text-6xl font-black tracking-tight uppercase leading-none mb-6"
+          >
+            Tu palomar
+            <br />
+            <span className="text-primary italic">te está esperando</span>
+          </motion.h2>
+
+          <motion.p
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-base text-muted-foreground max-w-xl mx-auto mb-10 leading-relaxed"
+          >
+            Únete a la nueva generación de criadores que gestionan su palomar con
+            tecnología de punta. 30 días gratis, sin compromisos.
+          </motion.p>
+
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="flex flex-col sm:flex-row items-center justify-center gap-3"
+          >
+            <Button
+              onClick={handleStartTrial}
+              size="lg"
+              className="w-full sm:w-auto h-14 px-10 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-sm shadow-2xl shadow-primary/30 group"
+            >
+              <Sparkles className="size-4 mr-2 group-hover:rotate-12 transition-transform" />
+              Comenzar Ahora
+            </Button>
+            <Button
+              onClick={handleSkipToApp}
+              size="lg"
+              variant="ghost"
+              className="w-full sm:w-auto h-14 px-6 text-xs font-bold uppercase tracking-widest text-muted-foreground"
+            >
+              Saltar intro
+            </Button>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* ============================================ */}
+      {/* FOOTER */}
+      {/* ============================================ */}
+      <footer className="py-12 px-5 border-t border-border/50">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2.5">
+              <div className="size-8 rounded-lg bg-gradient-to-br from-primary to-secondary flex items-center justify-center">
+                <Bird className="size-4 text-white" strokeWidth={1.5} />
+              </div>
+              <div>
+                <h3 className="text-sm font-black tracking-tight uppercase leading-none">
+                  Paloma<span className="text-primary italic">Gest</span>
+                </h3>
+                <p className="text-[8px] font-black uppercase tracking-[0.3em] text-muted-foreground opacity-50 leading-none mt-0.5">
+                  Loft Intelligence
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="size-3" />
+                End-to-End Encrypted
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Globe className="size-3" />
+                Web · PWA · Telegram
+              </span>
+            </div>
+          </div>
+          <div className="pt-6 border-t border-border/50 text-center">
+            <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-muted-foreground opacity-40">
+              v3.0 · Web + PWA · Architected in Cuba by Reidell Alcantara Castellanos
+            </p>
+            <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-muted-foreground opacity-30 mt-2">
+              © 2025 PalomaGest · Todos los derechos reservados · Licencia Privada
+            </p>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
