@@ -73,30 +73,36 @@ export async function POST(
       SALE: 'venta',
     };
 
-    // Actualizar la paloma con los datos de baja
-    const updatedPigeon = await db.pigeon.update({
-      where: { id },
-      data: {
-        status: 'INACTIVE',
-        bajaType: type,
-        bajaDate: new Date(),
-        bajaReason: reason?.trim() || null,
-      },
-    });
+    // ============================================
+    // Actualizar paloma + crear historial en una transacción
+    // Garantiza atomicidad: si falla el historial, se hace rollback de la baja
+    // ============================================
+    const updatedPigeon = await db.$transaction(async (tx) => {
+      const updated = await tx.pigeon.update({
+        where: { id },
+        data: {
+          status: 'INACTIVE',
+          bajaType: type,
+          bajaDate: new Date(),
+          bajaReason: reason?.trim() || null,
+        },
+      });
 
-    // Registrar en el historial permanente del perfil
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: pigeon.id,
-        module: 'BAJA',
-        action: `BAJA_${type}` as any,
-        summary: `"${pigeon.name}" dada de baja por ${bajaLabels[type]}${reason ? `: ${reason.trim()}` : ''}`,
-        metadata: JSON.stringify({
-          type,
-          reason: reason?.trim() || null,
-          date: new Date().toISOString(),
-        }),
-      },
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: pigeon.id,
+          module: 'BAJA',
+          action: `BAJA_${type}` as any,
+          summary: `"${pigeon.name}" dada de baja por ${bajaLabels[type]}${reason ? `: ${reason.trim()}` : ''}`,
+          metadata: JSON.stringify({
+            type,
+            reason: reason?.trim() || null,
+            date: new Date().toISOString(),
+          }),
+        },
+      });
+
+      return updated;
     });
 
     return NextResponse.json({

@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { generateBreedingNotifications } from '@/lib/notifications';
 
 // ============================================
 // Mapa de transiciones válidas de estado
@@ -109,6 +110,73 @@ export async function PATCH(
       where: { id },
       data: updateData,
     });
+
+    // ============================================
+    // Generar notificaciones para eventos clave
+    // (no bloqueantes: si fallan, la transición de estado ya se completó)
+    // ============================================
+    try {
+      if (userId) {
+        // Cargar nombres de macho y hembra para los mensajes
+        const male = await db.pigeon.findUnique({ where: { id: breeding.maleId }, select: { name: true } });
+        const female = await db.pigeon.findUnique({ where: { id: breeding.femaleId }, select: { name: true } });
+
+        if (male && female) {
+          // EGGS_LAID: notificar registro de huevos
+          if (newState === 'EGGS_LAID') {
+            const eggNumber = breeding.secondEggDate ? 2 : 1;
+            await generateBreedingNotifications(id, userId, 'EGG_LAID', {
+              maleName: male.name,
+              femaleName: female.name,
+              eggNumber: eggNumber as 1 | 2,
+            });
+          }
+
+          // INCUBATING: programar notificación de eclosión esperada
+          if (newState === 'INCUBATING' && breeding.expectedHatchDate) {
+            await generateBreedingNotifications(id, userId, 'HATCH_EXPECTED', {
+              maleName: male.name,
+              femaleName: female.name,
+              expectedHatchDate: breeding.expectedHatchDate,
+            });
+          }
+
+          // CHICKS_BORN: notificación inmediata de nacimiento
+          if (newState === 'CHICKS_BORN') {
+            await db.notification.create({
+              data: {
+                userId,
+                type: 'BREEDING_HATCH',
+                title: `🐣 ¡Pichones nacidos! ${male.name} × ${female.name}`,
+                body: `Los pichones de esta reproducción han nacido. Recuerda registrarlos en el sistema.`,
+                actionUrl: `/breeding/${id}`,
+                relatedId: id,
+                scheduledAt: new Date(),
+                status: 'PENDING',
+              },
+            });
+          }
+
+          // COMPLETED: notificación de cierre exitoso
+          if (newState === 'COMPLETED') {
+            await db.notification.create({
+              data: {
+                userId,
+                type: 'BREEDING_COMPLETE',
+                title: `✅ Reproducción completada: ${male.name} × ${female.name}`,
+                body: `La reproducción ha finalizado exitosamente.`,
+                actionUrl: `/breeding/${id}`,
+                relatedId: id,
+                scheduledAt: new Date(),
+                status: 'PENDING',
+              },
+            });
+          }
+        }
+      }
+    } catch (notifError) {
+      console.error('Error generando notificaciones de reproducción (no bloqueante):', notifError);
+    }
 
     return NextResponse.json({
       id: updated.id,

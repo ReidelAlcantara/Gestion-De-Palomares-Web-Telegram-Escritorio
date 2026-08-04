@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { cancelTreatmentPlans } from '@/lib/notifications';
 
 export async function GET(
   request: NextRequest,
@@ -208,6 +209,14 @@ export async function PATCH(
             relatedId: id,
           })),
         });
+      }
+
+      // Cancelar planes y notificaciones pendientes posteriores a hoy
+      // (ya no tiene sentido enviar recordatorios de un tratamiento completado)
+      try {
+        await cancelTreatmentPlans(id);
+      } catch (cancelError) {
+        console.error('Error cancelando TreatmentPlans (no bloqueante):', cancelError);
       }
 
       return NextResponse.json({

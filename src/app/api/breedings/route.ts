@@ -308,43 +308,49 @@ export async function POST(request: NextRequest) {
     // Determinar estado inicial: si ya tiene huevos, EGGS_LAID; si no, CROSS_REGISTERED
     const initialState = (firstEggDate || secondEggDate) ? 'EGGS_LAID' : 'CROSS_REGISTERED';
 
-    // Crear la reproducción
-    const breeding = await db.breeding.create({
-      data: {
-        userId: user.id,
-        maleId,
-        femaleId,
-        firstEggDate: firstEggDate ? new Date(firstEggDate) : null,
-        secondEggDate: secondEggDate ? new Date(secondEggDate) : null,
-        expectedHatchDate,
-        useFosters: !!useFosters,
-        fosterMaleId: useFosters ? (fosterMaleId || null) : null,
-        fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
-        state: initialState,
-        notes: notes?.trim() || null,
-      },
-    });
+    // ============================================
+    // Crear la reproducción + historiales en una transacción
+    // ============================================
+    const breeding = await db.$transaction(async (tx) => {
+      const created = await tx.breeding.create({
+        data: {
+          userId: user.id,
+          maleId,
+          femaleId,
+          firstEggDate: firstEggDate ? new Date(firstEggDate) : null,
+          secondEggDate: secondEggDate ? new Date(secondEggDate) : null,
+          expectedHatchDate,
+          useFosters: !!useFosters,
+          fosterMaleId: useFosters ? (fosterMaleId || null) : null,
+          fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
+          state: initialState,
+          notes: notes?.trim() || null,
+        },
+      });
 
-    // Registrar en el historial de perfil de macho y hembra
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: maleId,
-        module: 'BREEDING',
-        action: 'CREATED',
-        summary: `Reproducción registrada con ${female.name} (ID: ${breeding.id})`,
-        relatedId: breeding.id,
-        metadata: JSON.stringify({ breedingId: breeding.id, partnerName: female.name }),
-      },
-    });
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: femaleId,
-        module: 'BREEDING',
-        action: 'CREATED',
-        summary: `Reproducción registrada con ${male.name} (ID: ${breeding.id})`,
-        relatedId: breeding.id,
-        metadata: JSON.stringify({ breedingId: breeding.id, partnerName: male.name }),
-      },
+      // Registrar en el historial de perfil de macho y hembra
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: maleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${female.name} (ID: ${created.id})`,
+          relatedId: created.id,
+          metadata: JSON.stringify({ breedingId: created.id, partnerName: female.name }),
+        },
+      });
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: femaleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${male.name} (ID: ${created.id})`,
+          relatedId: created.id,
+          metadata: JSON.stringify({ breedingId: created.id, partnerName: male.name }),
+        },
+      });
+
+      return created;
     });
 
     return NextResponse.json(

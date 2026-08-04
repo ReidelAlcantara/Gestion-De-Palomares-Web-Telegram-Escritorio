@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { generateTreatmentPlans } from '@/lib/notifications';
 
 // ============================================
 // GET /api/treatments - Listar tratamientos
@@ -233,60 +234,84 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Crear el tratamiento
-    const treatment = await db.treatment.create({
-      data: {
-        userId: user.id,
-        disease: disease.trim(),
-        medication: medication.trim(),
-        dosage: dosage.trim(),
-        frequency: frequency.trim(),
-        startDate: start,
-        endDate: end,
-        duration,
-        veterinarian: veterinarian?.trim() || null,
-        observations: observations?.trim() || null,
-        isAllLoft: !!isAllLoft,
-        // Crear las relaciones con palomas si no es para todo el palomar
-        treatmentPigeons: !isAllLoft && pigeonIds
-          ? {
-              create: pigeonIds.map((pigeonId: string) => ({ pigeonId })),
-            }
-          : undefined,
-      },
+    // ============================================
+    // Crear el tratamiento + relaciones + historial en una transacción
+    // Garantiza atomicidad: si falla cualquier paso, se hace rollback
+    // ============================================
+    const treatment = await db.$transaction(async (tx) => {
+      const created = await tx.treatment.create({
+        data: {
+          userId: user.id,
+          disease: disease.trim(),
+          medication: medication.trim(),
+          dosage: dosage.trim(),
+          frequency: frequency.trim(),
+          startDate: start,
+          endDate: end,
+          duration,
+          veterinarian: veterinarian?.trim() || null,
+          observations: observations?.trim() || null,
+          isAllLoft: !!isAllLoft,
+          treatmentPigeons: !isAllLoft && pigeonIds
+            ? {
+                create: pigeonIds.map((pigeonId: string) => ({ pigeonId })),
+              }
+            : undefined,
+        },
+      });
+
+      // Si es para todo el palomar, registrar en historial de todas las palomas activas
+      if (isAllLoft) {
+        const activePigeons = await tx.pigeon.findMany({
+          where: {
+            userId: user.id,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        });
+        await tx.pigeonProfileHistory.createMany({
+          data: activePigeons.map((p) => ({
+            pigeonId: p.id,
+            module: 'TREATMENT',
+            action: 'CREATED',
+            summary: `Tratamiento de ${disease.trim()} con ${medication.trim()} (todo el palomar)`,
+            relatedId: created.id,
+            metadata: JSON.stringify({ treatmentId: created.id, disease: disease.trim(), medication: medication.trim() }),
+          })),
+        });
+      } else if (pigeonIds) {
+        await tx.pigeonProfileHistory.createMany({
+          data: pigeonIds.map((pigeonId: string) => ({
+            pigeonId,
+            module: 'TREATMENT',
+            action: 'CREATED',
+            summary: `Tratamiento de ${disease.trim()} con ${medication.trim()}`,
+            relatedId: created.id,
+            metadata: JSON.stringify({ treatmentId: created.id, disease: disease.trim(), medication: medication.trim() }),
+          })),
+        });
+      }
+
+      return created;
     });
 
-    // Si es para todo el palomar, registrar en historial de todas las palomas activas del usuario
-    if (isAllLoft) {
-      const activePigeons = await db.pigeon.findMany({
-        where: { 
-          userId: user.id,
-          status: 'ACTIVE' 
-        },
-        select: { id: true },
-      });
-      await db.pigeonProfileHistory.createMany({
-        data: activePigeons.map((p) => ({
-          pigeonId: p.id,
-          module: 'TREATMENT',
-          action: 'CREATED',
-          summary: `Tratamiento de ${disease.trim()} con ${medication.trim()} (todo el palomar)`,
-          relatedId: treatment.id,
-          metadata: JSON.stringify({ treatmentId: treatment.id, disease: disease.trim(), medication: medication.trim() }),
-        })),
-      });
-    } else if (pigeonIds) {
-      // Registrar en historial de cada paloma seleccionada
-      await db.pigeonProfileHistory.createMany({
-        data: pigeonIds.map((pigeonId: string) => ({
-          pigeonId,
-          module: 'TREATMENT',
-          action: 'CREATED',
-          summary: `Tratamiento de ${disease.trim()} con ${medication.trim()}`,
-          relatedId: treatment.id,
-          metadata: JSON.stringify({ treatmentId: treatment.id, disease: disease.trim(), medication: medication.trim() }),
-        })),
-      });
+    // ============================================
+    // Generar TreatmentPlan + Notification fuera de la transacción
+    // (son inserts adicionales que no afectan la atomicidad del tratamiento)
+    // ============================================
+    try {
+      await generateTreatmentPlans(
+        treatment.id,
+        user.id,
+        start,
+        end,
+        medication.trim(),
+        disease.trim(),
+        frequency.trim()
+      );
+    } catch (planError) {
+      // Si fallan los planes, no falla la creación del tratamiento
+      console.error('Error generando TreatmentPlans (no bloqueante):', planError);
     }
 
     return NextResponse.json(
