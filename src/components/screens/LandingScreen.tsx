@@ -423,6 +423,36 @@ export function LandingScreen() {
       {/* HERO SECTION */}
       {/* ============================================ */}
       <section className="relative pt-32 pb-20 px-5 overflow-hidden">
+        {/* Fondo mesh gradient animado */}
+        <div className="absolute inset-0 mesh-gradient opacity-50 pointer-events-none" />
+
+        {/* Partículas flotantes */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          {[
+            { left: '5%', top: '15%', size: 8, delay: 0, duration: 9 },
+            { left: '92%', top: '25%', size: 10, delay: 1, duration: 11 },
+            { left: '15%', top: '70%', size: 6, delay: 2, duration: 8 },
+            { left: '85%', top: '75%', size: 9, delay: 0.5, duration: 10 },
+            { left: '50%', top: '5%', size: 5, delay: 1.5, duration: 7 },
+            { left: '95%', top: '55%', size: 7, delay: 2.5, duration: 12 },
+            { left: '3%', top: '45%', size: 6, delay: 3, duration: 9 },
+            { left: '70%', top: '10%', size: 5, delay: 3.5, duration: 8 },
+          ].map((p, i) => (
+            <div
+              key={i}
+              className="absolute rounded-full bg-primary/20 float-particle"
+              style={{
+                left: p.left,
+                top: p.top,
+                width: `${p.size}px`,
+                height: `${p.size}px`,
+                animationDelay: `${p.delay}s`,
+                animationDuration: `${p.duration}s`,
+              }}
+            />
+          ))}
+        </div>
+
         {/* Background decorations */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-[500px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
         <div className="absolute bottom-1/4 right-0 size-[400px] bg-secondary/10 rounded-full blur-[100px] pointer-events-none" />
@@ -432,7 +462,7 @@ export function LandingScreen() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card border border-primary/20 mb-8"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card-premium border border-primary/20 mb-8 glow-pulse"
           >
             <Sparkles className="size-3.5 text-primary" />
             <span className="text-[10px] font-black uppercase tracking-widest">
@@ -456,9 +486,14 @@ export function LandingScreen() {
                 className="absolute inset-0 rounded-[2.5rem] bg-primary/20"
               />
             ))}
-            <div className="relative size-24 rounded-[2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center mx-auto">
+            <div className="relative size-24 rounded-[2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center mx-auto glow-pulse">
               <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
-                <Bird className="size-12 text-white" strokeWidth={1} />
+                <motion.div
+                  animate={{ y: [0, -6, 0] }}
+                  transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" as const }}
+                >
+                  <Bird className="size-12 text-white" strokeWidth={1} />
+                </motion.div>
               </div>
             </div>
           </motion.div>
