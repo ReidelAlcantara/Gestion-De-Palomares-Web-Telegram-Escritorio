@@ -1,0 +1,266 @@
+// ============================================
+// COMMAND PALETTE - PalomaGest
+// ============================================
+// Búsqueda global con atajo Ctrl+K / Cmd+K
+// Permite navegar rápidamente a cualquier pantalla,
+// registrar entidades o ejecutar acciones.
+//
+// Inspirado en VS Code Command Palette y Linear.
+// ============================================
+'use client';
+
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Search,
+  Home,
+  Heart,
+  Pill,
+  Target,
+  DollarSign,
+  BarChart3,
+  Settings,
+  Key,
+  Bird,
+  Plus,
+  RotateCcw,
+  CornerDownLeft,
+  Esc,
+} from 'lucide-react';
+import { useAppStore, type Screen } from '@/store/app-store';
+
+// ============================================
+// Definición de comandos disponibles
+// ============================================
+interface Command {
+  id: string;
+  label: string;
+  description?: string;
+  icon: React.ElementType;
+  category: 'Navegación' | 'Acciones' | 'Configuración';
+  action: () => void;
+  keywords?: string[];
+}
+
+export function CommandPalette() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useAppStore((s) => s.navigate);
+  const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
+
+  // ============================================
+  // Atajo de teclado Ctrl+K / Cmd+K
+  // ============================================
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        setIsOpen(prev => !prev);
+      }
+      if (e.key === 'Escape' && isOpen) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  // ============================================
+  // Focus al input cuando se abre
+  // ============================================
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => {
+        inputRef.current?.focus();
+        setQuery('');
+        setSelectedIndex(0);
+      }, 50);
+    }
+  }, [isOpen]);
+
+  // ============================================
+  // Lista de comandos
+  // ============================================
+  const commands: Command[] = useMemo(() => [
+    // Navegación
+    { id: 'nav-dashboard', label: 'Dashboard', description: 'Ir al inicio', icon: Home, category: 'Navegación', action: () => navigate('dashboard'), keywords: ['inicio', 'home', 'panel'] },
+    { id: 'nav-palomar', label: 'Mi Palomar', description: 'Ver mis palomas', icon: Bird, category: 'Navegación', action: () => navigate('mi-palomar'), keywords: ['palomas', 'aves', 'ejemplares'] },
+    { id: 'nav-reproduccion', label: 'Reproducción', description: 'Gestión de crías', icon: Heart, category: 'Navegación', action: () => navigate('reproduccion'), keywords: ['cria', 'cruce', 'huevos', 'pichones'] },
+    { id: 'nav-tratamientos', label: 'Tratamientos', description: 'Control médico', icon: Pill, category: 'Navegación', action: () => navigate('tratamientos'), keywords: ['medico', 'medicamento', 'enfermedad', 'salud'] },
+    { id: 'nav-capturas', label: 'Capturas', description: 'Registro de capturas', icon: Target, category: 'Navegación', action: () => navigate('capturas'), keywords: ['caceria', 'captura'] },
+    { id: 'nav-compra-venta', label: 'Compra y Venta', description: 'Finanzas del palomar', icon: DollarSign, category: 'Navegación', action: () => navigate('compra-venta'), keywords: ['finanzas', 'transaccion', 'dinero', 'compra', 'venta'] },
+    { id: 'nav-estadisticas', label: 'Estadísticas', description: 'Análisis y gráficos', icon: BarChart3, category: 'Navegación', action: () => navigate('estadisticas'), keywords: ['graficos', 'analisis', 'datos', 'reportes'] },
+    // Acciones
+    { id: 'add-pigeon', label: 'Registrar Paloma', description: 'Agregar nueva ave', icon: Plus, category: 'Acciones', action: () => { setSelectedPigeonId(null); navigate('mi-palomar-add'); }, keywords: ['nueva', 'agregar', 'crear', 'paloma'] },
+    { id: 'add-breeding', label: 'Nueva Cría', description: 'Registrar reproducción', icon: Plus, category: 'Acciones', action: () => navigate('reproduccion-add'), keywords: ['cruce', 'reproduccion', 'crear'] },
+    { id: 'add-treatment', label: 'Nuevo Tratamiento', description: 'Registrar tratamiento médico', icon: Plus, category: 'Acciones', action: () => navigate('tratamientos-add'), keywords: ['medicamento', 'medico', 'crear'] },
+    { id: 'add-transaction', label: 'Nueva Transacción', description: 'Registrar compra o venta', icon: Plus, category: 'Acciones', action: () => navigate('compra-venta-add'), keywords: ['compra', 'venta', 'dinero', 'finanzas'] },
+    // Configuración
+    { id: 'nav-configuracion', label: 'Configuración', description: 'Ajustes de la app', icon: Settings, category: 'Configuración', action: () => navigate('configuracion'), keywords: ['ajustes', 'preferencias', 'perfil'] },
+    { id: 'nav-licencia', label: 'Licencia', description: 'Gestión de suscripción', icon: Key, category: 'Configuración', action: () => navigate('licencia'), keywords: ['suscripcion', 'premium', 'pago'] },
+  ], [navigate, setSelectedPigeonId]);
+
+  // ============================================
+  // Filtrar comandos por query
+  // ============================================
+  const filteredCommands = useMemo(() => {
+    if (!query.trim()) return commands;
+    const q = query.toLowerCase();
+    return commands.filter(cmd =>
+      cmd.label.toLowerCase().includes(q) ||
+      cmd.description?.toLowerCase().includes(q) ||
+      cmd.category.toLowerCase().includes(q) ||
+      cmd.keywords?.some(k => k.includes(q))
+    );
+  }, [query, commands]);
+
+  // Reset selección cuando cambia query
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query]);
+
+  // ============================================
+  // Navegación con teclado
+  // ============================================
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.min(prev + 1, filteredCommands.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const cmd = filteredCommands[selectedIndex];
+      if (cmd) {
+        cmd.action();
+        setIsOpen(false);
+      }
+    }
+  };
+
+  // Agrupar por categoría
+  const grouped = useMemo(() => {
+    const groups: Record<string, Command[]> = {};
+    filteredCommands.forEach(cmd => {
+      if (!groups[cmd.category]) groups[cmd.category] = [];
+      groups[cmd.category].push(cmd);
+    });
+    return groups;
+  }, [filteredCommands]);
+
+  // Índice global para resaltar selección
+  let globalIndex = -1;
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] px-4"
+          onClick={() => setIsOpen(false)}
+        >
+          {/* Backdrop */}
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+
+          {/* Palette */}
+          <motion.div
+            initial={{ scale: 0.95, y: -20, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.95, y: -20, opacity: 0 }}
+            transition={{ type: 'spring' as const, stiffness: 300, damping: 25 }}
+            onClick={e => e.stopPropagation()}
+            className="relative w-full max-w-xl glass-card-premium rounded-3xl overflow-hidden shadow-2xl"
+          >
+            {/* Input */}
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-border/50">
+              <Search className="size-5 text-muted-foreground shrink-0" />
+              <input
+                ref={inputRef}
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Buscar pantallas, acciones... (Ctrl+K)"
+                className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60"
+              />
+              <kbd className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                <Esc className="size-2.5" /> Cerrar
+              </kbd>
+            </div>
+
+            {/* Resultados */}
+            <div className="max-h-[50vh] overflow-y-auto premium-scrollbar p-2">
+              {filteredCommands.length === 0 ? (
+                <div className="p-8 text-center">
+                  <Search className="size-8 text-muted-foreground/20 mx-auto mb-2" />
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
+                    Sin resultados para "{query}"
+                  </p>
+                </div>
+              ) : (
+                Object.entries(grouped).map(([category, cmds]) => (
+                  <div key={category} className="mb-2">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/50 px-3 py-2">
+                      {category}
+                    </p>
+                    {cmds.map(cmd => {
+                      globalIndex++;
+                      const isSelected = globalIndex === selectedIndex;
+                      return (
+                        <button
+                          key={cmd.id}
+                          onClick={() => {
+                            cmd.action();
+                            setIsOpen(false);
+                          }}
+                          onMouseEnter={() => setSelectedIndex(globalIndex)}
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-left ${
+                            isSelected
+                              ? 'bg-primary/10 text-primary'
+                              : 'hover:bg-muted/50'
+                          }`}
+                        >
+                          <div className={`size-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            isSelected ? 'bg-primary/20' : 'bg-muted/50'
+                          }`}>
+                            <cmd.icon className={`size-4 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-foreground truncate">{cmd.label}</p>
+                            {cmd.description && (
+                              <p className="text-[10px] text-muted-foreground truncate">{cmd.description}</p>
+                            )}
+                          </div>
+                          {isSelected && (
+                            <CornerDownLeft className="size-3.5 text-primary shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-2.5 border-t border-border/50 flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-muted-foreground/60">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-muted">↑↓</kbd> Navegar
+                </span>
+                <span className="flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-muted">↵</kbd> Seleccionar
+                </span>
+              </div>
+              <span>PalomaGest Command</span>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

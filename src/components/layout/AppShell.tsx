@@ -20,6 +20,7 @@ import { TipsScreen } from '@/components/screens/TipsScreen';
 import { RegisterScreen } from '@/components/screens/RegisterScreen';
 import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
 import { LandingScreen } from '@/components/screens/LandingScreen';
+import { CommandPalette } from './CommandPalette';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -239,6 +240,9 @@ export function AppShell() {
 
       {/* Drawer lateral */}
       <Drawer />
+
+      {/* Command Palette (Ctrl+K / Cmd+K) */}
+      <CommandPalette />
 
       {/* Contenedor de pantallas con animaciones */}
       <AnimatePresence mode="wait">
