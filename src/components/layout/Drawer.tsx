@@ -46,18 +46,19 @@ interface DrawerModule {
   label: string;
   icon: React.ElementType;
   badge?: string;
+  color: string; // Color aurora del módulo
 }
 
 const drawerModules: DrawerModule[] = [
-  { id: 'mi-palomar', label: 'Mi Palomar', icon: Home },
-  { id: 'reproduccion', label: 'Reproducción', icon: Heart },
-  { id: 'tratamientos', label: 'Tratamientos Médicos', icon: Pill },
-  { id: 'capturas', label: 'Registro de Capturas', icon: Target },
-  { id: 'competiciones', label: 'Competiciones', icon: Trophy, badge: 'En Desarrollo' },
-  { id: 'compra-venta', label: 'Compra Venta', icon: DollarSign },
-  { id: 'estadisticas', label: 'Estadísticas Generales', icon: BarChart3 },
-  { id: 'configuracion', label: 'Configuración', icon: Settings },
-  { id: 'licencia', label: 'Licencia', icon: Key },
+  { id: 'mi-palomar', label: 'Mi Palomar', icon: Home, color: 'oklch(0.65 0.29 350)' },        // magenta
+  { id: 'reproduccion', label: 'Reproducción', icon: Heart, color: 'oklch(0.55 0.25 295)' },   // violeta
+  { id: 'tratamientos', label: 'Tratamientos Médicos', icon: Pill, color: 'oklch(0.82 0.20 85)' }, // amarillo
+  { id: 'capturas', label: 'Registro de Capturas', icon: Target, color: 'oklch(0.78 0.18 200)' }, // cian
+  { id: 'competiciones', label: 'Competiciones', icon: Trophy, badge: 'En Desarrollo', color: 'oklch(0.82 0.20 85)' },
+  { id: 'compra-venta', label: 'Compra Venta', icon: DollarSign, color: 'oklch(0.65 0.22 160)' }, // esmeralda
+  { id: 'estadisticas', label: 'Estadísticas Generales', icon: BarChart3, color: 'oklch(0.78 0.18 200)' }, // cian
+  { id: 'configuracion', label: 'Configuración', icon: Settings, color: 'oklch(0.55 0.25 295)' }, // violeta
+  { id: 'licencia', label: 'Licencia', icon: Key, color: 'oklch(0.82 0.20 85)' }, // amarillo
 ];
 
 // ============================================
@@ -93,30 +94,39 @@ export function Drawer() {
     <Sheet open={isDrawerOpen} onOpenChange={(open) => !open && closeDrawer()}>
       <SheetContent
         side="left"
-        className="w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-white/10 bg-background/95 backdrop-blur-3xl"
+        className="w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-primary/20 bg-background/95 backdrop-blur-3xl aurora-bg"
       >
         <SheetHeader className="p-0">
-          {/* Cabecera del drawer con fondo degradado premium */}
+          {/* Cabecera del drawer con gradiente aurora */}
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
-            className="relative bg-gradient-to-br from-primary via-primary/90 to-secondary p-8 pb-10 overflow-hidden"
+            className="relative p-8 pb-10 overflow-hidden holo-border"
+            style={{
+              background: 'linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295), oklch(0.78 0.18 200))',
+            }}
           >
             {/* Decoration */}
-            <div className="absolute top-0 right-0 size-32 bg-white/10 rounded-full blur-3xl -mr-16 -mt-16" />
-            
-            <SheetTitle className="text-white text-2xl font-black tracking-[-0.05em] uppercase leading-none italic">
+            <div className="absolute top-0 right-0 size-32 rounded-full blur-3xl -mr-16 -mt-16"
+              style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.4), transparent 70%)' }}
+            />
+
+            <SheetTitle className="text-white text-2xl font-black tracking-[-0.05em] uppercase leading-none italic"
+              style={{ textShadow: '0 0 20px rgba(255,255,255,0.3)' }}
+            >
               Paloma<span className="opacity-70">Gest</span>
             </SheetTitle>
-            <SheetDescription className="text-white/60 text-[9px] font-black uppercase tracking-[0.3em] mt-2 ml-0.5">
+            <SheetDescription className="text-white/70 text-[9px] font-black uppercase tracking-[0.3em] mt-2 ml-0.5">
               Loft Intelligence
             </SheetDescription>
- 
+
             {/* Avatar y datos del usuario/palomar con diseño premium */}
             <div className="flex items-center gap-4 mt-8">
               <div className="relative group">
-                <Avatar className="size-16 border-2 border-white/30 shadow-2xl">
+                <Avatar className="size-16 border-2 border-white/40 shadow-2xl"
+                  style={{ boxShadow: '0 0 20px -2px rgba(255,255,255,0.3)' }}
+                >
                   <AvatarImage
                     src={userData?.loftPhoto ?? undefined}
                     alt={userData?.loftName ?? 'Palomar'}
@@ -135,15 +145,15 @@ export function Drawer() {
                 <p className="text-white font-black text-sm truncate uppercase tracking-tight leading-tight">
                   {userData?.loftName ?? 'Mi Palomar'}
                 </p>
-                <p className="text-white/50 text-[10px] font-bold truncate mt-0.5">
+                <p className="text-white/60 text-[10px] font-bold truncate mt-0.5">
                   @{userData?.username || 'usuario'}
                 </p>
               </div>
             </div>
           </motion.div>
         </SheetHeader>
- 
-        {/* Lista de módulos del drawer */}
+
+        {/* Lista de módulos del drawer con colores aurora */}
         <ScrollArea className="flex-1 py-6 px-4 no-scrollbar">
           <div className="space-y-1.5 pb-10">
             {drawerModules.map((module, index) => {
@@ -154,9 +164,9 @@ export function Drawer() {
                 (module.id === 'tratamientos' && currentScreen?.startsWith('tratamientos')) ||
                 (module.id === 'capturas' && currentScreen?.startsWith('capturas')) ||
                 (module.id === 'compra-venta' && currentScreen?.startsWith('compra-venta'));
- 
+
               const isLocked = !isPremium && module.id !== 'licencia' && module.id !== 'configuracion';
- 
+
               return (
                 <motion.button
                   key={module.id}
@@ -168,42 +178,69 @@ export function Drawer() {
                     'w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.15em]',
                     'transition-all duration-300 relative group overflow-hidden',
                     isActive
-                      ? 'bg-primary text-white shadow-lg shadow-primary/20'
+                      ? 'text-white shadow-lg'
                       : isLocked
                         ? 'opacity-30 grayscale cursor-not-allowed'
-                        : 'text-muted-foreground hover:bg-primary/5 hover:text-primary'
+                        : 'text-muted-foreground hover:text-foreground'
                   )}
+                  style={isActive ? {
+                    background: `${module.color} / 0.2)`,
+                    boxShadow: `0 0 20px -5px ${module.color} / 0.5), inset 0 0 0 1px ${module.color} / 0.3)`,
+                  } : !isLocked ? {
+                    // Hover con tinte del color del módulo
+                  } : undefined}
+                  onMouseEnter={(e) => {
+                    if (!isActive && !isLocked) {
+                      e.currentTarget.style.background = `${module.color} / 0.1)`;
+                      e.currentTarget.style.color = module.color;
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!isActive && !isLocked) {
+                      e.currentTarget.style.background = '';
+                      e.currentTarget.style.color = '';
+                    }
+                  }}
                 >
-                  {/* Icono del módulo */}
-                  <Icon className={cn("size-4 shrink-0", isActive ? "text-white" : "text-primary/70 group-hover:text-primary")} />
- 
+                  {/* Icono del módulo con color aurora */}
+                  <Icon
+                    className="size-4 shrink-0 transition-colors"
+                    style={isActive ? { color: '#fff' } : { color: `${module.color} / 0.8)` }}
+                  />
+
                   {/* Nombre del módulo */}
                   <span className="flex-1 text-left truncate">
                     {module.label}
                   </span>
- 
+
                   {/* Badge opcional */}
                   {module.badge && (
                     <Badge
                       variant="outline"
-                      className="text-[7px] px-1.5 py-0 h-3.5 font-black border-primary/30 text-primary uppercase tracking-tighter"
+                      className="text-[7px] px-1.5 py-0 h-3.5 font-black uppercase tracking-tighter"
+                      style={{ borderColor: `${module.color} / 0.4)`, color: module.color }}
                     >
                       {module.badge}
                     </Badge>
                   )}
-                  {isActive && <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-4 bg-white/30 rounded-l-full" />}
+                  {isActive && (
+                    <div
+                      className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-4 rounded-l-full"
+                      style={{ background: module.color, boxShadow: `0 0 8px ${module.color}` }}
+                    />
+                  )}
                 </motion.button>
               );
             })}
           </div>
         </ScrollArea>
- 
-        <Separator className="opacity-5" />
- 
+
+        <Separator className="opacity-10" />
+
         {/* Pie del drawer: versión y crédito */}
         <div className="p-6 text-center">
-          <p className="text-[8px] font-black text-muted-foreground/30 uppercase tracking-[0.2em] leading-loose">
-            v2.1 Prime · Reidell Alcantara<br />
+          <p className="text-[8px] font-black text-muted-foreground/40 uppercase tracking-[0.2em] leading-loose">
+            v3.0 Aurora · Reidell Alcantara<br />
             Architected in Cuba
           </p>
         </div>
