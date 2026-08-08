@@ -163,8 +163,8 @@ export function CommandPalette() {
           className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] px-4"
           onClick={() => setIsOpen(false)}
         >
-          {/* Backdrop */}
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+          {/* Backdrop con tinte violeta */}
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" style={{ background: 'radial-gradient(circle at center, oklch(0.13 0.025 280 / 0.8), oklch(0.10 0.03 280 / 0.95))' }} />
 
           {/* Palette */}
           <motion.div
@@ -173,20 +173,21 @@ export function CommandPalette() {
             exit={{ scale: 0.95, y: -20, opacity: 0 }}
             transition={{ type: 'spring' as const, stiffness: 300, damping: 25 }}
             onClick={e => e.stopPropagation()}
-            className="relative w-full max-w-xl glass-card-premium rounded-3xl overflow-hidden shadow-2xl"
+            className="relative w-full max-w-xl glass-card-premium rounded-3xl overflow-hidden shadow-2xl holo-border"
+            style={{ boxShadow: '0 0 60px -10px oklch(0.65 0.29 350 / 0.4), 0 0 100px -20px oklch(0.78 0.18 200 / 0.3)' }}
           >
             {/* Input */}
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-border/50">
-              <Search className="size-5 text-muted-foreground shrink-0" />
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-primary/20">
+              <Search className="size-5 text-neon-cyan shrink-0" />
               <input
                 ref={inputRef}
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Buscar pantallas, acciones... (Ctrl+K)"
-                className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60"
+                className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60 text-foreground"
               />
-              <kbd className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+              <kbd className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted/50 text-[10px] font-bold text-muted-foreground uppercase tracking-wider border border-border/30">
                 <X className="size-2.5" /> Cerrar
               </kbd>
             </div>

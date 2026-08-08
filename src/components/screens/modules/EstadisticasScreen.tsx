@@ -57,8 +57,8 @@ import {
 // ============================================
 // Configuración de Colores y Estilos
 // ============================================
-const CHART_COLORS = ['#3B82F6', '#EC4899', '#22C55E', '#F59E0B', '#8B5CF6', '#06B6D4', '#EF4444', '#14B8A6'];
-const SEX_COLORS: Record<string, string> = { MALE: '#3B82F6', FEMALE: '#EC4899', UNDEFINED: '#94A3B8' };
+const CHART_COLORS = ['#FF006E', '#00F5FF', '#8B5CF6', '#FFBE0B', '#10D9A3', '#3B82F6', '#EF4444', '#14B8A6'];
+const SEX_COLORS: Record<string, string> = { MALE: '#00F5FF', FEMALE: '#FF006E', UNDEFINED: '#94A3B8' };
 
 const SEX_LABELS: Record<string, string> = {
   MALE: 'Macho',
