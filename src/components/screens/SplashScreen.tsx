@@ -54,28 +54,41 @@ export function SplashScreen() {
       exit={{ opacity: 0, scale: 1.1 }}
       className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
     >
-      {/* Fondo mesh gradient animado */}
-      <div className="absolute inset-0 mesh-gradient opacity-40 pointer-events-none" />
+      {/* Fondo aurora boreal animado — ondas de color reales */}
+      <div className="absolute inset-0 aurora-bg pointer-events-none" />
 
-      {/* Partículas flotantes decorativas */}
+      {/* Bloques de blur coloridos grandes */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-[500px] rounded-full blur-[100px] opacity-40"
+          style={{ background: 'radial-gradient(circle, oklch(0.65 0.29 350 / 0.4), transparent 70%)' }} />
+        <div className="absolute bottom-1/4 left-1/3 size-[400px] rounded-full blur-[100px] opacity-40"
+          style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.35), transparent 70%)' }} />
+        <div className="absolute top-1/3 right-1/4 size-[350px] rounded-full blur-[100px] opacity-30"
+          style={{ background: 'radial-gradient(circle, oklch(0.55 0.25 295 / 0.4), transparent 70%)' }} />
+      </div>
+
+      {/* Partículas neón flotantes */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         {[
-          { left: '10%', top: '20%', size: 6, delay: 0, duration: 8 },
-          { left: '85%', top: '15%', size: 8, delay: 1, duration: 10 },
-          { left: '15%', top: '75%', size: 5, delay: 2, duration: 9 },
-          { left: '80%', top: '80%', size: 7, delay: 0.5, duration: 11 },
-          { left: '50%', top: '10%', size: 4, delay: 1.5, duration: 7 },
-          { left: '90%', top: '50%', size: 6, delay: 2.5, duration: 10 },
-          { left: '5%', top: '50%', size: 5, delay: 3, duration: 8 },
+          { left: '10%', top: '20%', size: 6, color: 'oklch(0.65 0.29 350)', delay: 0, duration: 8 },
+          { left: '85%', top: '15%', size: 8, color: 'oklch(0.78 0.18 200)', delay: 1, duration: 10 },
+          { left: '15%', top: '75%', size: 5, color: 'oklch(0.55 0.25 295)', delay: 2, duration: 9 },
+          { left: '80%', top: '80%', size: 7, color: 'oklch(0.82 0.20 85)', delay: 0.5, duration: 11 },
+          { left: '50%', top: '10%', size: 4, color: 'oklch(0.65 0.29 350)', delay: 1.5, duration: 7 },
+          { left: '90%', top: '50%', size: 6, color: 'oklch(0.78 0.18 200)', delay: 2.5, duration: 10 },
+          { left: '5%', top: '50%', size: 5, color: 'oklch(0.55 0.25 295)', delay: 3, duration: 8 },
+          { left: '70%', top: '30%', size: 5, color: 'oklch(0.65 0.22 160)', delay: 3.5, duration: 9 },
         ].map((p, i) => (
           <div
             key={i}
-            className="absolute rounded-full bg-primary/30 float-particle"
+            className="absolute rounded-full float-particle"
             style={{
               left: p.left,
               top: p.top,
               width: `${p.size}px`,
               height: `${p.size}px`,
+              background: p.color,
+              boxShadow: `0 0 ${p.size * 2}px ${p.color}`,
               animationDelay: `${p.delay}s`,
               animationDuration: `${p.duration}s`,
             }}
@@ -83,16 +96,10 @@ export function SplashScreen() {
         ))}
       </div>
 
-      {/* Bloques de blur decorativos */}
-      <div className="absolute top-0 left-0 w-full h-full pointer-events-none">
-         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-96 bg-primary/10 rounded-full blur-[80px]" />
-         <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 size-96 bg-secondary/10 rounded-full blur-[80px]" />
-      </div>
-
       <div className="relative z-10 flex flex-col items-center gap-12">
         {/* Animated Brand Mark */}
         <div className="relative">
-          {/* Pulse Rings */}
+          {/* Pulse Rings coloridos */}
           {[1, 2, 3].map((i) => (
             <motion.div
               key={i}
@@ -104,7 +111,12 @@ export function SplashScreen() {
                 delay: i * 0.8,
                 ease: "easeOut" as const
               }}
-              className="absolute inset-0 rounded-[2.5rem] bg-primary/20"
+              className="absolute inset-0 rounded-[2.5rem]"
+              style={{
+                background: i % 2 === 0
+                  ? 'oklch(0.65 0.29 350 / 0.25)'
+                  : 'oklch(0.78 0.18 200 / 0.25)',
+              }}
             />
           ))}
 
@@ -112,14 +124,18 @@ export function SplashScreen() {
             initial={{ y: 20, opacity: 0, scale: 0.5 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
             transition={{ type: "spring" as const, stiffness: 200, damping: 20 }}
-            className="relative size-24 rounded-[2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center glow-pulse"
+            className="relative size-24 rounded-[2rem] p-1 flex items-center justify-center holo-border"
+            style={{
+              background: 'linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295), oklch(0.78 0.18 200))',
+              boxShadow: '0 0 40px -5px oklch(0.65 0.29 350 / 0.6), 0 0 80px -20px oklch(0.78 0.18 200 / 0.4)',
+            }}
           >
-            <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
+            <div className="size-full rounded-[1.8rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20">
                <motion.div
                  animate={{ y: [0, -4, 0] }}
                  transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" as const }}
                >
-                 <Bird className="size-12 text-white" strokeWidth={1} />
+                 <Bird className="size-12 text-white" strokeWidth={1} style={{ filter: 'drop-shadow(0 0 8px rgba(255,255,255,0.5))' }} />
                </motion.div>
             </div>
           </motion.div>
@@ -133,11 +149,12 @@ export function SplashScreen() {
              transition={{ delay: 0.5 }}
            >
               <h1 className="text-4xl font-black tracking-[-0.05em] uppercase leading-none">
-                Paloma<span className="text-gradient-animated italic">Gest</span>
+                <span className="text-neon-magenta">Paloma</span>
+                <span className="text-neon-cyan italic">Gest</span>
               </h1>
               <motion.p
                 initial={{ opacity: 0 }}
-                animate={{ opacity: 0.5 }}
+                animate={{ opacity: 0.7 }}
                 transition={{ delay: 0.8 }}
                 className="text-[10px] font-black uppercase tracking-[0.5em] text-muted-foreground mt-2 ml-1"
               >
@@ -148,40 +165,41 @@ export function SplashScreen() {
            {/* Security / Quality Badge */}
            <motion.div
              initial={{ opacity: 0, y: 5 }}
-             animate={{ opacity: 0.4, y: 0 }}
+             animate={{ opacity: 0.6, y: 0 }}
              transition={{ delay: 1 }}
-             className="flex items-center justify-center gap-2 mt-8"
+             className="inline-flex items-center gap-2 mt-8 px-3 py-1.5 rounded-full glass-card-premium"
            >
-              <ShieldCheck className="size-3 breathe" />
-              <span className="text-[8px] font-bold uppercase tracking-widest">End-to-End Encrypted</span>
+              <ShieldCheck className="size-3 text-neon-cyan breathe" />
+              <span className="text-[8px] font-bold uppercase tracking-widest text-foreground/80">End-to-End Encrypted</span>
            </motion.div>
         </div>
 
-        {/* Custom Win11 Spinner Ultra-Minimalist */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1.2 }}
-          className="mt-8"
-        >
-          <div className="win11-spinner scale-75" />
-        </motion.div>
-
-        {/* Barra de progreso indeterminada */}
+        {/* Barra de progreso neón */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 1.5 }}
-          className="w-32 h-1 rounded-full progress-indeterminate"
-        />
+          className="w-40 h-1 rounded-full overflow-hidden bg-muted/30"
+        >
+          <motion.div
+            className="h-full rounded-full"
+            style={{
+              background: 'linear-gradient(90deg, oklch(0.65 0.29 350), oklch(0.78 0.18 200), oklch(0.55 0.25 295))',
+              boxShadow: '0 0 10px oklch(0.65 0.29 350 / 0.6)',
+            }}
+            initial={{ width: '0%' }}
+            animate={{ width: '100%' }}
+            transition={{ duration: 2.5, ease: 'easeInOut' as const }}
+          />
+        </motion.div>
       </div>
 
       {/* Footer Credit */}
       <motion.div
         initial={{ opacity: 0 }}
-        animate={{ opacity: 0.2 }}
+        animate={{ opacity: 0.3 }}
         transition={{ delay: 2 }}
-        className="absolute bottom-12 text-[8px] font-black uppercase tracking-[0.3em]"
+        className="absolute bottom-12 text-[8px] font-black uppercase tracking-[0.3em] text-muted-foreground"
       >
         Designed by Reidell Alcantara
       </motion.div>
