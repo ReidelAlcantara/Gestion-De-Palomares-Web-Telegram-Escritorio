@@ -97,8 +97,8 @@ export function Header() {
       {/* Fondo glassmorphism dinámico: más sólido cuando hay scroll */}
       <div className={`rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl transition-all duration-300 sm:px-8 lg:px-12 ${
         scrolled
-          ? 'bg-background/95 shadow-lg shadow-black/5 border-b border-border/50'
-          : 'glass-card bg-background/70'
+          ? 'bg-background/95 shadow-lg shadow-primary/5 border-b border-primary/30'
+          : 'glass-card-premium bg-background/70'
       }`}>
         <div className="flex items-center justify-between max-w-[1400px] mx-auto">
           {/* Título de la app + indicador offline + reloj */}
@@ -107,9 +107,8 @@ export function Header() {
               className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none flex items-center gap-2"
               whileTap={{ scale: 0.98 }}
             >
-              <span className="bg-gradient-to-br from-primary to-secondary bg-clip-text text-transparent">
-                Paloma<span className="italic">Gest</span>
-              </span>
+              <span className="text-neon-magenta">Paloma</span>
+              <span className="text-neon-cyan italic">Gest</span>
             </motion.h1>
 
             {/* Reloj discreto (solo en desktop) */}

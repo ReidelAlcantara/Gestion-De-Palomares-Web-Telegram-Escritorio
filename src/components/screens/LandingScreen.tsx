@@ -423,29 +423,31 @@ export function LandingScreen() {
       {/* HERO SECTION */}
       {/* ============================================ */}
       <section className="relative pt-32 pb-20 px-5 overflow-hidden">
-        {/* Fondo mesh gradient animado */}
-        <div className="absolute inset-0 mesh-gradient opacity-50 pointer-events-none" />
+        {/* Fondo aurora boreal animado */}
+        <div className="absolute inset-0 aurora-bg pointer-events-none" />
 
-        {/* Partículas flotantes */}
+        {/* Partículas neón flotantes */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           {[
-            { left: '5%', top: '15%', size: 8, delay: 0, duration: 9 },
-            { left: '92%', top: '25%', size: 10, delay: 1, duration: 11 },
-            { left: '15%', top: '70%', size: 6, delay: 2, duration: 8 },
-            { left: '85%', top: '75%', size: 9, delay: 0.5, duration: 10 },
-            { left: '50%', top: '5%', size: 5, delay: 1.5, duration: 7 },
-            { left: '95%', top: '55%', size: 7, delay: 2.5, duration: 12 },
-            { left: '3%', top: '45%', size: 6, delay: 3, duration: 9 },
-            { left: '70%', top: '10%', size: 5, delay: 3.5, duration: 8 },
+            { left: '5%', top: '15%', size: 8, color: 'oklch(0.65 0.29 350)', delay: 0, duration: 9 },
+            { left: '92%', top: '25%', size: 10, color: 'oklch(0.78 0.18 200)', delay: 1, duration: 11 },
+            { left: '15%', top: '70%', size: 6, color: 'oklch(0.55 0.25 295)', delay: 2, duration: 8 },
+            { left: '85%', top: '75%', size: 9, color: 'oklch(0.82 0.20 85)', delay: 0.5, duration: 10 },
+            { left: '50%', top: '5%', size: 5, color: 'oklch(0.65 0.29 350)', delay: 1.5, duration: 7 },
+            { left: '95%', top: '55%', size: 7, color: 'oklch(0.78 0.18 200)', delay: 2.5, duration: 12 },
+            { left: '3%', top: '45%', size: 6, color: 'oklch(0.55 0.25 295)', delay: 3, duration: 9 },
+            { left: '70%', top: '10%', size: 5, color: 'oklch(0.65 0.22 160)', delay: 3.5, duration: 8 },
           ].map((p, i) => (
             <div
               key={i}
-              className="absolute rounded-full bg-primary/20 float-particle"
+              className="absolute rounded-full float-particle"
               style={{
                 left: p.left,
                 top: p.top,
                 width: `${p.size}px`,
                 height: `${p.size}px`,
+                background: p.color,
+                boxShadow: `0 0 ${p.size * 2}px ${p.color}`,
                 animationDelay: `${p.delay}s`,
                 animationDuration: `${p.duration}s`,
               }}
@@ -453,19 +455,21 @@ export function LandingScreen() {
           ))}
         </div>
 
-        {/* Background decorations */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-[500px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-        <div className="absolute bottom-1/4 right-0 size-[400px] bg-secondary/10 rounded-full blur-[100px] pointer-events-none" />
+        {/* Background decorations coloridos */}
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-[500px] rounded-full blur-[120px] opacity-50 pointer-events-none"
+          style={{ background: 'radial-gradient(circle, oklch(0.65 0.29 350 / 0.3), transparent 70%)' }} />
+        <div className="absolute bottom-1/4 right-0 size-[400px] rounded-full blur-[100px] opacity-50 pointer-events-none"
+          style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.3), transparent 70%)' }} />
 
         <div className="relative max-w-4xl mx-auto text-center">
           {/* Badge */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card-premium border border-primary/20 mb-8 glow-pulse"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card-premium border border-primary/30 mb-8 glow-pulse neon-magenta"
           >
-            <Sparkles className="size-3.5 text-primary" />
-            <span className="text-[10px] font-black uppercase tracking-widest">
+            <Sparkles className="size-3.5 text-neon-cyan" />
+            <span className="text-[10px] font-black uppercase tracking-widest text-foreground">
               Gestión Integral de Palomares · v3.0
             </span>
           </motion.div>
@@ -483,16 +487,26 @@ export function LandingScreen() {
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: [1, 1.8, 2.5], opacity: [0.5, 0.2, 0] }}
                 transition={{ duration: 3, repeat: Infinity, delay: i * 0.8, ease: 'easeOut' as const }}
-                className="absolute inset-0 rounded-[2.5rem] bg-primary/20"
+                className="absolute inset-0 rounded-[2.5rem]"
+                style={{
+                  background: i % 2 === 0
+                    ? 'oklch(0.65 0.29 350 / 0.25)'
+                    : 'oklch(0.78 0.18 200 / 0.25)',
+                }}
               />
             ))}
-            <div className="relative size-24 rounded-[2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center mx-auto glow-pulse">
-              <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
+            <div className="relative size-24 rounded-[2rem] p-1 flex items-center justify-center mx-auto holo-border"
+              style={{
+                background: 'linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295), oklch(0.78 0.18 200))',
+                boxShadow: '0 0 40px -5px oklch(0.65 0.29 350 / 0.6), 0 0 80px -20px oklch(0.78 0.18 200 / 0.4)',
+              }}
+            >
+              <div className="size-full rounded-[1.8rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20">
                 <motion.div
                   animate={{ y: [0, -6, 0] }}
                   transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" as const }}
                 >
-                  <Bird className="size-12 text-white" strokeWidth={1} />
+                  <Bird className="size-12 text-white" strokeWidth={1} style={{ filter: 'drop-shadow(0 0 8px rgba(255,255,255,0.5))' }} />
                 </motion.div>
               </div>
             </div>
@@ -505,12 +519,10 @@ export function LandingScreen() {
             transition={{ delay: 0.3 }}
             className="text-5xl sm:text-7xl font-black tracking-[-0.04em] uppercase leading-[0.9] mb-6"
           >
-            Gestiona tu
+            <span className="text-foreground">Gestiona tu</span>
             <br />
-            <span className="bg-gradient-to-r from-primary via-secondary to-primary bg-clip-text text-transparent italic">
-              Palomar
-            </span>{' '}
-            como nunca
+            <span className="text-neon-magenta italic">Palomar</span>{' '}
+            <span className="text-neon-cyan">como nunca</span>
           </motion.h1>
 
           {/* Subtítulo */}
