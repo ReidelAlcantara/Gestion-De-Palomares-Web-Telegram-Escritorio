@@ -185,7 +185,7 @@ export function DashboardScreen() {
       className="min-h-screen pb-32"
     >
       {/* Cabecera Premium "Statify Branding" */}
-      <div className="px-5 pt-8 pb-4 flex items-center justify-between">
+      <div className="px-5 sm:px-8 lg:px-12 pt-8 pb-4 flex items-center justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-black text-muted-foreground uppercase tracking-[0.2em]">
@@ -218,12 +218,12 @@ export function DashboardScreen() {
       >
         {/* KPI Section - Horizontal Scroll */}
         <section>
-          <div className="px-5 mb-3 flex items-center justify-between">
+          <div className="px-5 sm:px-8 lg:px-12 mb-3 flex items-center justify-between">
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <LayoutGrid className="size-3" /> Resumen Global
              </h3>
           </div>
-          <div className="flex gap-3 px-5 overflow-x-auto no-scrollbar pb-4">
+          <div className="flex gap-3 px-5 sm:px-8 lg:px-12 overflow-x-auto no-scrollbar pb-4">
             <StatCard 
               label="Palomas" 
               value={stats?.totalPigeons || 0} 
@@ -256,7 +256,7 @@ export function DashboardScreen() {
         </section>
 
         {/* Quick Actions Grid */}
-        <section className="px-5">
+        <section className="px-5 sm:px-8 lg:px-12">
            <div className="mb-4">
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
@@ -285,7 +285,7 @@ export function DashboardScreen() {
         </section>
 
         {/* Recent Activity Feed */}
-        <section className="px-5">
+        <section className="px-5 sm:px-8 lg:px-12">
           <div className="mb-4 flex items-center justify-between">
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <Activity className="size-3 text-success" /> Actividad Reciente
@@ -333,7 +333,7 @@ export function DashboardScreen() {
 
         {/* Promo / Insight Card */}
         {stats?.totalPigeons === 0 && (
-          <section className="px-5">
+          <section className="px-5 sm:px-8 lg:px-12">
             <motion.div 
               whileHover={{ scale: 1.02 }}
               className="bg-gradient-to-br from-primary to-secondary rounded-3xl p-6 text-white shadow-2xl shadow-primary/20 relative overflow-hidden"

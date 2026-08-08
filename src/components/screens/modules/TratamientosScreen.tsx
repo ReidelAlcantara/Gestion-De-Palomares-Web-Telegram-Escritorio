@@ -148,7 +148,7 @@ export function TratamientosScreen() {
       </div>
 
       {/* KPI Dashboard - Health */}
-      <div className="px-5 mb-6 grid grid-cols-3 gap-3">
+      <div className="px-5 sm:px-8 lg:px-12 mb-6 grid grid-cols-3 gap-3">
          <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
             <Activity className="size-3.5 text-orange-500 mb-1" />
             <span className="text-lg font-black text-foreground">{stats.active}</span>
@@ -238,7 +238,7 @@ export function TratamientosScreen() {
                   ) : breedingsCount(treatments.filter(t => t.isActive)) === 0 ? (
                     <EmptyState text="Sin tratamientos activos" icon={Zap} />
                   ) : (
-                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
                        {treatments.filter(t => t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
                     </motion.div>
                   )}
@@ -254,7 +254,7 @@ export function TratamientosScreen() {
                   ) : breedingsCount(treatments.filter(t => !t.isActive)) === 0 ? (
                      <EmptyState text="Sin historial" icon={History} />
                   ) : (
-                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
                        {treatments.filter(t => !t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
                     </motion.div>
                   )}

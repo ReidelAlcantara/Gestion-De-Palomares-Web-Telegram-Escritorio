@@ -174,7 +174,7 @@ export function CapturasScreen() {
       </div>
 
       {/* KPI Dashboard - Mini */}
-      <div className="px-5 mb-6 grid grid-cols-3 gap-3">
+      <div className="px-5 sm:px-8 lg:px-12 mb-6 grid grid-cols-3 gap-3">
          <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
             <Target className="size-3.5 text-cyan-500 mb-1" />
             <span className="text-lg font-black text-foreground">{stats.total}</span>
@@ -228,7 +228,7 @@ export function CapturasScreen() {
               </div>
             </div>
           ) : (
-            <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+            <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
               {groups.map((group, i) => (
                  <CaptureGroupCard
                     key={group.pigeonId}

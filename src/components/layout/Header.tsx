@@ -71,8 +71,8 @@ export function Header() {
       className="sticky top-0 z-40 w-full"
     >
       {/* Fondo glassmorphism: blur + semitransparente con borde inferior sutil */}
-      <div className="glass-card rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl bg-background/70">
-        <div className="flex items-center justify-between">
+      <div className="glass-card rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl bg-background/70 sm:px-8 lg:px-12">
+        <div className="flex items-center justify-between max-w-[1400px] mx-auto">
           {/* Título de la app + indicador offline */}
           <div className="flex items-center gap-2">
             <motion.h1

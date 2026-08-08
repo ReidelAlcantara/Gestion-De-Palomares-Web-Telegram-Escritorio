@@ -88,7 +88,7 @@ export function ReproduccionScreen() {
       </div>
 
       {/* KPI Dashboard - Mini */}
-      <div className="px-5 mb-6 grid grid-cols-3 gap-3">
+      <div className="px-5 sm:px-8 lg:px-12 mb-6 grid grid-cols-3 gap-3">
          <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
             <Activity className="size-3.5 text-pink-500 mb-1" />
             <span className="text-lg font-black text-foregroundLeading ">{stats.activeCount}</span>
@@ -144,7 +144,7 @@ export function ReproduccionScreen() {
                   ) : breedings.filter(b => !['COMPLETED', 'FAILED'].includes(b.state)).length === 0 ? (
                     <EmptyState text="No hay reproducciones en curso" icon={Heart} />
                   ) : (
-                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3">
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
                       {breedings
                         .filter(b => !['COMPLETED', 'FAILED'].includes(b.state))
                         .map((b, i) => <BreedingCard key={b.id} breeding={b} index={i} />)}
@@ -162,7 +162,7 @@ export function ReproduccionScreen() {
                   ) : breedings.filter(b => ['COMPLETED', 'FAILED'].includes(b.state)).length === 0 ? (
                     <EmptyState text="Historial vacío" icon={History} />
                   ) : (
-                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-3 opacity-80">
+                    <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid opacity-80">
                       {breedings
                         .filter(b => ['COMPLETED', 'FAILED'].includes(b.state))
                         .map((b, i) => <BreedingCard key={b.id} breeding={b} index={i} />)}

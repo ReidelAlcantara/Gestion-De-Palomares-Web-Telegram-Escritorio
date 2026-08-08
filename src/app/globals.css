@@ -301,7 +301,14 @@
   }
 }
 
-/* Clase utilitaria para contenedor máximo móvil */
+/* ============================================
+   CONTENEDOR RESPONSIVE - PalomaGest
+   - Mobile (< 640px): 480px centrado (mobile-first original)
+   - Tablet (640-1024px): 100% con padding lateral
+   - Desktop (> 1024px): max-width 1400px centrado
+   Esto permite que la app use todo el espacio en web/escritorio
+   manteniendo la experiencia mobile original en pantallas pequeñas.
+   ============================================ */
 .app-container {
   max-width: 480px;
   margin-left: auto;
@@ -309,6 +316,73 @@
   min-height: 100vh;
   position: relative;
   overflow-x: hidden;
+}
+
+@media (min-width: 640px) {
+  .app-container {
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-container {
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+/* ============================================
+   GRIDS RESPONSIVOS PARA ESCRITORIO
+   Clases utilitarias para que las pantallas de listado
+   (palomas, reproducciones, tratamientos, etc.) muestren
+   múltiples columnas en pantallas grandes.
+   ============================================ */
+.responsive-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .responsive-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .responsive-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .responsive-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Grid para tarjetas de estadísticas (KPIs del dashboard) */
+.responsive-grid-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  .responsive-grid-stats {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .responsive-grid-stats {
+    grid-template-columns: repeat(6, 1fr);
+  }
 }
 
 /* Clase utilitaria para efecto glassmorphism consistente */

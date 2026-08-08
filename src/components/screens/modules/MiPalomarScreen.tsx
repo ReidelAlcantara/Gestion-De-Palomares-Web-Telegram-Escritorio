@@ -177,7 +177,7 @@ export function MiPalomarScreen() {
       </div>
 
       {/* KPI Dashboard - Mini */}
-      <div className="px-5 mb-6 flex gap-2 overflow-x-auto no-scrollbar pb-2">
+      <div className="px-5 sm:px-8 lg:px-12 mb-6 flex gap-2 overflow-x-auto no-scrollbar pb-2">
          <MiniKPI label="Total" value={stats.total} colorClass="text-foreground" />
          <MiniKPI label="Activas" value={stats.active} colorClass="text-blue-500" />
          <MiniKPI label="Bajas" value={stats.inactive} colorClass="text-destructive" />
@@ -186,7 +186,7 @@ export function MiPalomarScreen() {
       </div>
 
       {/* Herramientas: Búsqueda y Filtros */}
-      <div className="px-5 space-y-4">
+      <div className="px-5 sm:px-8 lg:px-12 space-y-4">
         <div className="relative group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
           <Input
@@ -251,7 +251,7 @@ export function MiPalomarScreen() {
                      <Zap className="size-3 text-blue-500" />
                      <h2 className="text-[10px] font-black uppercase tracking-widest">Ejemplares Activos</h2>
                    </div>
-                   <div className="grid grid-cols-1 gap-3">
+                   <div className="responsive-grid">
                      {pigeons.filter(p => p.status === 'ACTIVE').map((p, i) => (
                        <PigeonCard key={p.id} pigeon={p} index={i} />
                      ))}
@@ -266,7 +266,7 @@ export function MiPalomarScreen() {
                      <History className="size-3 text-destructive" />
                      <h2 className="text-[10px] font-black uppercase tracking-widest">Historial de Bajas</h2>
                    </div>
-                   <div className="grid grid-cols-1 gap-3">
+                   <div className="responsive-grid">
                      {pigeons.filter(p => p.status === 'INACTIVE').map((p, i) => (
                        <PigeonCard key={p.id} pigeon={p} index={i} />
                      ))}
