@@ -148,7 +148,9 @@ export function TreatmentDetailScreen() {
   );
 
   return (
-    <div className="min-h-screen bg-background pb-32 overflow-x-hidden no-scrollbar">
+    <div className="min-h-screen relative bg-background pb-32 overflow-x-hidden no-scrollbar">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
        {/* Background Aesthetics */}
        <div className="fixed inset-0 pointer-events-none opacity-40">
           <div className="absolute top-0 right-0 size-[500px] bg-orange-600/10 rounded-full blur-[120px] -mr-48 -mt-48" />

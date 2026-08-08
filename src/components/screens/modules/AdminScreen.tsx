@@ -61,7 +61,9 @@ export function AdminScreen() {
   ];
 
   return (
-    <div className="min-h-screen pb-32">
+    <div className="min-h-screen relative pb-32">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Header Admin */}
       <div className="relative px-5 pt-8 pb-12 overflow-hidden">
         <div className="absolute top-0 right-0 size-64 bg-destructive/5 rounded-full blur-3xl -mr-32 -mt-32" />

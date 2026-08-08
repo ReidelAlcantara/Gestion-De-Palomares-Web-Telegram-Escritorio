@@ -86,6 +86,8 @@ export function TipsScreen() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col p-6 overflow-hidden relative">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Background Decor */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-96 bg-primary/5 rounded-full blur-[60px] pointer-events-none" />
 

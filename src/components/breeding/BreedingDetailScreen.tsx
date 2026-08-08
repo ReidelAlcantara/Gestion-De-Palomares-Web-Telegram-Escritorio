@@ -232,8 +232,10 @@ export function BreedingDetailScreen() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen bg-background pb-32 overflow-x-hidden"
+      className="min-h-screen relative bg-background pb-32 overflow-x-hidden"
     >
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
        {/* Hero Premium Header */}
        <div className="relative h-[45vh] w-full overflow-hidden">
           {/* Background Background */}

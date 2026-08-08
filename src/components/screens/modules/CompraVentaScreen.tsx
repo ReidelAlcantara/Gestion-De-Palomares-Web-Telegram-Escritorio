@@ -110,8 +110,10 @@ export function CompraVentaScreen() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen pb-32"
+      className="min-h-screen relative pb-32"
     >
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Cabecera Statify */}
       <div className="px-5 pt-8 pb-4">
         <div className="flex items-center justify-between">

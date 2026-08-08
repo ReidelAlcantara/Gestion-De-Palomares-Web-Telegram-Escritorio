@@ -184,7 +184,9 @@ export function LicenciaScreen() {
   const isTrial = trialInfo?.isTrialActive && !licenseExpiresAt && isPremium;
 
   return (
-    <div className="min-h-screen pb-32">
+    <div className="min-h-screen relative pb-32">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Header Statify */}
       <div className="px-5 pt-8 pb-4 flex items-center justify-between">
          <div className="flex items-center gap-3">

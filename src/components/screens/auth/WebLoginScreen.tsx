@@ -127,6 +127,8 @@ export function WebLoginScreen() {
       exit={{ opacity: 0 }}
       className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
     >
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Dynamic Background Elements */}
       <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[50px] -mr-40 -mt-40" />
       <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[50px] -ml-40 -mb-40" />

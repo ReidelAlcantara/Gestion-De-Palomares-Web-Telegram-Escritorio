@@ -19,6 +19,8 @@ export function CompeticionesScreen() {
 
   return (
     <div className="min-h-screen pb-32 overflow-hidden relative">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
       {/* Background Aura */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 size-96 bg-yellow-500/10 rounded-full blur-[120px] pointer-events-none" />
 

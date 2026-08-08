@@ -135,7 +135,9 @@ export function MiPalomarScreen() {
 
   if (isLoading && pigeons.length === 0) {
     return (
-       <div className="min-h-screen bg-background p-5 space-y-6">
+       <div className="min-h-screen relative bg-background p-5 space-y-6">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
           <div className="flex items-center justify-between">
              <Skeleton className="h-8 w-40" />
              <Skeleton className="size-10 rounded-xl" />
