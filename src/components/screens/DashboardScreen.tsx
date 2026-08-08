@@ -7,8 +7,8 @@
 // ============================================
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence, useInView, useMotionValue, useTransform, animate } from 'framer-motion';
 import {
   Bird,
   Heart,
@@ -76,21 +76,57 @@ interface RecentActivityItem {
 // ============================================
 
 /**
- * Tarjeta de KPI Global
+ * Contador animado: anima un número de 0 a value cuando entra en viewport
+ */
+function AnimatedCounter({ value, loading }: { value: number; loading: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, margin: '-50px' });
+  const count = useMotionValue(0);
+  const rounded = useTransform(count, (latest) => Math.round(latest));
+
+  useEffect(() => {
+    if (inView && !loading) {
+      const controls = animate(count, value, {
+        duration: 1.2,
+        ease: 'easeOut' as const,
+      });
+      return controls.stop;
+    }
+  }, [inView, value, loading, count]);
+
+  useEffect(() => {
+    return rounded.on('change', (v) => {
+      if (ref.current) ref.current.textContent = String(v);
+    });
+  }, [rounded]);
+
+  return (
+    <span ref={ref} className={loading ? 'animate-pulse' : ''}>
+      {loading ? '---' : '0'}
+    </span>
+  );
+}
+
+/**
+ * Tarjeta de KPI Global Premium
  */
 function StatCard({ label, value, icon: Icon, colorClass, delay = 0, loading }: any) {
   return (
     <motion.div
       variants={itemVariants}
       whileTap={{ scale: 0.97 }}
-      className="flex-shrink-0 glass-card p-4 min-w-[140px] relative overflow-hidden"
+      whileHover={{ y: -4 }}
+      className="flex-shrink-0 glass-card-premium p-4 min-w-[150px] relative overflow-hidden group"
     >
-      <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner`}>
-        <Icon className={`size-5 ${colorClass}`} />
+      {/* Glow decorativo que aparece en hover */}
+      <div className={`absolute -top-4 -right-4 size-20 ${colorClass.replace('text-', 'bg-')}/20 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
+
+      <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner group-hover:scale-110 transition-transform duration-300`}>
+        <Icon className={`size-5 ${colorClass} group-hover:rotate-6 transition-transform duration-300`} />
       </div>
-      <div className="space-y-0.5">
-        <p className={`text-2xl font-black text-foreground ${loading ? 'animate-pulse' : ''}`}>
-          {loading ? '---' : value}
+      <div className="space-y-0.5 relative z-10">
+        <p className="text-2xl font-black text-foreground tracking-tight">
+          <AnimatedCounter value={value || 0} loading={loading} />
         </p>
         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{label}</p>
       </div>
@@ -100,26 +136,29 @@ function StatCard({ label, value, icon: Icon, colorClass, delay = 0, loading }: 
 }
 
 /**
- * Botón de Acción Rápida Premium
+ * Botón de Acción Rápida Premium con efecto magnético
  */
 function QuickActionButton({ label, icon: Icon, onClick, gradient }: any) {
   return (
     <motion.button
       variants={itemVariants}
-      whileTap={{ scale: 0.95 }}
-      whileHover={{ y: -4 }}
+      whileTap={{ scale: 0.92 }}
+      whileHover={{ y: -6, scale: 1.02 }}
       onClick={onClick}
-      className="flex flex-col items-center gap-3 p-4 glass-card group relative overflow-hidden"
+      className="flex flex-col items-center gap-3 p-4 glass-card-premium group relative overflow-hidden magnetic"
     >
-      <div className={`size-12 rounded-2xl bg-gradient-to-br ${gradient} p-0.5 shadow-lg group-hover:shadow-primary/20 transition-all`}>
-        <div className="size-full rounded-[14px] bg-background/10 backdrop-blur-sm flex items-center justify-center">
-          <Plus className="size-6 text-white" />
+      <div className={`size-12 rounded-2xl bg-gradient-to-br ${gradient} p-0.5 shadow-lg group-hover:shadow-primary/30 transition-all group-hover:rotate-6 duration-300`}>
+        <div className="size-full rounded-[14px] bg-background/10 backdrop-blur-sm flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
+          <Plus className="size-6 text-white group-hover:rotate-90 transition-transform duration-500" />
         </div>
       </div>
       <span className="text-[11px] font-black text-foreground uppercase tracking-wider text-center leading-tight">
         {label}
       </span>
-      <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-0 group-hover:opacity-5 transition-opacity`} />
+      {/* Gradiente sutil que aparece en hover */}
+      <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-0 group-hover:opacity-[0.07] transition-opacity duration-500`} />
+      {/* Línea superior brillante */}
+      <div className={`absolute top-0 left-1/2 -translate-x-1/2 w-0 group-hover:w-full h-[2px] bg-gradient-to-r ${gradient} transition-all duration-500`} />
     </motion.button>
   );
 }
@@ -196,40 +235,53 @@ export function DashboardScreen() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen pb-32"
+      className="min-h-screen pb-32 relative"
     >
+      {/* Fondo mesh gradient sutil */}
+      <div className="absolute inset-0 mesh-gradient opacity-30 pointer-events-none" />
+
       {/* Cabecera Premium "Statify Branding" */}
-      <div className="px-5 sm:px-8 lg:px-12 pt-8 pb-4 flex items-center justify-between">
+      <div className="px-5 sm:px-8 lg:px-12 pt-8 pb-4 flex items-center justify-between relative z-10">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-black text-muted-foreground uppercase tracking-[0.2em]">
+            <motion.h2
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.1 }}
+              className="text-sm font-black text-muted-foreground uppercase tracking-[0.2em]"
+            >
               {greetingData.text} {greetingData.emoji}
-            </h2>
-            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0">PRIME</Badge>
+            </motion.h2>
+            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0 glow-pulse">PRIME</Badge>
           </div>
-          <h1 className="text-3xl font-black text-foreground tracking-tighter">
+          <motion.h1
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+            className="text-3xl font-black text-foreground tracking-tighter"
+          >
             {userData?.username || 'Palomero'}
-          </h1>
+          </motion.h1>
         </div>
         <div className="flex items-center gap-2">
           <motion.button
             whileTap={{ scale: 0.9 }}
-            whileHover={{ scale: 1.05 }}
+            whileHover={{ scale: 1.08, rotate: 5 }}
             onClick={() => navigate('licencia')}
-            className="size-10 rounded-xl glass-card flex items-center justify-center relative"
+            className="size-10 rounded-xl glass-card flex items-center justify-center relative group"
             aria-label="Suscripción y licencia"
           >
-            <Bell className="size-5 text-foreground/70" />
-            <div className="absolute top-2.5 right-2.5 size-2 bg-primary rounded-full border-2 border-background" />
+            <Bell className="size-5 text-foreground/70 group-hover:text-primary transition-colors" />
+            <div className="absolute top-2.5 right-2.5 size-2 bg-primary rounded-full border-2 border-background breathe" />
           </motion.button>
           <motion.button
             whileTap={{ scale: 0.9 }}
-            whileHover={{ scale: 1.05 }}
+            whileHover={{ scale: 1.08 }}
             onClick={() => navigate('configuracion')}
-            className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5"
+            className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5 group"
             aria-label="Configuración y perfil"
           >
-            <div className="size-full rounded-[10px] bg-background/20 backdrop-blur-sm flex items-center justify-center overflow-hidden">
+            <div className="size-full rounded-[10px] bg-background/20 backdrop-blur-sm flex items-center justify-center overflow-hidden group-hover:rotate-12 transition-transform duration-300">
                <User className="size-5 text-white" />
             </div>
           </motion.button>
@@ -282,7 +334,7 @@ export function DashboardScreen() {
         </section>
 
         {/* Quick Actions Grid */}
-        <section className="px-5 sm:px-8 lg:px-12">
+        <section className="px-5 sm:px-8 lg:px-12 relative z-10">
            <div className="mb-4">
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
@@ -311,7 +363,7 @@ export function DashboardScreen() {
         </section>
 
         {/* Recent Activity Feed */}
-        <section className="px-5 sm:px-8 lg:px-12">
+        <section className="px-5 sm:px-8 lg:px-12 relative z-10">
           <div className="mb-4 flex items-center justify-between">
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <Activity className="size-3 text-success" /> Actividad Reciente
@@ -374,17 +426,19 @@ export function DashboardScreen() {
           </div>
         </section>
 
-        {/* Promo / Insight Card */}
-        {stats?.totalPigeons === 0 && (
-          <section className="px-5 sm:px-8 lg:px-12">
-            <motion.div 
+        {/* Promo / Insight Card — cuando NO hay palomas */}
+        {stats?.totalPigeons === 0 && !loading && (
+          <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
               whileHover={{ scale: 1.02 }}
               className="bg-gradient-to-br from-primary to-secondary rounded-3xl p-6 text-white shadow-2xl shadow-primary/20 relative overflow-hidden"
             >
               <div className="relative z-10">
                 <h4 className="text-lg font-black tracking-tight mb-1">Potencia tu Palomar</h4>
                 <p className="text-xs text-white/80 leading-relaxed font-medium mb-4">Empieza a registrar tus mejores aves para desbloquear el análisis inteligente y el seguimiento de cría avanzado.</p>
-                <Button 
+                <Button
                   onClick={() => navigate('mi-palomar-add')}
                   className="bg-white text-primary hover:bg-white/90 font-black text-[10px] uppercase tracking-widest rounded-xl h-10 px-6 shadow-xl"
                 >
@@ -393,6 +447,36 @@ export function DashboardScreen() {
               </div>
               <Bird className="absolute -bottom-6 -right-6 size-32 text-white/10 rotate-12" />
               <div className="absolute top-0 right-0 size-32 bg-white/5 rounded-full blur-3xl -mr-10 -mt-10" />
+            </motion.div>
+          </section>
+        )}
+
+        {/* Insight Inteligente — cuando SÍ hay datos */}
+        {stats && stats.totalPigeons > 0 && !loading && (
+          <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass-card-premium rounded-3xl p-5 relative overflow-hidden"
+            >
+              <div className="flex items-start gap-4">
+                <div className="size-12 rounded-2xl bg-gradient-to-br from-primary/20 to-secondary/20 flex items-center justify-center shrink-0">
+                  <TrendingUp className="size-6 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
+                  <p className="text-sm font-bold text-foreground leading-snug">
+                    {stats.activeBreedings > 0
+                      ? `Tienes ${stats.activeBreedings} reproducción${stats.activeBreedings !== 1 ? 'es' : ''} en curso. ¡Revisa los huevos!`
+                      : stats.recentTreatments > 0
+                        ? `Hay ${stats.recentTreatments} tratamiento(s) activo(s). Mantén el seguimiento médico al día.`
+                        : stats.capturesThisMonth > 0
+                          ? `${stats.capturesThisMonth} captura(s) este mes. ¡Buen rendimiento de tus seductores!`
+                          : `Tu palomar tiene ${stats.totalPigeons} ave(s) registrada(s). Considera iniciar una nueva reproducción.`}
+                  </p>
+                </div>
+              </div>
+              <div className="absolute -bottom-4 -right-4 size-20 bg-primary/5 rounded-full blur-2xl" />
             </motion.div>
           </section>
         )}
