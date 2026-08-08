@@ -23,11 +23,10 @@ import {
   Key,
   Bird,
   Plus,
-  RotateCcw,
   CornerDownLeft,
-  Esc,
+  X,
 } from 'lucide-react';
-import { useAppStore, type Screen } from '@/store/app-store';
+import { useAppStore } from '@/store/app-store';
 
 // ============================================
 // Definición de comandos disponibles
@@ -188,7 +187,7 @@ export function CommandPalette() {
                 className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60"
               />
               <kbd className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                <Esc className="size-2.5" /> Cerrar
+                <X className="size-2.5" /> Cerrar
               </kbd>
             </div>
 
