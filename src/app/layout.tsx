@@ -13,6 +13,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { StatsigProviderWrapper } from "@/components/providers/StatsigProviderWrapper";
@@ -103,6 +104,7 @@ export default function RootLayout({
           </AuthProvider>
         </TelegramProvider>
         <Toaster />
+        <SonnerToaster />
         <Analytics />
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
