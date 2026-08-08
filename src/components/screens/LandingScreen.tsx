@@ -320,9 +320,35 @@ export function LandingScreen() {
   }, []);
 
   // ============================================
+  // Auto-marcar landing como visto después de 5 segundos
+  // Esto cubre el caso de usuarios que solo scrollean sin hacer click
+  // en ningún CTA — evita que el landing reaparezca si recargan.
+  // ============================================
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('palomagest-landing-seen', 'true');
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // ============================================
+  // Marca que el landing fue visto en esta sesión del navegador.
+  // Evita que el splash redirija al landing cada vez que se recarga
+  // la página en la misma sesión.
+  // ============================================
+  const markLandingSeen = () => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('palomagest-landing-seen', 'true');
+    }
+  };
+
+  // ============================================
   // Iniciar trial: marcar tipsCompleted=true y navegar a register
   // ============================================
   const handleStartTrial = () => {
+    markLandingSeen();
     setTipsCompleted(true);
     navigate('register');
   };
@@ -331,6 +357,7 @@ export function LandingScreen() {
   // Iniciar sesión (web/PWA)
   // ============================================
   const handleLogin = () => {
+    markLandingSeen();
     navigate('desktop-login');
   };
 
@@ -338,6 +365,7 @@ export function LandingScreen() {
   // Saltar a la app (si ya está autenticado o quiere entrar directo)
   // ============================================
   const handleSkipToApp = () => {
+    markLandingSeen();
     setTipsCompleted(true);
     navigate('dashboard');
   };

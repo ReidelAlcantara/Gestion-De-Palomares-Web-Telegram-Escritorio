@@ -16,18 +16,31 @@ export function SplashScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
+      // ============================================
       // Flujo de navegación inicial:
-      // 1. Si no completó tips → LANDING (página de presentación)
-      //    (la landing decide si inicia trial o va a registro)
-      // 2. Si completó tips pero no está registrado → REGISTER
-      // 3. Si está registrado → DASHBOARD
-      if (!tipsCompleted) {
-        navigate('landing');
-      }
-      else if (!isRegistered) {
-        navigate('register');
-      }
-      else {
+      // 1. Si nunca completó tips (primera visita histórica)
+      //    → LANDING (página de presentación ultramoderna)
+      // 2. Si completó tips pero NO está registrado (visitor recurrente
+      //    que aún no se ha registrado) → LANDING (decide trial/login)
+      // 3. Si ya está registrado → DASHBOARD directo
+      //
+      // Usamos sessionStorage para no mostrar el landing cada vez
+      // que un usuario ya registrado recargue la página en la misma sesión.
+      // El landing se muestra una vez por sesión nueva del navegador.
+      // ============================================
+      const hasSeenLandingThisSession = typeof window !== 'undefined'
+        && sessionStorage.getItem('palomagest-landing-seen') === 'true';
+
+      if (!isRegistered) {
+        // Usuario no registrado: siempre mostrar landing (a menos que ya lo
+        // vimos esta sesión, en cuyo caso ir directo a register)
+        if (!hasSeenLandingThisSession && !tipsCompleted) {
+          navigate('landing');
+        } else {
+          navigate('register');
+        }
+      } else {
+        // Usuario ya registrado: directo al dashboard
         navigate('dashboard');
       }
     }, 3000); // 3 segundos para una intro épica
