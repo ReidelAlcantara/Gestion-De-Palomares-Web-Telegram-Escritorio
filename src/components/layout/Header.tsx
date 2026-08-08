@@ -32,6 +32,30 @@ export function Header() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [online, setOnline] = useState(true);
+  const [scrolled, setScrolled] = useState(false);
+  const [currentTime, setCurrentTime] = useState('');
+
+  // ============================================
+  // Detectar scroll para cambiar estilo del header
+  // ============================================
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 20);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // ============================================
+  // Reloj en vivo (actualiza cada minuto)
+  // ============================================
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      setCurrentTime(now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
+    };
+    updateTime();
+    const interval = setInterval(updateTime, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Cargar contador de notificaciones
   useEffect(() => {
@@ -70,17 +94,30 @@ export function Header() {
       transition={{ duration: 0.3, ease: 'easeOut' as const }}
       className="sticky top-0 z-40 w-full"
     >
-      {/* Fondo glassmorphism: blur + semitransparente con borde inferior sutil */}
-      <div className="glass-card rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl bg-background/70 sm:px-8 lg:px-12">
+      {/* Fondo glassmorphism dinámico: más sólido cuando hay scroll */}
+      <div className={`rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl transition-all duration-300 sm:px-8 lg:px-12 ${
+        scrolled
+          ? 'bg-background/95 shadow-lg shadow-black/5 border-b border-border/50'
+          : 'glass-card bg-background/70'
+      }`}>
         <div className="flex items-center justify-between max-w-[1400px] mx-auto">
-          {/* Título de la app + indicador offline */}
+          {/* Título de la app + indicador offline + reloj */}
           <div className="flex items-center gap-2">
             <motion.h1
-              className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none"
+              className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none flex items-center gap-2"
               whileTap={{ scale: 0.98 }}
             >
-              Paloma<span className="text-primary italic">Gest</span>
+              <span className="bg-gradient-to-br from-primary to-secondary bg-clip-text text-transparent">
+                Paloma<span className="italic">Gest</span>
+              </span>
             </motion.h1>
+
+            {/* Reloj discreto (solo en desktop) */}
+            {currentTime && (
+              <span className="hidden lg:inline text-[10px] font-bold text-muted-foreground/60 uppercase tracking-widest ml-2">
+                {currentTime}
+              </span>
+            )}
 
             {/* Badge offline */}
             <AnimatePresence>
