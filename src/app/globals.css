@@ -41,108 +41,150 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  /* Variables de rol de paloma para colores semánticos */
-  --color-role-seductora: #EC4899;
+  /* Aurora Synthwave: paleta neón extendida */
+  --color-aurora-magenta: #FF006E;
+  --color-aurora-cyan: #00F5FF;
+  --color-aurora-violet: #8B5CF6;
+  --color-aurora-yellow: #FFBE0B;
+  --color-aurora-blue: #3B82F6;
+  --color-aurora-emerald: #10D9A3;
+  /* Roles de paloma con colores aurora */
+  --color-role-seductora: #FF006E;
   --color-role-reproductor: #8B5CF6;
-  --color-role-corredor: #F59E0B;
-  --color-role-captura: #06B6D4;
-  --color-role-pichon: #22C55E;
+  --color-role-corredor: #FFBE0B;
+  --color-role-captura: #00F5FF;
+  --color-role-pichon: #10D9A3;
   --color-role-sin-definir: #94A3B8;
-  --color-success: #22C55E;
-  --color-warning: #F59E0B;
+  --color-success: #10D9A3;
+  --color-warning: #FFBE0B;
 }
 
 /* ============================================
-   TEMA CLARO - PalomaGest
-   Colores primarios: Azul #3B82F6, Violeta #8B5CF6
-   Fondo limpio, buena legibilidad en modo claro
+   AURORA SYNTHWAVE — TEMA OSCURO (predeterminado)
+   ============================================
+   Paleta: magenta #FF006E + cian #00F5FF + violeta #8B5CF6
+   Fondo: azul muy oscuro con tinte violeta (no negro puro)
+   Glassmorphism: con tinte de color y saturación 180%
+   Glow: neón real con text-shadow y box-shadow coloridos
    ============================================ */
 :root {
-  --radius: 0.75rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  /* Primario: Azul moderno #3B82F6 convertido a oklch */
-  --primary: oklch(0.623 0.214 259.815);
-  --primary-foreground: oklch(0.985 0 0);
-  /* Secundario: Violeta #8B5CF6 convertido a oklch */
-  --secondary: oklch(0.553 0.215 292.717);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0.005 259);
-  --accent-foreground: oklch(0.205 0 0);
-  /* Destructivo: Rojo #EF4444 */
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.623 0.214 259.815);
-  --chart-1: oklch(0.623 0.214 259.815);
-  --chart-2: oklch(0.553 0.215 292.717);
-  --chart-3: oklch(0.6 0.118 184.704);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.623 0.214 259.815);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0.005 259);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.623 0.214 259.815);
-  /* Variables personalizadas para glassmorphism */
-  --glass-bg: rgba(255, 255, 255, 0.7);
-  --glass-blur: 12px;
-  --glass-border: rgba(0, 0, 0, 0.08);
+  --radius: 0.875rem;
+  /* Fondo oscuro con tinte violeta profundo (no negro puro) */
+  --background: oklch(0.13 0.025 280);
+  --foreground: oklch(0.97 0.01 280);
+  /* Cards: azul oscuro con tinte, no gris neutro */
+  --card: oklch(0.18 0.03 280);
+  --card-foreground: oklch(0.97 0.01 280);
+  --popover: oklch(0.18 0.03 280);
+  --popover-foreground: oklch(0.97 0.01 280);
+  /* Primario: Magenta neón #FF006E */
+  --primary: oklch(0.65 0.29 350);
+  --primary-foreground: oklch(0.98 0 0);
+  /* Secundario: Cian neón #00F5FF */
+  --secondary: oklch(0.78 0.18 200);
+  --secondary-foreground: oklch(0.15 0.02 200);
+  /* Muted: azul oscuro con poco croma */
+  --muted: oklch(0.22 0.02 280);
+  --muted-foreground: oklch(0.65 0.04 280);
+  /* Accent: violeta #8B5CF6 */
+  --accent: oklch(0.25 0.06 295);
+  --accent-foreground: oklch(0.97 0.01 280);
+  /* Destructivo: rojo neón */
+  --destructive: oklch(0.62 0.28 25);
+  /* Bordes: translúcidos con tinte */
+  --border: oklch(0.5 0.05 295 / 20%);
+  --input: oklch(0.5 0.05 295 / 25%);
+  --ring: oklch(0.65 0.29 350);
+  /* Charts con paleta aurora completa */
+  --chart-1: oklch(0.65 0.29 350); /* magenta */
+  --chart-2: oklch(0.78 0.18 200); /* cian */
+  --chart-3: oklch(0.55 0.25 295); /* violeta */
+  --chart-4: oklch(0.82 0.20 85);  /* amarillo */
+  --chart-5: oklch(0.65 0.22 160); /* esmeralda */
+  /* Sidebar: más oscuro que el fondo */
+  --sidebar: oklch(0.10 0.03 280);
+  --sidebar-foreground: oklch(0.97 0.01 280);
+  --sidebar-primary: oklch(0.65 0.29 350);
+  --sidebar-primary-foreground: oklch(0.98 0 0);
+  --sidebar-accent: oklch(0.22 0.05 295);
+  --sidebar-accent-foreground: oklch(0.97 0.01 280);
+  --sidebar-border: oklch(0.5 0.05 295 / 15%);
+  --sidebar-ring: oklch(0.65 0.29 350);
+  /* Glassmorphism con tinte violeta y saturación aumentada */
+  --glass-bg: oklch(0.18 0.04 295 / 65%);
+  --glass-blur: 16px;
+  --glass-border: oklch(0.78 0.18 200 / 15%);
+  /* Variables Aurora para efectos neón */
+  --aurora-magenta: #FF006E;
+  --aurora-cyan: #00F5FF;
+  --aurora-violet: #8B5CF6;
+  --aurora-yellow: #FFBE0B;
+  --aurora-blue: #3B82F6;
+  --aurora-emerald: #10D9A3;
+  /* Sombras con color (no negras) */
+  --shadow-color: 295 50%;
+  --glow-magenta: 0 0 30px -5px oklch(0.65 0.29 350 / 0.6);
+  --glow-cyan: 0 0 30px -5px oklch(0.78 0.18 200 / 0.6);
+  --glow-violet: 0 0 30px -5px oklch(0.55 0.25 295 / 0.6);
 }
 
 /* ============================================
-   TEMA OSCURO - PalomaGest
-   Fondo slate oscuro, buena legibilidad en modo oscuro
-   Primario se aclara ligeramente para mayor visibilidad
+   AURORA SYNTHWAVE — TEMA CLARO
+   ============================================
+   Versión clara del synthwave: fondos crema con tinte cálido,
+   acentos neón más saturados para destacar sobre fondo claro.
    ============================================ */
+.light {
+  --radius: 0.875rem;
+  --background: oklch(0.98 0.008 280);
+  --foreground: oklch(0.18 0.03 280);
+  --card: oklch(0.99 0.005 280);
+  --card-foreground: oklch(0.18 0.03 280);
+  --popover: oklch(0.99 0.005 280);
+  --popover-foreground: oklch(0.18 0.03 280);
+  --primary: oklch(0.58 0.28 350);
+  --primary-foreground: oklch(0.98 0 0);
+  --secondary: oklch(0.68 0.18 200);
+  --secondary-foreground: oklch(0.15 0.02 200);
+  --muted: oklch(0.95 0.008 280);
+  --muted-foreground: oklch(0.45 0.03 280);
+  --accent: oklch(0.93 0.02 295);
+  --accent-foreground: oklch(0.20 0.03 280);
+  --destructive: oklch(0.55 0.26 25);
+  --border: oklch(0.30 0.04 295 / 15%);
+  --input: oklch(0.30 0.04 295 / 12%);
+  --ring: oklch(0.58 0.28 350);
+  --chart-1: oklch(0.58 0.28 350);
+  --chart-2: oklch(0.68 0.18 200);
+  --chart-3: oklch(0.50 0.25 295);
+  --chart-4: oklch(0.75 0.20 85);
+  --chart-5: oklch(0.60 0.22 160);
+  --sidebar: oklch(0.99 0.005 280);
+  --sidebar-foreground: oklch(0.18 0.03 280);
+  --sidebar-primary: oklch(0.58 0.28 350);
+  --sidebar-primary-foreground: oklch(0.98 0 0);
+  --sidebar-accent: oklch(0.93 0.02 295);
+  --sidebar-accent-foreground: oklch(0.20 0.03 280);
+  --sidebar-border: oklch(0.30 0.04 295 / 15%);
+  --sidebar-ring: oklch(0.58 0.28 350);
+  --glass-bg: oklch(0.99 0.01 295 / 70%);
+  --glass-blur: 16px;
+  --glass-border: oklch(0.58 0.28 350 / 12%);
+  --aurora-magenta: #FF006E;
+  --aurora-cyan: #00F5FF;
+  --aurora-violet: #8B5CF6;
+  --aurora-yellow: #FFBE0B;
+  --aurora-blue: #3B82F6;
+  --aurora-emerald: #10D9A3;
+  --shadow-color: 295 30%;
+  --glow-magenta: 0 0 25px -3px oklch(0.58 0.28 350 / 0.4);
+  --glow-cyan: 0 0 25px -3px oklch(0.68 0.18 200 / 0.4);
+  --glow-violet: 0 0 25px -3px oklch(0.50 0.25 295 / 0.4);
+}
+
+/* Compatibilidad: el tema oscuro es el predeterminado (sin clase) */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  /* Primario en oscuro: Azul más claro #60A5FA */
-  --primary: oklch(0.707 0.165 254.624);
-  --primary-foreground: oklch(0.145 0 0);
-  /* Secundario en oscuro: Violeta más claro */
-  --secondary: oklch(0.65 0.2 292.717);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0.01 259);
-  --accent-foreground: oklch(0.985 0 0);
-  /* Destructivo en oscuro */
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.707 0.165 254.624);
-  --chart-1: oklch(0.707 0.165 254.624);
-  --chart-2: oklch(0.65 0.2 292.717);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.707 0.165 254.624);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0.01 259);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.707 0.165 254.624);
-  /* Variables personalizadas para glassmorphism en modo oscuro */
-  --glass-bg: rgba(30, 41, 59, 0.7);
-  --glass-blur: 12px;
-  --glass-border: rgba(255, 255, 255, 0.08);
+  /* El :root ya define el tema oscuro, esto es para compatibilidad con next-themes */
 }
 
 @layer base {
@@ -701,15 +743,146 @@
     0 4px 12px -2px rgb(0 0 0 / 0.06),
     inset 0 1px 0 0 rgb(255 255 255 / 0.05);
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              border-color 0.3s ease;
 }
 
 .glass-card-premium:hover {
   transform: translateY(-2px);
+  border-color: oklch(0.78 0.18 200 / 30%);
   box-shadow:
     0 1px 3px 0 rgb(0 0 0 / 0.04),
     0 8px 24px -4px rgb(0 0 0 / 0.1),
+    var(--glow-violet),
     inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+}
+
+/* ============================================
+   EFECTOS NEÓN AURORA SYNTHWAVE
+   ============================================ */
+
+/* Glow neón magenta */
+.neon-magenta {
+  box-shadow: 0 0 20px -2px oklch(0.65 0.29 350 / 0.5), 0 0 40px -10px oklch(0.65 0.29 350 / 0.3);
+}
+
+/* Glow neón cian */
+.neon-cyan {
+  box-shadow: 0 0 20px -2px oklch(0.78 0.18 200 / 0.5), 0 0 40px -10px oklch(0.78 0.18 200 / 0.3);
+}
+
+/* Glow neón violeta */
+.neon-violet {
+  box-shadow: 0 0 20px -2px oklch(0.55 0.25 295 / 0.5), 0 0 40px -10px oklch(0.55 0.25 295 / 0.3);
+}
+
+/* Texto con glow neón */
+.text-neon-magenta {
+  color: oklch(0.70 0.29 350);
+  text-shadow: 0 0 10px oklch(0.65 0.29 350 / 0.6), 0 0 20px oklch(0.65 0.29 350 / 0.3);
+}
+
+.text-neon-cyan {
+  color: oklch(0.82 0.18 200);
+  text-shadow: 0 0 10px oklch(0.78 0.18 200 / 0.6), 0 0 20px oklch(0.78 0.18 200 / 0.3);
+}
+
+.text-neon-violet {
+  color: oklch(0.62 0.25 295);
+  text-shadow: 0 0 10px oklch(0.55 0.25 295 / 0.6), 0 0 20px oklch(0.55 0.25 295 / 0.3);
+}
+
+/* Borde holográfico animado (gradient shift) */
+.holo-border {
+  position: relative;
+  background-clip: padding-box;
+}
+
+.holo-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(135deg,
+    oklch(0.65 0.29 350),
+    oklch(0.78 0.18 200),
+    oklch(0.55 0.25 295),
+    oklch(0.65 0.29 350)
+  );
+  background-size: 300% 300%;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: holo-shift 4s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@keyframes holo-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+/* Fondo aurora boreal animado (ondas de color reales) */
+.aurora-bg {
+  position: relative;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 0%, oklch(0.65 0.29 350 / 0.15), transparent),
+    radial-gradient(ellipse 60% 50% at 80% 20%, oklch(0.78 0.18 200 / 0.12), transparent),
+    radial-gradient(ellipse 70% 60% at 50% 80%, oklch(0.55 0.25 295 / 0.15), transparent),
+    radial-gradient(ellipse 50% 40% at 10% 90%, oklch(0.82 0.20 85 / 0.08), transparent);
+  background-size: 200% 200%, 200% 200%, 200% 200%, 200% 200%;
+  animation: aurora-shift 15s ease-in-out infinite;
+}
+
+@keyframes aurora-shift {
+  0%, 100% {
+    background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%;
+  }
+  25% {
+    background-position: 50% 50%, 0% 50%, 100% 50%, 50% 0%;
+  }
+  50% {
+    background-position: 100% 100%, 50% 100%, 0% 0%, 100% 0%;
+  }
+  75% {
+    background-position: 50% 0%, 100% 50%, 50% 100%, 0% 50%;
+  }
+}
+
+/* Botón primario con glow neón */
+.btn-neon {
+  position: relative;
+  background: linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295));
+  box-shadow:
+    0 0 20px -2px oklch(0.65 0.29 350 / 0.5),
+    0 4px 12px -2px oklch(0.55 0.25 295 / 0.4);
+  transition: all 0.3s ease;
+}
+
+.btn-neon:hover {
+  box-shadow:
+    0 0 30px 0px oklch(0.65 0.29 350 / 0.7),
+    0 0 60px -10px oklch(0.78 0.18 200 / 0.4),
+    0 6px 16px -2px oklch(0.55 0.25 295 / 0.5);
+  transform: translateY(-2px);
+}
+
+.btn-neon:active {
+  transform: translateY(0);
+}
+
+/* Línea separadora neón */
+.neon-divider {
+  height: 1px;
+  background: linear-gradient(90deg,
+    transparent,
+    oklch(0.65 0.29 350 / 0.5),
+    oklch(0.78 0.18 200 / 0.5),
+    oklch(0.55 0.25 295 / 0.5),
+    transparent
+  );
 }
 
 /* Efecto de cursor magnético (para botones primarios grandes) */
