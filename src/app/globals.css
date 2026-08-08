@@ -434,3 +434,423 @@
   background-size: 400% 400%;
   animation: gradient-shift 8s ease infinite;
 }
+
+/* ============================================
+   EFECTOS PREMIUM ULTRAMODERNOS - v3.0
+   ============================================ */
+
+/* Glow pulsante para elementos destacados (badges, KPIs) */
+@keyframes glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 20px -5px oklch(0.623 0.214 259.815 / 0.5);
+  }
+  50% {
+    box-shadow: 0 0 30px 0px oklch(0.623 0.214 259.815 / 0.8);
+  }
+}
+
+.glow-pulse {
+  animation: glow-pulse 2.5s ease-in-out infinite;
+}
+
+/* Shimmer para skeletons premium (más sutil que el default) */
+@keyframes shimmer-premium {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.shimmer-premium {
+  background: linear-gradient(
+    90deg,
+    oklch(0.97 0 0) 0%,
+    oklch(0.92 0 0) 50%,
+    oklch(0.97 0 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-premium 1.8s ease-in-out infinite;
+}
+
+.dark .shimmer-premium {
+  background: linear-gradient(
+    90deg,
+    oklch(0.205 0 0) 0%,
+    oklch(0.27 0 0) 50%,
+    oklch(0.205 0 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-premium 1.8s ease-in-out infinite;
+}
+
+/* Entrada con rebote suave (para modales, drawers, toasts) */
+@keyframes bounce-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) translateY(40px);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05) translateY(-5px);
+  }
+  70% {
+    transform: scale(0.98) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.bounce-in {
+  animation: bounce-in 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Deslizamiento con fade (para listas) */
+@keyframes slide-in-fade {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.slide-in-fade {
+  animation: slide-in-fade 0.4s ease-out forwards;
+}
+
+/* Efecto de respiración para indicadores de estado (activo/online) */
+@keyframes breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.7;
+  }
+}
+
+.breathe {
+  animation: breathe 2s ease-in-out infinite;
+}
+
+/* Partículas flotantes (para fondos decorativos) */
+@keyframes float-particle {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px);
+    opacity: 0.3;
+  }
+  25% {
+    transform: translateY(-30px) translateX(10px);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translateY(-60px) translateX(-5px);
+    opacity: 0.4;
+  }
+  75% {
+    transform: translateY(-30px) translateX(15px);
+    opacity: 0.5;
+  }
+}
+
+.float-particle {
+  animation: float-particle 8s ease-in-out infinite;
+}
+
+/* Efecto de onda expansiva al click (para FAB y botones primarios) */
+@keyframes ripple-expand {
+  0% {
+    transform: scale(0);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(2.5);
+    opacity: 0;
+  }
+}
+
+.ripple-expand {
+  position: relative;
+  overflow: hidden;
+}
+
+.ripple-expand::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle, rgba(255,255,255,0.4) 0%, transparent 70%);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ripple-expand:active::after {
+  animation: ripple-expand 0.6s ease-out;
+}
+
+/* Gradiente mesh animado (para hero sections y backgrounds premium) */
+@keyframes mesh-shift {
+  0%, 100% {
+    background-position: 0% 0%, 100% 100%, 50% 50%;
+  }
+  33% {
+    background-position: 100% 0%, 0% 100%, 0% 100%;
+  }
+  66% {
+    background-position: 0% 100%, 100% 0%, 100% 0%;
+  }
+}
+
+.mesh-gradient {
+  background:
+    radial-gradient(at 0% 0%, oklch(0.623 0.214 259.815 / 0.15) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, oklch(0.553 0.215 292.717 / 0.15) 0px, transparent 50%),
+    radial-gradient(at 50% 50%, oklch(0.6 0.118 184.704 / 0.1) 0px, transparent 50%);
+  background-size: 200% 200%, 200% 200%, 200% 200%;
+  animation: mesh-shift 12s ease-in-out infinite;
+}
+
+/* Efecto de texto con gradiente animado (para títulos hero) */
+@keyframes text-gradient {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.text-gradient-animated {
+  background: linear-gradient(90deg, oklch(0.623 0.214 259.815), oklch(0.553 0.215 292.717), oklch(0.623 0.214 259.815));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-gradient 4s ease-in-out infinite;
+}
+
+/* Efecto de borde luminoso (para cards activas/seleccionadas) */
+.glow-border {
+  position: relative;
+}
+
+.glow-border::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, oklch(0.623 0.214 259.815 / 0.6), oklch(0.553 0.215 292.717 / 0.6));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
+.glow-border:hover::before {
+  opacity: 1;
+}
+
+/* Scrollbar premium con efecto de aparición */
+.premium-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.623 0.214 259.815 / 0.3) transparent;
+}
+
+.premium-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.premium-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.premium-scrollbar::-webkit-scrollbar-thumb {
+  background: oklch(0.623 0.214 259.815 / 0.3);
+  border-radius: 999px;
+  transition: background 0.2s;
+}
+
+.premium-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.623 0.214 259.815 / 0.5);
+}
+
+/* Efecto de "cristal" más profundo para glass-card premium */
+.glass-card-premium {
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  border-radius: 1.5rem;
+  box-shadow:
+    0 1px 3px 0 rgb(0 0 0 / 0.04),
+    0 4px 12px -2px rgb(0 0 0 / 0.06),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glass-card-premium:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 1px 3px 0 rgb(0 0 0 / 0.04),
+    0 8px 24px -4px rgb(0 0 0 / 0.1),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+}
+
+/* Efecto de cursor magnético (para botones primarios grandes) */
+.magnetic {
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.magnetic:active {
+  transform: scale(0.95);
+}
+
+/* Indicador de progreso lineal (para cargas de datos) */
+@keyframes progress-indeterminate {
+  0% {
+    left: -40%;
+    right: 100%;
+  }
+  50% {
+    left: 30%;
+    right: 30%;
+  }
+  100% {
+    left: 100%;
+    right: -40%;
+  }
+}
+
+.progress-indeterminate {
+  position: relative;
+  overflow: hidden;
+  background: oklch(0.623 0.214 259.815 / 0.1);
+}
+
+.progress-indeterminate::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  right: 100%;
+  background: linear-gradient(90deg, transparent, oklch(0.623 0.214 259.815), transparent);
+  animation: progress-indeterminate 1.5s ease-in-out infinite;
+}
+
+/* Efecto de aparición con stagger (para listas que se cargan) */
+@keyframes stagger-up {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stagger-up {
+  animation: stagger-up 0.5s ease-out forwards;
+  opacity: 0;
+}
+
+/* Efecto de "pulso de datos" (para KPIs cuando se actualizan) */
+@keyframes data-update {
+  0% {
+    transform: scale(1);
+    color: inherit;
+  }
+  50% {
+    transform: scale(1.15);
+    color: oklch(0.623 0.214 259.815);
+  }
+  100% {
+    transform: scale(1);
+    color: inherit;
+  }
+}
+
+.data-update {
+  animation: data-update 0.6s ease-out;
+}
+
+/* Texto con efecto de escritura (typewriter) */
+@keyframes typewriter {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+@keyframes blink-caret {
+  0%, 100% { border-color: transparent; }
+  50% { border-color: oklch(0.623 0.214 259.815); }
+}
+
+.typewriter {
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 3px solid oklch(0.623 0.214 259.815);
+  animation:
+    typewriter 2s steps(40, end) forwards,
+    blink-caret 0.8s step-end infinite;
+}
+
+/* Efecto de aparición suave con blur (para pantallas completas) */
+@keyframes blur-in {
+  0% {
+    opacity: 0;
+    filter: blur(10px);
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+.blur-in {
+  animation: blur-in 0.6s ease-out forwards;
+}
+
+/* Ocultar contenido en impresión */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Respetar preferencia de movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  .glow-pulse,
+  .shimmer-premium,
+  .breathe,
+  .float-particle,
+  .mesh-gradient,
+  .text-gradient-animated,
+  .progress-indeterminate::after,
+  .stagger-up,
+  .blur-in,
+  .bounce-in,
+  .slide-in-fade {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
