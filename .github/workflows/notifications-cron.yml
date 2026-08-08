@@ -1,0 +1,67 @@
+# ============================================
+# CRON JOB ALTERNATIVO - PalomaGest
+# ============================================
+# Vercel Hobby plan solo permite 1 cron job por dia.
+# Para mantener notificaciones cada 15 minutos sin pagar Vercel Pro,
+# usamos GitHub Actions (gratis, 2000 min/mes — suficiente para 2880 runs
+# de 30s cada uno = ~1440 min/mes).
+#
+# Este workflow llama al endpoint /api/notifications/process-pending
+# cada 15 minutos con el CRON_SECRET como Authorization.
+#
+# CONFIGURACION (debes hacer esto una vez):
+# 1. Ve a GitHub → Settings → Secrets and variables → Actions → New repository secret
+# 2. Name: APP_URL
+#    Value: https://gestion-de-palomares-web-telegram-e.vercel.app
+# 3. Name: CRON_SECRET
+#    Value: (el mismo valor que configuraste en Vercel env vars)
+#
+# Si no tienes CRON_SECRET configurado, el endpoint acepta cualquier
+# request (modo dev) — pero en produccion deberias setearlo.
+# ============================================
+name: Notifications Cron (15 min)
+
+on:
+  schedule:
+    # Cada 15 minutos (hora UTC)
+    - cron: '*/15 * * * *'
+  # Permite disparar manualmente desde Actions tab
+  workflow_dispatch:
+
+jobs:
+  process-notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call notifications endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "ERROR: APP_URL no configurado en GitHub Secrets"
+            exit 1
+          fi
+
+          # Construir header de autorizacion si CRON_SECRET esta seteado
+          AUTH_HEADER=""
+          if [ -n "$CRON_SECRET" ]; then
+            AUTH_HEADER="Authorization: Bearer $CRON_SECRET"
+          fi
+
+          echo "Llamando $APP_URL/api/notifications/process-pending..."
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X GET \
+            -H "$AUTH_HEADER" \
+            "$APP_URL/api/notifications/process-pending")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | head -n -1)
+
+          echo "HTTP Status: $HTTP_CODE"
+          echo "Response: $BODY"
+
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "OK: notificaciones procesadas"
+          else
+            echo "WARN: respuesta no exitosa (puede ser normal si no hay notificaciones pendientes)"
+          fi
