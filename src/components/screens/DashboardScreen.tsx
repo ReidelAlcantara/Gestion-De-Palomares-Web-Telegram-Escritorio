@@ -237,8 +237,8 @@ export function DashboardScreen() {
       animate={{ opacity: 1 }}
       className="min-h-screen pb-32 relative"
     >
-      {/* Fondo mesh gradient sutil */}
-      <div className="absolute inset-0 mesh-gradient opacity-30 pointer-events-none" />
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-60 pointer-events-none" />
 
       {/* Cabecera Premium "Statify Branding" */}
       <div className="px-5 sm:px-8 lg:px-12 pt-8 pb-4 flex items-center justify-between relative z-10">
@@ -252,7 +252,7 @@ export function DashboardScreen() {
             >
               {greetingData.text} {greetingData.emoji}
             </motion.h2>
-            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0 glow-pulse">PRIME</Badge>
+            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0 glow-pulse neon-magenta">PRIME</Badge>
           </div>
           <motion.h1
             initial={{ opacity: 0, y: 10 }}
@@ -268,7 +268,7 @@ export function DashboardScreen() {
             whileTap={{ scale: 0.9 }}
             whileHover={{ scale: 1.08, rotate: 5 }}
             onClick={() => navigate('licencia')}
-            className="size-10 rounded-xl glass-card flex items-center justify-center relative group"
+            className="size-10 rounded-xl glass-card-premium flex items-center justify-center relative group"
             aria-label="Suscripción y licencia"
           >
             <Bell className="size-5 text-foreground/70 group-hover:text-primary transition-colors" />
@@ -278,7 +278,8 @@ export function DashboardScreen() {
             whileTap={{ scale: 0.9 }}
             whileHover={{ scale: 1.08 }}
             onClick={() => navigate('configuracion')}
-            className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5 group"
+            className="size-10 rounded-xl p-0.5 group holo-border"
+            style={{ background: 'linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295))' }}
             aria-label="Configuración y perfil"
           >
             <div className="size-full rounded-[10px] bg-background/20 backdrop-blur-sm flex items-center justify-center overflow-hidden group-hover:rotate-12 transition-transform duration-300">
@@ -457,11 +458,13 @@ export function DashboardScreen() {
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="glass-card-premium rounded-3xl p-5 relative overflow-hidden"
+              className="glass-card-premium rounded-3xl p-5 relative overflow-hidden holo-border"
             >
-              <div className="flex items-start gap-4">
-                <div className="size-12 rounded-2xl bg-gradient-to-br from-primary/20 to-secondary/20 flex items-center justify-center shrink-0">
-                  <TrendingUp className="size-6 text-primary" />
+              <div className="flex items-start gap-4 relative z-10">
+                <div className="size-12 rounded-2xl flex items-center justify-center shrink-0 neon-violet"
+                  style={{ background: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
+                >
+                  <TrendingUp className="size-6 text-neon-cyan" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
@@ -476,7 +479,8 @@ export function DashboardScreen() {
                   </p>
                 </div>
               </div>
-              <div className="absolute -bottom-4 -right-4 size-20 bg-primary/5 rounded-full blur-2xl" />
+              <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
+                style={{ background: 'oklch(0.65 0.29 350 / 0.3)' }} />
             </motion.div>
           </section>
         )}
