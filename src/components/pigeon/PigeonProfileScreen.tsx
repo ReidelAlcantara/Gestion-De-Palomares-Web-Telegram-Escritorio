@@ -313,8 +313,8 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
 
   if (isLoading) {
     return (
-      <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center gap-4">
-        <Loader2 className="size-8 text-primary animate-spin" />
+      <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center gap-4 aurora-bg">
+        <Loader2 className="size-8 text-primary animate-spin" style={{ filter: 'drop-shadow(0 0 8px oklch(0.65 0.29 350 / 0.6))' }} />
         <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Sincronizando Perfil...</span>
       </div>
     );
@@ -325,34 +325,53 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
   const displayRole = conditionRoleGender(pigeon.role, pigeon.sex);
   const isActive = pigeon.status === 'ACTIVE';
 
+  // Color de glow según el rol (aurora synthwave)
+  const roleGlowColor = useMemo(() => {
+    switch (pigeon.role) {
+      case 'SEDUCTOR': return 'oklch(0.65 0.29 350)';   // magenta
+      case 'REPRODUCTOR': return 'oklch(0.55 0.25 295)'; // violeta
+      case 'CORREDOR': return 'oklch(0.82 0.20 85)';     // amarillo
+      case 'CAPTURE': return 'oklch(0.78 0.18 200)';     // cian
+      case 'CHICK': return 'oklch(0.65 0.22 160)';       // esmeralda
+      default: return 'oklch(0.65 0.29 350)';            // magenta por defecto
+    }
+  }, [pigeon.role]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto pb-40 no-scrollbar">
-      {/* Hero Header Premium */}
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto pb-40 no-scrollbar relative">
+      {/* Fondo aurora boreal */}
+      <div className="absolute inset-0 aurora-bg opacity-30 pointer-events-none" />
+
+      {/* Hero Header Premium con color del rol */}
       <div className="relative h-[280px] w-full overflow-hidden">
-        {/* Background Layer */}
+        {/* Background Layer con tinte del color del rol */}
         <div className="absolute inset-0 z-0">
            {pigeon.photo ? (
              <img src={pigeon.photo} className="size-full object-cover blur-2xl opacity-40 scale-110" alt="" />
            ) : (
-             <div className="size-full bg-gradient-to-br from-blue-500/20 to-purple-500/20" />
+             <div className="size-full" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.3), oklch(0.55 0.25 295 / 0.2))` }} />
            )}
            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/40 to-background" />
+           {/* Glow del color del rol en la parte superior */}
+           <div className="absolute top-0 left-1/2 -translate-x-1/2 size-64 rounded-full blur-[80px] opacity-40"
+             style={{ background: `radial-gradient(circle, ${roleGlowColor} / 0.5), transparent 70%)` }}
+           />
         </div>
 
         {/* Top Navigation */}
         <div className="relative z-20 px-5 pt-8 flex items-center justify-between">
-           <motion.button 
+           <motion.button
              whileTap={{ scale: 0.9 }}
              onClick={() => navigate('mi-palomar')}
-             className="size-10 rounded-xl glass-card flex items-center justify-center"
+             className="size-10 rounded-xl glass-card-premium flex items-center justify-center"
            >
               <ArrowLeft className="size-5" />
            </motion.button>
-           <h2 className="text-[10px] font-black uppercase tracking-[0.3em] opacity-30">Pigeon Sentinel ID</h2>
-           <motion.button 
+           <h2 className="text-[10px] font-black uppercase tracking-[0.3em] opacity-40 text-neon-cyan">Pigeon Sentinel ID</h2>
+           <motion.button
              whileTap={{ scale: 0.9 }}
              onClick={handleDownloadProfile}
-             className="size-10 rounded-xl glass-card flex items-center justify-center"
+             className="size-10 rounded-xl glass-card-premium flex items-center justify-center"
            >
               <Download className="size-5 text-muted-foreground" />
            </motion.button>
@@ -360,16 +379,20 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
 
         {/* Profile Info Overlay */}
         <div className="relative z-10 px-5 pt-6 flex flex-col items-center text-center">
-           <motion.div 
+           <motion.div
              initial={{ scale: 0.8, opacity: 0 }}
              animate={{ scale: 1, opacity: 1 }}
-             className="relative size-28 rounded-3xl overflow-hidden shadow-2xl border-2 border-white/20 mb-4"
+             className="relative size-28 rounded-3xl overflow-hidden shadow-2xl border-2 mb-4 holo-border"
+             style={{
+               borderColor: `${roleGlowColor} / 0.4)`,
+               boxShadow: `0 0 30px -5px ${roleGlowColor} / 0.6), 0 0 60px -20px oklch(0.78 0.18 200 / 0.3)`,
+             }}
            >
               {pigeon.photo ? (
                 <img src={pigeon.photo} className="size-full object-cover" alt={pigeon.name} />
               ) : (
-                <div className="size-full bg-muted flex items-center justify-center">
-                   <Bird className="size-12 text-muted-foreground/30" strokeWidth={1} />
+                <div className="size-full flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.2), oklch(0.13 0.025 280))` }}>
+                   <Bird className="size-12" strokeWidth={1} style={{ color: `${roleGlowColor} / 0.6)`, filter: `drop-shadow(0 0 6px ${roleGlowColor})` }} />
                 </div>
               )}
               {!isActive && (
@@ -378,17 +401,21 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                 </div>
               )}
            </motion.div>
-           
+
            <h1 className="text-2xl font-black text-foreground tracking-tighter uppercase mb-1">
              {pigeon.name}
            </h1>
            <div className="flex items-center gap-2">
-              <Badge className={`border-none text-[9px] font-black uppercase tracking-widest px-2 py-0.5 ${getRoleColor(displayRole)}`}>
+              <Badge className={`border-none text-[9px] font-black uppercase tracking-widest px-2 py-0.5 ${getRoleColor(displayRole)}`}
+                style={{ boxShadow: `0 0 12px -2px ${roleGlowColor} / 0.5)` }}
+              >
                  {displayRole}
               </Badge>
               {isActive ? (
-                <div className="flex items-center gap-1.5 bg-success/10 px-2 py-0.5 rounded-full">
-                   <div className="size-1.5 bg-success rounded-full animate-pulse" />
+                <div className="flex items-center gap-1.5 bg-success/10 px-2 py-0.5 rounded-full"
+                  style={{ boxShadow: '0 0 10px -2px oklch(0.65 0.22 160 / 0.4)' }}
+                >
+                   <div className="size-1.5 bg-success rounded-full breathe" />
                    <span className="text-[9px] font-black text-success uppercase">Activado</span>
                 </div>
               ) : (

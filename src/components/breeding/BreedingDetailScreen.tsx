@@ -238,10 +238,17 @@ export function BreedingDetailScreen() {
       <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
        {/* Hero Premium Header */}
        <div className="relative h-[45vh] w-full overflow-hidden">
-          {/* Background Background */}
-          <div className="absolute inset-0 bg-neutral-950">
-             <div className="absolute top-0 right-0 size-[500px] bg-pink-600/10 rounded-full blur-[120px] -mr-48 -mt-48" />
-             <div className="absolute bottom-0 left-0 size-[500px] bg-blue-600/10 rounded-full blur-[120px] -ml-48 -mb-48 opacity-40" />
+          {/* Background con aurora synthwave */}
+          <div className="absolute inset-0">
+             <div className="absolute top-0 right-0 size-[500px] rounded-full blur-[120px] -mr-48 -mt-48"
+               style={{ background: 'radial-gradient(circle, oklch(0.65 0.29 350 / 0.25), transparent 70%)' }}
+             />
+             <div className="absolute bottom-0 left-0 size-[500px] rounded-full blur-[120px] -ml-48 -mb-48 opacity-50"
+               style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.25), transparent 70%)' }}
+             />
+             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[400px] rounded-full blur-[100px] opacity-40"
+               style={{ background: 'radial-gradient(circle, oklch(0.55 0.25 295 / 0.2), transparent 70%)' }}
+             />
           </div>
 
           {/* Header UI */}
@@ -262,53 +269,71 @@ export function BreedingDetailScreen() {
           {/* Visual: The Pair */}
           <div className="absolute inset-0 flex items-center justify-center z-10 px-6 pt-12">
              <div className="flex items-center gap-4 relative">
-                {/* Macho */}
-                <motion.div 
+                {/* Macho - cian neón */}
+                <motion.div
                   initial={{ x: -50, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   onClick={() => goToPigeon(breeding.male.id)}
                   className="relative group cursor-pointer"
                 >
-                   <div className="size-32 rounded-[2.5rem] bg-gradient-to-br from-blue-600/20 to-blue-900/40 border-2 border-blue-500/30 flex items-center justify-center p-1 shadow-2xl shadow-blue-900/50">
-                      <div className="size-full rounded-[2.2rem] overflow-hidden bg-neutral-900 flex items-center justify-center">
-                         <Users className="size-10 text-blue-500/50" />
+                   <div className="size-32 rounded-[2.5rem] border-2 flex items-center justify-center p-1 shadow-2xl holo-border"
+                     style={{
+                       background: 'linear-gradient(135deg, oklch(0.78 0.18 200 / 0.25), oklch(0.13 0.025 280))',
+                       borderColor: 'oklch(0.78 0.18 200 / 0.4)',
+                       boxShadow: '0 0 30px -5px oklch(0.78 0.18 200 / 0.5)',
+                     }}
+                   >
+                      <div className="size-full rounded-[2.2rem] overflow-hidden flex items-center justify-center" style={{ background: 'oklch(0.13 0.025 280)' }}>
+                         <Users className="size-10" style={{ color: 'oklch(0.78 0.18 200 / 0.6)', filter: 'drop-shadow(0 0 4px oklch(0.78 0.18 200))' }} />
                       </div>
                    </div>
-                   <div className="absolute -bottom-2 -left-2 bg-blue-500 text-white size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background">
-                      <span className="text-[14px] font-black italic">♂</span>
+                   <div className="absolute -bottom-2 -left-2 size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background"
+                     style={{ background: 'oklch(0.78 0.18 200)', boxShadow: '0 0 12px oklch(0.78 0.18 200 / 0.6)' }}
+                   >
+                      <span className="text-[14px] font-black italic text-white">♂</span>
                    </div>
                    <div className="mt-4 text-center">
-                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32">{breeding.male.name}</p>
-                      <p className="text-[9px] font-bold text-blue-400 uppercase tracking-widest opacity-60">Padre</p>
+                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32 text-foreground">{breeding.male.name}</p>
+                      <p className="text-[9px] font-bold uppercase tracking-widest opacity-70 text-neon-cyan">Padre</p>
                    </div>
                 </motion.div>
 
                 {/* Love Connector */}
                 <div className="relative">
-                   <div className="size-12 rounded-full glass-card border border-white/10 flex items-center justify-center shadow-2xl z-10 relative">
-                      <Heart className="size-6 text-pink-500 animate-pulse" fill="currentColor" />
+                   <div className="size-12 rounded-full glass-card-premium border border-white/10 flex items-center justify-center shadow-2xl z-10 relative holo-border">
+                      <Heart className="size-6 breathe" fill="currentColor" style={{ color: 'oklch(0.65 0.29 350)', filter: 'drop-shadow(0 0 6px oklch(0.65 0.29 350))' }} />
                    </div>
-                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-px"
+                     style={{ background: 'linear-gradient(90deg, transparent, oklch(0.65 0.29 350 / 0.4), oklch(0.78 0.18 200 / 0.4), transparent)' }}
+                   />
                 </div>
 
-                {/* Hembra */}
-                <motion.div 
+                {/* Hembra - magenta neón */}
+                <motion.div
                   initial={{ x: 50, opacity: 0 }}
                   animate={{ x: 0, opacity: 1 }}
                   onClick={() => goToPigeon(breeding.female.id)}
                   className="relative group cursor-pointer"
                 >
-                   <div className="size-32 rounded-[2.5rem] bg-gradient-to-br from-pink-600/20 to-pink-900/40 border-2 border-pink-500/30 flex items-center justify-center p-1 shadow-2xl shadow-pink-900/50">
-                      <div className="size-full rounded-[2.2rem] overflow-hidden bg-neutral-900 flex items-center justify-center">
-                         <Users className="size-10 text-pink-500/50" />
+                   <div className="size-32 rounded-[2.5rem] border-2 flex items-center justify-center p-1 shadow-2xl holo-border"
+                     style={{
+                       background: 'linear-gradient(135deg, oklch(0.65 0.29 350 / 0.25), oklch(0.13 0.025 280))',
+                       borderColor: 'oklch(0.65 0.29 350 / 0.4)',
+                       boxShadow: '0 0 30px -5px oklch(0.65 0.29 350 / 0.5)',
+                     }}
+                   >
+                      <div className="size-full rounded-[2.2rem] overflow-hidden flex items-center justify-center" style={{ background: 'oklch(0.13 0.025 280)' }}>
+                         <Users className="size-10" style={{ color: 'oklch(0.65 0.29 350 / 0.6)', filter: 'drop-shadow(0 0 4px oklch(0.65 0.29 350))' }} />
                       </div>
                    </div>
-                   <div className="absolute -bottom-2 -right-2 bg-pink-500 text-white size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background">
-                      <span className="text-[14px] font-black italic">♀</span>
+                   <div className="absolute -bottom-2 -right-2 size-8 rounded-xl flex items-center justify-center shadow-lg border-2 border-background"
+                     style={{ background: 'oklch(0.65 0.29 350)', boxShadow: '0 0 12px oklch(0.65 0.29 350 / 0.6)' }}
+                   >
+                      <span className="text-[14px] font-black italic text-white">♀</span>
                    </div>
                    <div className="mt-4 text-center">
-                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32">{breeding.female.name}</p>
-                      <p className="text-[9px] font-bold text-pink-400 uppercase tracking-widest opacity-60">Madre</p>
+                      <p className="text-sm font-black uppercase tracking-tighter truncate w-32 text-foreground">{breeding.female.name}</p>
+                      <p className="text-[9px] font-bold uppercase tracking-widest opacity-70 text-neon-magenta">Madre</p>
                    </div>
                 </motion.div>
              </div>
