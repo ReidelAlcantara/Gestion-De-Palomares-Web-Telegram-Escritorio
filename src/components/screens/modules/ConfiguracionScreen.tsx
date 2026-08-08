@@ -88,7 +88,28 @@ export function ConfiguracionScreen() {
   const { user } = useAuth();
   const telegram = useTelegram();
 
-  const isAdmin = telegram.user?.id?.toString() === '897720644' || user?.telegramId?.toString() === '897720644';
+  // ============================================
+  // Verificación de admin via backend (segura)
+  // El ID del admin está en la variable de entorno ADMIN_TELEGRAM_ID
+  // de Vercel y nunca se expone al cliente.
+  // ============================================
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    async function checkAdmin() {
+      try {
+        const res = await apiFetch('/api/auth/admin-check');
+        if (res.ok) {
+          const data = await res.json();
+          setIsAdmin(data.isAdmin === true);
+        }
+      } catch (err) {
+        console.error('Error verificando admin:', err);
+        setIsAdmin(false);
+      }
+    }
+    checkAdmin();
+  }, []);
 
   // Perfil
   const [loftName, setLoftName] = useState('');

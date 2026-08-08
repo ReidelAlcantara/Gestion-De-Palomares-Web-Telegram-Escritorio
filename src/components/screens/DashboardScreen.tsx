@@ -25,7 +25,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useAppStore } from '@/store/app-store';
+import { useAppStore, type Screen } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 
@@ -67,6 +67,8 @@ interface RecentActivityItem {
   icon: React.ElementType;
   color: string;
   gradient: string;
+  screen?: Screen;
+  itemId?: string;
 }
 
 // ============================================
@@ -159,13 +161,25 @@ export function DashboardScreen() {
         if (pigeonsRes.ok) {
           const pigeons = await pigeonsRes.json();
           pigeons.slice(0, 2).forEach((p: any) => list.push({
-            text: `Registro de ${p.name}`, time: 'Hace poco', icon: Bird, color: 'text-blue-500', gradient: 'from-blue-500/20 to-indigo-500/20'
+            text: `Registro de ${p.name}`,
+            time: 'Hace poco',
+            icon: Bird,
+            color: 'text-blue-500',
+            gradient: 'from-blue-500/20 to-indigo-500/20',
+            screen: 'mi-palomar-profile' as Screen,
+            itemId: p.id,
           }));
         }
         if (capturesRes.ok) {
           const captures = await capturesRes.json();
           captures.slice(0, 1).forEach((c: any) => list.push({
-            text: `Nueva Captura: ${c.capturedName}`, time: 'Hoy', icon: Target, color: 'text-cyan-500', gradient: 'from-cyan-500/20 to-teal-500/20'
+            text: `Nueva Captura: ${c.capturedName}`,
+            time: 'Hoy',
+            icon: Target,
+            color: 'text-cyan-500',
+            gradient: 'from-cyan-500/20 to-teal-500/20',
+            screen: 'capturas-detail' as Screen,
+            itemId: c.id,
           }));
         }
         setActivities(list.slice(0, 5));
@@ -198,11 +212,23 @@ export function DashboardScreen() {
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl glass-card flex items-center justify-center relative">
+          <motion.button
+            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.05 }}
+            onClick={() => navigate('licencia')}
+            className="size-10 rounded-xl glass-card flex items-center justify-center relative"
+            aria-label="Suscripción y licencia"
+          >
             <Bell className="size-5 text-foreground/70" />
             <div className="absolute top-2.5 right-2.5 size-2 bg-primary rounded-full border-2 border-background" />
           </motion.button>
-          <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5">
+          <motion.button
+            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.05 }}
+            onClick={() => navigate('configuracion')}
+            className="size-10 rounded-xl bg-gradient-to-tr from-primary to-secondary flex items-center justify-center p-0.5"
+            aria-label="Configuración y perfil"
+          >
             <div className="size-full rounded-[10px] bg-background/20 backdrop-blur-sm flex items-center justify-center overflow-hidden">
                <User className="size-5 text-white" />
             </div>
@@ -290,7 +316,12 @@ export function DashboardScreen() {
              <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                <Activity className="size-3 text-success" /> Actividad Reciente
              </h3>
-             <button className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline">Ver Todo</button>
+             <button
+               onClick={() => navigate('estadisticas')}
+               className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline"
+             >
+               Ver Todo
+             </button>
           </div>
           <div className="glass-card overflow-hidden">
             <div className="divide-y divide-border/20">
@@ -306,10 +337,22 @@ export function DashboardScreen() {
                 ))
               ) : activities.length > 0 ? (
                 activities.map((item, i) => (
-                  <motion.div 
+                  <motion.button
                     key={i}
-                    whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.02)' }}
-                    className="p-4 flex items-center gap-4 transition-colors"
+                    whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.04)' }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                      if (item.itemId && item.screen) {
+                        // Si es una paloma, seleccionarla y navegar al perfil
+                        if (item.screen === 'mi-palomar-profile') {
+                          useAppStore.getState().setSelectedPigeonId(item.itemId!);
+                        }
+                        navigate(item.screen);
+                      } else if (item.screen) {
+                        navigate(item.screen);
+                      }
+                    }}
+                    className="w-full p-4 flex items-center gap-4 transition-colors text-left"
                   >
                     <div className={`size-10 rounded-xl bg-gradient-to-br ${item.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
                       <item.icon className={`size-5 ${item.color}`} />
@@ -319,7 +362,7 @@ export function DashboardScreen() {
                       <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{item.time}</p>
                     </div>
                     <ChevronRight className="size-4 text-muted-foreground/30" />
-                  </motion.div>
+                  </motion.button>
                 ))
               ) : (
                 <div className="p-8 text-center space-y-2">
