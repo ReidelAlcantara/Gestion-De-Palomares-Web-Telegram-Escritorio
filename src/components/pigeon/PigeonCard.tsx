@@ -49,6 +49,18 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
   const displayRole = conditionRoleGender(pigeon.role, pigeon.sex);
   const roleColorClass = getRoleColor(displayRole);
 
+  // Color de glow según el rol (aurora synthwave)
+  const roleGlowColor = useMemo(() => {
+    switch (pigeon.role) {
+      case 'SEDUCTOR': return 'oklch(0.65 0.29 350)';   // magenta
+      case 'REPRODUCTOR': return 'oklch(0.55 0.25 295)'; // violeta
+      case 'CORREDOR': return 'oklch(0.82 0.20 85)';     // amarillo
+      case 'CAPTURE': return 'oklch(0.78 0.18 200)';     // cian
+      case 'CHICK': return 'oklch(0.65 0.22 160)';       // esmeralda
+      default: return 'oklch(0.65 0.29 350)';            // magenta por defecto
+    }
+  }, [pigeon.role]);
+
   const handleTap = () => {
     setSelectedPigeonId(pigeon.id);
     navigate('mi-palomar-profile');
@@ -77,14 +89,20 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
       onClick={handleTap}
       className={`
         relative glass-card-premium group cursor-pointer overflow-hidden
-        ${!isActive ? 'opacity-60 saturate-50' : 'glow-border'}
+        ${!isActive ? 'opacity-60 saturate-50' : 'holo-border'}
       `}
+      style={isActive ? {
+        // Glow sutil del color del rol que se intensifica en hover
+        '--role-color': roleGlowColor,
+      } as React.CSSProperties : undefined}
     >
-      <div className="p-3.5">
+      <div className="p-3.5 relative z-10">
         <div className="flex items-center gap-4">
-          {/* Avatar Premium con Gradiente de Borde */}
+          {/* Avatar Premium con Gradiente de color del rol */}
           <div className="relative shrink-0">
-             <div className="size-16 rounded-2xl bg-gradient-to-tr from-primary/20 to-secondary/20 p-1 shadow-inner group-hover:scale-105 group-hover:rotate-3 transition-transform duration-300">
+             <div className="size-16 rounded-2xl p-1 shadow-inner group-hover:scale-105 group-hover:rotate-3 transition-transform duration-300"
+               style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.4), oklch(0.55 0.25 295 / 0.3))` }}
+             >
                <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
                  {pigeon.photo ? (
                    <img
@@ -93,12 +111,16 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
                      className="w-full h-full object-cover transition-transform group-hover:scale-110 duration-500"
                    />
                  ) : (
-                   <Bird className="size-8 text-primary/40 group-hover:text-primary/60 transition-colors duration-300" strokeWidth={1} />
+                   <Bird className="size-8 transition-colors duration-300" strokeWidth={1}
+                     style={{ color: `${roleGlowColor} / 0.6)` }}
+                   />
                  )}
                </div>
              </div>
-             {/* Status Badge flotante */}
-             <div className={`absolute -bottom-1 -right-1 size-4 rounded-full border-2 border-background flex items-center justify-center ${isActive ? 'bg-success' : 'bg-destructive'}`}>
+             {/* Status Badge flotante con glow */}
+             <div className={`absolute -bottom-1 -right-1 size-4 rounded-full border-2 border-background flex items-center justify-center ${isActive ? 'bg-success' : 'bg-destructive'}`}
+               style={isActive ? { boxShadow: `0 0 8px oklch(0.65 0.22 160 / 0.6)` } : undefined}
+             >
                {isActive && <div className="size-1.5 bg-white rounded-full breathe" />}
              </div>
           </div>
@@ -153,10 +175,17 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
         )}
       </div>
 
-      {/* Efecto decorativo de fondo que aparece en hover */}
-      <div className="absolute top-0 right-0 size-20 bg-primary/5 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-      {/* Línea inferior brillante en hover */}
-      <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 group-hover:w-full h-[2px] bg-gradient-to-r from-primary to-secondary transition-all duration-500" />
+      {/* Glow del color del rol que aparece en hover */}
+      <div className="absolute top-0 right-0 size-24 rounded-full blur-3xl opacity-0 group-hover:opacity-60 transition-opacity duration-500 pointer-events-none"
+        style={{ background: `radial-gradient(circle, ${roleGlowColor} / 0.4), transparent 70%)` }}
+      />
+      {/* Línea inferior neón del color del rol */}
+      <div className="absolute bottom-0 left-0 h-[2px] transition-all duration-500 group-hover:w-full w-0"
+        style={{
+          background: `linear-gradient(90deg, ${roleGlowColor}, oklch(0.78 0.18 200))`,
+          boxShadow: `0 0 8px ${roleGlowColor}`,
+        }}
+      />
     </motion.div>
   );
 }
