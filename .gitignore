@@ -13,3 +13,9 @@ coverage
 .nyc_output
 test-results
 playwright-report
+# Capacitor (proyecto Android nativo generado, no versionar)
+android/
+out/
+# Keystore de firma (¡NUNCA versionar!)
+*.jks
+*.keystore

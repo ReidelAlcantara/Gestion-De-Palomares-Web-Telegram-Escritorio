@@ -1,9 +1,9 @@
 // ============================================
 // API UTILS - PalomaGest
 // Wrapper alrededor de fetch para manejar:
-// - Headers de autenticación automáticos (JWT para Web/PWA)
+// - Headers de autenticación automáticos (JWT para Web/PWA/Capacitor)
 // - Headers de Telegram (initData)
-// - Respuestas de error comunes
+// - Detección de Capacitor (APK) para usar URL absoluta de Vercel
 // ============================================
 
 import { detectPlatform } from './platform';
@@ -13,6 +13,19 @@ const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
 const LEGACY_DESKTOP_USER_KEY = 'palomagest-desktop-user';
 export const WEB_USER_KEY = 'palomagest-web-user';
 
+// ============================================
+// Detección de Capacitor (APK Android)
+// En Capacitor, los assets se cargan desde file:// o https://localhost
+// pero las API calls deben ir a la URL de Vercel
+// ============================================
+function isCapacitor(): boolean {
+  if (typeof window === 'undefined') return false;
+  // @ts-ignore - Capacitor inyecta Capacitor en window
+  return !!(window as any).Capacitor?.isNativePlatform?.();
+}
+
+// URL del backend en Vercel — se usa cuando estamos en Capacitor (APK)
+// o cuando la app se sirve desde un origen distinto al backend
 const API_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || '';
 
 interface FetchOptions extends RequestInit {}
@@ -45,9 +58,11 @@ export function clearWebSession(): void {
 
 export async function apiFetch(url: string, options: FetchOptions = {}) {
   const platform = detectPlatform();
+  const capacitor = isCapacitor();
   const headers = new Headers(options.headers || {});
 
-  if (platform === 'web') {
+  // En Capacitor (APK) o Web/PWA: incluir JWT si existe
+  if (platform === 'web' || capacitor) {
     const token = readWebToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
@@ -61,16 +76,21 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     }
   }
 
-  const fullUrl = platform === 'web' && !url.startsWith('http') && API_BASE_URL
-    ? `${API_BASE_URL}${url}`
-    : url;
+  // En Capacitor (APK), las API calls van a la URL de Vercel
+  // porque los assets estáticos se cargan desde file:// o localhost
+  let fullUrl = url;
+  if (capacitor && !url.startsWith('http') && API_BASE_URL) {
+    fullUrl = `${API_BASE_URL}${url}`;
+  } else if (platform === 'web' && !url.startsWith('http') && API_BASE_URL) {
+    fullUrl = `${API_BASE_URL}${url}`;
+  }
 
   const response = await fetch(fullUrl, {
     ...options,
     headers,
   });
 
-  if (response.status === 401 && platform === 'web') {
+  if (response.status === 401 && (platform === 'web' || capacitor)) {
     clearWebSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));

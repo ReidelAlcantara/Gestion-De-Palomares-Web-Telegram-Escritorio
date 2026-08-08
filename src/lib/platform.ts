@@ -9,8 +9,24 @@
 
 export type Platform = 'telegram' | 'web' | 'browser';
 
+// ============================================
+// Detección de Capacitor (APK Android nativa)
+// Capacitor inyecta window.Capacitor con isNativePlatform()
+// ============================================
+function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  // @ts-ignore - Capacitor inyecta esto en runtime
+  return !!(window as any).Capacitor?.isNativePlatform?.();
+}
+
 export function detectPlatform(): Platform {
   if (typeof window === 'undefined') return 'browser';
+
+  // Detectar Capacitor (APK) — se trata como 'web' (usa JWT)
+  // pero con assets locales y APIs remotas
+  if (isCapacitorNative()) {
+    return 'web';
+  }
 
   // Detectar Telegram WebApp
   if (window.Telegram?.WebApp?.initData) {

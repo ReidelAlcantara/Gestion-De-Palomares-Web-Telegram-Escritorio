@@ -17,35 +17,35 @@ export function SplashScreen() {
   useEffect(() => {
     const timer = setTimeout(() => {
       // ============================================
-      // Flujo de navegación inicial:
-      // 1. Si nunca completó tips (primera visita histórica)
-      //    → LANDING (página de presentación ultramoderna)
-      // 2. Si completó tips pero NO está registrado (visitor recurrente
-      //    que aún no se ha registrado) → LANDING (decide trial/login)
-      // 3. Si ya está registrado → DASHBOARD directo
+      // Flujo de navegación inicial SIMPLE y robusto:
+      // 1. Si ya está registrado → DASHBOARD directo
+      // 2. Si NO está registrado → LANDING (siempre, sin importar sessionStorage)
       //
-      // Usamos sessionStorage para no mostrar el landing cada vez
-      // que un usuario ya registrado recargue la página en la misma sesión.
-      // El landing se muestra una vez por sesión nueva del navegador.
+      // El LandingScreen se encarga de marcar 'palomagest-landing-seen'
+      // en sessionStorage para que, si el usuario recarga la página
+      // estando en el landing, no vuelva a aparecer. Pero el splash
+      // NO verifica sessionStorage — siempre va al landing para
+      // usuarios no registrados.
+      //
+      // Bypass de debug: si la URL tiene ?skip_landing=1, saltar directo
+      // a register (útil para desarrollo y testing).
       // ============================================
-      const hasSeenLandingThisSession = typeof window !== 'undefined'
-        && sessionStorage.getItem('palomagest-landing-seen') === 'true';
-
-      if (!isRegistered) {
-        // Usuario no registrado: siempre mostrar landing (a menos que ya lo
-        // vimos esta sesión, en cuyo caso ir directo a register)
-        if (!hasSeenLandingThisSession && !tipsCompleted) {
-          navigate('landing');
-        } else {
+      if (typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('skip_landing') === '1') {
           navigate('register');
+          return;
         }
-      } else {
-        // Usuario ya registrado: directo al dashboard
-        navigate('dashboard');
       }
-    }, 3000); // 3 segundos para una intro épica
+
+      if (isRegistered) {
+        navigate('dashboard');
+      } else {
+        navigate('landing');
+      }
+    }, 3000);
     return () => clearTimeout(timer);
-  }, [tipsCompleted, isRegistered, navigate]);
+  }, [isRegistered, navigate]);
 
   return (
     <motion.div

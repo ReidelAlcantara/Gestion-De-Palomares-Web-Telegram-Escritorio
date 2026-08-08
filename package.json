@@ -15,9 +15,17 @@
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
     "vercel-build": "prisma generate && prisma db push --accept-data-loss && next build --webpack",
-    "vercel-migrate": "prisma migrate deploy"
+    "vercel-migrate": "prisma migrate deploy",
+    "mobile:build": "next build --webpack --config next.config.mobile.ts",
+    "mobile:sync": "npm run mobile:build && npx cap sync android",
+    "mobile:open": "npx cap open android",
+    "mobile:add": "npx cap add android",
+    "mobile:copy-icons": "npx @capacitor/assets generate --android"
   },
   "dependencies": {
+    "@capacitor/android": "^8.5.0",
+    "@capacitor/cli": "^8.5.0",
+    "@capacitor/core": "^8.5.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
