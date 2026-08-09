@@ -427,8 +427,8 @@ export function DashboardScreen() {
           </div>
         </section>
 
-        {/* Promo / Insight Card — cuando NO hay palomas */}
-        {stats?.totalPigeons === 0 && !loading && (
+        {/* Promo / Insight Card — cuando NO hay palomas (stats cargó pero totalPigeons = 0) */}
+        {stats && stats.totalPigeons === 0 && !loading && (
           <section className="px-5 sm:px-8 lg:px-12 relative z-10">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -453,7 +453,7 @@ export function DashboardScreen() {
         )}
 
         {/* Insight Inteligente — cuando SÍ hay datos */}
-        {stats && stats.totalPigeons > 0 && !loading && (
+        {stats && (stats.totalPigeons ?? 0) > 0 && !loading && (
           <section className="px-5 sm:px-8 lg:px-12 relative z-10">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -469,11 +469,11 @@ export function DashboardScreen() {
                 <div className="flex-1 min-w-0">
                   <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
                   <p className="text-sm font-bold text-foreground leading-snug">
-                    {stats.activeBreedings > 0
+                    {(stats.activeBreedings ?? 0) > 0
                       ? `Tienes ${stats.activeBreedings} reproducción${stats.activeBreedings !== 1 ? 'es' : ''} en curso. ¡Revisa los huevos!`
-                      : stats.recentTreatments > 0
+                      : (stats.recentTreatments ?? 0) > 0
                         ? `Hay ${stats.recentTreatments} tratamiento(s) activo(s). Mantén el seguimiento médico al día.`
-                        : stats.capturesThisMonth > 0
+                        : (stats.capturesThisMonth ?? 0) > 0
                           ? `${stats.capturesThisMonth} captura(s) este mes. ¡Buen rendimiento de tus seductores!`
                           : `Tu palomar tiene ${stats.totalPigeons} ave(s) registrada(s). Considera iniciar una nueva reproducción.`}
                   </p>
@@ -481,6 +481,37 @@ export function DashboardScreen() {
               </div>
               <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
                 style={{ background: 'oklch(0.65 0.29 350 / 0.3)' }} />
+            </motion.div>
+          </section>
+        )}
+
+        {/* Fallback Insight — cuando los stats no cargaron (API falló) */}
+        {!stats && !loading && (
+          <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass-card-premium rounded-3xl p-5 relative overflow-hidden"
+            >
+              <div className="flex items-start gap-4 relative z-10">
+                <div className="size-12 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ background: 'linear-gradient(135deg, oklch(0.82 0.20 85 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
+                >
+                  <Zap className="size-6 text-neon-cyan" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Bienvenido a PalomaGest</h4>
+                  <p className="text-sm font-bold text-foreground leading-snug">
+                    Tu plataforma integral de gestión de palomares. Registra tu primera paloma para comenzar a usar todas las funciones.
+                  </p>
+                  <Button
+                    onClick={() => navigate('mi-palomar-add')}
+                    className="mt-3 btn-neon text-white font-black text-[10px] uppercase tracking-widest rounded-xl h-9 px-5"
+                  >
+                    Registrar Paloma
+                  </Button>
+                </div>
+              </div>
             </motion.div>
           </section>
         )}
