@@ -107,8 +107,8 @@ export function Header() {
               className="text-xl font-black tracking-[-0.05em] uppercase pointer-events-none flex items-center gap-2"
               whileTap={{ scale: 0.98 }}
             >
-              <span className="text-neon-magenta">Paloma</span>
-              <span className="text-neon-cyan italic">Gest</span>
+              <span className="text-primary">Paloma</span>
+              <span className="text-secondary italic">Gest</span>
             </motion.h1>
 
             {/* Reloj discreto (solo en desktop) */}

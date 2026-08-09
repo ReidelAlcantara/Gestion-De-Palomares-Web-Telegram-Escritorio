@@ -16,12 +16,12 @@ export default function Home() {
   return (
     // ThemeProvider: gestiona el modo claro/oscuro con la clase CSS
     // - attribute="class": aplica la clase "dark" al <html>
-    // - defaultTheme="system": detecta la preferencia del sistema operativo
-    // - enableSystem: permite seguir la preferencia del sistema
+    // - defaultTheme="dark": el aurora synthwave está diseñado para modo oscuro
+    // - enableSystem: permite al usuario cambiar a claro desde Configuración
     // - disableTransitionOnChange: evita flash al cambiar tema
     <ThemeProvider
       attribute="class"
-      defaultTheme="system"
+      defaultTheme="dark"
       enableSystem
       disableTransitionOnChange={false}
     >

@@ -94,7 +94,7 @@ export function Drawer() {
     <Sheet open={isDrawerOpen} onOpenChange={(open) => !open && closeDrawer()}>
       <SheetContent
         side="left"
-        className="w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-primary/20 bg-background/95 backdrop-blur-3xl aurora-bg"
+        className="w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-primary/20 bg-background/95 backdrop-blur-3xl"
       >
         <SheetHeader className="p-0">
           {/* Cabecera del drawer con gradiente aurora */}
@@ -102,7 +102,7 @@ export function Drawer() {
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
-            className="relative p-8 pb-10 overflow-hidden holo-border"
+            className="relative p-8 pb-10 overflow-hidden"
             style={{
               background: 'linear-gradient(135deg, oklch(0.65 0.29 350), oklch(0.55 0.25 295), oklch(0.78 0.18 200))',
             }}
