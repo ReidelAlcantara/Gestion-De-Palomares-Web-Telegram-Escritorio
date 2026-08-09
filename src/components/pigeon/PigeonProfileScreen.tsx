@@ -311,6 +311,21 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
   const canEditSex = pigeon && (!pigeon.sexEditableAt || new Date() >= new Date(pigeon.sexEditableAt));
   const canEditRole = pigeon && (!pigeon.roleEditableAt || new Date() >= new Date(pigeon.roleEditableAt));
 
+  // Color de glow según el rol (aurora synthwave)
+  // IMPORTANTE: useMemo debe ir ANTES de cualquier return condicional
+  // para cumplir con las Rules of Hooks de React
+  const roleGlowColor = useMemo(() => {
+    if (!pigeon) return 'oklch(0.65 0.29 350)'; // magenta por defecto
+    switch (pigeon.role) {
+      case 'SEDUCTOR': return 'oklch(0.65 0.29 350)';   // magenta
+      case 'REPRODUCTOR': return 'oklch(0.55 0.25 295)'; // violeta
+      case 'CORREDOR': return 'oklch(0.82 0.20 85)';     // amarillo
+      case 'CAPTURE': return 'oklch(0.78 0.18 200)';     // cian
+      case 'CHICK': return 'oklch(0.65 0.22 160)';       // esmeralda
+      default: return 'oklch(0.65 0.29 350)';            // magenta por defecto
+    }
+  }, [pigeon?.role]);
+
   if (isLoading) {
     return (
       <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center gap-4 aurora-bg">
@@ -324,18 +339,6 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
 
   const displayRole = conditionRoleGender(pigeon.role, pigeon.sex);
   const isActive = pigeon.status === 'ACTIVE';
-
-  // Color de glow según el rol (aurora synthwave)
-  const roleGlowColor = useMemo(() => {
-    switch (pigeon.role) {
-      case 'SEDUCTOR': return 'oklch(0.65 0.29 350)';   // magenta
-      case 'REPRODUCTOR': return 'oklch(0.55 0.25 295)'; // violeta
-      case 'CORREDOR': return 'oklch(0.82 0.20 85)';     // amarillo
-      case 'CAPTURE': return 'oklch(0.78 0.18 200)';     // cian
-      case 'CHICK': return 'oklch(0.65 0.22 160)';       // esmeralda
-      default: return 'oklch(0.65 0.29 350)';            // magenta por defecto
-    }
-  }, [pigeon.role]);
 
   return (
     <div className="fixed inset-0 z-50 bg-background overflow-y-auto pb-40 no-scrollbar relative">
