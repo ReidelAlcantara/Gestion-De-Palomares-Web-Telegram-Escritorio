@@ -21,6 +21,7 @@ import { RegisterScreen } from '@/components/screens/RegisterScreen';
 import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
 import { LandingScreen } from '@/components/screens/LandingScreen';
 import { CommandPalette } from './CommandPalette';
+import { BottomNav } from './BottomNav';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -243,6 +244,9 @@ export function AppShell() {
 
       {/* Command Palette (Ctrl+K / Cmd+K) */}
       <CommandPalette />
+
+      {/* Bottom Navigation (solo móvil) */}
+      {showHeader && <BottomNav />}
 
       {/* Contenedor de pantallas con animaciones */}
       <AnimatePresence mode="wait">

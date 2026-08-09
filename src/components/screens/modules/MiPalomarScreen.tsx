@@ -33,6 +33,7 @@ import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import { PigeonCard, type PigeonCardData } from '@/components/pigeon/PigeonCard';
 import { apiFetch } from '@/lib/api';
+import { usePullToRefresh, PullIndicator } from '@/components/hooks/usePullToRefresh';
 
 // ============================================
 // Opciones de filtro
@@ -93,6 +94,11 @@ export function MiPalomarScreen() {
     const timer = setTimeout(() => setSearchQuery(debouncedSearch), 300);
     return () => clearTimeout(timer);
   }, [debouncedSearch]);
+
+  // Pull-to-refresh
+  const { pullDistance, isRefreshing, pullProps } = usePullToRefresh(async () => {
+    await loadPigeons();
+  });
 
   // Cargar datos (Migrado a apiFetch para seguridad)
   const loadPigeons = useCallback(async () => {
@@ -158,7 +164,11 @@ export function MiPalomarScreen() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       className="min-h-screen pb-32"
+      {...pullProps}
     >
+      {/* Indicador de pull-to-refresh */}
+      <PullIndicator distance={pullDistance} refreshing={isRefreshing} />
+
       {/* Cabecera Statify */}
       <div className="px-5 pt-8 pb-4">
         <div className="flex items-center justify-between">
