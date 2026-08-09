@@ -54,7 +54,7 @@ const drawerModules: DrawerModule[] = [
   { id: 'reproduccion', label: 'Reproducción', icon: Heart, color: 'oklch(0.55 0.25 295)' },   // violeta
   { id: 'tratamientos', label: 'Tratamientos Médicos', icon: Pill, color: 'oklch(0.82 0.20 85)' }, // amarillo
   { id: 'capturas', label: 'Registro de Capturas', icon: Target, color: 'oklch(0.78 0.18 200)' }, // cian
-  { id: 'competiciones', label: 'Competiciones', icon: Trophy, badge: 'En Desarrollo', color: 'oklch(0.82 0.20 85)' },
+  { id: 'competiciones', label: 'Competiciones', icon: Trophy, color: 'oklch(0.82 0.20 85)' },
   { id: 'compra-venta', label: 'Compra Venta', icon: DollarSign, color: 'oklch(0.65 0.22 160)' }, // esmeralda
   { id: 'estadisticas', label: 'Estadísticas Generales', icon: BarChart3, color: 'oklch(0.78 0.18 200)' }, // cian
   { id: 'configuracion', label: 'Configuración', icon: Settings, color: 'oklch(0.55 0.25 295)' }, // violeta

@@ -2,24 +2,10 @@
 // OFFLINE QUEUE - PalomaGest
 // ============================================
 // Cola de sincronización para operaciones offline.
-// Usa IndexedDB (via localStorage como fallback simple)
-// para almacenar operaciones pendientes cuando no hay conexión.
-//
-// Cuando vuelve la conexión, procesa la cola automáticamente.
-//
-// Uso:
-//   import { offlineQueue, useOfflineSync } from '@/lib/offline-queue';
-//
-//   // Encolar operación
-//   await offlineQueue.enqueue({
-//     url: '/api/pigeons',
-//     method: 'POST',
-//     body: { name: 'Nueva paloma', ... },
-//   });
-//
-//   // En componente: procesar cola cuando vuelve online
-//   useOfflineSync();
+// Usa localStorage para almacenar operaciones pendientes
+// cuando no hay conexión. Cuando vuelve, procesa la cola.
 // ============================================
+'use client';
 
 const QUEUE_KEY = 'palomagest-offline-queue';
 
@@ -147,7 +133,6 @@ export const offlineQueue = new OfflineQueue();
 // ============================================
 // Hook para sincronización automática
 // ============================================
-'use client';
 
 import { useState, useEffect } from 'react';
 import { isOnline, onConnectivityChange } from '@/lib/platform';

@@ -174,6 +174,7 @@ model User {
   configurableLists ConfigurableList[]                   // Listas configurables personalizadas
   monthlyStatistics MonthlyStatistics[]                   // Estadísticas mensuales del palomar
   LicenseRequest    LicenseRequest[]
+  competitions      Competition[]                        // Competiciones del usuario
 
   @@map("users")
 }
@@ -226,6 +227,7 @@ model Pigeon {
   captures               Capture[]             @relation("Capturer")                                                // Capturas realizadas por esta paloma
   profileHistory         PigeonProfileHistory[]                                                              // Historial permanente del perfil (NUNCA se elimina)
   transactions           Transaction[]         @relation("PigeonTransaction")                                        // Transacciones donde esta paloma fue vendida/comprada
+  competitionResults     CompetitionResult[]                                                                  // Resultados en competiciones
 
   // Índices para optimizar consultas frecuentes
   @@index([userId])        // Búsqueda por propietario
@@ -672,4 +674,67 @@ model VerificationCode {
   @@index([code])          // Búsqueda por código
   @@index([expiresAt])     // Limpieza de expirados
   @@map("verification_codes")
+}
+
+// ============================================
+// MODELO DE COMPETICIÓN
+// Registra competiciones de palomas (velocidad, distancia, etc.)
+// y los resultados de cada paloma participante.
+// ============================================
+enum CompetitionType {
+  VELOCITY
+  DISTANCE
+  ENDURANCE
+  CATEGORY
+  FREESTYLE
+}
+
+enum CompetitionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Competition {
+  id          String            @id @default(cuid())
+  userId      String                                      // FK al usuario propietario
+  name        String                                      // Nombre de la competición
+  type        CompetitionType                              // Tipo: velocidad, distancia, etc.
+  status      CompetitionStatus @default(SCHEDULED)        // Estado de la competición
+  date        DateTime                                    // Fecha de la competición
+  location    String?                                     // Lugar de la competición
+  distance    Float?                                      // Distancia en km (si aplica)
+  weather     String?                                     // Condiciones climáticas
+  notes       String?                                     // Observaciones
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  results     CompetitionResult[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([date])
+  @@map("competitions")
+}
+
+model CompetitionResult {
+  id            String      @id @default(cuid())
+  competitionId String
+  pigeonId      String
+  position      Int?                          // Posición final (1º, 2º, etc.)
+  time          String?                       // Tiempo de llegada (HH:mm:ss)
+  speed         Float?                        // Velocidad en m/min
+  points        Int         @default(0)       // Puntos obtenidos
+  notes         String?                       // Observaciones del resultado
+  createdAt     DateTime    @default(now())
+
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  pigeon        Pigeon      @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([competitionId, pigeonId])         // Una paloma solo participa una vez por competición
+  @@index([competitionId])
+  @@index([pigeonId])
+  @@map("competition_results")
 }
