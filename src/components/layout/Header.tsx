@@ -12,11 +12,13 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, WifiOff } from 'lucide-react';
+import { Bell, WifiOff, RefreshCw, CloudUpload } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { NotificationDrawer } from './NotificationDrawer';
 import { apiFetch } from '@/lib/api';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
+import { useOfflineSync } from '@/lib/offline-queue';
+import { haptic } from '@/lib/haptics';
 
 // ============================================
 // Componente Header
@@ -31,9 +33,11 @@ export function Header() {
   // Estado local para notificaciones
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [online, setOnline] = useState(true);
   const [scrolled, setScrolled] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
+
+  // Hook de sincronización offline
+  const { online, pendingCount, syncing } = useOfflineSync();
 
   // ============================================
   // Detectar scroll para cambiar estilo del header
@@ -75,17 +79,8 @@ export function Header() {
     return () => clearInterval(interval);
   }, []);
 
-  // ============================================
-  // Indicador de conectividad offline
-  // Muestra badge "Sin conexión" cuando se pierde Internet
-  // ============================================
-  useEffect(() => {
-    setOnline(isOnline());
-    const unsubscribe = onConnectivityChange((isOn) => {
-      setOnline(isOn);
-    });
-    return unsubscribe;
-  }, []);
+  // La detección de online/offline ahora la maneja useOfflineSync()
+  // pero necesitamos el efecto por compatibilidad con código existente
 
   return (
     <motion.header
@@ -118,9 +113,22 @@ export function Header() {
               </span>
             )}
 
-            {/* Badge offline */}
+            {/* Badge offline + cola de sincronización */}
             <AnimatePresence>
-              {!online && (
+              {syncing && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20"
+                >
+                  <RefreshCw className="size-3 text-primary animate-spin" />
+                  <span className="text-[8px] font-black uppercase tracking-widest text-primary">
+                    Sincronizando
+                  </span>
+                </motion.span>
+              )}
+              {!online && !syncing && (
                 <motion.span
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -128,9 +136,18 @@ export function Header() {
                   className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20"
                 >
                   <WifiOff className="size-3 text-amber-500" />
-                  <span className="text-[8px] font-black uppercase tracking-widest text-amber-500">
-                    Sin conexión
-                  </span>
+                  {pendingCount > 0 ? (
+                    <>
+                      <span className="text-[8px] font-black uppercase tracking-widest text-amber-500">
+                        Offline ({pendingCount})
+                      </span>
+                      <CloudUpload className="size-3 text-amber-500" />
+                    </>
+                  ) : (
+                    <span className="text-[8px] font-black uppercase tracking-widest text-amber-500">
+                      Sin conexión
+                    </span>
+                  )}
                 </motion.span>
               )}
             </AnimatePresence>
@@ -142,7 +159,10 @@ export function Header() {
             <motion.button
               whileTap={{ scale: 0.9 }}
               whileHover={{ scale: 1.05 }}
-              onClick={() => setIsNotificationsOpen(true)}
+              onClick={() => {
+                haptic.light();
+                setIsNotificationsOpen(true);
+              }}
               className="relative flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-colors"
               aria-label="Notificaciones"
             >
