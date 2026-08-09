@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Definición de comandos disponibles
@@ -45,9 +46,38 @@ export function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [pigeonResults, setPigeonResults] = useState<any[]>([]);
+  const [searchingPigeons, setSearchingPigeons] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
+
+  // ============================================
+  // Búsqueda de palomas cuando el query tiene 2+ caracteres
+  // ============================================
+  useEffect(() => {
+    if (!query.trim() || query.trim().length < 2) {
+      setPigeonResults([]);
+      return;
+    }
+
+    const timeout = setTimeout(async () => {
+      setSearchingPigeons(true);
+      try {
+        const res = await apiFetch(`/api/pigeons?search=${encodeURIComponent(query.trim())}&limit=5`);
+        if (res.ok) {
+          const data = await res.json();
+          setPigeonResults(data);
+        }
+      } catch {
+        setPigeonResults([]);
+      } finally {
+        setSearchingPigeons(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timeout);
+  }, [query]);
 
   // ============================================
   // Atajo de teclado Ctrl+K / Cmd+K
@@ -184,7 +214,7 @@ export function CommandPalette() {
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Buscar pantallas, acciones... (Ctrl+K)"
+                placeholder="Buscar palomas, pantallas, acciones... (Ctrl+K)"
                 className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60 text-foreground"
               />
               <kbd className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted/50 text-[10px] font-bold text-muted-foreground uppercase tracking-wider border border-border/30">
@@ -194,7 +224,51 @@ export function CommandPalette() {
 
             {/* Resultados */}
             <div className="max-h-[50vh] overflow-y-auto premium-scrollbar p-2">
-              {filteredCommands.length === 0 ? (
+              {/* Resultados de búsqueda de palomas */}
+              {(pigeonResults.length > 0 || searchingPigeons) && query.trim().length >= 2 && (
+                <div className="mb-2">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/50 px-3 py-2 flex items-center gap-2">
+                    <Bird className="size-3" /> Palomas
+                    {searchingPigeons && <span className="animate-pulse text-neon-cyan">buscando...</span>}
+                  </p>
+                  {pigeonResults.map((pigeon) => {
+                    globalIndex++;
+                    const isSelected = globalIndex === selectedIndex;
+                    return (
+                      <button
+                        key={`pigeon-${pigeon.id}`}
+                        onClick={() => {
+                          setSelectedPigeonId(pigeon.id);
+                          navigate('mi-palomar-profile');
+                          setIsOpen(false);
+                        }}
+                        onMouseEnter={() => setSelectedIndex(globalIndex)}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-left ${
+                          isSelected ? 'bg-primary/10 text-primary' : 'hover:bg-muted/50'
+                        }`}
+                      >
+                        <div className={`size-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden ${isSelected ? 'bg-primary/20' : 'bg-muted/50'}`}>
+                          {pigeon.photo ? (
+                            <img src={pigeon.photo} alt="" className="size-full object-cover" />
+                          ) : (
+                            <Bird className={`size-4 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`} />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-bold text-foreground truncate">{pigeon.name}</p>
+                          <p className="text-[10px] text-muted-foreground truncate">
+                            {pigeon.color} · {pigeon.sex === 'MALE' ? '♂ Macho' : pigeon.sex === 'FEMALE' ? '♀ Hembra' : '? Sin definir'}
+                          </p>
+                        </div>
+                        {isSelected && <CornerDownLeft className="size-3.5 text-primary shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Comandos de navegación/acciones */}
+              {filteredCommands.length === 0 && pigeonResults.length === 0 && !searchingPigeons ? (
                 <div className="p-8 text-center">
                   <Search className="size-8 text-muted-foreground/20 mx-auto mb-2" />
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
