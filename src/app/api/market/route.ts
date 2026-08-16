@@ -1,0 +1,91 @@
+// ============================================
+// API: /api/market - Mercado Común
+// ============================================
+// GET  - Lista TODAS las publicaciones activas (visible para todos)
+// POST - Crea una nueva publicación (cualquier usuario autenticado)
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+
+export async function GET(request: NextRequest) {
+  try {
+    const userId = await extractUserId(request);
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type');   // PIGEON | ARTICLE
+    const status = searchParams.get('status'); // ACTIVE | SOLD | CANCELLED
+    const mine = searchParams.get('mine');     // 'true' = solo mis publicaciones
+
+    const where: any = {};
+    if (type) where.type = type;
+    if (status) where.status = status;
+    else where.status = 'ACTIVE'; // Por defecto solo activas
+    if (mine === 'true') where.sellerId = userId;
+
+    const listings = await db.marketListing.findMany({
+      where,
+      include: {
+        seller: {
+          select: { id: true, username: true, loftName: true, loftPhoto: true, location: true, telegramId: true },
+        },
+        pigeon: {
+          select: { id: true, name: true, color: true, breed: true, sex: true, role: true, photo: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const result = listings.map(l => ({
+      ...l,
+      price: parseFloat(l.price.toString()),
+      createdAt: l.createdAt.toISOString(),
+      updatedAt: l.updatedAt.toISOString(),
+      isOwner: l.sellerId === userId,
+    }));
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('Error al listar mercado:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const userId = await extractUserId(request);
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await request.json();
+    const { type, title, description, price, currency, pigeonId, imageUrl, contactInfo } = body;
+
+    if (!type) return NextResponse.json({ error: 'El tipo es obligatorio (PIGEON o ARTICLE)' }, { status: 400 });
+    if (!title?.trim()) return NextResponse.json({ error: 'El título es obligatorio' }, { status: 400 });
+    if (price === undefined || price < 0) return NextResponse.json({ error: 'El precio es obligatorio' }, { status: 400 });
+
+    const listing = await db.marketListing.create({
+      data: {
+        sellerId: userId,
+        type,
+        title: title.trim(),
+        description: description?.trim() || null,
+        price: parseFloat(price),
+        currency: currency?.trim() || 'USD',
+        pigeonId: pigeonId || null,
+        imageUrl: imageUrl?.trim() || null,
+        contactInfo: contactInfo?.trim() || null,
+      },
+    });
+
+    return NextResponse.json({
+      ...listing,
+      price: parseFloat(listing.price.toString()),
+      createdAt: listing.createdAt.toISOString(),
+      updatedAt: listing.updatedAt.toISOString(),
+    }, { status: 201 });
+  } catch (error) {
+    console.error('Error al crear publicación:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}
