@@ -1,9 +1,21 @@
 // ============================================
 // API: /api/competitions/[id] - Detalle, Actualizar, Eliminar
 // ============================================
+// GET    - Detalle de competición (todos los usuarios)
+// PUT    - Actualizar competición (SOLO admin)
+// DELETE - Eliminar competición (SOLO admin)
+// ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+
+async function isAdmin(userId: string): Promise<boolean> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { telegramId: true },
+  });
+  return user?.telegramId === process.env.ADMIN_TELEGRAM_ID;
+}
 
 export async function GET(
   request: NextRequest,
@@ -18,15 +30,13 @@ export async function GET(
       where: { id },
       include: {
         results: {
-          include: {
-            pigeon: { select: { id: true, name: true, color: true, photo: true, role: true, sex: true } },
-          },
           orderBy: { position: 'asc' },
         },
+        createdBy: { select: { username: true, loftName: true } },
       },
     });
 
-    if (!competition || competition.userId !== userId) {
+    if (!competition) {
       return NextResponse.json({ error: 'Competición no encontrada' }, { status: 404 });
     }
 
@@ -52,13 +62,18 @@ export async function PUT(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    const admin = await isAdmin(userId);
+    if (!admin) {
+      return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
+    }
+
     const competition = await db.competition.findUnique({ where: { id } });
-    if (!competition || competition.userId !== userId) {
+    if (!competition) {
       return NextResponse.json({ error: 'Competición no encontrada' }, { status: 404 });
     }
 
     const body = await request.json();
-    const { name, type, status, date, location, distance, weather, notes } = body;
+    const { name, type, status, date, location, distance, weather, notes, imageUrl } = body;
 
     const updated = await db.competition.update({
       where: { id },
@@ -71,6 +86,7 @@ export async function PUT(
         distance: distance !== undefined ? (distance ? parseFloat(distance) : null) : undefined,
         weather: weather !== undefined ? (weather?.trim() || null) : undefined,
         notes: notes !== undefined ? (notes?.trim() || null) : undefined,
+        imageUrl: imageUrl !== undefined ? (imageUrl?.trim() || null) : undefined,
       },
     });
 
@@ -95,8 +111,13 @@ export async function DELETE(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    const admin = await isAdmin(userId);
+    if (!admin) {
+      return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
+    }
+
     const competition = await db.competition.findUnique({ where: { id } });
-    if (!competition || competition.userId !== userId) {
+    if (!competition) {
       return NextResponse.json({ error: 'Competición no encontrada' }, { status: 404 });
     }
 

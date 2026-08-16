@@ -1,9 +1,21 @@
 // ============================================
-// API: /api/competitions - Listar y Crear Competiciones
+// API: /api/competitions - Competiciones Globales
+// ============================================
+// GET  - Lista TODAS las competiciones (visible para todos los usuarios)
+// POST - Crea una competición (SOLO admin)
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+
+// Verificar si el usuario es admin
+async function isAdmin(userId: string): Promise<boolean> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { telegramId: true },
+  });
+  return user?.telegramId === process.env.ADMIN_TELEGRAM_ID;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -13,18 +25,16 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
 
-    const where: any = { userId };
+    const where: any = {};
     if (status) where.status = status;
 
     const competitions = await db.competition.findMany({
       where,
       include: {
         results: {
-          include: {
-            pigeon: { select: { id: true, name: true, color: true, photo: true, role: true } },
-          },
           orderBy: { position: 'asc' },
         },
+        createdBy: { select: { username: true, loftName: true } },
       },
       orderBy: { date: 'desc' },
     });
@@ -49,8 +59,14 @@ export async function POST(request: NextRequest) {
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    // Solo el admin puede crear competiciones
+    const admin = await isAdmin(userId);
+    if (!admin) {
+      return NextResponse.json({ error: 'Forbidden. Solo el administrador puede crear competiciones.' }, { status: 403 });
+    }
+
     const body = await request.json();
-    const { name, type, date, location, distance, weather, notes } = body;
+    const { name, type, date, location, distance, weather, notes, imageUrl } = body;
 
     if (!name?.trim()) return NextResponse.json({ error: 'El nombre es obligatorio' }, { status: 400 });
     if (!type) return NextResponse.json({ error: 'El tipo es obligatorio' }, { status: 400 });
@@ -58,7 +74,7 @@ export async function POST(request: NextRequest) {
 
     const competition = await db.competition.create({
       data: {
-        userId,
+        createdById: userId,
         name: name.trim(),
         type,
         date: new Date(date),
@@ -66,6 +82,7 @@ export async function POST(request: NextRequest) {
         distance: distance ? parseFloat(distance) : null,
         weather: weather?.trim() || null,
         notes: notes?.trim() || null,
+        imageUrl: imageUrl?.trim() || null,
       },
     });
 
