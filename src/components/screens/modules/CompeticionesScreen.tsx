@@ -291,39 +291,109 @@ export function CompeticionesScreen() {
                 <p className="text-[10px] text-muted-foreground/60 mt-1">Los rankings se calculan automáticamente</p>
               </div>
             ) : (
-              <div className="space-y-2">
-                {/* Top 3 destacado */}
-                {rankings.slice(0, 3).map((entry, i) => (
-                  <motion.div
-                    key={entry.userId}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.1 }}
-                    className={`glass-card-premium p-4 rounded-2xl flex items-center gap-4 ${entry.isCurrentUser ? 'holo-border' : ''}`}
-                    style={i === 0 ? { boxShadow: '0 0 30px -5px oklch(0.82 0.20 85 / 0.4)' } : undefined}
-                  >
-                    <div className="size-12 rounded-2xl flex items-center justify-center text-2xl shrink-0"
-                      style={{
-                        background: i === 0 ? 'oklch(0.82 0.20 85 / 0.2)' : i === 1 ? 'oklch(0.78 0.02 0 / 0.2)' : 'oklch(0.65 0.15 50 / 0.2)',
-                      }}
+              <div className="space-y-4">
+                {/* ============================================ */}
+                {/* PODIO DE PREMIACIÓN (Top 3) */}
+                {/* ============================================ */}
+                {rankings.length >= 3 && (
+                  <div className="flex items-end justify-center gap-2 sm:gap-4 mb-4">
+                    {/* 2º LUGAR */}
+                    <motion.div
+                      initial={{ opacity: 0, y: 30 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1, type: 'spring' as const, stiffness: 100, damping: 15 }}
+                      className={`flex-1 max-w-[120px] flex flex-col items-center ${rankings[1].isCurrentUser ? 'holo-border' : ''}`}
                     >
-                      {RANK_MEDALS[i]}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-black text-foreground truncate uppercase">
-                        {entry.username}
-                        {entry.isCurrentUser && <Badge className="ml-2 bg-primary/10 text-primary border-none text-[7px] h-3 px-1">TÚ</Badge>}
-                      </p>
-                      <p className="text-[10px] font-bold text-muted-foreground">{entry.captures} capturas · {entry.loftName || 'Palomar'}</p>
-                    </div>
-                    {entry.points > 0 && (
-                      <div className="text-right shrink-0">
-                        <p className="text-lg font-black text-amber-500">+{entry.points}</p>
-                        <p className="text-[8px] font-black text-muted-foreground uppercase">pts</p>
+                      <div className="text-3xl mb-1">🥈</div>
+                      <div className="glass-card-premium w-full rounded-t-2xl rounded-b-xl p-3 text-center"
+                        style={{ minHeight: '100px', background: 'oklch(0.78 0.02 0 / 0.15)' }}
+                      >
+                        {rankings[1].loftPhoto ? (
+                          <img src={rankings[1].loftPhoto} alt="" className="size-10 rounded-xl object-cover mx-auto mb-1" />
+                        ) : (
+                          <div className="size-10 rounded-xl bg-muted/30 mx-auto mb-1 flex items-center justify-center">
+                            <Users className="size-5 text-muted-foreground/50" />
+                          </div>
+                        )}
+                        <p className="text-[10px] font-black text-foreground truncate uppercase">{rankings[1].username}</p>
+                        <p className="text-[9px] font-bold text-muted-foreground">{rankings[1].captures} capt.</p>
+                        <p className="text-[10px] font-black text-amber-500 mt-0.5">{rankings[1].points} pts</p>
                       </div>
-                    )}
-                  </motion.div>
-                ))}
+                      <div className="w-full h-6 rounded-b-lg" style={{ background: 'oklch(0.78 0.02 0 / 0.3)' }} />
+                    </motion.div>
+
+                    {/* 1º LUGAR */}
+                    <motion.div
+                      initial={{ opacity: 0, y: 30 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.2, type: 'spring' as const, stiffness: 100, damping: 15 }}
+                      className={`flex-1 max-w-[130px] flex flex-col items-center ${rankings[0].isCurrentUser ? 'holo-border' : ''}`}
+                    >
+                      <motion.div animate={{ y: [0, -4, 0] }} transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" as const }} className="text-4xl mb-1">🥇</motion.div>
+                      <div className="glass-card-premium w-full rounded-t-2xl rounded-b-xl p-3 text-center relative overflow-hidden"
+                        style={{ minHeight: '130px', boxShadow: '0 0 30px -5px oklch(0.82 0.20 85 / 0.5)' }}
+                      >
+                        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-[3px]" style={{ background: 'oklch(0.82 0.20 85)', boxShadow: '0 0 10px oklch(0.82 0.20 85)' }} />
+                        {rankings[0].loftPhoto ? (
+                          <img src={rankings[0].loftPhoto} alt="" className="size-12 rounded-xl object-cover mx-auto mb-1" />
+                        ) : (
+                          <div className="size-12 rounded-xl bg-amber-500/10 mx-auto mb-1 flex items-center justify-center">
+                            <Crown className="size-6 text-amber-500" />
+                          </div>
+                        )}
+                        <p className="text-xs font-black text-foreground truncate uppercase">{rankings[0].username}</p>
+                        <p className="text-[9px] font-bold text-muted-foreground">{rankings[0].captures} capt.</p>
+                        <p className="text-sm font-black text-amber-500 mt-0.5">{rankings[0].points} pts</p>
+                      </div>
+                      <div className="w-full h-10 rounded-b-lg" style={{ background: 'oklch(0.82 0.20 85 / 0.4)', boxShadow: '0 0 15px oklch(0.82 0.20 85 / 0.3)' }} />
+                    </motion.div>
+
+                    {/* 3º LUGAR */}
+                    <motion.div
+                      initial={{ opacity: 0, y: 30 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.3, type: 'spring' as const, stiffness: 100, damping: 15 }}
+                      className={`flex-1 max-w-[110px] flex flex-col items-center ${rankings[2].isCurrentUser ? 'holo-border' : ''}`}
+                    >
+                      <div className="text-3xl mb-1">🥉</div>
+                      <div className="glass-card-premium w-full rounded-t-2xl rounded-b-xl p-3 text-center"
+                        style={{ minHeight: '80px', background: 'oklch(0.65 0.15 50 / 0.15)' }}
+                      >
+                        {rankings[2].loftPhoto ? (
+                          <img src={rankings[2].loftPhoto} alt="" className="size-8 rounded-lg object-cover mx-auto mb-1" />
+                        ) : (
+                          <div className="size-8 rounded-lg bg-muted/30 mx-auto mb-1 flex items-center justify-center">
+                            <Users className="size-4 text-muted-foreground/50" />
+                          </div>
+                        )}
+                        <p className="text-[9px] font-black text-foreground truncate uppercase">{rankings[2].username}</p>
+                        <p className="text-[8px] font-bold text-muted-foreground">{rankings[2].captures} capt.</p>
+                        <p className="text-[9px] font-black text-amber-500 mt-0.5">{rankings[2].points} pts</p>
+                      </div>
+                      <div className="w-full h-4 rounded-b-lg" style={{ background: 'oklch(0.65 0.15 50 / 0.3)' }} />
+                    </motion.div>
+                  </div>
+                )}
+
+                {/* Podio para menos de 3 (fallback) */}
+                {rankings.length > 0 && rankings.length < 3 && (
+                  <div className="space-y-2">
+                    {rankings.slice(0, 3).map((entry, i) => (
+                      <motion.div key={entry.userId} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
+                        className={`glass-card-premium p-4 rounded-2xl flex items-center gap-4 ${entry.isCurrentUser ? 'holo-border' : ''}`}
+                      >
+                        <div className="size-12 rounded-2xl flex items-center justify-center text-2xl shrink-0"
+                          style={{ background: i === 0 ? 'oklch(0.82 0.20 85 / 0.2)' : 'oklch(0.78 0.02 0 / 0.2)' }}
+                        >{RANK_MEDALS[i]}</div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-black text-foreground truncate uppercase">{entry.username}</p>
+                          <p className="text-[10px] font-bold text-muted-foreground">{entry.captures} capturas</p>
+                        </div>
+                        <p className="text-lg font-black text-amber-500">+{entry.points}</p>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Resto del ranking de criadores */}
                 {rankings.slice(3).map((entry) => (

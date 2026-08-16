@@ -36,9 +36,12 @@ import {
   Cloud,
   Smartphone,
   Globe,
+  Store,
+  Crown,
   Lock,
   Clock,
   ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
@@ -186,9 +189,9 @@ const MODULES = [
 // ============================================
 const STATS = [
   { value: '9', label: 'Módulos Completos', icon: Sparkles },
-  { value: '46+', label: 'Endpoints API REST', icon: Globe },
-  { value: '14', label: 'Modelos de Base de Datos', icon: ShieldCheck },
-  { value: '22', label: 'Pantallas SPA', icon: Smartphone },
+  { value: '63+', label: 'Endpoints API REST', icon: Globe },
+  { value: '21', label: 'Modelos de Base de Datos', icon: ShieldCheck },
+  { value: '3', label: 'Plataformas (Web+TG+APK)', icon: Smartphone },
 ];
 
 // ============================================
@@ -196,34 +199,34 @@ const STATS = [
 // ============================================
 const TECH_FEATURES = [
   {
+    icon: Trophy,
+    title: 'Competiciones Globales',
+    description: 'Competiciones compartidas entre todos los criadores. Rankings automáticos de capturas por semana, mes y año. Premiación con puntos canjeables.',
+  },
+  {
+    icon: Store,
+    title: 'Mercado Común',
+    description: 'Publica y compra palomas o artículos de todos los criadores. Mercado visible para toda la comunidad con fotos, precios y contacto directo.',
+  },
+  {
+    icon: Crown,
+    title: 'Sistema de Puntos',
+    description: 'Acumula puntos por capturas y competiciones. 500 puntos = 1 año de licencia gratis. Rankings de palomos seductores con podio de premiación.',
+  },
+  {
     icon: Bell,
     title: 'Notificaciones Automáticas',
-    description: 'Recordatorios diarios de tratamientos, alertas de eclosión, avisos de nacimiento y cierre de reproducciones. Todo vía Telegram Bot.',
-  },
-  {
-    icon: Cloud,
-    title: '100% en la Nube',
-    description: 'Desplegado en Vercel con PostgreSQL serverless (Neon). Sin servidores que mantener, escalado automático.',
-  },
-  {
-    icon: Smartphone,
-    title: 'PWA Instalable',
-    description: 'Funciona en navegador, instalación en escritorio y móvil (Add to Home Screen), soporte offline básico con Service Worker.',
+    description: 'Recordatorios diarios de tratamientos, alertas de eclosión, avisos de nacimiento. Todo vía Telegram Bot cada 15 minutos.',
   },
   {
     icon: Lock,
-    title: 'Seguridad Multi-Capa',
-    description: 'Validación criptográfica de Telegram initData, JWT firmado con HMAC-SHA256, rate limiting y aislamiento de imágenes por usuario.',
-  },
-  {
-    icon: Clock,
-    title: 'Historial Permanente',
-    description: 'Cada evento en la vida de una paloma se registra de forma inmutable. Reconstruye el historial completo: nacimiento, cruces, tratamientos, bajas.',
+    title: 'Autenticación Dual',
+    description: 'Inicia sesión con Telegram ID + código, o regístrate con email + password. Sin necesidad de Telegram para usar la app web.',
   },
   {
     icon: Zap,
-    title: 'Diseño Premium',
-    description: 'Glassmorphism, gradientes, animaciones fluidas con Framer Motion. Modo claro/oscuro. Mobile-first consistente en toda la app.',
+    title: 'Diseño Aurora Synthwave',
+    description: 'Paleta neón magenta/cian/violeta, glassmorphism holográfico, efectos glow. Mobile-first responsive en todas las pantallas.',
   },
 ];
 
@@ -282,27 +285,27 @@ const PRICING = [
 const FAQ = [
   {
     q: '¿Necesito tener Telegram para usar PalomaGest?',
-    a: 'No es obligatorio. Puedes usar la app web/PWA en cualquier navegador. Sin embargo, tener Telegram habilita las notificaciones automáticas (recordatorios de tratamientos, alertas de eclosión) y el pago con Stars. Para iniciar sesión en la web necesitas tu Telegram ID.',
+    a: 'No. Puedes registrarte con email + password y usar la app web/PWA sin Telegram. Telegram habilita notificaciones automáticas y pago con Stars, pero no es obligatorio. Tienes 3 opciones de registro: Telegram, Email, o crear cuenta nueva.',
+  },
+  {
+    q: '¿Cómo funciona el registro?',
+    a: '1) Eliges "Crear Cuenta" en la pantalla de login. 2) Introduces tu nombre, email y contraseña. 3) Se crea tu cuenta con 30 días de prueba gratis. 4) Configuras tu palomar (colores, razas, enfermedades) en el módulo Configuración. 5) Empiezas a registrar tus palomas.',
   },
   {
     q: '¿Qué pasa con mis datos si no renuevo la licencia?',
     a: 'Tus datos se conservan indefinidamente. Si la licencia expira, pierdes acceso a la app pero tus palomas, reproducciones, tratamientos y estadísticas siguen en la base de datos. Al renovar, recuperas acceso completo a todo.',
   },
   {
-    q: '¿Puedo usar PalomaGest en varios dispositivos?',
-    a: 'Sí. La app funciona en navegador, PWA instalable en escritorio y móvil, y dentro de Telegram. Tu sesión se sincroniza: si registras una paloma desde el móvil, la verás al instante desde el escritorio.',
+    q: '¿Cómo funcionan las competiciones y rankings?',
+    a: 'Las competiciones son globales: todos los criadores ven las mismas. Los rankings se calculan automáticamente desde el módulo de Capturas. El top 3 recibe puntos canjeables (1º=200pts, 2º=120pts, 3º=80pts). 500 puntos = 1 año de licencia gratis.',
   },
   {
-    q: '¿Cómo se calculan las fechas de eclosión?',
-    a: 'Automáticamente: al registrar el segundo huevo de una reproducción, el sistema calcula la fecha esperada de eclosión sumando 17 días (promedio para palomas mensajeras). Recibirás una notificación el día esperado.',
-  },
-  {
-    q: '¿Puedo personalizar las listas de colores, razas y enfermedades?',
-    a: 'Sí. Todas las listas desplegables son configurables por usuario. Puedes agregar tus propios colores, razas, enfermedades, medicamentos, condiciones climáticas y categorías de artículos desde Configuración.',
+    q: '¿Puedo vender palomas en la app?',
+    a: 'Sí. El Mercado Común permite publicar palomas o artículos con foto, precio y contacto. Todos los usuarios ven las publicaciones. El vendedor marca como vendido cuando completa la transacción.',
   },
   {
     q: '¿Mis datos están seguros?',
-    a: 'Sí. Usamos PostgreSQL serverless en Neon (con backups automáticos), imágenes aisladas por usuario en Cloudinary, validación criptográfica de Telegram initData y JWT firmado con HMAC-SHA256. El historial de cada paloma es inmutable: nunca se pierde un evento.',
+    a: 'Sí. PostgreSQL serverless en Neon con backups automáticos. Contraseñas hasheadas con bcrypt. JWT firmado con HMAC-SHA256. Rate limiting en endpoints sensibles. Aislamiento de imágenes por usuario en Cloudinary.',
   },
 ];
 
