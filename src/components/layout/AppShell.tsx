@@ -22,6 +22,7 @@ import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
 import { LandingScreen } from '@/components/screens/LandingScreen';
 import { CommandPalette } from './CommandPalette';
 import { BottomNav } from './BottomNav';
+import { UpdateDialog } from './UpdateDialog';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -247,6 +248,9 @@ export function AppShell() {
 
       {/* Bottom Navigation (solo móvil) */}
       {showHeader && <BottomNav />}
+
+      {/* Update Dialog (detecta nuevas versiones automáticamente) */}
+      <UpdateDialog />
 
       {/* Contenedor de pantallas con animaciones */}
       <AnimatePresence mode="wait">

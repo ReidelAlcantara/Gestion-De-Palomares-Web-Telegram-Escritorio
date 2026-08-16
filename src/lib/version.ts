@@ -1,0 +1,127 @@
+// ============================================
+// SISTEMA DE VERSIONES - PalomaGest
+// ============================================
+// Este archivo es la FUENTE DE VERDAD de la versión de la app.
+// Debe actualizarse en cada release con:
+// - VERSION: nuevo número de versión
+// - CHANGELOG: array de cambios de esa versión
+//
+// El componente UpdateDialog compara la versión del cliente
+// con la del servidor (this file compiled) y muestra el dialog
+// de actualización si hay una versión más nueva.
+// ============================================
+
+export const APP_VERSION = '3.5.0';
+
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  title: string;
+  changes: string[];
+}
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.5.0',
+    date: '2026-08-16',
+    title: 'Plataforma Social: Competiciones Globales + Mercado + Puntos',
+    changes: [
+      '🏆 Competiciones globales compartidas entre todos los criadores',
+      '📊 Rankings automáticos de capturas (semana/mes/año/histórico)',
+      '💎 Sistema de puntos acumulables canjeables por licencia (500pts = 1 año)',
+      '🥇 Premiación automática: 1º=200pts, 2º=120pts, 3º=80pts',
+      '🏪 Mercado común: publica y compra palomas/artículos de todos los usuarios',
+      '🔔 Dialog de actualización automática al detectar nueva versión',
+    ],
+  },
+  {
+    version: '3.4.0',
+    date: '2026-08-15',
+    title: 'UX Móvil + Búsqueda Global + Offline',
+    changes: [
+      '📱 Bottom Navigation Bar con 5 items aurora',
+      '🔄 Pull-to-refresh en listados con indicador neón',
+      '📳 Haptic feedback nativo para APK (Capacitor)',
+      '💎 Skeleton loaders premium con shimmer aurora',
+      '🔍 Búsqueda global de palomas en Command Palette (Ctrl+K)',
+      '📦 Cola de sincronización offline con IndexedDB',
+      '📶 Indicadores de offline/sincronizando en header',
+    ],
+  },
+  {
+    version: '3.3.0',
+    date: '2026-08-15',
+    title: 'Aurora Synthwave Completo + Toasts Premium',
+    changes: [
+      '🌌 Aurora Synthwave extendido a TODAS las pantallas',
+      '✨ Cards holográficas con glow por color de rol',
+      '🎨 Drawer lateral con tinte de color por módulo',
+      '📊 Charts neón en estadísticas',
+      '🔔 Command Palette holográfico',
+      '🍞 Toasts premium con barra neón superior',
+      '👤 PigeonProfileScreen con glow del color del rol',
+      '💑 BreedingDetailScreen con macho cian + hembra magenta',
+    ],
+  },
+  {
+    version: '3.2.0',
+    date: '2026-08-14',
+    title: 'Aurora Synthwave — Rediseño Completo',
+    changes: [
+      '🎨 Nuevo sistema de paleta: magenta + cian + violeta + amarillo neón',
+      '🌌 Fondos aurora boreal animados en todas las pantallas',
+      '✨ Efectos neón reales: glow-border, holo-border, text-neon',
+      '🎆 SplashScreen con partículas neón + logo holográfico',
+      '🌅 Landing hero con aurora completa + partículas',
+      '📊 Dashboard con contadores animados + insight holográfico',
+      '🌙 Modo oscuro forzado por defecto (synthwave)',
+    ],
+  },
+  {
+    version: '3.1.0',
+    date: '2026-08-14',
+    title: 'Efectos Premium + Command Palette + Responsive',
+    changes: [
+      '⌨️ Command Palette con Ctrl+K (búsqueda global de pantallas)',
+      '📱 Responsive: app se adapta a escritorio/tablet sin romper móvil',
+      '✨ 18 efectos CSS premium (glow-pulse, shimmer, breathe, mesh-gradient)',
+      '🔢 Contadores animados en dashboard (Framer Motion useInView)',
+      '💎 Skeleton loaders premium con shimmer aurora',
+      '🎯 Botones con efecto magnético + glow neón',
+    ],
+  },
+  {
+    version: '3.0.0',
+    date: '2026-08-13',
+    title: 'Migración PWA + Landing + Seguridad',
+    changes: [
+      '🚀 Migración de Tauri a PWA (Service Worker + manifest + icons)',
+      '🌅 Landing page ultramoderna con 7 secciones',
+      '🔒 Cerrado agujero de seguridad en /api/license/status',
+      '📡 Notificaciones automáticas (TreatmentPlan + Notification)',
+      '💳 Pago con Telegram Stars (createInvoiceLink)',
+      '⚡ Cache de extractUserId + rate limiting',
+      '🤖 Cron job GitHub Actions cada 15 minutos',
+      '✅ Testing con Vitest (54 tests)',
+      '📱 Configuración Capacitor APK (Opción B)',
+    ],
+  },
+  {
+    version: '2.1.0',
+    date: '2026-04-12',
+    title: 'App Original con Tauri',
+    changes: [
+      '🕊️ Gestión integral de palomares (9 módulos)',
+      '🐦 CRUD de palomas con genealogía',
+      '❤️ Reproducción con corredores + cálculo de eclosión',
+      '💊 Tratamientos médicos con calendario',
+      '🎯 Registro de capturas',
+      '💰 Compra y venta con balance financiero',
+      '📊 Estadísticas con gráficos interactivos',
+      '🔐 Sistema de licencias con trial de 30 días',
+    ],
+  },
+];
+
+// Versión anterior (para comparar en el dialog)
+export const PREVIOUS_VERSION = '3.4.0';
