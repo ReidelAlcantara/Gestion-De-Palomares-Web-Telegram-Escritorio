@@ -59,6 +59,21 @@ interface RankingEntry {
   location: string | null;
   captures: number;
   points: number;
+  awardPoints: number;
+  isCurrentUser: boolean;
+}
+
+interface PigeonRankingEntry {
+  rank: number;
+  pigeonId: string;
+  pigeonName: string;
+  pigeonPhoto: string | null;
+  pigeonColor: string | null;
+  pigeonRole: string | null;
+  ownerName: string;
+  ownerId: string | null;
+  captures: number;
+  points: number;
   isCurrentUser: boolean;
 }
 
@@ -96,6 +111,9 @@ export function CompeticionesScreen() {
   const [activeTab, setActiveTab] = useState('competitions');
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
+  const [palomoRankings, setPalomoRankings] = useState<PigeonRankingEntry[]>([]);
+  const [topPigeon, setTopPigeon] = useState<PigeonRankingEntry | null>(null);
+  const [pointsPerCapture, setPointsPerCapture] = useState(100);
   const [pointsData, setPointsData] = useState<UserPointsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [rankPeriod, setRankPeriod] = useState<'week' | 'month' | 'year' | 'all'>('month');
@@ -116,7 +134,10 @@ export function CompeticionesScreen() {
       const res = await apiFetch(`/api/rankings?period=${period}`);
       if (res.ok) {
         const data = await res.json();
-        setRankings(data.rankings || []);
+        setRankings(data.criadorRankings || data.rankings || []);
+        setPalomoRankings(data.palomoRankings || []);
+        setTopPigeon(data.topPigeon || null);
+        setPointsPerCapture(data.pointsPerCapture || 100);
       }
     } catch { /* silent */ }
   }, []);
@@ -304,7 +325,7 @@ export function CompeticionesScreen() {
                   </motion.div>
                 ))}
 
-                {/* Resto del ranking */}
+                {/* Resto del ranking de criadores */}
                 {rankings.slice(3).map((entry) => (
                   <div key={entry.userId} className={`glass-card p-3 rounded-xl flex items-center gap-3 ${entry.isCurrentUser ? 'border border-primary/30' : ''}`}>
                     <span className="text-[10px] font-black text-muted-foreground w-6 text-center">#{entry.rank}</span>
@@ -313,10 +334,99 @@ export function CompeticionesScreen() {
                         {entry.username}
                         {entry.isCurrentUser && <Badge className="ml-2 bg-primary/10 text-primary border-none text-[7px] h-3 px-1">TÚ</Badge>}
                       </p>
-                      <p className="text-[9px] text-muted-foreground">{entry.captures} capturas</p>
+                      <p className="text-[9px] text-muted-foreground">{entry.captures} capturas · {entry.points} pts</p>
                     </div>
                   </div>
                 ))}
+
+                {/* ============================================ */}
+                {/* PALOMO SEDUCTOR LÍDER DESTACADO */}
+                {/* ============================================ */}
+                {topPigeon && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: 0.3 }}
+                    className="glass-card-premium rounded-3xl p-5 mt-6 relative overflow-hidden holo-border"
+                    style={{ boxShadow: '0 0 40px -10px oklch(0.82 0.20 85 / 0.4)' }}
+                  >
+                    <div className="flex items-center gap-2 mb-3">
+                      <Crown className="size-4 text-amber-500" />
+                      <h3 className="text-[10px] font-black uppercase tracking-widest text-amber-500">Palomo Seductor Líder</h3>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="size-16 rounded-2xl overflow-hidden shrink-0 border-2 border-amber-500/30"
+                        style={{ boxShadow: '0 0 20px -5px oklch(0.82 0.20 85 / 0.5)' }}
+                      >
+                        {topPigeon.pigeonPhoto ? (
+                          <img src={topPigeon.pigeonPhoto} alt={topPigeon.pigeonName} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, oklch(0.18 0.03 280), oklch(0.22 0.04 295))' }}>
+                            <Bird className="size-8 text-amber-500/50" strokeWidth={1} />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-base font-black text-foreground truncate uppercase tracking-tight">{topPigeon.pigeonName}</p>
+                        <p className="text-[10px] font-bold text-muted-foreground truncate">de {topPigeon.ownerName}</p>
+                        <div className="flex items-center gap-3 mt-1">
+                          <Badge className="bg-amber-500/10 text-amber-500 border-none text-[8px] font-black h-4 px-1.5">
+                            {topPigeon.captures} capturas
+                          </Badge>
+                          <span className="text-[10px] font-black text-amber-500">{topPigeon.points} pts</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
+                      style={{ background: 'oklch(0.82 0.20 85 / 0.3)' }}
+                    />
+                  </motion.div>
+                )}
+
+                {/* ============================================ */}
+                {/* RANKING POR PALOMOS SEDUCTORES */}
+                {/* ============================================ */}
+                {palomoRankings.length > 0 && (
+                  <div className="mt-6">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Bird className="size-3 text-primary" />
+                      <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Ranking por Palomos</h3>
+                      <Badge className="bg-primary/10 text-primary border-none text-[7px] h-3 px-1">{pointsPerCapture} pts/captura</Badge>
+                    </div>
+                    <div className="space-y-2">
+                      {palomoRankings.slice(0, 10).map((entry, i) => (
+                        <motion.div
+                          key={entry.pigeonId}
+                          initial={{ opacity: 0, x: -10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: i * 0.03 }}
+                          className={`glass-card p-3 rounded-xl flex items-center gap-3 ${entry.isCurrentUser ? 'border border-primary/30' : ''}`}
+                        >
+                          <span className="text-sm shrink-0 w-6 text-center">
+                            {i < 3 ? RANK_MEDALS[i] : <span className="text-[10px] font-black text-muted-foreground">#{entry.rank}</span>}
+                          </span>
+                          <div className="size-8 rounded-lg overflow-hidden shrink-0 bg-muted/30">
+                            {entry.pigeonPhoto ? (
+                              <img src={entry.pigeonPhoto} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center">
+                                <Bird className="size-4 text-muted-foreground/50" strokeWidth={1} />
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-foreground truncate">{entry.pigeonName}</p>
+                            <p className="text-[9px] text-muted-foreground truncate">de {entry.ownerName}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-xs font-black text-foreground">{entry.captures}</p>
+                            <p className="text-[8px] text-muted-foreground">{entry.points} pts</p>
+                          </div>
+                        </motion.div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </TabsContent>

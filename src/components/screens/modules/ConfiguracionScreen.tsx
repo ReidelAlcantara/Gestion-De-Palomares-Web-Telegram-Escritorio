@@ -67,9 +67,13 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
-  { version: 'v2.1.0', date: '21/04/2026', changes: 'Modernización Total "Statify Experience". Nuevas interfaces premium.' },
-  { version: 'v2.0.0', date: '01/06/2025', changes: 'Rediseño completo UI. Modo oscuro. Animaciones.' },
-  { version: 'v1.3.0', date: '01/04/2025', changes: 'Sistema de Licencias.' },
+  { version: 'v3.5.0', date: '16/08/2026', changes: 'Plataforma Social: Competiciones globales, Rankings de capturas, Mercado común, Sistema de puntos canjeables por licencia. Dialog de actualización automática.' },
+  { version: 'v3.4.0', date: '15/08/2026', changes: 'Bottom Navigation Bar, Pull-to-refresh, Haptic feedback APK, Búsqueda global de palomas (Ctrl+K), Cola offline, Skeletons premium.' },
+  { version: 'v3.3.0', date: '15/08/2026', changes: 'Aurora Synthwave completo en todas las pantallas. Cards holográficas, Drawer con color por módulo, Charts neón, Toasts premium.' },
+  { version: 'v3.2.0', date: '14/08/2026', changes: 'Rediseño Aurora Synthwave: paleta neón magenta/cian/violeta, fondos aurora boreal, efectos holo-border y glow neón.' },
+  { version: 'v3.1.0', date: '14/08/2026', changes: 'Command Palette (Ctrl+K), Responsive desktop/tablet, 18 efectos CSS premium, contadores animados.' },
+  { version: 'v3.0.0', date: '13/08/2026', changes: 'Migración a PWA, Landing ultramoderna, Notificaciones automáticas, Pago Telegram Stars, Rate limiting, Testing Vitest, Capacitor APK.' },
+  { version: 'v2.1.0', date: '12/04/2026', changes: 'App original con Tauri: 9 módulos, genealogía, reproducción, tratamientos, capturas, finanzas, estadísticas, licencias.' },
 ];
 
 const CONFIG_LIST_TYPES = [

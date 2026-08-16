@@ -26,6 +26,7 @@ import {
   Eye,
   X,
   Loader2,
+  Camera,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -98,7 +99,40 @@ export function CompraVentaScreen() {
   const [marketListings, setMarketListings] = useState<any[]>([]);
   const [marketLoading, setMarketLoading] = useState(false);
   const [showMarketForm, setShowMarketForm] = useState(false);
-  const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '' });
+  const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '' });
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+  // Subir imagen del mercado
+  const handleMarketImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPreviewImage(URL.createObjectURL(file));
+    setUploadingImage(true);
+    try {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const res = await apiFetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: reader.result, filename: `market-${Date.now()}` }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setMarketForm({ ...marketForm, imageUrl: data.url });
+          toast.success('Imagen subida');
+        } else {
+          toast.error('Error al subir imagen');
+          setPreviewImage(null);
+        }
+        setUploadingImage(false);
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      setUploadingImage(false);
+      toast.error('Error de conexión');
+    }
+  };
 
   // Cargar datos
   useEffect(() => {
@@ -150,7 +184,8 @@ export function CompraVentaScreen() {
       if (res.ok) {
         toast.success('Publicado en el mercado');
         setShowMarketForm(false);
-        setMarketForm({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '' });
+        setMarketForm({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '' });
+        setPreviewImage(null);
         loadMarket();
       }
     } catch { toast.error('Error al publicar'); }
@@ -396,6 +431,45 @@ export function CompraVentaScreen() {
                         placeholder="@usuario o +53 1234 5678"
                         className="bg-background/50"
                       />
+                    </div>
+
+                    {/* Subida de imagen */}
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Foto del artículo o paloma</Label>
+                      <div className="relative">
+                        {previewImage || marketForm.imageUrl ? (
+                          <div className="relative w-full h-32 rounded-xl overflow-hidden">
+                            <img
+                              src={previewImage || marketForm.imageUrl}
+                              alt="Preview"
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              onClick={() => { setPreviewImage(null); setMarketForm({ ...marketForm, imageUrl: '' }); }}
+                              className="absolute top-2 right-2 size-6 rounded-lg bg-destructive/80 flex items-center justify-center"
+                            >
+                              <X className="size-3 text-white" />
+                            </button>
+                          </div>
+                        ) : (
+                          <label className="flex flex-col items-center justify-center w-full h-32 rounded-xl border-2 border-dashed border-border/30 cursor-pointer hover:border-primary/50 transition-colors bg-background/30">
+                            {uploadingImage ? (
+                              <Loader2 className="size-6 text-primary animate-spin" />
+                            ) : (
+                              <>
+                                <Camera className="size-6 text-muted-foreground/50 mb-1" />
+                                <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">Subir foto</span>
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleMarketImageUpload}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+                      </div>
                     </div>
 
                     <Button onClick={handlePublish} className="w-full btn-neon text-white font-black uppercase tracking-widest text-xs h-12">
