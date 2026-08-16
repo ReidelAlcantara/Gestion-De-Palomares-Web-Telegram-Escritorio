@@ -174,7 +174,12 @@ model User {
   configurableLists ConfigurableList[]                   // Listas configurables personalizadas
   monthlyStatistics MonthlyStatistics[]                   // Estadísticas mensuales del palomar
   LicenseRequest    LicenseRequest[]
-  competitions      Competition[]                        // Competiciones del usuario
+  competitions      Competition[]                        // Competiciones creadas por el admin (si es admin)
+  competitionResults CompetitionResult[]                  // Resultados de sus palomas en competiciones
+  points            UserPoints?                          // Puntos acumulados
+  pointTransactions PointTransaction[]                   // Historial de transacciones de puntos
+  marketListings    MarketListing[]                      // Publicaciones de venta en el mercado
+  purchases         MarketListing[]    @relation("MarketPurchase")  // Compras realizadas en el mercado
 
   @@map("users")
 }
@@ -228,6 +233,7 @@ model Pigeon {
   profileHistory         PigeonProfileHistory[]                                                              // Historial permanente del perfil (NUNCA se elimina)
   transactions           Transaction[]         @relation("PigeonTransaction")                                        // Transacciones donde esta paloma fue vendida/comprada
   competitionResults     CompetitionResult[]                                                                  // Resultados en competiciones
+  marketListings         MarketListing[]                                                                      // Publicaciones en el mercado
 
   // Índices para optimizar consultas frecuentes
   @@index([userId])        // Búsqueda por propietario
@@ -677,9 +683,11 @@ model VerificationCode {
 }
 
 // ============================================
-// MODELO DE COMPETICIÓN
-// Registra competiciones de palomas (velocidad, distancia, etc.)
-// y los resultados de cada paloma participante.
+// COMPETICIONES GLOBALES - PalomaGest
+// ============================================
+// Las competiciones son compartidas: todos los usuarios ven
+// las mismas. Solo el admin (dueño) puede crear/editar/eliminar
+// y subir resultados. Los usuarios solo ven.
 // ============================================
 enum CompetitionType {
   VELOCITY
@@ -698,7 +706,7 @@ enum CompetitionStatus {
 
 model Competition {
   id          String            @id @default(cuid())
-  userId      String                                      // FK al usuario propietario
+  createdById String                                      // FK al admin que la creó
   name        String                                      // Nombre de la competición
   type        CompetitionType                              // Tipo: velocidad, distancia, etc.
   status      CompetitionStatus @default(SCHEDULED)        // Estado de la competición
@@ -707,34 +715,126 @@ model Competition {
   distance    Float?                                      // Distancia en km (si aplica)
   weather     String?                                     // Condiciones climáticas
   notes       String?                                     // Observaciones
+  imageUrl    String?                                     // Imagen promocional de la competición
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
   results     CompetitionResult[]
 
-  @@index([userId])
   @@index([status])
   @@index([date])
   @@map("competitions")
 }
 
+// Resultado individual de una paloma en una competición global
+// El pigeonId puede ser null si la paloma no está registrada
+// en la app (participante externo con nombre manual)
 model CompetitionResult {
   id            String      @id @default(cuid())
   competitionId String
-  pigeonId      String
-  position      Int?                          // Posición final (1º, 2º, etc.)
-  time          String?                       // Tiempo de llegada (HH:mm:ss)
-  speed         Float?                        // Velocidad en m/min
-  points        Int         @default(0)       // Puntos obtenidos
-  notes         String?                       // Observaciones del resultado
+  pigeonId      String?                                      // FK opcional: paloma registrada en la app
+  pigeonName    String                                       // Nombre de la paloma (manual o del registro)
+  pigeonOwner   String?                                      // Nombre del criador dueño de la paloma
+  ownerId       String?                                      // FK al usuario dueño (si está registrado)
+  position      Int?                                         // Posición final (1º, 2º, etc.)
+  time          String?                                      // Tiempo de llegada (HH:mm:ss)
+  speed         Float?                                       // Velocidad en m/min
+  points        Int         @default(0)                      // Puntos otorgados por esta posición
+  notes         String?                                      // Observaciones del resultado
   createdAt     DateTime    @default(now())
 
   competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-  pigeon        Pigeon      @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+  pigeon        Pigeon?     @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  owner         User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 
-  @@unique([competitionId, pigeonId])         // Una paloma solo participa una vez por competición
   @@index([competitionId])
-  @@index([pigeonId])
+  @@index([ownerId])
+  @@index([position])
   @@map("competition_results")
+}
+
+// ============================================
+// SISTEMA DE PUNTOS - PalomaGest
+// ============================================
+// Puntos acumulados por usuario. Se obtienen:
+// 1. Por posición en competiciones (1º=100, 2º=60, 3º=40)
+// 2. Por ranking mensual/anual de capturas (1º=200, 2º=120, 3º=80)
+// Los puntos se canjean por licencia al vencer (500 pts = 1 año)
+// ============================================
+model UserPoints {
+  id              String   @id @default(cuid())
+  userId          String   @unique                            // Un registro por usuario
+  totalPoints     Int      @default(0)                        // Puntos totales acumulados
+  pointsFromComps Int      @default(0)                        // Puntos por competiciones
+  pointsFromRanks Int      @default(0)                        // Puntos por rankings de capturas
+  pointsRedeemed  Int      @default(0)                        // Puntos ya canjeados por licencia
+  lastAwardDate   DateTime?                                   // Última fecha de premiación
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_points")
+}
+
+// Historial de puntos otorgados (auditoría)
+model PointTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Int                                        // Puntos otorgados (positivo) o canjeados (negativo)
+  reason      String                                     // Motivo: 'competition_1st', 'ranking_monthly_1st', 'license_redeem'
+  description String?                                    // Descripción legible
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("point_transactions")
+}
+
+// ============================================
+// MERCADO COMÚN - PalomaGest
+// ============================================
+// Mercado donde todos los usuarios pueden publicar
+// palomas o artículos para vender. Visible para todos.
+// ============================================
+enum ListingType {
+  PIGEON
+  ARTICLE
+}
+
+enum ListingStatus {
+  ACTIVE
+  SOLD
+  CANCELLED
+}
+
+model MarketListing {
+  id          String        @id @default(cuid())
+  sellerId    String                                        // FK al vendedor
+  type        ListingType                                   // PIGEON o ARTICLE
+  title       String                                        // Título de la publicación
+  description String?                                       // Descripción detallada
+  price       Decimal       @default(0) @db.Decimal(10, 2)  // Precio en la moneda local
+  currency    String        @default("USD")                  // Moneda (USD, EUR, CUP, etc.)
+  pigeonId    String?                                       // FK a la paloma (si es tipo PIGEON y está registrada)
+  imageUrl    String?                                       // Foto del artículo/paloma
+  contactInfo String?                                       // Info de contacto (Telegram, teléfono)
+  status      ListingStatus @default(ACTIVE)                 // Estado de la publicación
+  views       Int           @default(0)                      // Contador de vistas
+  soldToId    String?                                       // FK al comprador (si se vendió)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  seller      User          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  pigeon      Pigeon?       @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  soldTo      User?         @relation("MarketPurchase", fields: [soldToId], references: [id], onDelete: SetNull)
+
+  @@index([sellerId])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+  @@map("market_listings")
 }
