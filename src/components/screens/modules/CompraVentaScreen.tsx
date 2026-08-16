@@ -19,6 +19,13 @@ import {
   Activity,
   ArrowUpRight,
   ArrowDownLeft,
+  Store,
+  Bird,
+  Package,
+  MapPin,
+  Eye,
+  X,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +35,10 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TransactionCard } from '@/components/transaction/TransactionCard';
 import { apiFetch } from '@/lib/api';
+import { toast } from 'sonner';
+import { haptic } from '@/lib/haptics';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 
 // ============================================
 // Tipos
@@ -81,6 +92,13 @@ export function CompraVentaScreen() {
   const [transactions, setTransactions] = useState<TransactionData[]>([]);
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [mainTab, setMainTab] = useState('transactions');
+
+  // Estado del mercado común
+  const [marketListings, setMarketListings] = useState<any[]>([]);
+  const [marketLoading, setMarketLoading] = useState(false);
+  const [showMarketForm, setShowMarketForm] = useState(false);
+  const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '' });
 
   // Cargar datos
   useEffect(() => {
@@ -102,6 +120,71 @@ export function CompraVentaScreen() {
     }
     loadData();
   }, []);
+
+  // Cargar listings del mercado
+  const loadMarket = async () => {
+    setMarketLoading(true);
+    try {
+      const res = await apiFetch('/api/market');
+      if (res.ok) setMarketListings(await res.json());
+    } catch { /* silent */ }
+    finally { setMarketLoading(false); }
+  };
+
+  useEffect(() => {
+    if (mainTab === 'market') loadMarket();
+  }, [mainTab]);
+
+  // Publicar en mercado
+  const handlePublish = async () => {
+    if (!marketForm.title.trim() || !marketForm.price) {
+      toast.error('Título y precio son obligatorios');
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/market', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(marketForm),
+      });
+      if (res.ok) {
+        toast.success('Publicado en el mercado');
+        setShowMarketForm(false);
+        setMarketForm({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '' });
+        loadMarket();
+      }
+    } catch { toast.error('Error al publicar'); }
+  };
+
+  // Marcar como vendido
+  const handleMarkSold = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/market/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sold' }),
+      });
+      if (res.ok) {
+        toast.success('Marcado como vendido');
+        loadMarket();
+      }
+    } catch { toast.error('Error'); }
+  };
+
+  // Cancelar publicación
+  const handleCancelListing = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/market/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel' }),
+      });
+      if (res.ok) {
+        toast.success('Publicación cancelada');
+        loadMarket();
+      }
+    } catch { toast.error('Error'); }
+  };
 
   const formatMoney = (amount: number) =>
     `$${amount.toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
@@ -154,80 +237,279 @@ export function CompraVentaScreen() {
          </div>
       </div>
 
-      {/* Tabs Modernas */}
-      <div className="px-5">
-        <Tabs defaultValue="ALL" className="space-y-6">
-          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
-            <TabsTrigger 
-              value="ALL" 
-              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm"
-            >
-              Todos
+      {/* Tabs Principales: Transacciones vs Mercado */}
+      <div className="px-5 sm:px-8 lg:px-12">
+        <Tabs value={mainTab} onValueChange={(v) => { haptic.tick(); setMainTab(v); }} className="space-y-4">
+          <TabsList className="grid w-full grid-cols-2 h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
+            <TabsTrigger value="transactions" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
+              Mis Transacciones
             </TabsTrigger>
-            <TabsTrigger 
-              value="PURCHASE" 
-              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-red-500 data-[state=active]:shadow-sm"
-            >
-              Compras
-            </TabsTrigger>
-            <TabsTrigger 
-              value="SALE" 
-              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-emerald-500 data-[state=active]:shadow-sm"
-            >
-              Ventas
+            <TabsTrigger value="market" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-amber-500 data-[state=active]:shadow-sm flex items-center gap-1.5 justify-center">
+              <Store className="size-3" /> Mercado
             </TabsTrigger>
           </TabsList>
 
-          <div className="space-y-4">
-             <div className="relative group">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-emerald-500 transition-colors" />
-                <Input
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Buscar transacción..."
-                  className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
-                />
-             </div>
+          {/* TAB: MIS TRANSACCIONES */}
+          <TabsContent value="transactions" className="space-y-4">
+            <div className="relative group">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-emerald-500 transition-colors" />
+              <Input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar transacción..."
+                className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
+              />
+            </div>
 
-             {['ALL', 'PURCHASE', 'SALE'].map((tabValue) => (
-                <TabsContent key={tabValue} value={tabValue} className="mt-0">
-                   <AnimatePresence mode="wait">
-                      {loading ? (
-                        <div className="space-y-3">
-                          {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full rounded-2xl" />)}
+            {/* Sub-tabs: Todos, Compras, Ventas */}
+            <Tabs defaultValue="ALL">
+              <TabsList className="w-full h-10 bg-muted/30 p-1 rounded-xl">
+                <TabsTrigger value="ALL" className="flex-1 rounded-lg text-[9px] font-black uppercase">Todos</TabsTrigger>
+                <TabsTrigger value="PURCHASE" className="flex-1 rounded-lg text-[9px] font-black uppercase">Compras</TabsTrigger>
+                <TabsTrigger value="SALE" className="flex-1 rounded-lg text-[9px] font-black uppercase">Ventas</TabsTrigger>
+              </TabsList>
+
+              {['ALL', 'PURCHASE', 'SALE'].map((tabValue) => (
+                <TabsContent key={tabValue} value={tabValue} className="mt-4">
+                  <AnimatePresence mode="wait">
+                    {loading ? (
+                      <div className="space-y-3">
+                        {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full rounded-2xl" />)}
+                      </div>
+                    ) : (
+                      <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
+                        {transactions
+                           .filter(t => tabValue === 'ALL' || t.type === tabValue)
+                           .filter(t => !searchTerm || (
+                             (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                             (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
+                           ))
+                           .length === 0 ? (
+                             <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                               <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
+                                 <DollarSign className="size-10 text-muted-foreground/30" />
+                               </div>
+                               <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">Sin registros encontrados</p>
+                             </div>
+                           ) : (
+                             transactions
+                               .filter(t => tabValue === 'ALL' || t.type === tabValue)
+                               .filter(t => !searchTerm || (
+                                 (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                                 (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
+                               ))
+                               .map((tx, i) => (
+                                 <TransactionCard key={tx.id} {...tx} />
+                               ))
+                           )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </TabsContent>
+              ))}
+            </Tabs>
+          </TabsContent>
+
+          {/* TAB: MERCADO COMÚN */}
+          <TabsContent value="market" className="space-y-4">
+            {/* Botón publicar */}
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
+                {marketListings.length} publicaciones activas
+              </p>
+              <Button
+                onClick={() => { haptic.tick(); setShowMarketForm(!showMarketForm); }}
+                className="btn-neon text-white font-black text-[9px] uppercase tracking-widest rounded-xl h-9 px-4"
+              >
+                <Plus className="size-3.5 mr-1" />
+                Publicar
+              </Button>
+            </div>
+
+            {/* Formulario de publicación */}
+            <AnimatePresence>
+              {showMarketForm && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="glass-card-premium rounded-3xl p-5 space-y-4 holo-border">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-black uppercase tracking-widest">Nueva Publicación</h3>
+                      <button onClick={() => setShowMarketForm(false)} className="text-muted-foreground hover:text-foreground">
+                        <X className="size-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Tipo</Label>
+                        <select
+                          value={marketForm.type}
+                          onChange={e => setMarketForm({ ...marketForm, type: e.target.value })}
+                          className="w-full h-10 rounded-xl bg-background/50 border border-border/50 px-3 text-sm font-bold"
+                        >
+                          <option value="PIGEON">🐦 Paloma</option>
+                          <option value="ARTICLE">📦 Artículo</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Precio</Label>
+                        <Input
+                          type="number"
+                          value={marketForm.price}
+                          onChange={e => setMarketForm({ ...marketForm, price: e.target.value })}
+                          placeholder="0.00"
+                          className="bg-background/50"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Título</Label>
+                      <Input
+                        value={marketForm.title}
+                        onChange={e => setMarketForm({ ...marketForm, title: e.target.value })}
+                        placeholder="Ej: Paloma Campeona 2025"
+                        className="bg-background/50"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Descripción</Label>
+                      <Textarea
+                        value={marketForm.description}
+                        onChange={e => setMarketForm({ ...marketForm, description: e.target.value })}
+                        placeholder="Detalles del artículo o paloma..."
+                        className="bg-background/50"
+                        rows={2}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Contacto (Telegram, teléfono...)</Label>
+                      <Input
+                        value={marketForm.contactInfo}
+                        onChange={e => setMarketForm({ ...marketForm, contactInfo: e.target.value })}
+                        placeholder="@usuario o +53 1234 5678"
+                        className="bg-background/50"
+                      />
+                    </div>
+
+                    <Button onClick={handlePublish} className="w-full btn-neon text-white font-black uppercase tracking-widest text-xs h-12">
+                      Publicar en Mercado
+                    </Button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Listado del mercado */}
+            {marketLoading ? (
+              <div className="flex justify-center py-20"><Loader2 className="size-8 text-amber-500 animate-spin" /></div>
+            ) : marketListings.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-20 text-center">
+                <div className="size-20 rounded-3xl bg-amber-500/10 flex items-center justify-center mb-4">
+                  <Store className="size-10 text-amber-500/50" />
+                </div>
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Sin publicaciones activas</p>
+                <p className="text-[10px] text-muted-foreground/60 mt-1">Sé el primero en publicar</p>
+              </div>
+            ) : (
+              <div className="responsive-grid">
+                {marketListings.map((listing, i) => (
+                  <motion.div
+                    key={listing.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.05 }}
+                    whileTap={{ scale: 0.97 }}
+                    whileHover={{ y: -4 }}
+                    className="glass-card-premium group cursor-pointer overflow-hidden holo-border"
+                  >
+                    <div className="p-4 relative z-10">
+                      {/* Imagen o placeholder */}
+                      {listing.imageUrl || listing.pigeon?.photo ? (
+                        <div className="w-full h-32 rounded-xl overflow-hidden mb-3 bg-muted/30">
+                          <img
+                            src={listing.imageUrl || listing.pigeon?.photo}
+                            alt={listing.title}
+                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                          />
                         </div>
                       ) : (
-                        <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
-                          {transactions
-                             .filter(t => tabValue === 'ALL' || t.type === tabValue)
-                             .filter(t => !searchTerm || (
-                               (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                               (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
-                             ))
-                             .length === 0 ? (
-                               <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-                                 <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
-                                   <DollarSign className="size-10 text-muted-foreground/30" />
-                                 </div>
-                                 <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">Sin registros encontrados</p>
-                               </div>
-                             ) : (
-                               transactions
-                                 .filter(t => tabValue === 'ALL' || t.type === tabValue)
-                                 .filter(t => !searchTerm || (
-                                   (t.pigeonName && t.pigeonName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                                   (t.articleName && t.articleName.toLowerCase().includes(searchTerm.toLowerCase()))
-                                 ))
-                                 .map((tx, i) => (
-                                   <TransactionCard key={tx.id} {...tx} />
-                                 ))
-                             )}
-                        </motion.div>
+                        <div className="w-full h-32 rounded-xl mb-3 flex items-center justify-center"
+                          style={{ background: 'linear-gradient(135deg, oklch(0.18 0.03 280), oklch(0.22 0.04 295))' }}
+                        >
+                          {listing.type === 'PIGEON' ? (
+                            <Bird className="size-12 text-primary/30" strokeWidth={1} />
+                          ) : (
+                            <Package className="size-12 text-amber-500/30" strokeWidth={1} />
+                          )}
+                        </div>
                       )}
-                   </AnimatePresence>
-                </TabsContent>
-             ))}
-          </div>
+
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-foreground truncate uppercase tracking-tight">{listing.title}</h3>
+                          <p className="text-[10px] font-bold text-muted-foreground truncate">
+                            por {listing.seller?.loftName || listing.seller?.username || 'Anónimo'}
+                          </p>
+                        </div>
+                        <Badge className={`border-none text-[8px] font-black uppercase h-4 px-1.5 ${
+                          listing.type === 'PIGEON' ? 'bg-primary/10 text-primary' : 'bg-amber-500/10 text-amber-500'
+                        }`}>
+                          {listing.type === 'PIGEON' ? '🐦' : '📦'}
+                        </Badge>
+                      </div>
+
+                      {listing.description && (
+                        <p className="text-[10px] text-muted-foreground line-clamp-2 mb-2">{listing.description}</p>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-border/20">
+                        <span className="text-lg font-black text-amber-500">
+                          {listing.currency === 'USD' ? '$' : ''}{listing.price}
+                        </span>
+                        <div className="flex items-center gap-2 text-[9px] text-muted-foreground">
+                          <Eye className="size-3" /> {listing.views}
+                        </div>
+                      </div>
+
+                      {/* Acciones del vendedor */}
+                      {listing.isOwner && (
+                        <div className="flex gap-2 mt-3">
+                          <Button
+                            onClick={() => handleMarkSold(listing.id)}
+                            className="flex-1 h-8 bg-success/10 text-success hover:bg-success/20 text-[9px] font-black uppercase tracking-widest rounded-lg"
+                          >
+                            Vendido
+                          </Button>
+                          <Button
+                            onClick={() => handleCancelListing(listing.id)}
+                            className="flex-1 h-8 bg-destructive/10 text-destructive hover:bg-destructive/20 text-[9px] font-black uppercase tracking-widest rounded-lg"
+                          >
+                            Cancelar
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* Info de contacto para compradores */}
+                      {!listing.isOwner && listing.contactInfo && (
+                        <div className="mt-3 p-2 rounded-xl bg-primary/5 border border-primary/10 text-center">
+                          <p className="text-[9px] font-bold text-primary uppercase tracking-widest">
+                            Contacto: {listing.contactInfo}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </TabsContent>
         </Tabs>
       </div>
 

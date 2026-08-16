@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
 
     // Otorgar puntos en transacción
     const awarded = await db.$transaction(async (tx) => {
-      const results = [];
+      const results: any[] = [];
 
       for (let i = 0; i < rankings.length; i++) {
         const rank = i + 1;

@@ -57,7 +57,7 @@ export async function POST(
 
     // Crear nuevos resultados + otorgar puntos
     const created = await db.$transaction(async (tx) => {
-      const resultsCreated = [];
+      const resultsCreated: any[] = [];
 
       for (const r of results) {
         if (!r.pigeonName?.trim()) continue;

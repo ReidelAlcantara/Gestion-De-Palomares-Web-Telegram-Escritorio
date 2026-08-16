@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Plus, Calendar, MapPin, ChevronRight, Loader2,
   Flag, Zap, Medal, Target, Activity, X, Award, Crown,
-  Star, TrendingUp, Gift, PointsIcon, Bird, Users,
+  Star, TrendingUp, Gift, Coins, Bird, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
