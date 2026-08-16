@@ -23,6 +23,7 @@ import { LandingScreen } from '@/components/screens/LandingScreen';
 import { CommandPalette } from './CommandPalette';
 import { BottomNav } from './BottomNav';
 import { UpdateDialog } from './UpdateDialog';
+import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -133,6 +134,17 @@ export function AppShell() {
   const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  // Detectar si el usuario necesita onboarding (recién registrado)
+  useEffect(() => {
+    if (isAuthenticated && currentScreen === 'configuracion') {
+      const completed = typeof window !== 'undefined' && localStorage.getItem('palomagest-onboarding-completed');
+      if (!completed) {
+        setShowOnboarding(true);
+      }
+    }
+  }, [isAuthenticated, currentScreen]);
 
   // ============================================
   // Redirigir a web-login si es web y no autenticado
@@ -251,6 +263,11 @@ export function AppShell() {
 
       {/* Update Dialog (detecta nuevas versiones automáticamente) */}
       <UpdateDialog />
+
+      {/* Onboarding Wizard (recién registrados) */}
+      {showOnboarding && (
+        <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+      )}
 
       {/* Contenedor de pantallas con animaciones */}
       <AnimatePresence mode="wait">
