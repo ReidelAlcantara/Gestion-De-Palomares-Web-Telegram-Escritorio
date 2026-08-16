@@ -1,0 +1,86 @@
+// ============================================
+// API: /api/auth/email/register - Registro con Email
+// ============================================
+// POST - Crea un usuario + EmailAccount con email + password.
+//        No requiere Telegram.
+//
+// Body: { email, password, username, loftName?, location? }
+// Retorna: { token, user } (JWT sesión)
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { createJWT } from '@/lib/auth';
+import bcrypt from 'bcryptjs';
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { email, password, username, loftName, location } = body;
+
+    // Validaciones
+    if (!email?.trim() || !email.includes('@')) {
+      return NextResponse.json({ error: 'Email válido requerido' }, { status: 400 });
+    }
+    if (!password || password.length < 6) {
+      return NextResponse.json({ error: 'La contraseña debe tener al menos 6 caracteres' }, { status: 400 });
+    }
+    if (!username?.trim()) {
+      return NextResponse.json({ error: 'Nombre de usuario requerido' }, { status: 400 });
+    }
+
+    // Verificar si el email ya está registrado
+    const existing = await db.emailAccount.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
+    if (existing) {
+      return NextResponse.json({ error: 'Este email ya está registrado' }, { status: 409 });
+    }
+
+    // Hashear password
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    // Crear usuario + emailAccount en transacción
+    const user = await db.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          telegramId: `email-${email.trim().toLowerCase()}`, // Identificador único
+          username: username.trim(),
+          loftName: loftName?.trim() || null,
+          location: location?.trim() || null,
+          tipsCompleted: true,
+        },
+      });
+
+      await tx.emailAccount.create({
+        data: {
+          userId: newUser.id,
+          email: email.trim().toLowerCase(),
+          passwordHash,
+          provider: 'email',
+          verified: false, // TODO: enviar email de verificación
+        },
+      });
+
+      return newUser;
+    });
+
+    // Crear JWT
+    const token = createJWT({ userId: user.id, email: email.trim().toLowerCase() }, 30);
+
+    return NextResponse.json({
+      success: true,
+      token,
+      user: {
+        id: user.id,
+        username: user.username,
+        loftName: user.loftName,
+        location: user.location,
+        tipsCompleted: user.tipsCompleted,
+        telegramId: user.telegramId,
+      },
+    }, { status: 201 });
+  } catch (error) {
+    console.error('Error en registro email:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}

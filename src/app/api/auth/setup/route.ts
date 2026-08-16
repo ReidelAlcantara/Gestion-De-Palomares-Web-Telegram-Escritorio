@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
 
     // Validar campos requeridos
-    const { username } = body;
+    const { username, telegramId: bodyTelegramId } = body;
 
     if (!username || !username.trim()) {
       return NextResponse.json(
@@ -54,28 +54,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar si ya existe un usuario (app de un solo usuario)
-    const existingUser = await db.user.findFirst();
+    // SEGURIDAD: Buscar usuario por telegramId (del initData o del body)
+    // No usar findFirst() que toma cualquier usuario
+    const tid = bodyTelegramId || 'local-user';
+    let user = await db.user.findUnique({
+      where: { telegramId: tid },
+    });
 
-    let user;
-
-    if (existingUser) {
-      // Actualizar el usuario existente con los datos proporcionados
+    if (user) {
+      // Actualizar el usuario existente
       user = await db.user.update({
-        where: { id: existingUser.id },
+        where: { id: user.id },
         data: {
           username: username.trim(),
-          loftName: body.loftName?.trim() || existingUser.loftName,
-          location: body.location?.trim() || existingUser.location,
-          loftPhoto: body.loftPhoto || existingUser.loftPhoto,
+          loftName: body.loftName?.trim() || user.loftName,
+          location: body.location?.trim() || user.location,
+          loftPhoto: body.loftPhoto || user.loftPhoto,
           tipsCompleted: true,
         },
       });
     } else {
-      // Crear nuevo usuario con datos iniciales
+      // Crear nuevo usuario
       user = await db.user.create({
         data: {
-          telegramId: 'local-user', // Identificador para app local
+          telegramId: tid,
           username: username.trim(),
           loftName: body.loftName?.trim() || null,
           location: body.location?.trim() || null,

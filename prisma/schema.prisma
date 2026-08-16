@@ -180,6 +180,7 @@ model User {
   pointTransactions PointTransaction[]                   // Historial de transacciones de puntos
   marketListings    MarketListing[]                      // Publicaciones de venta en el mercado
   purchases         MarketListing[]    @relation("MarketPurchase")  // Compras realizadas en el mercado
+  emailAccount      EmailAccount?                        // Cuenta de email (login sin Telegram)
 
   @@map("users")
 }
@@ -837,4 +838,28 @@ model MarketListing {
   @@index([type])
   @@index([createdAt])
   @@map("market_listings")
+}
+
+// ============================================
+// AUTENTICACIÓN CON EMAIL - PalomaGest
+// ============================================
+// Permite registro y login sin Telegram.
+// El usuario se vincula a un User existente.
+// ============================================
+model EmailAccount {
+  id           String   @id @default(cuid())
+  userId       String   @unique                              // FK al usuario (1:1)
+  email        String   @unique                              // Email único
+  passwordHash String                                       // Hash bcrypt de la contraseña
+  provider     String   @default("email")                    // "email" o "google"
+  googleId     String?                                       // ID de Google OAuth (si provider=google)
+  verified     Boolean  @default(false)                      // Email verificado
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([provider])
+  @@map("email_accounts")
 }
