@@ -1,0 +1,144 @@
+// ============================================
+// API: /api/rankings/award - Otorgar Puntos de Ranking
+// ============================================
+// POST - Otorga puntos a los top 3 del período seleccionado.
+//        SOLO el admin puede ejecutar esto.
+//
+// Body: { period: 'month' | 'year' }
+//   1º = 200pts, 2º = 120pts, 3º = 80pts
+//
+// Este endpoint se llama manualmente por el admin al final
+// de cada mes o año para premiar a los ganadores.
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+
+async function isAdmin(userId: string): Promise<boolean> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { telegramId: true },
+  });
+  return user?.telegramId === process.env.ADMIN_TELEGRAM_ID;
+}
+
+const RANK_POINTS: Record<number, number> = {
+  1: 200,
+  2: 120,
+  3: 80,
+};
+
+export async function POST(request: NextRequest) {
+  try {
+    const userId = await extractUserId(request);
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const admin = await isAdmin(userId);
+    if (!admin) {
+      return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const { period } = body;
+
+    if (!['month', 'year'].includes(period)) {
+      return NextResponse.json({ error: 'Period debe ser "month" o "year"' }, { status: 400 });
+    }
+
+    // Calcular período: el mes o año anterior completo
+    const now = new Date();
+    let startDate: Date;
+    let endDate: Date;
+    let periodLabel: string;
+
+    if (period === 'month') {
+      // Mes anterior
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      endDate = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+      const monthName = startDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      periodLabel = `Ranking mensual ${monthName}`;
+    } else {
+      // Año anterior
+      startDate = new Date(now.getFullYear() - 1, 0, 1);
+      endDate = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59);
+      periodLabel = `Ranking anual ${now.getFullYear() - 1}`;
+    }
+
+    // Obtener top 3 por capturas en el período
+    const rankings = await db.capture.groupBy({
+      by: ['userId'],
+      where: {
+        captureDate: { gte: startDate, lte: endDate },
+      },
+      _count: { id: true },
+      orderBy: { _count: { id: 'desc' } },
+      take: 3,
+    });
+
+    if (rankings.length === 0) {
+      return NextResponse.json({
+        success: false,
+        message: `No hay capturas registradas en el período ${periodLabel}`,
+      });
+    }
+
+    // Otorgar puntos en transacción
+    const awarded = await db.$transaction(async (tx) => {
+      const results = [];
+
+      for (let i = 0; i < rankings.length; i++) {
+        const rank = i + 1;
+        const targetUserId = rankings[i].userId;
+        const captures = rankings[i]._count.id;
+        const points = RANK_POINTS[rank] || 0;
+
+        if (points === 0) continue;
+
+        // Upsert UserPoints
+        await tx.userPoints.upsert({
+          where: { userId: targetUserId },
+          update: {
+            totalPoints: { increment: points },
+            pointsFromRanks: { increment: points },
+            lastAwardDate: new Date(),
+          },
+          create: {
+            userId: targetUserId,
+            totalPoints: points,
+            pointsFromRanks: points,
+            lastAwardDate: new Date(),
+          },
+        });
+
+        // Crear transacción
+        await tx.pointTransaction.create({
+          data: {
+            userId: targetUserId,
+            amount: points,
+            reason: `ranking_${period}_${rank === 1 ? '1st' : rank === 2 ? '2nd' : '3rd'}`,
+            description: `${rank}º lugar en ${periodLabel} (${captures} capturas)`,
+          },
+        });
+
+        results.push({
+          rank,
+          userId: targetUserId,
+          captures,
+          points,
+        });
+      }
+
+      return results;
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Premiación ${periodLabel} completada. ${awarded.length} usuarios premiados.`,
+      period: periodLabel,
+      awarded,
+    });
+  } catch (error) {
+    console.error('Error al otorgar puntos de ranking:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}
