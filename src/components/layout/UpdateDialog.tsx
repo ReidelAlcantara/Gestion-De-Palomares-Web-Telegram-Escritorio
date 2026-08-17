@@ -51,16 +51,38 @@ export function UpdateDialog() {
       if (!res.ok) return;
       const data = await res.json();
 
-      if (isNewerVersion(data.version, APP_VERSION)) {
-        // Verificar si el usuario ya vio esta versión
+      const serverVer = data.version;
+      const clientVer = APP_VERSION;
+
+      // Caso 1: el servidor tiene una versión más nueva → mostrar dialog de actualización
+      if (isNewerVersion(serverVer, clientVer)) {
         const seenVersion = typeof window !== 'undefined'
           ? localStorage.getItem(STORAGE_KEY)
           : null;
 
-        if (seenVersion !== data.version) {
-          setServerVersion(data.version);
-          // Buscar el changelog de la nueva versión
-          const entry = data.changelog?.find((c: ChangelogEntry) => c.version === data.version);
+        if (seenVersion !== serverVer) {
+          setServerVersion(serverVer);
+          const entry = data.changelog?.find((c: ChangelogEntry) => c.version === serverVer);
+          setChangelog(entry || null);
+          setShowDialog(true);
+          haptic.medium();
+        }
+        return;
+      }
+
+      // Caso 2: las versiones son iguales → verificar si el usuario YA vio
+      // el changelog de esta versión. Si no lo ha visto, mostrarlo
+      // (útil cuando se lanza una nueva versión y los usuarios existentes
+      //  nunca vieron el dialog porque tenían la misma versión compilada)
+      if (serverVer === clientVer) {
+        const seenVersion = typeof window !== 'undefined'
+          ? localStorage.getItem(STORAGE_KEY)
+          : null;
+
+        if (seenVersion !== serverVer) {
+          // El usuario no ha visto el changelog de esta versión
+          setServerVersion(serverVer);
+          const entry = data.changelog?.find((c: ChangelogEntry) => c.version === serverVer);
           setChangelog(entry || null);
           setShowDialog(true);
           haptic.medium();
@@ -170,11 +192,15 @@ export function UpdateDialog() {
               </motion.div>
 
               <p className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground mb-1">
-                Nueva versión disponible
+                {serverVersion !== APP_VERSION ? 'Nueva versión disponible' : 'Novedades de esta versión'}
               </p>
               <h2 className="text-xl font-black text-foreground tracking-tighter uppercase">
-                v{APP_VERSION} <span className="text-muted-foreground/40">→</span>{' '}
-                <span className="text-neon-magenta">v{serverVersion}</span>
+                {serverVersion !== APP_VERSION ? (
+                  <>v{APP_VERSION} <span className="text-muted-foreground/40">→</span>{' '}
+                  <span className="text-neon-magenta">v{serverVersion}</span></>
+                ) : (
+                  <span className="text-neon-magenta">v{serverVersion}</span>
+                )}
               </h2>
 
               {changelog && (
