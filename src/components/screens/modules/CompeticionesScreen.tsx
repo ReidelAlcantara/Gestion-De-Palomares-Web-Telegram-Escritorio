@@ -289,15 +289,16 @@ export function CompeticionesScreen() {
                 </div>
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Sin capturas en este período</p>
                 <p className="text-[10px] text-muted-foreground/60 mt-1">Los rankings se calculan automáticamente</p>
+                <p className="text-[10px] text-muted-foreground/60 mt-1">Registra capturas en el módulo Capturas para aparecer aquí</p>
               </div>
             ) : (
               <div className="space-y-4">
                 {/* ============================================ */}
-                {/* PODIO DE PREMIACIÓN (Top 3) */}
+                {/* PODIO DE PREMIACIÓN - Adaptativo (1, 2 o 3) */}
                 {/* ============================================ */}
-                {rankings.length >= 3 && (
-                  <div className="flex items-end justify-center gap-2 sm:gap-4 mb-4">
-                    {/* 2º LUGAR */}
+                <div className="flex items-end justify-center gap-2 sm:gap-4 mb-4">
+                  {/* 2º LUGAR (solo si hay 2+) */}
+                  {rankings.length >= 2 && (
                     <motion.div
                       initial={{ opacity: 0, y: 30 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -321,8 +322,10 @@ export function CompeticionesScreen() {
                       </div>
                       <div className="w-full h-6 rounded-b-lg" style={{ background: 'oklch(0.78 0.02 0 / 0.3)' }} />
                     </motion.div>
+                  )}
 
-                    {/* 1º LUGAR */}
+                  {/* 1º LUGAR (siempre que haya al menos 1) */}
+                  {rankings.length >= 1 && (
                     <motion.div
                       initial={{ opacity: 0, y: 30 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -347,8 +350,10 @@ export function CompeticionesScreen() {
                       </div>
                       <div className="w-full h-10 rounded-b-lg" style={{ background: 'oklch(0.82 0.20 85 / 0.4)', boxShadow: '0 0 15px oklch(0.82 0.20 85 / 0.3)' }} />
                     </motion.div>
+                  )}
 
-                    {/* 3º LUGAR */}
+                  {/* 3º LUGAR (solo si hay 3+) */}
+                  {rankings.length >= 3 && (
                     <motion.div
                       initial={{ opacity: 0, y: 30 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -372,28 +377,8 @@ export function CompeticionesScreen() {
                       </div>
                       <div className="w-full h-4 rounded-b-lg" style={{ background: 'oklch(0.65 0.15 50 / 0.3)' }} />
                     </motion.div>
-                  </div>
-                )}
-
-                {/* Podio para menos de 3 (fallback) */}
-                {rankings.length > 0 && rankings.length < 3 && (
-                  <div className="space-y-2">
-                    {rankings.slice(0, 3).map((entry, i) => (
-                      <motion.div key={entry.userId} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
-                        className={`glass-card-premium p-4 rounded-2xl flex items-center gap-4 ${entry.isCurrentUser ? 'holo-border' : ''}`}
-                      >
-                        <div className="size-12 rounded-2xl flex items-center justify-center text-2xl shrink-0"
-                          style={{ background: i === 0 ? 'oklch(0.82 0.20 85 / 0.2)' : 'oklch(0.78 0.02 0 / 0.2)' }}
-                        >{RANK_MEDALS[i]}</div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-black text-foreground truncate uppercase">{entry.username}</p>
-                          <p className="text-[10px] font-bold text-muted-foreground">{entry.captures} capturas</p>
-                        </div>
-                        <p className="text-lg font-black text-amber-500">+{entry.points}</p>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Resto del ranking de criadores */}
                 {rankings.slice(3).map((entry) => (
