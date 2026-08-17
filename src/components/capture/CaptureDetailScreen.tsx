@@ -23,6 +23,7 @@ import {
   Activity,
   History,
   ShieldCheck,
+  Trophy,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -234,38 +235,66 @@ export function CaptureDetailScreen() {
              ))}
           </div>
 
-          {/* Chart Section */}
+          {/* Chart Section - Progreso Mensual */}
           {stats.monthlyCounts.length > 0 && (
-             <motion.div variants={itemVariants} className="glass-card rounded-[2.5rem] p-6 shadow-xl border border-white/5">
-                <div className="flex items-center justify-between mb-8">
+             <motion.div variants={itemVariants} className="glass-card-premium rounded-[2rem] p-5 shadow-xl border border-cyan-500/10">
+                <div className="flex items-center justify-between mb-4">
                    <div className="flex items-center gap-2">
                       <Activity className="size-4 text-cyan-500" />
-                      <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Progreso Mensual</h3>
+                      <h3 className="text-[11px] font-black uppercase tracking-widest text-foreground/80">Progreso Mensual</h3>
                    </div>
+                   <Badge className="bg-cyan-500/10 text-cyan-500 border-none text-[8px] font-black h-4 px-1.5">
+                      {stats.monthlyCounts.reduce((sum, m) => sum + m.count, 0)} total
+                   </Badge>
                 </div>
 
-                <div className="flex items-end justify-between gap-1 h-32 px-2">
-                   {stats.monthlyCounts.map((m, i) => (
-                      <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
-                         <div className="relative w-full flex justify-center">
+                <div className="flex items-end justify-between gap-2 h-40 px-1">
+                   {stats.monthlyCounts.map((m, i) => {
+                      const barHeight = Math.max(8, (m.count / maxCount) * 100);
+                      return (
+                         <div key={i} className="flex-1 flex flex-col items-center gap-1.5 group">
+                            {/* Número de capturas (siempre visible, crece en hover) */}
+                            <div className="text-center mb-0.5 transition-all duration-300">
+                               <span className="text-xs font-black text-cyan-400 group-hover:text-cyan-300 group-hover:scale-125 transition-all">
+                                  {m.count}
+                               </span>
+                            </div>
+                            {/* Barra */}
                             <motion.div
                                initial={{ height: 0 }}
-                               animate={{ height: `${(m.count / maxCount) * 100}%` }}
-                               transition={{ delay: 0.3 + i * 0.1, duration: 0.8, ease: "easeOut" }}
-                               className="w-1.5 rounded-full bg-gradient-to-t from-cyan-600/20 via-cyan-500 to-teal-400 group-hover:w-3 transition-all relative"
+                               animate={{ height: `${barHeight}%` }}
+                               transition={{ delay: 0.3 + i * 0.08, duration: 0.6, ease: "easeOut" }}
+                               className="w-full max-w-[24px] rounded-t-lg bg-gradient-to-t from-cyan-600/30 via-cyan-500 to-teal-400 group-hover:max-w-[32px] transition-all duration-300 relative"
+                               style={{ minHeight: '8px', boxShadow: '0 0 8px -2px oklch(0.78 0.18 200 / 0.4)' }}
                             >
-                               <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-full mb-1 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                                  <span className="text-[10px] font-black text-cyan-400">{m.count}</span>
-                               </div>
+                               {/* Glow superior */}
+                               <div className="absolute top-0 left-0 right-0 h-1 rounded-t-lg bg-cyan-300 group-hover:bg-white transition-colors" />
                             </motion.div>
+                            {/* Mes */}
+                            <div className="flex flex-col items-center pt-1">
+                               <span className="text-[9px] font-black text-muted-foreground uppercase group-hover:text-cyan-400 transition-colors">
+                                  {m.month.split(' ')[0].substring(0, 3)}
+                               </span>
+                               {m.month.split(' ')[1] && (
+                                  <span className="text-[7px] font-bold text-muted-foreground/50">
+                                     {m.month.split(' ')[1].substring(2, 4)}
+                                  </span>
+                               )}
+                            </div>
                          </div>
-                         <div className="flex flex-col items-center">
-                            <span className="text-[8px] font-black text-muted-foreground uppercase opacity-40 group-hover:opacity-100 transition-opacity">
-                               {m.month.split(' ')[0].substring(0, 3)}
-                            </span>
-                         </div>
-                      </div>
-                   ))}
+                      );
+                   })}
+                </div>
+
+                {/* Info puntos */}
+                <div className="mt-4 pt-3 border-t border-border/20 flex items-center justify-between">
+                   <div className="flex items-center gap-1.5">
+                      <Trophy className="size-3 text-amber-500" />
+                      <span className="text-[9px] font-bold text-amber-500 uppercase tracking-widest">100 pts por captura</span>
+                   </div>
+                   <span className="text-[9px] font-black text-foreground">
+                      {stats.monthlyCounts.reduce((sum, m) => sum + m.count, 0) * 100} pts totales
+                   </span>
                 </div>
              </motion.div>
           )}
