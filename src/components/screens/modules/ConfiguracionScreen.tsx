@@ -67,6 +67,7 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v3.5.1', date: '17/08/2026', changes: 'Mercado: vinculación de palomas del palomar, baja automática al vender. Dialog de actualización en cada release. Progreso mensual rediseñado. Podio adaptativo.' },
   { version: 'v3.5.0', date: '16/08/2026', changes: 'Plataforma Social: Competiciones globales, Rankings de capturas, Mercado común, Sistema de puntos canjeables por licencia. Dialog de actualización automática.' },
   { version: 'v3.4.0', date: '15/08/2026', changes: 'Bottom Navigation Bar, Pull-to-refresh, Haptic feedback APK, Búsqueda global de palomas (Ctrl+K), Cola offline, Skeletons premium.' },
   { version: 'v3.3.0', date: '15/08/2026', changes: 'Aurora Synthwave completo en todas las pantallas. Cards holográficas, Drawer con color por módulo, Charts neón, Toasts premium.' },

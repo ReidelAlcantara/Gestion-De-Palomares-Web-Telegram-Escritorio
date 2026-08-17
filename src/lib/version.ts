@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.5.0';
+export const APP_VERSION = '3.5.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.5.1',
+    date: '2026-08-17',
+    title: 'Mercado con vinculación de palomas + Dialog de actualización fix',
+    changes: [
+      '🏪 Mercado: vincula palomas del palomar al publicar venta',
+      '✅ Al vender: la paloma se da de baja automáticamente del palomar',
+      '🔄 Auto-completar título y foto al seleccionar paloma',
+      '⚠️ Aviso visible: "Al venderse se dará de baja del palomar"',
+      '🔔 Dialog de actualización: ahora muestra novedades en cada release',
+      '📊 Progreso mensual de capturas rediseñado (barras más grandes)',
+      '🏆 Podio adaptativo: se muestra con 1, 2 o 3 participantes',
+    ],
+  },
   {
     version: '3.5.0',
     date: '2026-08-16',

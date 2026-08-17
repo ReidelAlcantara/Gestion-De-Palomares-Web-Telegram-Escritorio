@@ -99,9 +99,10 @@ export function CompraVentaScreen() {
   const [marketListings, setMarketListings] = useState<any[]>([]);
   const [marketLoading, setMarketLoading] = useState(false);
   const [showMarketForm, setShowMarketForm] = useState(false);
-  const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '' });
+  const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '', pigeonId: '' });
   const [uploadingImage, setUploadingImage] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [userPigeons, setUserPigeons] = useState<any[]>([]);
 
   // Subir imagen del mercado
   const handleMarketImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -166,8 +167,20 @@ export function CompraVentaScreen() {
   };
 
   useEffect(() => {
-    if (mainTab === 'market') loadMarket();
+    if (mainTab === 'market') {
+      loadMarket();
+      // Cargar palomas del usuario para seleccionar al vender
+      loadUserPigeons();
+    }
   }, [mainTab]);
+
+  // Cargar palomas activas del usuario para selector de venta
+  const loadUserPigeons = async () => {
+    try {
+      const res = await apiFetch('/api/pigeons?status=ACTIVE');
+      if (res.ok) setUserPigeons(await res.json());
+    } catch { /* silent */ }
+  };
 
   // Publicar en mercado
   const handlePublish = async () => {
@@ -179,28 +192,50 @@ export function CompraVentaScreen() {
       const res = await apiFetch('/api/market', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(marketForm),
+        body: JSON.stringify({
+          ...marketForm,
+          pigeonId: marketForm.type === 'PIGEON' ? (marketForm.pigeonId || undefined) : undefined,
+        }),
       });
       if (res.ok) {
         toast.success('Publicado en el mercado');
         setShowMarketForm(false);
-        setMarketForm({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '' });
+        setMarketForm({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '', pigeonId: '' });
         setPreviewImage(null);
         loadMarket();
       }
     } catch { toast.error('Error al publicar'); }
   };
 
-  // Marcar como vendido
-  const handleMarkSold = async (id: string) => {
+  // Marcar como vendido - si es paloma vinculada, dar de baja en el palomar
+  const handleMarkSold = async (listing: any) => {
     try {
-      const res = await apiFetch(`/api/market/${id}`, {
+      // 1. Marcar como vendido en el mercado
+      const res = await apiFetch(`/api/market/${listing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'sold' }),
       });
+
       if (res.ok) {
-        toast.success('Marcado como vendido');
+        // 2. Si es tipo PIGEON y tiene pigeonId vinculado, dar de baja
+        if (listing.type === 'PIGEON' && listing.pigeonId) {
+          try {
+            await apiFetch(`/api/pigeons/${listing.pigeonId}/baja`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 'SALE',
+                reason: `Vendida vía mercado: ${listing.title}`,
+              }),
+            });
+            toast.success('Vendida y dada de baja del palomar');
+          } catch {
+            toast.success('Vendida (no se pudo dar de baja automáticamente)');
+          }
+        } else {
+          toast.success('Marcado como vendido');
+        }
         loadMarket();
       }
     } catch { toast.error('Error'); }
@@ -383,7 +418,7 @@ export function CompraVentaScreen() {
                         <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Tipo</Label>
                         <select
                           value={marketForm.type}
-                          onChange={e => setMarketForm({ ...marketForm, type: e.target.value })}
+                          onChange={e => setMarketForm({ ...marketForm, type: e.target.value, pigeonId: e.target.value === 'PIGEON' ? marketForm.pigeonId : '' })}
                           className="w-full h-10 rounded-xl bg-background/50 border border-border/50 px-3 text-sm font-bold"
                         >
                           <option value="PIGEON">🐦 Paloma</option>
@@ -401,6 +436,43 @@ export function CompraVentaScreen() {
                         />
                       </div>
                     </div>
+
+                    {/* Selector de paloma del palomar (solo si tipo=PIGEON) */}
+                    {marketForm.type === 'PIGEON' && (
+                      <div className="space-y-2">
+                        <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                          Vincular a paloma del palomar (opcional)
+                        </Label>
+                        <select
+                          value={marketForm.pigeonId}
+                          onChange={e => {
+                            const pigeonId = e.target.value;
+                            setMarketForm({ ...marketForm, pigeonId });
+                            // Auto-completar título si está vacío
+                            if (pigeonId) {
+                              const pigeon = userPigeons.find(p => p.id === pigeonId);
+                              if (pigeon && !marketForm.title.trim()) {
+                                setMarketForm(prev => ({ ...prev, title: pigeon.name, imageUrl: pigeon.photo || prev.imageUrl }));
+                                if (pigeon.photo) setPreviewImage(pigeon.photo);
+                              }
+                            }
+                          }}
+                          className="w-full h-10 rounded-xl bg-background/50 border border-border/50 px-3 text-sm font-bold"
+                        >
+                          <option value="">Sin vincular (datos manuales)</option>
+                          {userPigeons.map(p => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} · {p.color} · {p.sex === 'MALE' ? '♂' : p.sex === 'FEMALE' ? '♀' : '?'}
+                            </option>
+                          ))}
+                        </select>
+                        {marketForm.pigeonId && (
+                          <p className="text-[9px] font-bold text-amber-500 uppercase tracking-widest flex items-center gap-1">
+                            ⚠️ Al venderse, esta paloma se dará de baja del palomar automáticamente
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <Label className="text-[10px] font-black uppercase tracking-widest opacity-50">Título</Label>
@@ -556,7 +628,7 @@ export function CompraVentaScreen() {
                       {listing.isOwner && (
                         <div className="flex gap-2 mt-3">
                           <Button
-                            onClick={() => handleMarkSold(listing.id)}
+                            onClick={() => handleMarkSold(listing)}
                             className="flex-1 h-8 bg-success/10 text-success hover:bg-success/20 text-[9px] font-black uppercase tracking-widest rounded-lg"
                           >
                             Vendido
