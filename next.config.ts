@@ -1,13 +1,37 @@
 // ============================================
-// NEXT.JS CONFIG - PalomaGest (Web App + PWA)
+// NEXT.JS CONFIG - PalomaGest (Web App + PWA + APK)
 // ============================================
 // - PWA (Service Worker, manifest, cache offline)
 // - Optimización de imágenes (Cloudinary + Vercel Blob)
 // - Headers CORS para API routes + PWA manifest
 // - Validación estricta de TypeScript en build
+//
+// MODO MÓVIL (APK con Capacitor):
+// Cuando MOBILE_BUILD=1 se exporta la configuración móvil
+// (output 'export', sin PWA ni API routes) en lugar de la
+// web. Ver scripts/build-mobile.mjs.
 // ============================================
 import type { NextConfig } from "next";
 import withPWAInit from "@ducanh2912/next-pwa";
+
+// ============================================
+// Configuración para la APK (export estático):
+// - output 'export' → genera /out con HTML/CSS/JS estático
+// - Sin PWA (Capacitor maneja el ciclo de vida en APK)
+// - Imágenes sin optimizar (las URLs ya apuntan a Cloudinary)
+// - trailingSlash para rutas desde file:// en la APK
+// ============================================
+const mobileConfig: NextConfig = {
+  output: 'export',
+  images: {
+    unoptimized: true,
+  },
+  trailingSlash: true,
+  typescript: {
+    ignoreBuildErrors: false,
+  },
+  reactStrictMode: false,
+};
 
 const nextConfig: NextConfig = {
   images: {
@@ -66,12 +90,12 @@ const nextConfig: NextConfig = {
 };
 
 // ============================================
-// Configuración PWA
-// - dest: carpeta donde se genera el service worker
-// - register: auto-registra el SW en el cliente
-// - disable: desactivado en desarrollo (mejor DX)
-// - cacheOnFrontEndNav: cachea navegación SPA
+// Export: configuración móvil para APK si MOBILE_BUILD=1,
+// configuración web (PWA) en caso contrario
+// (única sentencia export para mantener el módulo estático)
 // ============================================
+const isMobileBuild = process.env.MOBILE_BUILD === '1';
+
 const withPWA = withPWAInit({
   dest: "public",
   cacheOnFrontEndNav: true,
@@ -83,4 +107,6 @@ const withPWA = withPWAInit({
   },
 });
 
-export default withPWA(nextConfig);
+export default isMobileBuild
+  ? mobileConfig // Export estático: sin servidor, sin SW, sin headers
+  : withPWA(nextConfig);

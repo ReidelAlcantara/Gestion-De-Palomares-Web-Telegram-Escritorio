@@ -16,7 +16,7 @@
     "db:reset": "prisma migrate reset",
     "vercel-build": "prisma generate && prisma db push --accept-data-loss && next build --webpack",
     "vercel-migrate": "prisma migrate deploy",
-    "mobile:build": "next build --webpack --config next.config.mobile.ts",
+    "mobile:build": "node scripts/build-mobile.mjs",
     "mobile:sync": "npm run mobile:build && npx cap sync android",
     "mobile:open": "npx cap open android",
     "mobile:add": "npx cap add android",

@@ -58,8 +58,14 @@ El archivo `capacitor.config.ts` ya está configurado con:
 
 ```bash
 # Genera /out con HTML/CSS/JS estático (sin API routes, sin PWA)
-npm run mobile:build
+# Las API routes se excluyen automáticamente durante el build y se restauran al terminar
+NEXT_PUBLIC_APP_URL="https://gestion-de-palomares-web-telegram-e.vercel.app" npm run mobile:build
 ```
+
+> El script `mobile:build` (scripts/build-mobile.mjs) activa el modo móvil en
+> `next.config.ts` (variable MOBILE_BUILD=1), excluye temporalmente `src/app/api`
+> (las API viven en Vercel y un export estático no puede empaquetarlas) y ejecuta
+> `next build --webpack`. Al terminar — exitoso o no — las API routes se restauran.
 
 ### Paso 2: Sincronizar con Android
 
