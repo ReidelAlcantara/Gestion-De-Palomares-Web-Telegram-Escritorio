@@ -144,12 +144,12 @@ const MODULES = [
     icon: Trophy,
     color: 'text-yellow-500',
     bg: 'bg-yellow-500/10',
-    description: 'Módulo en desarrollo para registro de competiciones, seguimiento de posiciones en tiempo real y rankings globales.',
+    description: 'Competiciones globales entre todos los criadores: resultados en vivo, rankings automáticos y sistema de puntos canjeables por licencias.',
     features: [
       'Registro de competiciones locales e internacionales',
-      'Seguimiento de posiciones (próximamente)',
+      'Seguimiento de posiciones y resultados oficiales',
       'Estadísticas avanzadas de rendimiento',
-      'Clasificaciones globales',
+      'Clasificaciones globales y sistema de puntos',
     ],
   },
   {

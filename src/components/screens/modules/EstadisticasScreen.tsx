@@ -138,6 +138,7 @@ interface StatisticsData {
     netBalance: number;
     biggestPurchase: { value: number; name: string } | null;
     biggestSale: { value: number; name: string } | null;
+    monthlyTrend: { name: string; income: number; expense: number; year: number; month: number }[];
   };
 }
 
@@ -217,15 +218,15 @@ export function EstadisticasScreen() {
     fetchData();
   }, []);
 
-  // Gráfico de finanzas (mock con gradientes)
-  const financialChartData = useMemo(() => [
-    { name: 'Ene', income: 450, expense: 300 },
-    { name: 'Feb', income: 720, expense: 410 },
-    { name: 'Mar', income: 580, expense: 490 },
-    { name: 'Abr', income: 890, expense: 350 },
-    { name: 'May', income: 640, expense: 580 },
-    { name: 'Jun', income: 1050, expense: 420 },
-  ], []);
+  // Gráfico de finanzas: tendencia mensual REAL de los últimos 6 meses
+  // (antes este gráfico usaba datos mock hardcodeados)
+  const financialChartData = useMemo(() => {
+    if (data?.financialStats?.monthlyTrend?.length) {
+      return data.financialStats.monthlyTrend;
+    }
+    // Fallback: 6 meses en 0 mientras no haya transacciones
+    return [];
+  }, [data]);
 
   if (loading) {
     return (

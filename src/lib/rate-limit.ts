@@ -91,6 +91,24 @@ export function checkRequestCodeRateLimit(telegramId: string) {
   return checkRateLimit(`request-code:${telegramId}`, 3, 10 * 60 * 1000);
 }
 
+// /auth/desktop/verify-code: máximo 8 intentos por 10 minutos por telegramId
+// (evita fuerza bruta del código de 6 dígitos; el código expira en 5 min)
+export function checkVerifyCodeRateLimit(telegramId: string) {
+  return checkRateLimit(`verify-code:${telegramId}`, 8, 10 * 60 * 1000);
+}
+
+// /license/validate: máximo 10 intentos por 15 minutos por userId
+// (evita fuerza bruta de claves de licencia de 16 caracteres)
+export function checkLicenseValidateRateLimit(userId: string) {
+  return checkRateLimit(`license-validate:${userId}`, 10, 15 * 60 * 1000);
+}
+
+// /api/upload: máximo 30 subidas por 10 minutos por userId
+// (evita abuso del almacenamiento de imágenes)
+export function checkUploadRateLimit(userId: string) {
+  return checkRateLimit(`upload:${userId}`, 30, 10 * 60 * 1000);
+}
+
 // ============================================
 // Extrae la IP del cliente de una request de Next.js
 // Considera el header X-Forwarded-For (cuando hay proxy/CDN)

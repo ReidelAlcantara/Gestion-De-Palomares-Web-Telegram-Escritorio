@@ -35,7 +35,11 @@ const nextConfig: NextConfig = {
       {
         source: '/api/:path*',
         headers: [
-          { key: 'Access-Control-Allow-Credentials', value: 'true' },
+          // NOTA: se eliminó 'Access-Control-Allow-Credentials' porque la
+          // combinación credenciales + origen '*' es inválida según la spec
+          // CORS. La autenticación viaja en headers (Authorization /
+          // X-Telegram-Init-Data), que ya están permitidos abajo, y así el
+          // APK de Capacitor y la web PWA pueden llamar a la API sin problema.
           { key: 'Access-Control-Allow-Origin', value: '*' },
           { key: 'Access-Control-Allow-Methods', value: 'GET,POST,PUT,DELETE,PATCH,OPTIONS' },
           { key: 'Access-Control-Allow-Headers', value: 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Telegram-Init-Data' },

@@ -5,12 +5,20 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 
+// Precio de la licencia anual en Telegram Stars (debe coincidir
+// con STARS_PRICE en /api/license/stars-payment)
+const STARS_PRICE = 500;
+
 export async function POST(request: NextRequest) {
   try {
-    // Verificar firma del webhook para prevenir llamadas no autorizadas
+    // Verificar firma del webhook (FAIL-CLOSED) para prevenir
+    // llamadas forjadas. Si TELEGRAM_WEBHOOK_SECRET no está
+    // configurada, el endpoint queda bloqueado por completo:
+    // un atacante podía enviar successful_payment falsos y
+    // obtener licencias premium gratis.
     const signature = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-    if (WEBHOOK_SECRET && signature !== WEBHOOK_SECRET) {
-      console.error('[TELEGRAM WEBHOOK] Firma inválida o faltante');
+    if (!WEBHOOK_SECRET || signature !== WEBHOOK_SECRET) {
+      console.error('[TELEGRAM WEBHOOK] Firma inválida, faltante o secret no configurado');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -35,15 +43,43 @@ export async function POST(request: NextRequest) {
     if (update.message?.successful_payment) {
       const payment = update.message.successful_payment;
       const telegramId = update.message.from.id.toString();
-      
-      // El payload "invoice_payload" debería contener el userId o similar
-      const userId = payment.invoice_payload;
+
+      // ============================================
+      // Validar el importe del pago contra el precio real
+      // (defensa extra: aunque la firma sea válida, un payload
+      // manipulado con otro importe no activa la licencia)
+      // ============================================
+      if (payment.total_amount !== STARS_PRICE || payment.currency !== 'XTR') {
+        console.error(`[TELEGRAM WEBHOOK] Importe de pago inválido: ${payment.total_amount} ${payment.currency} (esperado: ${STARS_PRICE} XTR)`);
+        await sendMessage(telegramId, '❌ El importe del pago no coincide con la licencia anual. Contacta al administrador.');
+        return NextResponse.json({ ok: true });
+      }
+
+      // ============================================
+      // El payload es un JSON: { userId, type }
+      // (BUG FIX: antes se usaba el string JSON completo como
+      // userId, por lo que la activación de licencias por Stars
+      // NUNCA funcionó correctamente)
+      // ============================================
+      let userId: string | null = null;
+      try {
+        const payload = JSON.parse(payment.invoice_payload || '{}');
+        userId = payload.userId || null;
+      } catch {
+        // Compatibilidad: payload plano con el userId directo
+        userId = payment.invoice_payload || null;
+      }
 
       if (userId) {
-        await activateLicense(userId, 'STARS');
-        
-        // Notificar al usuario
-        await sendMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
+        const user = await db.user.findUnique({ where: { id: userId } });
+        if (user) {
+          await activateLicense(userId, 'STARS');
+
+          // Notificar al usuario
+          await sendMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
+        } else {
+          console.error(`[TELEGRAM WEBHOOK] Usuario del payload no encontrado: ${userId}`);
+        }
       }
       return NextResponse.json({ ok: true });
     }

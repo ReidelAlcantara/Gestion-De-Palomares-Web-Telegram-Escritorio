@@ -6,16 +6,8 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
+import { extractUserId, isAdminUser } from '@/lib/auth';
 
-// Verificar si el usuario es admin
-async function isAdmin(userId: string): Promise<boolean> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { telegramId: true },
-  });
-  return user?.telegramId === process.env.ADMIN_TELEGRAM_ID;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -60,7 +52,7 @@ export async function POST(request: NextRequest) {
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     // Solo el admin puede crear competiciones
-    const admin = await isAdmin(userId);
+    const admin = await isAdminUser(userId);
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador puede crear competiciones.' }, { status: 403 });
     }

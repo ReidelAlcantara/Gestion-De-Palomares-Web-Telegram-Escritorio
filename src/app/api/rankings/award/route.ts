@@ -12,15 +12,8 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
+import { extractUserId, isAdminUser } from '@/lib/auth';
 
-async function isAdmin(userId: string): Promise<boolean> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { telegramId: true },
-  });
-  return user?.telegramId === process.env.ADMIN_TELEGRAM_ID;
-}
 
 const RANK_POINTS: Record<number, number> = {
   1: 200,
@@ -33,7 +26,7 @@ export async function POST(request: NextRequest) {
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const admin = await isAdmin(userId);
+    const admin = await isAdminUser(userId);
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
     }

@@ -5,7 +5,7 @@
 // en API routes (soporta initData + JWT).
 // ============================================
 
-import { createHmac } from 'crypto';
+import { createHmac, timingSafeEqual, randomInt } from 'crypto';
 import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
 
@@ -77,6 +77,17 @@ export function createJWT(payload: Record<string, unknown>, expiresInDays = 30):
 }
 
 // ============================================
+// Comparación timing-safe de firmas/base64url
+// (evita timing attacks en la verificación del JWT)
+// ============================================
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+// ============================================
 // Verificar y decodificar token JWT
 // ============================================
 export function verifyJWT(token: string): Record<string, unknown> | null {
@@ -90,7 +101,8 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
       .update(`${headerB64}.${payloadB64}`)
       .digest('base64url');
 
-    if (signature !== expectedSignature) return null;
+    // Comparación timing-safe (antes era `!==`, vulnerable a timing attacks)
+    if (!safeEqual(signature, expectedSignature)) return null;
 
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
 
@@ -173,7 +185,26 @@ export async function extractUserId(request: Request): Promise<string | null> {
 
 // ============================================
 // Generar código de verificación de 6 dígitos
+// (crypto.randomInt: criptográficamente seguro,
+//  antes se usaba Math.random que es predecible)
 // ============================================
 export function generateVerificationCode(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(100000, 1000000).toString();
+}
+
+// ============================================
+// Verificar si un usuario es administrador
+// Helper compartido por todas las rutas admin
+// (antes estaba duplicado en 5+ archivos)
+// ============================================
+export async function isAdminUser(userId: string): Promise<boolean> {
+  const adminTelegramId = process.env.ADMIN_TELEGRAM_ID;
+  if (!adminTelegramId) return false;
+
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { telegramId: true },
+  });
+
+  return user?.telegramId === adminTelegramId;
 }

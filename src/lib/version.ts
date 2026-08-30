@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.5.1';
+export const APP_VERSION = '3.5.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,23 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.5.2',
+    date: '2026-08-30',
+    title: 'Endurecimiento de Seguridad + Fixes Críticos',
+    changes: [
+      '🔒 /api/auth/user ahora exige autenticación (antes exponía datos del primer usuario)',
+      '🔒 Rate limiting anti fuerza bruta en código de acceso y activación de licencias',
+      '🔒 Webhook de Telegram fail-closed + validación del importe de pagos Stars',
+      '🔒 Cron jobs protegidos con CRON_SECRET obligatoria (fail-closed)',
+      '🔧 FIX: subida de fotos reparada (nueva ruta /api/upload con Cloudinary)',
+      '🔧 FIX: activación de licencias por Telegram Stars (payload JSON mal parseado)',
+      '📊 Gráfico de Evolución Económica con datos reales (antes mock)',
+      '🧹 Botones de administrador y "Limpiar Feed" de notificaciones ahora funcionales',
+      '🧹 Código muerto eliminado (blob.ts, TelegramScript.tsx)',
+      '📚 Documentación de rutas API actualizada a la realidad del código',
+    ],
+  },
   {
     version: '3.5.1',
     date: '2026-08-17',
@@ -58,7 +75,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       '📳 Haptic feedback nativo para APK (Capacitor)',
       '💎 Skeleton loaders premium con shimmer aurora',
       '🔍 Búsqueda global de palomas en Command Palette (Ctrl+K)',
-      '📦 Cola de sincronización offline con IndexedDB',
+      '📦 Cola de sincronización offline con localStorage',
       '📶 Indicadores de offline/sincronizando en header',
     ],
   },
@@ -138,4 +155,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.4.0';
+export const PREVIOUS_VERSION = '3.5.1';

@@ -22,11 +22,14 @@ const CRON_SECRET = process.env.CRON_SECRET || '';
 // GET - Procesar notificaciones pendientes (protegido por secret)
 // ============================================
 export async function GET(request: NextRequest) {
-  // Verificar autorización
+  // Verificar autorización (FAIL-CLOSED):
+  // Si CRON_SECRET no está configurada, el endpoint queda bloqueado.
+  // Vercel Cron Jobs envía automáticamente el header
+  // `Authorization: Bearer $CRON_SECRET` cuando la variable existe.
   const authHeader = request.headers.get('Authorization');
   const expectedAuth = `Bearer ${CRON_SECRET}`;
   
-  if (CRON_SECRET && authHeader !== expectedAuth) {
+  if (!CRON_SECRET || authHeader !== expectedAuth) {
     return NextResponse.json(
       { error: 'No autorizado' },
       { status: 401 }

@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAppStore, type Screen } from '@/store/app-store';
+import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
 
 // ============================================
@@ -240,7 +241,7 @@ export function Drawer() {
         {/* Pie del drawer: versión y crédito */}
         <div className="p-6 text-center">
           <p className="text-[8px] font-black text-muted-foreground/40 uppercase tracking-[0.2em] leading-loose">
-            v3.0 Aurora · Reidell Alcantara<br />
+            v{APP_VERSION} Aurora · Reidell Alcantara<br />
             Architected in Cuba
           </p>
         </div>

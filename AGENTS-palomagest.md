@@ -1567,139 +1567,157 @@ Todas las rutas están bajo `/api/` y usan Next.js App Router API Routes.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/auth/validate` | Valida el `initData` de Telegram y obtiene/crea el usuario |
-| `GET` | `/api/auth/me` | Obtiene los datos del usuario autenticado |
+| `POST` | `/api/auth/telegram` | Login MiniApp: valida `initData`, crea/actualiza usuario (pública, valida firma internamente) |
+| `POST` | `/api/auth/setup` | Actualiza perfil del usuario autenticado (auth requerida + rate-limit 5/h por IP) |
+| `GET` | `/api/auth/user` | Datos del usuario autenticado (auth requerida) |
+| `GET` | `/api/auth/admin-check` | Devuelve `{isAdmin}` (auth) |
+| `POST` | `/api/auth/desktop/request-code` | Envía código de 6 dígitos por bot (rate-limit 3/10min) |
+| `POST` | `/api/auth/desktop/verify-code` | Valida código → JWT de 30 días (rate-limit 8/10min) |
+| `GET` | `/api/auth/desktop/session` | Revalida JWT (Bearer) |
+| `POST` | `/api/auth/email/register` | Registro email+password (bcrypt) → JWT |
+| `POST` | `/api/auth/email/login` | Login email+password → JWT |
 
 ### 16.2 Palomas (Mi Palomar)
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/pigeons` | Lista todas las palomas (con filtros: status, role, sex, search) |
-| `GET` | `/api/pigeons/[id]` | Obtiene detalle de una paloma con su historial de perfil |
-| `POST` | `/api/pigeons` | Crea una nueva paloma |
-| `PUT` | `/api/pigeons/[id]` | Actualiza datos de una paloma (respeta restricciones de edad) |
-| `DELETE` | `/api/pigeons/[id]` | Elimina una paloma (soft delete — marca como inactiva) |
-| `POST` | `/api/pigeons/[id]/baja` | Registra baja (muerte, pérdida, venta) |
-| `POST` | `/api/pigeons/[id]/recover` | Recupera paloma dada de baja por pérdida |
-| `GET` | `/api/pigeons/[id]/profile-history` | Obtiene historial completo del perfil |
-| `GET` | `/api/pigeons/[id]/genealogy` | Obtiene árbol genealógico |
-| `GET` | `/api/pigeons/eligible-males` | Palomas macho elegibles para cruce |
-| `GET` | `/api/pigeons/eligible-females` | Palomas hembra elegibles para cruce |
-| `POST` | `/api/pigeons/[id]/export-pdf` | Genera PDF del perfil de la paloma |
+| `GET` | `/api/pigeons` | Lista todas las palomas (filtros: status, role, sex, search) |
+| `POST` | `/api/pigeons` | Crea una nueva paloma (auth) |
+| `GET` | `/api/pigeons/[id]` | Detalle de una paloma |
+| `PUT` | `/api/pigeons/[id]` | Actualiza datos (respeta restricciones de edad) |
+| `DELETE` | `/api/pigeons/[id]` | Elimina paloma (soft delete — marca como inactiva) |
+| `GET` | `/api/pigeons/eligible?sex=` | Palomas elegibles para cruce según sexo |
+| `POST` | `/api/pigeons/[id]/baja` | Registra baja (DEATH/LOSS/SALE) |
+| `POST` | `/api/pigeons/[id]/recover` | Recupera paloma dada de baja (solo LOSS) |
+| `GET` | `/api/pigeons/[id]/profile-history` | Historial completo del perfil (permanente) |
+| `GET` | `/api/pigeons/[id]/breedings` | Reproducciones de la paloma |
+| `GET` | `/api/pigeons/[id]/treatments` | Tratamientos de la paloma |
+| `GET` | `/api/pigeons/[id]/captures` | Capturas de la paloma (como captora y como capturada) |
 
 ### 16.3 Reproducción
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/breeding` | Lista todas las reproducciones (con filtro por estado) |
-| `GET` | `/api/breeding/[id]` | Obtiene detalle de una reproducción |
-| `POST` | `/api/breeding` | Crea una nueva reproducción (valida elegibilidad de palomas) |
-| `PUT` | `/api/breeding/[id]` | Actualiza datos de una reproducción |
-| `PATCH` | `/api/breeding/[id]/state` | Cambia el estado de una reproducción |
-| `POST` | `/api/breeding/[id]/register-chick` | Registra nacimiento de pichón(es) |
-| `DELETE` | `/api/breeding/[id]` | Marca reproducción como fallida |
+| `GET` | `/api/breedings` | Lista todas las reproducciones (con filtro por estado) |
+| `POST` | `/api/breedings` | Crea reproducción (valida sexos, duplicados, corredores) |
+| `GET` | `/api/breedings/[id]` | Detalle de una reproducción |
+| `PUT` | `/api/breedings/[id]` | Actualiza datos de una reproducción |
+| `DELETE` | `/api/breedings/[id]` | Marca reproducción como fallida |
+| `PATCH` | `/api/breedings/[id]/state` | Máquina de estados de la reproducción |
+| `POST` | `/api/breedings/[id]/register-chick` | Registra nacimiento de pichón(es) |
 
 ### 16.4 Tratamientos Médicos
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | `GET` | `/api/treatments` | Lista todos los tratamientos (con filtros) |
-| `GET` | `/api/treatments/[id]` | Obtiene detalle de un tratamiento |
-| `POST` | `/api/treatments` | Crea un nuevo tratamiento (valida duplicados) |
+| `POST` | `/api/treatments` | Crea tratamiento (+ planes y notificaciones) |
+| `GET` | `/api/treatments/[id]` | Detalle de un tratamiento |
 | `PUT` | `/api/treatments/[id]` | Actualiza datos de un tratamiento |
-| `PATCH` | `/api/treatments/[id]/complete` | Marca tratamiento como completado |
-| `GET` | `/api/treatments/calendar` | Obtiene datos del calendario de tratamientos (por mes) |
-| `GET` | `/api/treatments/diseases` | Obtiene lista de enfermedades pre-cargadas |
-| `GET` | `/api/treatments/medications` | Obtiene lista de medicamentos pre-cargados |
+| `PATCH` | `/api/treatments/[id]` | Marca tratamiento como completado |
+| `POST` | `/api/treatments/[id]/pigeons` | Añade paloma al tratamiento |
+| `DELETE` | `/api/treatments/[id]/pigeons` | Quita paloma del tratamiento |
+| `GET` | `/api/treatments/calendar?month=YYYY-MM` | Datos del calendario de tratamientos (por mes) |
+| `GET` | `/api/treatments/medical-knowledge` | Base médica estática (enfermedades y medicamentos) |
 
 ### 16.5 Capturas
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | `GET` | `/api/captures` | Lista todas las capturas (con filtros) |
-| `GET` | `/api/captures/[id]` | Obtiene detalle de una captura |
-| `POST` | `/api/captures` | Crea una nueva captura |
+| `POST` | `/api/captures` | Crea captura (auto-crea paloma con rol CAPTURA) |
+| `GET` | `/api/captures/[id]` | Detalle de una captura |
 | `PUT` | `/api/captures/[id]` | Actualiza datos de una captura |
 | `DELETE` | `/api/captures/[id]` | Elimina una captura |
-| `GET` | `/api/captures/by-pigeon/[pigeonId]` | Capturas por paloma captora |
-| `GET` | `/api/captures/statistics` | Estadísticas de capturas |
+| `GET` | `/api/captures/by-pigeon?pigeonId=` | Capturas por paloma captora + estadísticas |
 
 ### 16.6 Transacciones (Compra Venta)
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/transactions` | Lista todas las transacciones (con filtros por tipo, fecha) |
-| `GET` | `/api/transactions/[id]` | Obtiene detalle de una transacción |
-| `POST` | `/api/transactions` | Crea una nueva transacción (compra o venta) |
+| `GET` | `/api/transactions` | Lista todas las transacciones (con filtros) |
+| `POST` | `/api/transactions` | Crea transacción (compra → crea paloma; venta → registra baja) |
+| `GET` | `/api/transactions/[id]` | Detalle de una transacción |
 | `PUT` | `/api/transactions/[id]` | Actualiza datos de una transacción |
 | `DELETE` | `/api/transactions/[id]` | Elimina una transacción |
-| `GET` | `/api/transactions/balance` | Obtiene balance resumen (ingresos, gastos, neto) |
-| `GET` | `/api/transactions/summary` | Resumen mensual/anual |
+| `GET` | `/api/transactions/summary?period=month|year|all` | Resumen financiero (ingresos, gastos, neto) |
 
-### 16.7 Estadísticas
-
-| Método | Ruta | Descripción |
-|---|---|---|
-| `GET` | `/api/statistics/dashboard` | Datos para el dashboard principal |
-| `GET` | `/api/statistics/loft` | Estadísticas de Mi Palomar |
-| `GET` | `/api/statistics/breeding` | Estadísticas de Reproducción |
-| `GET` | `/api/statistics/treatments` | Estadísticas de Tratamientos |
-| `GET` | `/api/statistics/captures` | Estadísticas de Capturas |
-| `GET` | `/api/statistics/financial` | Estadísticas financieras |
-| `GET` | `/api/statistics/monthly/[year]/[month]` | Estadísticas de un mes específico |
-
-### 16.8 Configuración
+### 16.7 Estadísticas y Dashboard
 
 | Método | Ruta | Descripción |
 |---|---|---|
+| `GET` | `/api/statistics` | TODOS los módulos en un endpoint (incluye `financialStats.monthlyTrend` de los últimos 6 meses) |
+| `GET` | `/api/statistics/monthly-snapshot` | Cron: snapshot mensual (Bearer CRON_SECRET) |
+| `GET` | `/api/dashboard/stats` | Contadores del dashboard |
+
+### 16.8 Plataforma Social
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/competitions` | Lista todas las competiciones (global); `POST` solo ADMIN |
+| `GET` | `/api/competitions/[id]` | Detalle de una competición |
+| `PUT` | `/api/competitions/[id]` | Actualiza competición (solo ADMIN) |
+| `DELETE` | `/api/competitions/[id]` | Elimina competición (solo ADMIN) |
+| `POST` | `/api/competitions/[id]/results` | Sube resultados y asigna puntos (ADMIN) |
+| `GET` | `/api/market` | Lista el mercado común |
+| `POST` | `/api/market` | Publica anuncio en el mercado común |
+| `GET` | `/api/market/[id]` | Detalle de un anuncio |
+| `PUT` | `/api/market/[id]` | Actualiza anuncio |
+| `PATCH` | `/api/market/[id]` | Marca como vendido/cancelado |
+| `DELETE` | `/api/market/[id]` | Elimina anuncio |
+| `GET` | `/api/points` | Puntos + historial + progreso de canje |
+| `GET` | `/api/rankings?period=week|month|year|all` | Rankings de capturas |
+| `POST` | `/api/rankings/award` | Premia al top 3 (ADMIN) |
+
+### 16.9 Notificaciones
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/notifications?limit=&status=` | Lista notificaciones del usuario |
+| `PATCH` | `/api/notifications` | Limpia el feed: body `{ action: 'clear-sent' }` elimina las SENT/FAILED/CANCELLED |
+| `GET` | `/api/notifications/process-pending` | Cron diario 12:00 (Bearer CRON_SECRET) |
+
+### 16.10 Configuración
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/configurable-lists?type=` | Items de una lista configurable (types: colors, breeds, roles, weather, categories, diseases, medications) |
+| `POST` | `/api/configurable-lists?type=` | Agrega item a una lista configurable |
+| `DELETE` | `/api/configurable-lists?type=&id=` | Elimina item de una lista configurable |
 | `GET` | `/api/settings/profile` | Obtiene datos del perfil del usuario/palomar |
-| `PUT` | `/api/settings/profile` | Actualiza datos del perfil del usuario/palomar |
-| `GET` | `/api/settings/lists/[listType]` | Obtiene items de una lista configurable |
-| `POST` | `/api/settings/lists/[listType]` | Agrega item a una lista configurable |
-| `PUT` | `/api/settings/lists/[listType]/[id]` | Edita item de una lista configurable |
-| `DELETE` | `/api/settings/lists/[listType]/[id]` | Elimina item de una lista configurable |
-| `GET` | `/api/settings/appearance` | Obtiene preferencias de apariencia |
-| `PUT` | `/api/settings/appearance` | Actualiza preferencias de apariencia |
-| `GET` | `/api/settings/notifications` | Obtiene configuración de notificaciones |
-| `PUT` | `/api/settings/notifications` | Actualiza configuración de notificaciones |
-| `GET` | `/api/settings/changelog` | Obtiene historial de versiones |
-| `POST` | `/api/settings/export/json` | Exporta todos los datos en JSON |
-| `POST` | `/api/settings/import/json` | Importa datos desde JSON |
-| `POST` | `/api/settings/reset` | Borra todos los datos (con confirmación) |
+| `PUT` | `/api/settings/profile` | Actualiza datos del perfil |
+| `POST` | `/api/settings/export` | Backup completo en JSON |
+| `POST` | `/api/settings/import` | Importa backup desde JSON |
+| `POST` | `/api/settings/reset` | Borra todos los datos (body `{ confirm: "RESET" }`) |
 
-### 16.9 Licencia
+### 16.11 Licencia y Admin
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/license/validate` | Valida una clave de licencia |
-| `POST` | `/api/license/activate` | Activa una licencia para el dispositivo |
-| `GET` | `/api/license/status` | Obtiene estado de la licencia del usuario |
-| `POST` | `/api/license/deactivate` | Desactiva la licencia del dispositivo actual |
+| `GET` | `/api/license/status` | Estado de la licencia + trial |
+| `POST` | `/api/license/validate` | Valida/activa clave de licencia (rate-limit 10/15min) |
+| `POST` | `/api/license/request` | Solicitud manual (notifica al admin) |
+| `POST` | `/api/license/approve` | Aprueba/rechaza solicitud (ADMIN) |
+| `POST` | `/api/license/stars-payment` | Crea factura Telegram Stars (500 XTR) |
+| `GET` | `/api/admin/stats` | Métricas globales (ADMIN) |
+| `POST` | `/api/webhooks/telegram` | Webhook del bot: pagos Stars (valida importe 500 XTR + parsea payload JSON) y comandos admin `/activar` (requiere header `X-Telegram-Bot-Api-Secret-Token`) |
 
-### 16.10 Notificaciones
-
-| Método | Ruta | Descripción |
-|---|---|---|
-| `GET` | `/api/notifications` | Lista notificaciones del usuario |
-| `PATCH` | `/api/notifications/[id]/read` | Marca notificación como leída |
-| `PATCH` | `/api/notifications/read-all` | Marca todas como leídas |
-| `POST` | `/api/notifications/process-pending` | Procesa notificaciones pendientes (cron job) |
-
-### 16.11 Subida de Archivos
+### 16.12 Subida de Archivos
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/upload` | Sube imagen a Vercel Blob (comprime antes) |
-| `DELETE` | `/api/upload/[url]` | Elimina imagen de Vercel Blob |
+| `POST` | `/api/upload` | Sube imagen (data URL base64) a Cloudinary, carpeta `palomagest` (auth + rate-limit 30/10min) |
+| `DELETE` | `/api/upload?url=` | Elimina imagen de Cloudinary (solo carpeta `palomagest`) |
 
-### 16.12 Exportación
+### 16.13 Utilidades
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/export/pdf/loft` | Exporta reporte general del palomar a PDF |
-| `POST` | `/api/export/pdf/pigeon/[id]` | Exporta perfil de paloma a PDF |
-| `POST` | `/api/export/excel/statistics` | Exporta estadísticas a Excel |
-| `POST` | `/api/export/excel/transactions` | Exporta transacciones a Excel |
+| `GET` | `/api` | Health check (hello world) |
+| `GET` | `/api/version` | Versión compilada + changelog (para el UpdateDialog) |
+| `POST` | `/api/seed` | Siembra listas configurables iniciales (auth) |
+
+**Nota:** la autenticación se realiza vía `extractUserId()` (JWT Bearer para web/APK o `X-Telegram-Init-Data` para Telegram MiniApp) en cada ruta que la requiera. No existe middleware global.
 
 ---
 

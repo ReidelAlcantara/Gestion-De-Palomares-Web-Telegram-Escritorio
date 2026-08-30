@@ -1,18 +1,34 @@
 // ============================================
 // API: /api/auth/user - Datos del Usuario Actual
 // ============================================
-// GET - Retorna los datos del primer/único usuario
-//       registrado en la app (aplicación de un solo usuario).
+// GET - Retorna los datos del usuario AUTENTICADO
+//       (vía JWT web o initData de Telegram).
 //
-// Si no hay usuario registrado, devuelve null con código 404.
+// SEGURIDAD: antes este endpoint devolvía los datos del
+// PRIMER usuario de la BD sin requerir autenticación
+// (legado de la fase mono-usuario). Ahora exige sesión
+// válida y solo devuelve los datos del propio usuario.
 // ============================================
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    // Buscar el primer (y único) usuario de la app
-    const user = await db.user.findFirst();
+    // Exigir autenticación (JWT o initData de Telegram)
+    const userId = await extractUserId(request);
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado' },
+        { status: 401 }
+      );
+    }
+
+    // Buscar únicamente al usuario autenticado
+    const user = await db.user.findUnique({
+      where: { id: userId },
+    });
 
     if (!user) {
       return NextResponse.json(

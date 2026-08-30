@@ -4,6 +4,36 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [3.5.2] — 2026-08-30
+### Endurecimiento de Seguridad + Fixes Críticos
+
+#### Seguridad
+- `/api/auth/user` ahora exige autenticación (antes devolvía los datos del primer usuario de la BD sin sesión)
+- `/api/auth/setup` exige autenticación y usa el telegramId del usuario autenticado (antes confiaba en el body → apropiación de perfiles)
+- Rate limiting anti fuerza bruta en `verify-code` (8/10min) y `license/validate` (10/15min)
+- Webhook de Telegram fail-closed (requiere `TELEGRAM_WEBHOOK_SECRET`) + validación del importe real de pagos Stars (500 XTR)
+- Cron jobs fail-closed (requieren `CRON_SECRET`; Vercel la envía automáticamente en el header Authorization)
+- JWT con comparación timing-safe + códigos de verificación con `crypto.randomInt` (antes `Math.random`)
+- CORS corregido: eliminada la combinación inválida `Allow-Credentials: true` + `Origin: *`
+- Helper `isAdminUser()` unificado en `lib/auth.ts` (antes duplicado en 5 rutas)
+- Credenciales de la base de datos redactadas de DEPLOY.md (recomendado rotar la contraseña de Neon)
+
+#### Fixes
+- **Subida de fotos reparada**: nueva ruta `/api/upload` con Cloudinary (las pantallas la llamaban pero no existía)
+- **Activación de licencias por Telegram Stars reparada**: el payload JSON del pago se parsea correctamente y se valida que el usuario exista (antes la activación silenciosamente fallaba)
+- Gráfico de Evolución Económica en Estadísticas ahora usa datos reales de los últimos 6 meses (antes datos mock)
+- Botones de AdminScreen (Purgar Caché / Forzar Sync) ahora ejecutan acciones reales
+- Botón "Limpiar Feed" del panel de notificaciones funcional (PATCH /api/notifications con action clear-sent)
+- Eliminado código muerto: `lib/blob.ts` y `TelegramScript.tsx`
+- Versión del Drawer ahora dinámica (mostraba "v3.0" con la app en 3.5.x)
+
+#### Documentación
+- Sección 16 (Rutas API) de AGENTS-palomagest.md reescrita con las 62+ rutas reales
+- DEPLOY.md: cron real (diario 12:00 y mensual), variables de entorno actualizadas, credenciales redactadas
+- INSTRUCCIONES-INSTALACION.md y Landing actualizadas (Competiciones ya disponible, no "próximamente")
+
+---
+
 ## [3.5.0] — 2026-08-16
 ### Plataforma Social: Competiciones Globales + Mercado + Puntos
 
@@ -48,7 +78,7 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 - Haptic feedback nativo para APK (Capacitor + web fallback)
 - Skeleton loaders premium con shimmer aurora
 - Búsqueda global de palomas en Command Palette (Ctrl+K)
-- Cola de sincronización offline con IndexedDB
+- Cola de sincronización offline con localStorage
 - Indicadores de offline/sincronizando en header
 
 ---

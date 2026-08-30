@@ -19,41 +19,50 @@
 
 ## 1️⃣ Configurar Base de Datos (Neon PostgreSQL)
 
-**La base de datos ya está configurada con la URL proporcionada:**
+> ⚠️ **SEGURIDAD**: nunca escribas la URL real de conexión (con contraseña) en
+> archivos del repositorio. Configúrala únicamente como variable de entorno
+> `DATABASE_URL` en Vercel (Settings → Environment Variables). Si una credencial
+> quedó expuesta en algún momento, **rótala desde la consola de Neon**.
 
-```
-postgresql://neondb_owner:npg_xrQut7Y4DhyG@ep-snowy-morning-amh4b9em-pooler.c-5.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
-```
-
-Para verificar/crear:
+Para crear/verificar:
 1. Ir a [Neon Console](https://console.neon.tech)
-2. Verificar que la base de datos `neondb` exista
-3. La URL de conexión ya está configurada en `.env.local`
+2. Crear el proyecto y la base de datos (ej: `neondb`)
+3. Copiar el connection string del **pooler** (recomendado para serverless) y
+   configurarlo como `DATABASE_URL` en Vercel
 
 ---
 
 ## 2️⃣ Preparar Variables de Entorno
 
-Crear archivo `.env.local` localmente:
+Crear archivo `.env.local` localmente (o mejor: configurar en Vercel → Settings → Environment Variables):
 
 ```env
-# Base de datos Neon PostgreSQL
-DATABASE_URL="postgresql://usuario:password@host-pooler.neon.tech/palomagest?sslmode=require"
+# Base de datos Neon PostgreSQL (NO commitear este archivo)
+DATABASE_URL="postgresql://usuario:password@host-pooler.neon.tech/neondb?sslmode=require"
 
-# Telegram Bot (desde @BotFather)
+# Token del Bot de Telegram (desde @BotFather)
 TELEGRAM_BOT_TOKEN="123456789:ABCDefGHIjklMNOpqrsTUVwxyz"
 
-# Vercel Blob (para imágenes)
-BLOB_READ_WRITE_TOKEN="vercel_blob_rw_xxxxxxxxxxxx"
-
-# URL de la app (después del despliegue)
+# URL pública de la app (OBLIGATORIA para APK y deep-links de pago)
 NEXT_PUBLIC_APP_URL="https://tu-app.vercel.app"
 
-# Semilla secreta para licencias (generar aleatoriamente)
+# Semilla secreta para licencias y JWT de sesión (generar aleatoriamente)
 LICENSE_SECRET_SEED="tu-semilla-secreta-muy-segura-aqui-2025"
 
-# Secret para cron jobs (generar aleatoriamente)
+# Secret para cron jobs (OBLIGATORIA: los endpoints cron son fail-closed)
+# Vercel la envía automáticamente como Authorization: Bearer en cada invocación
 CRON_SECRET="cron-secret-aleatorio-123456"
+
+# ID de Telegram del administrador (comandos /activar, aprobaciones)
+ADMIN_TELEGRAM_ID="123456789"
+
+# Secret del webhook de Telegram (setWebhook con secret_token; fail-closed)
+TELEGRAM_WEBHOOK_SECRET="tu-webhook-secret"
+
+# Cloudinary (subida de imágenes de palomas)
+CLOUDINARY_CLOUD_NAME="tu-cloud-name"
+CLOUDINARY_API_KEY="tu-api-key"
+CLOUDINARY_API_SECRET="tu-api-secret"
 ```
 
 ---
@@ -116,7 +125,7 @@ El archivo `vercel.json` ya incluye la configuración:
   "crons": [
     {
       "path": "/api/notifications/process-pending",
-      "schedule": "*/15 * * * *"
+      "schedule": "0 12 * * *"
     },
     {
       "path": "/api/statistics/monthly-snapshot",
@@ -126,10 +135,13 @@ El archivo `vercel.json` ya incluye la configuración:
 }
 ```
 
-Para activar:
-1. Ir a **Settings** > **Cron Jobs** en el dashboard de Vercel
-2. Verificar que los jobs estén listados
-3. Agregar variable `CRON_SECRET` para protección
+- **Notificaciones**: se procesan una vez al día a las 12:00 UTC.
+- **Snapshot mensual**: el día 1 de cada mes a las 00:00 UTC.
+
+Ambos endpoints son **fail-closed**: exigen el header
+`Authorization: Bearer $CRON_SECRET`. Vercel lo envía automáticamente
+en cada invocación de cron SIEMPRE que la variable `CRON_SECRET` esté
+configurada en el proyecto. Sin ella, los endpoints responden 401.
 
 ---
 
@@ -151,14 +163,17 @@ Para activar:
 
 ---
 
-## 7️⃣ Configurar Vercel Blob (Imágenes)
+## 7️⃣ Configurar Cloudinary (Imágenes)
 
-1. Ir a [Vercel Dashboard](https://vercel.com/dashboard)
-2. Seleccionar tu proyecto
-3. Ir a **Storage** > **Create Store** > **Blob Store**
-4. Seleccionar el proyecto y crear
-5. Copiar el **Blob Read/Write Token**
-6. Agregar como variable de entorno `BLOB_READ_WRITE_TOKEN`
+La subida de imágenes usa Cloudinary (ruta `/api/upload`):
+
+1. Crear cuenta gratuita en [Cloudinary](https://cloudinary.com)
+2. Copiar Cloud Name, API Key y API Secret del Dashboard
+3. Agregar las variables `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y
+   `CLOUDINARY_API_SECRET` en Vercel
+
+> Nota: Vercel Blob ya no se usa; las imágenes van a la carpeta `palomagest`
+> de Cloudinary comprimidas a WebP desde el cliente.
 
 ---
 

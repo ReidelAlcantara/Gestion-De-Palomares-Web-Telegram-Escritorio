@@ -229,7 +229,7 @@ export async function GET(request: NextRequest) {
     // ============================================
     const transactions = await db.transaction.findMany({
       where: { userId: user.id },
-      select: { type: true, value: true, itemType: true, articleName: true, pigeonName: true },
+      select: { type: true, value: true, itemType: true, articleName: true, pigeonName: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -237,6 +237,20 @@ export async function GET(request: NextRequest) {
     let totalExpenses = 0;
     let biggestPurchase: { value: number; name: string } | null = null;
     let biggestSale: { value: number; name: string } | null = null;
+
+    // ============================================
+    // Tendencia mensual (últimos 6 meses) con datos REALES
+    // (antes el gráfico del frontend usaba datos mock)
+    // ============================================
+    const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const trendNow = new Date();
+    const monthlyMap = new Map<string, { income: number; expense: number }>();
+
+    // Inicializar los últimos 6 meses (incluido el actual) en 0
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(trendNow.getFullYear(), trendNow.getMonth() - i, 1);
+      monthlyMap.set(`${d.getFullYear()}-${d.getMonth()}`, { income: 0, expense: 0 });
+    }
 
     for (const t of transactions) {
       const val = Number(t.value); // Convertir Decimal a number
@@ -251,6 +265,15 @@ export async function GET(request: NextRequest) {
           biggestPurchase = { value: val, name: t.pigeonName || t.articleName || 'N/A' };
         }
       }
+
+      // Acumular en el bucket del mes correspondiente (si cae en la ventana)
+      const created = new Date(t.createdAt);
+      const key = `${created.getFullYear()}-${created.getMonth()}`;
+      const bucket = monthlyMap.get(key);
+      if (bucket) {
+        if (t.type === 'SALE') bucket.income += val;
+        else bucket.expense += val;
+      }
     }
 
     // Redondear a 2 decimales
@@ -258,12 +281,25 @@ export async function GET(request: NextRequest) {
     totalExpenses = Math.round(totalExpenses * 100) / 100;
     const netBalance = Math.round((totalIncome - totalExpenses) * 100) / 100;
 
+    // Convertir el mapa a array ordenado por mes
+    const monthlyTrend = Array.from(monthlyMap.entries()).map(([key, v]) => {
+      const [year, month] = key.split('-').map(Number);
+      return {
+        name: MONTH_LABELS[month],
+        income: Math.round(v.income * 100) / 100,
+        expense: Math.round(v.expense * 100) / 100,
+        year,
+        month: month + 1,
+      };
+    });
+
     const financialStats = {
       totalIncome,
       totalExpenses,
       netBalance,
       biggestPurchase,
       biggestSale,
+      monthlyTrend,
     };
 
     return NextResponse.json({

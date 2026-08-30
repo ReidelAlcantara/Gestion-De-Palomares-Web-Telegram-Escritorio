@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createJWT } from '@/lib/auth';
+import { checkVerifyCodeRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +23,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Se requiere el ID de Telegram y el código de verificación' },
         { status: 400 }
+      );
+    }
+
+    // ============================================
+    // SEGURIDAD: rate limiting anti fuerza bruta
+    // El código es de 6 dígitos (1M combinaciones) con 5 min
+    // de validez; sin este límite se podía adivinar por
+    // fuerza bruta. Máximo 8 intentos por 10 minutos.
+    // ============================================
+    const rateLimit = checkVerifyCodeRateLimit(telegramId.toString());
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados intentos. Espera ${rateLimit.retryAfter} segundos y solicita un código nuevo.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfter || 60) },
+        }
       );
     }
 

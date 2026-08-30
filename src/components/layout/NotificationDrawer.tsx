@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
+import { toast } from 'sonner';
 
 interface Notification {
   id: string;
@@ -50,6 +51,7 @@ export function NotificationDrawer({
 }: NotificationDrawerProps) {
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
+  const [isClearing, setIsClearing] = React.useState(false);
 
   const fetchNotifications = React.useCallback(async () => {
     setIsLoading(true);
@@ -65,6 +67,33 @@ export function NotificationDrawer({
       setIsLoading(false);
     }
   }, []);
+
+  // ============================================
+  // Limpiar feed: elimina del servidor las notificaciones
+  // ya enviadas/fallidas (las pendientes se conservan).
+  // (antes este botón no tenía handler)
+  // ============================================
+  const handleClearFeed = React.useCallback(async () => {
+    setIsClearing(true);
+    try {
+      const res = await apiFetch('/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear-sent' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        toast.success(`Feed limpiado (${data.deleted ?? 0} notificaciones eliminadas)`);
+        await fetchNotifications();
+      } else {
+        toast.error('No se pudo limpiar el feed');
+      }
+    } catch {
+      toast.error('Error de red al limpiar el feed');
+    } finally {
+      setIsClearing(false);
+    }
+  }, [fetchNotifications]);
 
   React.useEffect(() => {
     if (open) {
@@ -190,8 +219,12 @@ export function NotificationDrawer({
           <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] border-none bg-muted/30 hover:bg-muted" onClick={() => onOpenChange(false)}>
             Cerrar Panel
           </Button>
-          <Button className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] bg-primary text-white shadow-xl shadow-primary/20">
-            Limpiar Feed
+          <Button 
+            className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] bg-primary text-white shadow-xl shadow-primary/20"
+            onClick={handleClearFeed}
+            disabled={isClearing || isLoading}
+          >
+            {isClearing ? 'Limpiando...' : 'Limpiar Feed'}
           </Button>
         </DrawerFooter>
       </DrawerContent>

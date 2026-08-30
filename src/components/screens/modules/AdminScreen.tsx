@@ -10,6 +10,7 @@ import { ShieldCheck, Users, Bird, RefreshCw, Activity, ArrowLeft, HeartPulse, C
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
+import { offlineQueue } from '@/lib/offline-queue';
 import { toast } from 'sonner';
 
 interface AdminStats {
@@ -47,6 +48,48 @@ export function AdminScreen() {
       toast.error('Error de red');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // ============================================
+  // Utilidades reales (antes eran botones falsos
+  // que solo mostraban un toast sin hacer nada)
+  // ============================================
+
+  // Purga las cachés del navegador (Service Worker caches)
+  // y recarga las estadísticas desde el servidor
+  const handlePurgeCache = async () => {
+    try {
+      let deleted = 0;
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(async (k) => {
+          const ok = await caches.delete(k);
+          if (ok) deleted++;
+        }));
+      }
+      await fetchStats();
+      toast.success(`Caché purgada (${deleted} almacenes eliminados). Datos recargados.`);
+    } catch {
+      toast.error('No se pudo purgar la caché');
+    }
+  };
+
+  // Procesa la cola offline pendiente y sincroniza notificaciones
+  const handleForceSync = async () => {
+    try {
+      const result = await offlineQueue.processQueue();
+      const res = await apiFetch('/api/notifications?limit=20');
+      let unread = 0;
+      if (res.ok) {
+        const notifications = await res.json();
+        unread = Array.isArray(notifications)
+          ? notifications.filter((n: { status: string }) => n.status !== 'SENT').length
+          : 0;
+      }
+      toast.success(`Sync completado: ${result.success} operaciones sincronizadas (${result.failed} pendientes), ${unread} notificaciones activas.`);
+    } catch {
+      toast.error('No se pudo forzar la sincronización');
     }
   };
 
@@ -118,10 +161,10 @@ export function AdminScreen() {
           <p className="text-[10px] font-bold text-muted-foreground opacity-70 mb-4">Herramientas administrativas directas.</p>
           
           <div className="space-y-3">
-            <Button variant="outline" className="w-full h-12 rounded-2xl justify-start px-4 text-xs font-bold" onClick={() => toast.success('Caché global purgada')}>
+            <Button variant="outline" className="w-full h-12 rounded-2xl justify-start px-4 text-xs font-bold" onClick={handlePurgeCache}>
               Purgar Caché de Sistema
             </Button>
-            <Button variant="outline" className="w-full h-12 rounded-2xl justify-start px-4 text-xs font-bold" onClick={() => toast.success('Notificaciones reiniciadas')}>
+            <Button variant="outline" className="w-full h-12 rounded-2xl justify-start px-4 text-xs font-bold" onClick={handleForceSync}>
               Forzar Sync de Notificaciones
             </Button>
           </div>

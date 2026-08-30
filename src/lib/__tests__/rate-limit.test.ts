@@ -4,6 +4,9 @@
 // - checkRateLimit(): comportamiento del limitador genérico
 // - checkAuthSetupRateLimit(): límite de 5/hora por IP
 // - checkRequestCodeRateLimit(): límite de 3/10min por telegramId
+// - checkVerifyCodeRateLimit(): límite de 8/10min por telegramId (anti fuerza bruta)
+// - checkLicenseValidateRateLimit(): límite de 10/15min por userId
+// - checkUploadRateLimit(): límite de 30/10min por userId
 // - getClientIP(): extracción de IP de headers
 // ============================================
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -11,6 +14,9 @@ import {
   checkRateLimit,
   checkAuthSetupRateLimit,
   checkRequestCodeRateLimit,
+  checkVerifyCodeRateLimit,
+  checkLicenseValidateRateLimit,
+  checkUploadRateLimit,
   getClientIP,
 } from '@/lib/rate-limit';
 
@@ -107,6 +113,84 @@ describe('checkRequestCodeRateLimit', () => {
 
     expect(blocked.allowed).toBe(false);
     expect(allowed.allowed).toBe(true);
+  });
+});
+
+describe('checkVerifyCodeRateLimit', () => {
+  it('debe permitir hasta 8 intentos por telegramId', () => {
+    for (let i = 0; i < 8; i++) {
+      const result = checkVerifyCodeRateLimit('555000111');
+      expect(result.allowed).toBe(true);
+    }
+  });
+
+  it('debe bloquear el 9º intento (anti fuerza bruta)', () => {
+    const telegramId = '555000222';
+    for (let i = 0; i < 8; i++) {
+      checkVerifyCodeRateLimit(telegramId);
+    }
+    const result = checkVerifyCodeRateLimit(telegramId);
+    expect(result.allowed).toBe(false);
+    expect(result.retryAfter).toBeGreaterThan(0);
+  });
+
+  it('debe aislar por telegramId', () => {
+    for (let i = 0; i < 8; i++) {
+      checkVerifyCodeRateLimit('555000333');
+    }
+    const blocked = checkVerifyCodeRateLimit('555000333');
+    const allowed = checkVerifyCodeRateLimit('555000444');
+
+    expect(blocked.allowed).toBe(false);
+    expect(allowed.allowed).toBe(true);
+  });
+});
+
+describe('checkLicenseValidateRateLimit', () => {
+  it('debe permitir hasta 10 intentos por userId', () => {
+    for (let i = 0; i < 10; i++) {
+      const result = checkLicenseValidateRateLimit('user-test-1');
+      expect(result.allowed).toBe(true);
+    }
+  });
+
+  it('debe bloquear el 11º intento', () => {
+    const userId = 'user-test-2';
+    for (let i = 0; i < 10; i++) {
+      checkLicenseValidateRateLimit(userId);
+    }
+    const result = checkLicenseValidateRateLimit(userId);
+    expect(result.allowed).toBe(false);
+    expect(result.retryAfter).toBeGreaterThan(0);
+  });
+
+  it('debe aislar por userId', () => {
+    for (let i = 0; i < 10; i++) {
+      checkLicenseValidateRateLimit('user-test-3');
+    }
+    const blocked = checkLicenseValidateRateLimit('user-test-3');
+    const allowed = checkLicenseValidateRateLimit('user-test-4');
+
+    expect(blocked.allowed).toBe(false);
+    expect(allowed.allowed).toBe(true);
+  });
+});
+
+describe('checkUploadRateLimit', () => {
+  it('debe permitir hasta 30 subidas por userId', () => {
+    for (let i = 0; i < 30; i++) {
+      const result = checkUploadRateLimit('user-upload-1');
+      expect(result.allowed).toBe(true);
+    }
+  });
+
+  it('debe bloquear la 31ª subida', () => {
+    const userId = 'user-upload-2';
+    for (let i = 0; i < 30; i++) {
+      checkUploadRateLimit(userId);
+    }
+    const result = checkUploadRateLimit(userId);
+    expect(result.allowed).toBe(false);
   });
 });
 

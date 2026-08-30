@@ -3,20 +3,22 @@
 // ============================================
 // POST - Crea o actualiza el registro del usuario del palomar.
 //
-// Esta es una app de un solo usuario. El primer usuario que
-// se registra se convierte en el usuario principal.
-// Si ya existe un usuario, se actualizan sus datos.
+// SEGURIDAD: antes este endpoint hacía upsert confiando en el
+// telegramId del BODY (cualquiera podía sobrescribir el perfil
+// de otro usuario con solo conocer su telegramId). Ahora:
+//   1. Exige autenticación válida (JWT o initData de Telegram)
+//   2. Usa SIEMPRE el telegramId del usuario autenticado,
+//      ignorando el del body
 //
 // Campos:
 //   - username (requerido): Nombre real del usuario
 //   - loftName (opcional): Nombre del palomar
 //   - location (opcional): Ubicación del palomar
 //   - loftPhoto (opcional): URL de la foto del palomar
-//
-// Después de la configuración, se marca al usuario como registrado.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
 import { checkAuthSetupRateLimit, getClientIP } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -42,10 +44,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ============================================
+    // SEGURIDAD: exigir autenticación y usar el
+    // usuario autenticado (no el telegramId del body)
+    // ============================================
+    const authUserId = await extractUserId(request);
+    if (!authUserId) {
+      return NextResponse.json(
+        { error: 'No autorizado. Debes iniciar sesión para configurar tu perfil.' },
+        { status: 401 }
+      );
+    }
+
+    const authenticatedUser = await db.user.findUnique({
+      where: { id: authUserId },
+    });
+
+    if (!authenticatedUser) {
+      return NextResponse.json(
+        { error: 'Usuario no encontrado' },
+        { status: 404 }
+      );
+    }
+
     const body = await request.json();
 
     // Validar campos requeridos
-    const { username, telegramId: bodyTelegramId } = body;
+    const { username } = body;
 
     if (!username || !username.trim()) {
       return NextResponse.json(
@@ -54,38 +79,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // SEGURIDAD: Buscar usuario por telegramId (del initData o del body)
-    // No usar findFirst() que toma cualquier usuario
-    const tid = bodyTelegramId || 'local-user';
-    let user = await db.user.findUnique({
-      where: { telegramId: tid },
+    // El telegramId SIEMPRE es el del usuario autenticado
+    // (el del body se ignora por seguridad)
+    const user = await db.user.update({
+      where: { id: authenticatedUser.id },
+      data: {
+        username: username.trim(),
+        loftName: body.loftName?.trim() || authenticatedUser.loftName,
+        location: body.location?.trim() || authenticatedUser.location,
+        loftPhoto: body.loftPhoto || authenticatedUser.loftPhoto,
+        tipsCompleted: true,
+      },
     });
-
-    if (user) {
-      // Actualizar el usuario existente
-      user = await db.user.update({
-        where: { id: user.id },
-        data: {
-          username: username.trim(),
-          loftName: body.loftName?.trim() || user.loftName,
-          location: body.location?.trim() || user.location,
-          loftPhoto: body.loftPhoto || user.loftPhoto,
-          tipsCompleted: true,
-        },
-      });
-    } else {
-      // Crear nuevo usuario
-      user = await db.user.create({
-        data: {
-          telegramId: tid,
-          username: username.trim(),
-          loftName: body.loftName?.trim() || null,
-          location: body.location?.trim() || null,
-          loftPhoto: body.loftPhoto || null,
-          tipsCompleted: true,
-        },
-      });
-    }
 
     return NextResponse.json({
       id: user.id,

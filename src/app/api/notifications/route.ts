@@ -56,11 +56,50 @@ export async function GET(request: NextRequest) {
 }
 
 // ============================================
-// PATCH /api/notifications - Marcar como leídas (mock o real si status SENT -> SEEN)
-// Nota: El esquema actual no tiene campo 'seen' o 'read', 
-// pero podemos considerar SENT como enviado y tal vez en el futuro agregar 'read'.
-// Por ahora, simplemente devolvemos éxito.
+// PATCH /api/notifications - Limpiar Feed
+// Elimina las notificaciones ya ENVIADAS o FALLIDAS
+// del usuario (las PENDING se conservan porque el cron
+// aún debe enviarlas).
+//
+// Body: { action: 'clear-sent' }
+// (antes este endpoint era un mock no-op que no hacía nada)
 // ============================================
-export async function PATCH() {
-  return NextResponse.json({ success: true });
+export async function PATCH(request: NextRequest) {
+  try {
+    // Exigir autenticación
+    const userId = await extractUserId(request);
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    if (body?.action !== 'clear-sent') {
+      return NextResponse.json(
+        { error: 'Acción no válida. Usa { action: "clear-sent" }' },
+        { status: 400 }
+      );
+    }
+
+    // Eliminar notificaciones ya procesadas (SENT/FAILED/CANCELLED)
+    const result = await db.notification.deleteMany({
+      where: {
+        userId,
+        status: { in: ['SENT', 'FAILED', 'CANCELLED'] },
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      deleted: result.count,
+    });
+  } catch (error) {
+    console.error('Error al limpiar notificaciones:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor' },
+      { status: 500 }
+    );
+  }
 }

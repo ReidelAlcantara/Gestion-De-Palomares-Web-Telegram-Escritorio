@@ -137,7 +137,7 @@ PalomaGest/
 | 2 | **Reproducción** | ✅ Completo — Cruces, corredores, pichones, restricciones |
 | 3 | **Tratamientos Médicos** | ✅ Completo — Calendario, validación duplicados, base médica |
 | 4 | **Registro de Capturas** | ✅ Completo — Auto-creación de paloma capturada |
-| 5 | **Competiciones** | 🚧 En Desarrollo (pantalla "Coming Soon") |
+| 5 | **Competiciones** | ✅ Completo — Competiciones globales, resultados, rankings y sistema de puntos (v3.5.0+) |
 | 6 | **Compra Venta** | ✅ Completo — Finanzas, balance, reportes |
 | 7 | **Estadísticas Generales** | ✅ Completo — Gráficos por módulo |
 | 8 | **Configuración** | ✅ Completo — Perfil, listas, apariencia, export/import |

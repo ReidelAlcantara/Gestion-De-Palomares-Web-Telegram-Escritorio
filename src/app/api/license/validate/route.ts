@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { checkLicenseValidateRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,6 +12,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'No autorizado. Debes iniciar sesión.' },
         { status: 401 }
+      );
+    }
+
+    // ============================================
+    // SEGURIDAD: rate limiting anti fuerza bruta
+    // Las claves tienen 16 caracteres, pero sin límite
+    // se podía intentar combinaciones sin control.
+    // Máximo 10 intentos por 15 minutos por usuario.
+    // ============================================
+    const rateLimit = checkLicenseValidateRateLimit(userId);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados intentos de activación. Espera ${rateLimit.retryAfter} segundos.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfter || 60) },
+        }
       );
     }
 
