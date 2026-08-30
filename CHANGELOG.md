@@ -4,6 +4,25 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [3.5.3] — 2026-08-30
+### App Android Premium + Landing con Descarga APK
+
+#### Android (APK)
+- **Nuevo icono de la app**: paloma en vuelo con gradiente neón magenta→cian sobre azul marino profundo, rediseño completo en todas las densidades (legacy, round y adaptivo) + splash screen a juego
+- **FIX barras del sistema (edge-to-edge)**: el header y la barra de navegación inferior ya no invaden la barra de estado ni la barra de gestos de Android — safe-area CSS vía variables inyectadas por Capacitor (`--safe-area-inset-*`), aplicada también al Drawer lateral y a los bottom-sheets
+- Iconos claros en la barra de estado y barra de gestos (coherentes con el tema oscuro Aurora)
+
+#### Landing
+- Botón "Descargar APK" en el hero + acceso de descarga en el footer (enlace a GitHub Releases)
+- Nueva pregunta frecuente sobre la instalación del APK en Android
+- Footer con versión dinámica (antes mostraba "v3.0" fijo)
+
+#### Infraestructura
+- **Migraciones Prisma formales**: baseline completo del esquema (22 tablas) + `prisma migrate deploy` en el build de Vercel — se elimina el destructivo `db push --accept-data-loss` de cada deploy
+- Cuentas de email marcadas como verificadas tras el primer login exitoso (demuestra control de la credencial)
+
+---
+
 ## [3.5.2] — 2026-08-30
 ### Endurecimiento de Seguridad + Fixes Críticos
 

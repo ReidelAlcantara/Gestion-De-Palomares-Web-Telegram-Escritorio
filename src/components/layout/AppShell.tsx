@@ -136,6 +136,20 @@ export function AppShell() {
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  // ============================================
+  // SAFE AREA APK (Capacitor): marcar <html> con
+  // `capacitor-native` para activar las reglas de
+  // safe-area (header bajo barra de estado, barra
+  // inferior bajo barra de gestos). Solo afecta al
+  // APK; web/PWA/Telegram quedan intactos.
+  // ============================================
+  useEffect(() => {
+    const isNativeApp = !!(window as any).Capacitor?.isNativePlatform?.();
+    if (isNativeApp) {
+      document.documentElement.classList.add('capacitor-native');
+    }
+  }, []);
+
   // Detectar si el usuario necesita onboarding (recién registrado)
   useEffect(() => {
     if (isAuthenticated && currentScreen === 'configuracion') {
@@ -247,7 +261,7 @@ export function AppShell() {
     // Contenedor principal con ancho máximo de 480px
     <div
       ref={containerRef}
-      className="app-container bg-background"
+      className={`app-container bg-background${showHeader ? '' : ' safe-top'}`}
     >
       {/* Header: se muestra en todas las pantallas excepto splash/tips/register/desktop-login y modales full-screen */}
       {showHeader && <Header />}

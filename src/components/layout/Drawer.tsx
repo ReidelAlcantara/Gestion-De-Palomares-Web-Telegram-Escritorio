@@ -95,7 +95,7 @@ export function Drawer() {
     <Sheet open={isDrawerOpen} onOpenChange={(open) => !open && closeDrawer()}>
       <SheetContent
         side="left"
-        className="w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-primary/20 bg-background/95 backdrop-blur-3xl"
+        className="drawer-sheet w-[75%] max-w-[300px] sm:w-[320px] sm:max-w-[400px] p-0 rounded-r-[2.5rem] overflow-hidden border-r-primary/20 bg-background/95 backdrop-blur-3xl"
       >
         <SheetHeader className="p-0">
           {/* Cabecera del drawer con gradiente aurora */}

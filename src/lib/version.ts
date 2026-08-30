@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.5.2';
+export const APP_VERSION = '3.5.3';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.5.3',
+    date: '2026-08-30',
+    title: 'App Android Premium + Landing con Descarga APK',
+    changes: [
+      '🎨 Nuevo icono de la app con diseño profesional paloma neón',
+      '📱 FIX Android: header y barra inferior ya no invaden las barras del sistema (safe-area edge-to-edge)',
+      '⬇️ Landing: botón de descarga directa del APK desde GitHub Releases',
+      '🗂️ Migraciones Prisma formales (adiós al db push destructivo en cada deploy)',
+      '✉️ Cuentas de email marcadas como verificadas en el primer login exitoso',
+      '🌙 Iconos claros en barra de estado Android (coherentes con el tema oscuro)',
+    ],
+  },
   {
     version: '3.5.2',
     date: '2026-08-30',

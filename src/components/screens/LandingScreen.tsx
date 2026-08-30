@@ -42,9 +42,17 @@ import {
   Clock,
   ChevronDown,
   ChevronUp,
+  Download,
 } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
+import { APP_VERSION } from '@/lib/version';
+
+// ============================================
+// URL de descarga del APK (release más reciente
+// publicada en el repo público de GitHub)
+// ============================================
+const APK_DOWNLOAD_URL = 'https://github.com/ReidelAlcantara/PalomaGest-APK/releases/latest';
 
 // ============================================
 // Configuración de módulos para la sección de features
@@ -283,6 +291,10 @@ const PRICING = [
 // Preguntas frecuentes
 // ============================================
 const FAQ = [
+  {
+    q: '¿Hay aplicación para Android?',
+    a: 'Sí. Puedes descargar el APK oficial de forma gratuita desde GitHub Releases e instalarlo directamente en tu teléfono (activa "Instalar apps de fuentes desconocidas" si te lo pide). La app Android se conecta a la misma cuenta y los mismos datos que la versión web: todo queda sincronizado en la nube.',
+  },
   {
     q: '¿Necesito tener Telegram para usar PalomaGest?',
     a: 'No. Puedes registrarte con email + password y usar la app web/PWA sin Telegram. Telegram habilita notificaciones automáticas y pago con Stars, pero no es obligatorio. Tienes 3 opciones de registro: Telegram, Email, o crear cuenta nueva.',
@@ -564,6 +576,22 @@ export function LandingScreen() {
             >
               Ya tengo cuenta
             </Button>
+            {/* Descarga directa del APK para Android */}
+            <a
+              href={APK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto"
+            >
+              <Button
+                size="lg"
+                variant="outline"
+                className="w-full sm:w-auto h-14 px-8 rounded-2xl font-bold uppercase tracking-widest text-sm border-2 border-secondary/50 text-secondary hover:bg-secondary/10 hover:text-secondary group"
+              >
+                <Download className="size-4 mr-2 group-hover:translate-y-0.5 transition-transform" />
+                Descargar APK
+              </Button>
+            </a>
           </motion.div>
 
           {/* Trust signals */}
@@ -584,6 +612,10 @@ export function LandingScreen() {
             <span className="flex items-center gap-1.5">
               <CheckCircle2 className="size-3.5 text-success" />
               Cancela cuando quieras
+            </span>
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-success" />
+              App Android gratis
             </span>
           </motion.div>
         </div>
@@ -945,13 +977,25 @@ export function LandingScreen() {
               </span>
               <span className="flex items-center gap-1.5">
                 <Globe className="size-3" />
-                Web · PWA · Telegram
+                Web · PWA · APK · Telegram
               </span>
             </div>
           </div>
+          {/* Enlaces rápidos: descarga del APK para Android */}
+          <div className="flex flex-wrap items-center justify-center gap-3 mb-2">
+            <a
+              href={APK_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl border-2 border-secondary/40 text-secondary text-[10px] font-black uppercase tracking-widest hover:bg-secondary/10 transition-colors"
+            >
+              <Download className="size-3.5" />
+              Descargar app Android (APK)
+            </a>
+          </div>
           <div className="pt-6 border-t border-border/50 text-center">
             <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-muted-foreground opacity-40">
-              v3.0 · Web + PWA · Architected in Cuba by Reidell Alcantara Castellanos
+              v{APP_VERSION} · Web + PWA + APK · Architected in Cuba by Reidell Alcantara Castellanos
             </p>
             <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-muted-foreground opacity-30 mt-2">
               © 2025 PalomaGest · Todos los derechos reservados · Licencia Privada

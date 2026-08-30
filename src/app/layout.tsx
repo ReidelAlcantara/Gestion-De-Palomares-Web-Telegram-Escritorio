@@ -36,7 +36,7 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
-    { media: '(prefers-color-scheme: dark)', color: '#0F172A' },
+    { media: '(prefers-color-scheme: dark)', color: '#01084E' },
   ],
 };
 
@@ -81,7 +81,7 @@ export const metadata: Metadata = {
     'apple-mobile-web-app-status-bar-style': 'black-translucent',
     'apple-mobile-web-app-title': 'PalomaGest',
     'application-name': 'PalomaGest',
-    'msapplication-TileColor': '#0F172A',
+    'msapplication-TileColor': '#01084E',
     'msapplication-tap-highlight': 'no',
   },
 };

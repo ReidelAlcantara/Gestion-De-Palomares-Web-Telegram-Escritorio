@@ -37,6 +37,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Contraseña incorrecta' }, { status: 401 });
     }
 
+    // Marcar email como verificado en el primer login exitoso:
+    // el usuario demostró control de la cuenta (email + contraseña).
+    // (Un futuro envío de email de verificación puede sustituir esto.)
+    if (!account.verified) {
+      await db.emailAccount
+        .update({ where: { id: account.id }, data: { verified: true } })
+        .catch((e) => console.error('Error marcando email verificado:', e));
+    }
+
     // Crear JWT
     const token = createJWT({ userId: account.user.id, email: account.email }, 30);
 

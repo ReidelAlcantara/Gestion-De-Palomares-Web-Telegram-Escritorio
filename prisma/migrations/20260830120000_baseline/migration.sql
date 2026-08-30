@@ -35,13 +35,31 @@ CREATE TYPE "TreatmentPlanType" AS ENUM ('START_REMINDER', 'DAILY_REMINDER', 'EN
 CREATE TYPE "TreatmentPlanStatus" AS ENUM ('PENDING', 'SENT', 'FAILED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "ConfigurableListType" AS ENUM ('PIGEON_COLORS', 'PIGEON_BREEDS', 'CUSTOM_ROLES', 'WEATHER_CONDITIONS', 'ARTICLE_CATEGORIES', 'DISEASES', 'MEDICATIONS');
+CREATE TYPE "ConfigurableListType" AS ENUM ('PIGEON_COLORS', 'PIGEON_BREEDS', 'CUSTOM_ROLES', 'WEATHER_CONDITIONS', 'ARTICLE_CATEGORIES', 'DISEASES', 'MEDICATIONS', 'TREATMENT_FREQUENCIES');
 
 -- CreateEnum
 CREATE TYPE "HistoryModule" AS ENUM ('GENERAL', 'BREEDING', 'TREATMENT', 'CAPTURE', 'BAJA', 'REACTIVATION', 'PURCHASE', 'SALE');
 
 -- CreateEnum
 CREATE TYPE "HistoryAction" AS ENUM ('CREATED', 'UPDATED', 'DELETED', 'BAJA_DEATH', 'BAJA_LOSS', 'BAJA_SALE', 'RECOVERED', 'BORN');
+
+-- CreateEnum
+CREATE TYPE "LicenseType" AS ENUM ('STARS', 'MANUAL', 'GIFT');
+
+-- CreateEnum
+CREATE TYPE "LicenseStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+
+-- CreateEnum
+CREATE TYPE "CompetitionType" AS ENUM ('VELOCITY', 'DISTANCE', 'ENDURANCE', 'CATEGORY', 'FREESTYLE');
+
+-- CreateEnum
+CREATE TYPE "CompetitionStatus" AS ENUM ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "ListingType" AS ENUM ('PIGEON', 'ARTICLE');
+
+-- CreateEnum
+CREATE TYPE "ListingStatus" AS ENUM ('ACTIVE', 'SOLD', 'CANCELLED');
 
 -- CreateTable
 CREATE TABLE "users" (
@@ -223,6 +241,7 @@ CREATE TABLE "licenses" (
     "id" TEXT NOT NULL,
     "userId" TEXT,
     "licenseKey" TEXT NOT NULL,
+    "type" "LicenseType" NOT NULL DEFAULT 'GIFT',
     "deviceFingerprint" TEXT,
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "expiresAt" TIMESTAMP(3) NOT NULL,
@@ -231,6 +250,19 @@ CREATE TABLE "licenses" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "licenses_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "license_requests" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "type" "LicenseType" NOT NULL DEFAULT 'MANUAL',
+    "status" "LicenseStatus" NOT NULL DEFAULT 'PENDING',
+    "notes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "license_requests_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -279,6 +311,118 @@ CREATE TABLE "monthly_statistics" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "monthly_statistics_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "verification_codes" (
+    "id" TEXT NOT NULL,
+    "telegramId" TEXT NOT NULL,
+    "code" TEXT NOT NULL,
+    "used" BOOLEAN NOT NULL DEFAULT false,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "verification_codes_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "competitions" (
+    "id" TEXT NOT NULL,
+    "createdById" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "type" "CompetitionType" NOT NULL,
+    "status" "CompetitionStatus" NOT NULL DEFAULT 'SCHEDULED',
+    "date" TIMESTAMP(3) NOT NULL,
+    "location" TEXT,
+    "distance" DOUBLE PRECISION,
+    "weather" TEXT,
+    "notes" TEXT,
+    "imageUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "competitions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "competition_results" (
+    "id" TEXT NOT NULL,
+    "competitionId" TEXT NOT NULL,
+    "pigeonId" TEXT,
+    "pigeonName" TEXT NOT NULL,
+    "pigeonOwner" TEXT,
+    "ownerId" TEXT,
+    "position" INTEGER,
+    "time" TEXT,
+    "speed" DOUBLE PRECISION,
+    "points" INTEGER NOT NULL DEFAULT 0,
+    "notes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "competition_results_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "user_points" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "totalPoints" INTEGER NOT NULL DEFAULT 0,
+    "pointsFromComps" INTEGER NOT NULL DEFAULT 0,
+    "pointsFromRanks" INTEGER NOT NULL DEFAULT 0,
+    "pointsRedeemed" INTEGER NOT NULL DEFAULT 0,
+    "lastAwardDate" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "user_points_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "point_transactions" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "amount" INTEGER NOT NULL,
+    "reason" TEXT NOT NULL,
+    "description" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "point_transactions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "market_listings" (
+    "id" TEXT NOT NULL,
+    "sellerId" TEXT NOT NULL,
+    "type" "ListingType" NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "price" DECIMAL(10,2) NOT NULL DEFAULT 0,
+    "currency" TEXT NOT NULL DEFAULT 'USD',
+    "pigeonId" TEXT,
+    "imageUrl" TEXT,
+    "contactInfo" TEXT,
+    "status" "ListingStatus" NOT NULL DEFAULT 'ACTIVE',
+    "views" INTEGER NOT NULL DEFAULT 0,
+    "soldToId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "market_listings_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "email_accounts" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "passwordHash" TEXT NOT NULL,
+    "provider" TEXT NOT NULL DEFAULT 'email',
+    "googleId" TEXT,
+    "verified" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "email_accounts_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -381,6 +525,12 @@ CREATE INDEX "licenses_licenseKey_idx" ON "licenses"("licenseKey");
 CREATE INDEX "licenses_isActive_idx" ON "licenses"("isActive");
 
 -- CreateIndex
+CREATE INDEX "license_requests_userId_idx" ON "license_requests"("userId");
+
+-- CreateIndex
+CREATE INDEX "license_requests_status_idx" ON "license_requests"("status");
+
+-- CreateIndex
 CREATE INDEX "configurable_lists_userId_idx" ON "configurable_lists"("userId");
 
 -- CreateIndex
@@ -409,6 +559,63 @@ CREATE INDEX "monthly_statistics_month_idx" ON "monthly_statistics"("month");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "monthly_statistics_userId_year_month_key" ON "monthly_statistics"("userId", "year", "month");
+
+-- CreateIndex
+CREATE INDEX "verification_codes_telegramId_idx" ON "verification_codes"("telegramId");
+
+-- CreateIndex
+CREATE INDEX "verification_codes_code_idx" ON "verification_codes"("code");
+
+-- CreateIndex
+CREATE INDEX "verification_codes_expiresAt_idx" ON "verification_codes"("expiresAt");
+
+-- CreateIndex
+CREATE INDEX "competitions_status_idx" ON "competitions"("status");
+
+-- CreateIndex
+CREATE INDEX "competitions_date_idx" ON "competitions"("date");
+
+-- CreateIndex
+CREATE INDEX "competition_results_competitionId_idx" ON "competition_results"("competitionId");
+
+-- CreateIndex
+CREATE INDEX "competition_results_ownerId_idx" ON "competition_results"("ownerId");
+
+-- CreateIndex
+CREATE INDEX "competition_results_position_idx" ON "competition_results"("position");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "user_points_userId_key" ON "user_points"("userId");
+
+-- CreateIndex
+CREATE INDEX "point_transactions_userId_idx" ON "point_transactions"("userId");
+
+-- CreateIndex
+CREATE INDEX "point_transactions_createdAt_idx" ON "point_transactions"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "market_listings_sellerId_idx" ON "market_listings"("sellerId");
+
+-- CreateIndex
+CREATE INDEX "market_listings_status_idx" ON "market_listings"("status");
+
+-- CreateIndex
+CREATE INDEX "market_listings_type_idx" ON "market_listings"("type");
+
+-- CreateIndex
+CREATE INDEX "market_listings_createdAt_idx" ON "market_listings"("createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "email_accounts_userId_key" ON "email_accounts"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "email_accounts_email_key" ON "email_accounts"("email");
+
+-- CreateIndex
+CREATE INDEX "email_accounts_email_idx" ON "email_accounts"("email");
+
+-- CreateIndex
+CREATE INDEX "email_accounts_provider_idx" ON "email_accounts"("provider");
 
 -- AddForeignKey
 ALTER TABLE "pigeons" ADD CONSTRAINT "pigeons_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -468,6 +675,9 @@ ALTER TABLE "notifications" ADD CONSTRAINT "notifications_userId_fkey" FOREIGN K
 ALTER TABLE "licenses" ADD CONSTRAINT "licenses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "license_requests" ADD CONSTRAINT "license_requests_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "configurable_lists" ADD CONSTRAINT "configurable_lists_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -475,4 +685,34 @@ ALTER TABLE "pigeon_profile_history" ADD CONSTRAINT "pigeon_profile_history_pige
 
 -- AddForeignKey
 ALTER TABLE "monthly_statistics" ADD CONSTRAINT "monthly_statistics_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "competitions" ADD CONSTRAINT "competitions_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "competition_results" ADD CONSTRAINT "competition_results_competitionId_fkey" FOREIGN KEY ("competitionId") REFERENCES "competitions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "competition_results" ADD CONSTRAINT "competition_results_pigeonId_fkey" FOREIGN KEY ("pigeonId") REFERENCES "pigeons"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "competition_results" ADD CONSTRAINT "competition_results_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "user_points" ADD CONSTRAINT "user_points_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "point_transactions" ADD CONSTRAINT "point_transactions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "market_listings" ADD CONSTRAINT "market_listings_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "market_listings" ADD CONSTRAINT "market_listings_pigeonId_fkey" FOREIGN KEY ("pigeonId") REFERENCES "pigeons"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "market_listings" ADD CONSTRAINT "market_listings_soldToId_fkey" FOREIGN KEY ("soldToId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "email_accounts" ADD CONSTRAINT "email_accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

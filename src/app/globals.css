@@ -427,6 +427,64 @@
   }
 }
 
+/* ============================================
+   SAFE AREA ANDROID (APK / Capacitor)
+   ============================================
+   Con Capacitor 8 + targetSdk 36 la app es
+   edge-to-edge: el WebView se extiende BAJO la
+   barra de estado y la barra de gestos.
+   Capacitor inyecta las variables CSS
+   --safe-area-inset-{top,right,bottom,left}
+   en <html> (y env() funciona nativamente en
+   WebView >= 140 con viewport-fit=cover).
+
+   La clase `capacitor-native` se añade a <html>
+   solo cuando la app corre dentro del APK, por
+   lo que web / PWA / Telegram quedan intactos.
+   ============================================ */
+html.capacitor-native {
+  /* Fallback: variable inyectada por Capacitor → env() nativa → 0 */
+  --app-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --app-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+/* Header: el cristal se extiende BAJO la barra de estado
+   (padding superior extra sobre el py-3.5 base) */
+html.capacitor-native .header-surface {
+  padding-top: calc(var(--app-safe-top, 0px) + 0.875rem);
+}
+
+/* Barra inferior: el cristal se extiende BAJO la barra
+   de gestos (padding inferior extra sobre el py-2 base) */
+html.capacitor-native .bottomnav-surface {
+  padding-bottom: calc(var(--app-safe-bottom, 0px) + 0.5rem);
+}
+
+/* Contenido: espacio extra al fondo del scroll para que
+   el último elemento no quede oculto tras la barra de
+   navegación (que ahora es más alta) */
+html.capacitor-native .app-container {
+  padding-bottom: var(--app-safe-bottom, 0px);
+}
+
+/* Pantallas sin header (splash, landing, login, register,
+   tips, modales full-screen): respetan la barra de estado */
+html.capacitor-native .safe-top {
+  padding-top: var(--app-safe-top, 0px);
+}
+
+/* Drawer lateral (Sheet): el contenido empieza bajo la
+   barra de estado; el fondo translúcido cubre la barra */
+html.capacitor-native .drawer-sheet {
+  padding-top: var(--app-safe-top, 0px);
+}
+
+/* Bottom-sheets (vaul Drawer): contenido sobre la barra
+   de gestos */
+html.capacitor-native .bottomsheet-safe {
+  padding-bottom: var(--app-safe-bottom, 0px);
+}
+
 /* Clase utilitaria para efecto glassmorphism consistente */
 .glass-card {
   background: var(--glass-bg);

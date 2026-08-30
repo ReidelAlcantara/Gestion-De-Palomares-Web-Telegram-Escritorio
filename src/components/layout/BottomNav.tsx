@@ -56,7 +56,9 @@ export function BottomNav() {
       transition={{ type: 'spring' as const, stiffness: 300, damping: 30 }}
       className="fixed bottom-0 left-0 right-0 z-30"
     >
-      <div className="glass-card-premium rounded-t-[2rem] border-x-0 border-b-0 px-2 py-2">
+      {/* `bottomnav-surface`: en el APK (edge-to-edge) el cristal se extiende
+          bajo la barra de gestos vía safe-area (ver globals.css) */}
+      <div className="bottomnav-surface glass-card-premium rounded-t-[2rem] border-x-0 border-b-0 px-2 py-2">
         <div className="flex items-center justify-around max-w-[600px] mx-auto">
           {navItems.map((item, index) => {
             const Icon = item.icon;

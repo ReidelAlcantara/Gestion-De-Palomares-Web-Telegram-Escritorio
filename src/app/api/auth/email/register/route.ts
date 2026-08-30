@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
           email: email.trim().toLowerCase(),
           passwordHash,
           provider: 'email',
-          verified: false, // TODO: enviar email de verificación
+          verified: false, // Se verifica en el primer login exitoso (email/password demostrados)
         },
       });
 

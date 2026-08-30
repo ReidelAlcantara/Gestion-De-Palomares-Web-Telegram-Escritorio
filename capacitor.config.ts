@@ -26,10 +26,17 @@ const config: CapacitorConfig = {
     captureInput: true,
   },
   plugins: {
+    // Iconos claros (tema oscuro de la app) en barra de estado y barra de gestos.
+    // Capacitor 8 es edge-to-edge por defecto (targetSdk 36): el WebView se
+    // extiende bajo las barras del sistema y la app gestiona los insets vía
+    // CSS (`--safe-area-inset-*` inyectadas por Capacitor, ver globals.css).
+    SystemBars: {
+      style: 'DARK',
+    },
     SplashScreen: {
       launchShowDuration: 3000,
       launchAutoHide: true,
-      backgroundColor: '#0F172A',
+      backgroundColor: '#01084E',
       androidSplashResourceName: 'splash',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,

@@ -130,7 +130,7 @@ export function NotificationDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[90vh] bg-background/95 backdrop-blur-3xl border-t-white/10 rounded-t-[3rem]">
+      <DrawerContent className="bottomsheet-safe max-h-[90vh] bg-background/95 backdrop-blur-3xl border-t-white/10 rounded-t-[3rem]">
         <DrawerHeader className="px-8 pb-6 pt-10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">

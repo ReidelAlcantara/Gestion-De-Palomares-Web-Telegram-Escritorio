@@ -89,8 +89,10 @@ export function Header() {
       transition={{ duration: 0.3, ease: 'easeOut' as const }}
       className="sticky top-0 z-40 w-full"
     >
-      {/* Fondo glassmorphism dinámico: más sólido cuando hay scroll */}
-      <div className={`rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl transition-all duration-300 sm:px-8 lg:px-12 ${
+      {/* Fondo glassmorphism dinámico: más sólido cuando hay scroll.
+          `header-surface`: en el APK (edge-to-edge) el cristal se extiende
+          bajo la barra de estado vía safe-area (ver globals.css) */}
+      <div className={`header-surface rounded-none border-x-0 border-t-0 px-5 py-3.5 backdrop-blur-2xl transition-all duration-300 sm:px-8 lg:px-12 ${
         scrolled
           ? 'bg-background/95 shadow-lg shadow-primary/5 border-b border-primary/30'
           : 'glass-card-premium bg-background/70'
