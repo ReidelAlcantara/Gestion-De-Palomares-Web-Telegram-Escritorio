@@ -12,9 +12,23 @@
 // - Mismo origen/patrón que el resto de APIs que ya usa la APK
 // - Permite token privado opcional (GITHUB_TOKEN) sin exponerlo
 //
+// ENDURECIMIENTO (v3.6.1 hotfix server-side):
+// - GITHUB_TOKEN (opcional) sube el rate-limit a 5000 req/h.
+// - Si GitHub falla (rate-limit, red, 404) NO se responde
+//   "available:false" (eso congelaba el check de APKs ya instaladas
+//   cuando la respuesta se cacheaba por ISR): se construye una
+//   respuesta de RESPALDO con la versión desplegada (APP_VERSION) y
+//   la URL del asset por patrón
+//   releases/download/v{X}/PalomaGest-v{X}.apk — el naming es fijo
+//   en este repo, así el APK siempre puede descubrir la actualización.
+// - Si el release de GitHub es MÁS VIEJO que la versión desplegada
+//   (deploy publicado antes que el release), también se responde con
+//   el respaldo: la versión desplegada manda.
+//
 // Respuesta:
 //   { version, tag, name, notes, apkUrl, apkSize, publishedAt,
-//     changelog, currentVersion, available }
+//     changelog, currentVersion, available, source }
+//     source: "github" | "fallback" (informativo, para depurar)
 // ============================================
 import { NextResponse } from 'next/server';
 import { APP_VERSION, CHANGELOG } from '@/lib/version';
@@ -39,64 +53,98 @@ interface GithubRelease {
   assets?: GithubAsset[];
 }
 
-export async function GET() {
-  try {
-    const headers: Record<string, string> = {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'PalomaGest-Release-Check',
-    };
-    // Token opcional: sube el rate-limit de 60 a 5000 req/h (solo en servidor)
-    const token = process.env.GITHUB_TOKEN;
-    if (token) headers.Authorization = `Bearer ${token}`;
+// Comparación semántica simple (server-side): true si a > b
+function isNewer(a: string, b: string): boolean {
+  const av = a.replace(/^v/i, '').split('.').map(Number);
+  const bv = b.replace(/^v/i, '').split('.').map(Number);
+  for (let i = 0; i < Math.max(av.length, bv.length); i++) {
+    const x = av[i] || 0;
+    const y = bv[i] || 0;
+    if (x > y) return true;
+    if (x < y) return false;
+  }
+  return false;
+}
 
+// Respuesta de respaldo construida localmente (sin depender de GitHub).
+// La URL del asset sigue el patrón fijo de naming de este repo, así que
+// mientras el release de la versión desplegada exista (se publica junto
+// a cada despliegue), el enlace es válido.
+function fallbackResponse(): NextResponse {
+  const changelogEntry = CHANGELOG.find((c) => c.version === APP_VERSION) || null;
+  const apkUrl = `https://github.com/${RELEASE_REPO}/releases/download/v${APP_VERSION}/PalomaGest-v${APP_VERSION}.apk`;
+  const notes = changelogEntry
+    ? [`### ${changelogEntry.title}`, '', ...changelogEntry.changes.map((c) => `- ${c}`)].join('\n')
+    : '';
+  return NextResponse.json({
+    available: true,
+    version: APP_VERSION,
+    tag: `v${APP_VERSION}`,
+    name: changelogEntry?.title || `PalomaGest v${APP_VERSION}`,
+    notes,
+    apkUrl,
+    apkSize: null,
+    publishedAt: null,
+    changelog: changelogEntry,
+    currentVersion: APP_VERSION,
+    source: 'fallback',
+  });
+}
+
+export async function GET() {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'PalomaGest-Release-Check',
+  };
+  // Token opcional: sube el rate-limit de 60 a 5000 req/h (solo en servidor)
+  const token = process.env.GITHUB_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
     const res = await fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
       headers,
       next: { revalidate: 300 },
     });
 
-    if (!res.ok) {
-      // Sin releases aún (404) u otro error → no es fatal, la app sigue igual
-      return NextResponse.json({
-        available: false,
-        currentVersion: APP_VERSION,
-        version: APP_VERSION,
-        apkUrl: null,
-      });
-    }
+    // GitHub inalcanzable / rate-limited / sin releases → respaldo local
+    if (!res.ok) return fallbackResponse();
 
     const release: GithubRelease = await res.json();
-
-    // Buscar el asset .apk del release
-    const apkAsset = (release.assets || []).find(
-      (a) => (a.name || '').toLowerCase().endsWith('.apk')
-    );
 
     // tag "v3.6.0" → versión "3.6.0"
     const tag = release.tag_name || '';
     const version = tag.replace(/^v/i, '');
 
+    // Release inválido o MÁS VIEJO que la versión desplegada → respaldo
+    // (la versión desplegada manda: nunca ocultar una actualización real)
+    if (!version || (!isNewer(version, APP_VERSION) && version !== APP_VERSION)) {
+      return fallbackResponse();
+    }
+
+    // Buscar el asset .apk del release
+    const apkAsset = (release.assets || []).find(
+      (a) => (a.name || '').toLowerCase().endsWith('.apk')
+    );
+    if (!apkAsset?.browser_download_url) return fallbackResponse();
+
     // Changelog local de esa versión (si ya está publicada en version.ts)
     const changelogEntry = CHANGELOG.find((c) => c.version === version) || null;
 
     return NextResponse.json({
-      available: Boolean(apkAsset?.browser_download_url),
-      version: version || APP_VERSION,
+      available: true,
+      version,
       tag,
       name: release.name || '',
       notes: release.body || '',
-      apkUrl: apkAsset?.browser_download_url || null,
-      apkSize: apkAsset?.size || null,
+      apkUrl: apkAsset.browser_download_url,
+      apkSize: apkAsset.size || null,
       publishedAt: release.published_at || null,
       changelog: changelogEntry,
       currentVersion: APP_VERSION,
+      source: 'github',
     });
   } catch {
-    // Fallo de red / build sin salida a internet → respuesta segura
-    return NextResponse.json({
-      available: false,
-      currentVersion: APP_VERSION,
-      version: APP_VERSION,
-      apkUrl: null,
-    });
+    // Fallo de red / build sin salida a internet → respaldo local
+    return fallbackResponse();
   }
 }

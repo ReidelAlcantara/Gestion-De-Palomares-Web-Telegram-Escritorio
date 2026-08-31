@@ -86,7 +86,10 @@ export function UpdateDialog() {
   // ============================================
   async function checkVersion(force = false): Promise<boolean> {
     try {
-      const res = await fetch('/api/version', { cache: 'no-store' });
+      // apiFetch resuelve la URL absoluta del backend en cualquier entorno
+      // (web, PWA, Telegram y APK) y adjunta credenciales si las hay
+      const { apiFetch } = await import('@/lib/api');
+      const res = await apiFetch('/api/version', { cache: 'no-store' });
       if (!res.ok) return false;
       const data = await res.json();
 
@@ -245,7 +248,9 @@ export function UpdateDialog() {
 
       // ----- Web / PWA / Telegram: comprobar contra /api/version -----
       try {
-        const res = await fetch('/api/version', { cache: 'no-store' });
+        // apiFetch: URL absoluta + credenciales en todos los entornos
+        const { apiFetch } = await import('@/lib/api');
+        const res = await apiFetch('/api/version', { cache: 'no-store' });
         if (!res.ok) throw new Error();
         const data = await res.json();
         if (isNewerVersion(data.version, APP_VERSION)) {
