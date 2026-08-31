@@ -21,6 +21,7 @@ import { RegisterScreen } from '@/components/screens/RegisterScreen';
 import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
 import { LandingScreen } from '@/components/screens/LandingScreen';
 import { CommandPalette } from './CommandPalette';
+import { AndroidBackHandler } from './AndroidBackHandler';
 import { BottomNav } from './BottomNav';
 import { UpdateDialog } from './UpdateDialog';
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
@@ -277,6 +278,9 @@ export function AppShell() {
 
       {/* Update Dialog (detecta nuevas versiones automáticamente) */}
       <UpdateDialog />
+
+      {/* Botón de retroceso de Android → navegación interna */}
+      <AndroidBackHandler />
 
       {/* Onboarding Wizard (recién registrados) */}
       {showOnboarding && (

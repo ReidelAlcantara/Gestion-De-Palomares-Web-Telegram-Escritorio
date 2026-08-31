@@ -4,6 +4,17 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [3.6.2] — 2026-09-01
+### Botón de retroceso de Android
+
+#### Navegación con el botón "atrás" del sistema
+- **FIX Android**: el botón de retroceso (flecha del sistema o gesto) ya no cierra la app — ahora retrocede a la pantalla anterior del historial de navegación interno (palomas, capturas, tratamientos, reproducción, formularios, etc.)
+- Si el menú lateral (drawer) está abierto, el botón de retroceso lo cierra primero
+- En la pantalla principal, salir requiere **doble pulsación** de retroceso (con aviso en pantalla durante 2 s) para evitar salidas accidentales
+- Implementado con el plugin oficial `@capacitor/app` (evento `backButton`) cableado al historial de Zustand; la splash (pantalla transitoria) nunca se restaura al retroceder. En web/PWA/Telegram el componente no actúa (allí el botón atrás lo gestiona el navegador)
+
+---
+
 ## [3.6.1] — 2026-09-01
 ### Fixes Android + Icono unificado
 

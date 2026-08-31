@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.6.1';
+export const APP_VERSION = '3.6.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.6.2',
+    date: '2026-09-01',
+    title: 'Botón de retroceso de Android',
+    changes: [
+      '↩️ FIX Android: el botón de retroceso del sistema ya no cierra la app — retrocede a la pantalla anterior (palomas, capturas, tratamientos, reproducción, formularios, etc.)',
+      '🗂️ Si el menú lateral está abierto, el botón de retroceso lo cierra primero',
+      '🚪 En la pantalla principal, doble pulsación de retroceso para salir (con aviso, para evitar salidas accidentales)'
+    ],
+  },
   {
     version: '3.6.1',
     date: '2026-09-01',
