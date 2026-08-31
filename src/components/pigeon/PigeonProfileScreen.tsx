@@ -346,7 +346,11 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
       <div className="absolute inset-0 aurora-bg opacity-30 pointer-events-none" />
 
       {/* Hero Header Premium con color del rol */}
-      <div className="relative h-[280px] w-full overflow-hidden">
+      {/* Altura mínima (no fija): con h-[280px] + overflow-hidden, un nombre
+          largo (2 líneas en móvil) empujaba los badges de rol/estado por debajo
+          del límite de 280px y quedaban recortados. Ahora la cabecera crece
+          con el contenido y nunca corta los chips "Captura · Activado". */}
+      <div className="relative min-h-[280px] w-full overflow-hidden">
         {/* Background Layer con tinte del color del rol */}
         <div className="absolute inset-0 z-0">
            {pigeon.photo ? (
@@ -381,7 +385,7 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
         </div>
 
         {/* Profile Info Overlay */}
-        <div className="relative z-10 px-5 pt-6 flex flex-col items-center text-center">
+        <div className="relative z-10 px-5 pt-6 pb-5 flex flex-col items-center text-center">
            <motion.div
              initial={{ scale: 0.8, opacity: 0 }}
              animate={{ scale: 1, opacity: 1 }}
@@ -405,10 +409,13 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
               )}
            </motion.div>
 
-           <h1 className="text-2xl font-black text-foreground tracking-tighter uppercase mb-1">
+           <h1 className="text-2xl font-black text-foreground tracking-tighter uppercase mb-1 break-words max-w-full leading-tight">
              {pigeon.name}
            </h1>
-           <div className="flex items-center gap-2">
+           {/* Badges de rol + estado: con flex-wrap y justify-center los chips
+               (p. ej. "Captura" + "Activado") se reparten en varias líneas en
+               pantallas estrechas en vez de desbordarse o quedar ocultos. */}
+           <div className="flex flex-wrap items-center justify-center gap-2 max-w-full">
               <Badge className={`border-none text-[9px] font-black uppercase tracking-widest px-2 py-0.5 ${getRoleColor(displayRole)}`}
                 style={{ boxShadow: `0 0 12px -2px ${roleGlowColor} / 0.5)` }}
               >

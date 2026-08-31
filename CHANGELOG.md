@@ -4,6 +4,31 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [3.6.1] — 2026-09-01
+### Fixes Android + Icono unificado
+
+#### Fixes móviles (solo APK)
+- **FIX "Registro no encontrado" en Capturas**: al pulsar la tarjeta de un palomo con capturas, la pantalla de detalle hacía un `fetch` relativo sin cabecera de autenticación — en la APK la petición iba al origen local de Capacitor en vez del backend en Vercel y fallaba siempre (la web funcionaba por ser same-origin). Ahora usa `apiFetch`: JWT de sesión + URL absoluta del backend. Mismo fallo corregido en el detalle de tratamientos (Salud) y en el registro desde Telegram.
+- **FIX chips recortados en el perfil de la paloma**: la cabecera del perfil tenía altura fija (`h-[280px]`) con `overflow-hidden`; en pantallas Android un nombre largo (o los badges "Captura · Activado" en fila) empujaba los chips por debajo del límite y quedaban ocultos tras las tarjetas de Raza/Color. Ahora la cabecera usa altura mínima (crece con el contenido), el nombre corta con `break-words` y los badges se reparten con `flex-wrap`.
+
+#### Icono unificado (web + PWA + Telegram)
+- El logo dentro de la app (splash, landing, login web, onboarding, registro) ahora es el **mismo icono oficial de la APK Android** (antes un icono de pájaro genérico sobre gradiente) — se mantiene el marco neón y las animaciones
+- Badge del hero de la landing con versión dinámica (`APP_VERSION`)
+
+---
+
+## [3.6.0] — 2026-08-31
+### Auto-Actualización de la APK desde GitHub Releases
+
+- Al iniciar, la app Android consulta el último release publicado (vía `/api/release`, proxy cacheado en Vercel contra GitHub Releases) y lo compara con la versión compilada
+- Dialog nativo de actualización: "Actualizar ahora" / "Después" (se vuelve a ofrecer al reiniciar la app)
+- Descarga del APK con barra de progreso integrada (DownloadManager) e instalación nativa desde el propio instalador de Android
+- Gestión automática del permiso "Instalar apps desconocidas" (Android 8+) con guía a Ajustes
+- Botón "Comprobar actualizaciones" en Configuración → Sistema
+- Keystore de firma versionada en el repo privado (`android/palomagest-release.jks`) para que las actualizaciones se instalen sobre la app existente
+
+---
+
 ## [3.5.3] — 2026-08-30
 ### App Android Premium + Landing con Descarga APK
 

@@ -9,7 +9,7 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bird, Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Mail, Lock, User, Plus } from 'lucide-react';
+import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Mail, Lock, User, Plus } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
@@ -150,10 +150,9 @@ export function WebLoginScreen() {
                 transition={{ duration: 3, repeat: Infinity, delay: i * 1.5, ease: "easeOut" }}
                 className="absolute inset-0 rounded-2xl bg-primary/20" />
             ))}
-            <div className="relative size-20 flex items-center justify-center rounded-[2.2rem] bg-gradient-to-br from-primary via-primary/90 to-secondary p-1 shadow-2xl shadow-primary/20">
-              <div className="size-full rounded-[2rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20 text-white">
-                <Bird className="size-10" strokeWidth={1} />
-              </div>
+            {/* Icono oficial de la app — el mismo que la APK Android */}
+            <div className="relative size-20 rounded-[2.2rem] p-1 shadow-2xl shadow-primary/20 bg-gradient-to-br from-primary via-primary/90 to-secondary">
+              <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[2rem] object-cover border border-white/20" draggable={false} />
             </div>
           </div>
           <div className="text-center">

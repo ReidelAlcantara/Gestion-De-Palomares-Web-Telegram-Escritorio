@@ -68,6 +68,7 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v3.6.1', date: '01/09/2026', changes: 'FIX Android: "Registro no encontrado" al abrir capturas de un palomo (auth y URL del backend), chips de rol/estado ya no se recortan en el perfil. Icono oficial de la APK unificado en web, PWA y Telegram.' },
   { version: 'v3.6.0', date: '31/08/2026', changes: 'Auto-actualización de la APK: comprobación contra GitHub Releases al iniciar, dialog Actualizar/Después, descarga con progreso e instalación nativa. Botón de comprobación manual en Configuración.' },
   { version: 'v3.5.3', date: '30/08/2026', changes: 'Nuevo icono de la app, fix safe-area Android (barras del sistema), landing con descarga APK directa, migraciones Prisma formales.' },
   { version: 'v3.5.2', date: '30/08/2026', changes: 'Endurecimiento de seguridad: auth en rutas expuestas, rate limiting, cron protegidos. FIX subida de fotos y licencias Stars. Código muerto eliminado.' },

@@ -401,9 +401,8 @@ export function LandingScreen() {
       >
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="size-9 rounded-xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center shadow-lg shadow-primary/20">
-              <Bird className="size-5 text-white" strokeWidth={1.5} />
-            </div>
+            {/* Icono oficial de la app — el mismo que la APK Android */}
+            <img src="/icons/icon-192.png" alt="PalomaGest" className="size-9 rounded-xl object-cover shadow-lg shadow-primary/20 border border-white/10" draggable={false} />
             <div>
               <h1 className="text-base font-black tracking-tight uppercase leading-none">
                 Paloma<span className="text-primary italic">Gest</span>
@@ -485,7 +484,7 @@ export function LandingScreen() {
           >
             <Sparkles className="size-3.5 text-neon-cyan" />
             <span className="text-[10px] font-black uppercase tracking-widest text-foreground">
-              Gestión Integral de Palomares · v3.0
+              Gestión Integral de Palomares · v{APP_VERSION}
             </span>
           </motion.div>
 
@@ -516,12 +515,13 @@ export function LandingScreen() {
                 boxShadow: '0 0 40px -5px oklch(0.65 0.29 350 / 0.6), 0 0 80px -20px oklch(0.78 0.18 200 / 0.4)',
               }}
             >
-              <div className="size-full rounded-[1.8rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20">
+              {/* Icono oficial de la app — el mismo que la APK Android */}
+              <div className="size-full rounded-[1.8rem] overflow-hidden border border-white/20">
                 <motion.div
                   animate={{ y: [0, -6, 0] }}
                   transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" as const }}
                 >
-                  <Bird className="size-12 text-white" strokeWidth={1} style={{ filter: 'drop-shadow(0 0 8px rgba(255,255,255,0.5))' }} />
+                  <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full object-cover" draggable={false} />
                 </motion.div>
               </div>
             </div>
@@ -899,9 +899,8 @@ export function LandingScreen() {
             viewport={{ once: true }}
             className="inline-flex items-center justify-center size-20 rounded-[2rem] bg-gradient-to-br from-primary to-secondary p-1 shadow-2xl shadow-primary/30 mb-8 mx-auto"
           >
-            <div className="size-full rounded-[1.8rem] bg-background/10 backdrop-blur-sm flex items-center justify-center border border-white/20">
-              <Bird className="size-10 text-white" strokeWidth={1} />
-            </div>
+            {/* Icono oficial de la app — el mismo que la APK Android */}
+            <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[1.8rem] object-cover border border-white/20" draggable={false} />
           </motion.div>
 
           <motion.h2

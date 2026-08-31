@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/dialog';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/api';
 import type { TreatmentCardData } from './TreatmentCard';
 
 // ============================================
@@ -79,7 +80,8 @@ export function TreatmentDetailScreen() {
     if (!selectedTreatmentId) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/treatments/${selectedTreatmentId}`);
+      // apiFetch: JWT + URL absoluta del backend en la APK (fetch crudo fallaba en Android)
+      const res = await apiFetch(`/api/treatments/${selectedTreatmentId}`);
       if (res.ok) {
         setTreatment(await res.json());
       } else {
@@ -101,7 +103,8 @@ export function TreatmentDetailScreen() {
     if (!treatment) return;
     setIsCompleting(true);
     try {
-      const res = await fetch(`/api/treatments/${treatment.id}`, {
+      // apiFetch: JWT + URL absoluta del backend en la APK (fetch crudo fallaba en Android)
+      const res = await apiFetch(`/api/treatments/${treatment.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'complete' }),

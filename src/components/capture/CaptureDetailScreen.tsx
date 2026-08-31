@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender, getRoleColor, getSexLabel } from '@/lib/age-calculator';
+import { apiFetch } from '@/lib/api';
 
 // ============================================
 // Interfaces e Identidad
@@ -92,7 +93,10 @@ export function CaptureDetailScreen() {
     async function fetchData() {
       setLoading(true);
       try {
-        const res = await fetch(`/api/captures/by-pigeon?pigeonId=${selectedPigeonId}`);
+        // apiFetch (no fetch crudo): en la APK añade el JWT de sesión y
+        // resuelve la URL absoluta del backend en Vercel. Con fetch relativo
+        // la petición iba al origen local de Capacitor → "Registro no encontrado".
+        const res = await apiFetch(`/api/captures/by-pigeon?pigeonId=${selectedPigeonId}`);
         if (res.ok) {
           const data = await res.json();
           setPigeon(data.pigeon);

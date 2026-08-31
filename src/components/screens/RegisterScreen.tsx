@@ -6,7 +6,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bird, MapPin, Camera, User, Building2, ChevronRight, Sparkles, ShieldCheck, Loader2 } from 'lucide-react';
+import { MapPin, Camera, User, Building2, ChevronRight, Sparkles, ShieldCheck, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -60,7 +60,8 @@ export function RegisterScreen() {
         return;
       }
 
-      const res = await fetch('/api/auth/telegram', {
+      // apiFetch: resuelve URL absoluta del backend fuera del navegador (APK)
+      const res = await apiFetch('/api/auth/telegram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -115,10 +116,9 @@ export function RegisterScreen() {
       >
         {/* Logo Section */}
         <motion.div variants={staggerItem} className="text-center mb-10">
+          {/* Icono oficial de la app — el mismo que la APK Android */}
           <div className="inline-flex items-center justify-center size-20 rounded-[2.2rem] bg-gradient-to-br from-primary to-secondary p-1 mb-6 shadow-2xl shadow-primary/20">
-             <div className="size-full rounded-[2rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20 text-white">
-                <Bird className="size-10" strokeWidth={1} />
-             </div>
+             <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[2rem] object-cover border border-white/20" draggable={false} />
           </div>
           <h1 className="text-3xl font-black tracking-tighter uppercase leading-none">
             Configurar Palomar

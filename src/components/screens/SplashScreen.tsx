@@ -6,7 +6,7 @@
 
 import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bird, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 
 export function SplashScreen() {
@@ -130,12 +130,13 @@ export function SplashScreen() {
               boxShadow: '0 0 40px -5px oklch(0.65 0.29 350 / 0.6), 0 0 80px -20px oklch(0.78 0.18 200 / 0.4)',
             }}
           >
-            <div className="size-full rounded-[1.8rem] bg-background/20 backdrop-blur-sm flex items-center justify-center border border-white/20">
+            {/* Icono oficial de la app — el mismo que la APK Android */}
+            <div className="size-full rounded-[1.8rem] overflow-hidden border border-white/20">
                <motion.div
                  animate={{ y: [0, -4, 0] }}
                  transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" as const }}
                >
-                 <Bird className="size-12 text-white" strokeWidth={1} style={{ filter: 'drop-shadow(0 0 8px rgba(255,255,255,0.5))' }} />
+                 <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full object-cover" draggable={false} />
                </motion.div>
             </div>
           </motion.div>

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.6.0';
+export const APP_VERSION = '3.6.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.6.1',
+    date: '2026-09-01',
+    title: 'Fixes Android: capturas, perfil de paloma e icono unificado',
+    changes: [
+      '🎯 FIX: el detalle de capturas por palomo mostraba "Registro no encontrado" en la APK Android (la petición no enviaba el JWT ni usaba la URL del backend) — ahora abre el Historial de Éxitos correctamente',
+      '💊 FIX preventivo: mismo fallo corregido en el detalle de tratamientos (Salud) y en el registro desde Telegram',
+      '🪪 FIX: en el perfil de la paloma los chips de rol y estado (p. ej. "Captura · Activado") ya no quedan cortados debajo de las tarjetas de Raza y Color en pantallas Android',
+      '🐦 El logo de la web, la PWA y la MiniApp de Telegram ahora es el mismo icono oficial de la app Android (splash, landing, login, onboarding y registro)',
+      '🏷️ El badge de la landing muestra la versión real de la app (antes fija en v3.0)',
+    ],
+  },
   {
     version: '3.6.0',
     date: '2026-08-31',
