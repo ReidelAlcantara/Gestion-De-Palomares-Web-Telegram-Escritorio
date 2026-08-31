@@ -57,6 +57,7 @@ import {
 } from '@/components/ui/dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useTheme } from 'next-themes';
+import { APP_VERSION } from '@/lib/version';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useTelegram } from '@/components/providers/TelegramProvider';
@@ -67,6 +68,9 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v3.6.0', date: '31/08/2026', changes: 'Auto-actualización de la APK: comprobación contra GitHub Releases al iniciar, dialog Actualizar/Después, descarga con progreso e instalación nativa. Botón de comprobación manual en Configuración.' },
+  { version: 'v3.5.3', date: '30/08/2026', changes: 'Nuevo icono de la app, fix safe-area Android (barras del sistema), landing con descarga APK directa, migraciones Prisma formales.' },
+  { version: 'v3.5.2', date: '30/08/2026', changes: 'Endurecimiento de seguridad: auth en rutas expuestas, rate limiting, cron protegidos. FIX subida de fotos y licencias Stars. Código muerto eliminado.' },
   { version: 'v3.5.1', date: '17/08/2026', changes: 'Mercado: vinculación de palomas del palomar, baja automática al vender. Dialog de actualización en cada release. Progreso mensual rediseñado. Podio adaptativo.' },
   { version: 'v3.5.0', date: '16/08/2026', changes: 'Plataforma Social: Competiciones globales, Rankings de capturas, Mercado común, Sistema de puntos canjeables por licencia. Dialog de actualización automática.' },
   { version: 'v3.4.0', date: '15/08/2026', changes: 'Bottom Navigation Bar, Pull-to-refresh, Haptic feedback APK, Búsqueda global de palomas (Ctrl+K), Cola offline, Skeletons premium.' },
@@ -133,6 +137,31 @@ export function ConfiguracionScreen() {
   // Diálogos
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
+
+  // Comprobación manual de actualizaciones
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const handleCheckUpdate = () => {
+    setCheckingUpdate(true);
+    // Seguridad: si el evento no responde en 15s, liberar el botón
+    const timeout = setTimeout(() => setCheckingUpdate(false), 15000);
+    window.dispatchEvent(
+      new CustomEvent('palomagest-check-update', {
+        detail: {
+          onComplete: (result: { update: boolean; version: string }) => {
+            clearTimeout(timeout);
+            setCheckingUpdate(false);
+            if (result.update) {
+              toast.success(`Nueva versión v${result.version} disponible`, {
+                description: 'Mira el aviso en pantalla para actualizar ahora.',
+              });
+            } else {
+              toast.info(`Estás usando la última versión (v${result.version})`);
+            }
+          },
+        },
+      })
+    );
+  };
 
   // --- Carga ---
   useEffect(() => {
@@ -458,6 +487,33 @@ export function ConfiguracionScreen() {
                     <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2">
                        <CloudUpload className="size-6 text-cyan-500" />
                        <span className="text-[10px] font-black uppercase">Restaurar</span>
+                    </Button>
+                 </div>
+
+                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                          <Sparkles className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Actualización de la App</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">Versión instalada: v{APP_VERSION}</p>
+                       </div>
+                       <Badge className="bg-primary/10 text-primary border-none text-[8px] font-black tracking-widest uppercase">Auto</Badge>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                       La app comprueba automáticamente si hay versiones nuevas al iniciarse. También puedes comprobarlo ahora mismo.
+                    </p>
+                    <Button
+                      onClick={handleCheckUpdate}
+                      disabled={checkingUpdate}
+                      className="w-full h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                    >
+                      {checkingUpdate ? (
+                        <><Loader2 className="size-4 mr-2 animate-spin" /> Comprobando...</>
+                      ) : (
+                        <><Sparkles className="size-4 mr-2" /> Comprobar actualizaciones</>
+                      )}
                     </Button>
                  </div>
 

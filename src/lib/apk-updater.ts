@@ -1,0 +1,208 @@
+// ============================================
+// APK UPDATER - PalomaGest
+// ============================================
+// Auto-actualización de la app Android (APK) desde GitHub Releases.
+//
+// Flujo completo (solo en APK nativa / Capacitor):
+//   1. Al iniciar, la app llama a GET /api/release (proxy de
+//      GitHub Releases desplegado en Vercel)
+//   2. Si la versión del release > versión compilada en la APK
+//      → el UpdateDialog muestra "Actualizar ahora" / "Después"
+//   3. "Actualizar ahora" →
+//        a. Comprueba el permiso de instalar apps (Android 8+)
+//        b. Abre Ajustes si falta el permiso
+//        c. Descarga el APK con DownloadManager (progreso visible)
+//        d. Lanza el instalador nativo de Android
+//
+// El plugin nativo (ApkUpdaterPlugin.java) vive en android/app/src/main/java/
+// y se registra en MainActivity. En web/PWA/Telegram este módulo es un no-op.
+// ============================================
+import { registerPlugin, Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { APP_VERSION } from '@/lib/version';
+
+// --------------------------------------------
+// Registro del plugin nativo (Android)
+// --------------------------------------------
+interface ApkUpdaterPlugin {
+  /** ¿Tiene la app permiso para instalar paquetes? (Android 8+) */
+  checkInstallPermission(): Promise<{ canInstall: boolean }>;
+  /** Abre Ajustes → "Instalar apps desconocidas" y espera el retorno */
+  requestInstallPermission(): Promise<{ granted: boolean }>;
+  /** Descarga el APK con DownloadManager (emite eventos 'progress') */
+  download(options: { url: string; fileName?: string }): Promise<{ fileUri: string }>;
+  /** Lanza el instalador de Android para el APK descargado */
+  install(options: { fileUri?: string }): Promise<void>;
+  /** Cancela la descarga en curso (si la hay) */
+  cancel(): Promise<void>;
+  /** Evento: progreso de descarga (0-100) */
+  addListener(
+    eventName: 'progress',
+    listener: (data: { progress: number; bytesDownloaded?: number; bytesTotal?: number }) => void
+  ): Promise<PluginListenerHandle>;
+  /** Evento: la descarga terminó con éxito */
+  addListener(eventName: 'downloadComplete', listener: () => void): Promise<PluginListenerHandle>;
+  /** Elimina todos los listeners del plugin */
+  removeAllListeners(): Promise<void>;
+}
+
+export const ApkUpdater = registerPlugin<ApkUpdaterPlugin>('ApkUpdater');
+
+// --------------------------------------------
+// Detección de plataforma nativa
+// --------------------------------------------
+export function isNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  // @ts-ignore - Capacitor inyecta window.Capacitor en la APK
+  return !!(window as any).Capacitor?.isNativePlatform?.();
+}
+
+/** ¿El plugin nativo de actualización está disponible? */
+export function updaterAvailable(): boolean {
+  return isNativeApp() && Capacitor.isPluginAvailable('ApkUpdater');
+}
+
+// --------------------------------------------
+// Comparación de versiones semánticas
+// --------------------------------------------
+export function isNewerVersion(remote: string, local: string): boolean {
+  const r = remote.replace(/^v/i, '').split('.').map(Number);
+  const l = local.replace(/^v/i, '').split('.').map(Number);
+  for (let i = 0; i < Math.max(r.length, l.length); i++) {
+    const rv = r[i] || 0;
+    const lv = l[i] || 0;
+    if (rv > lv) return true;
+    if (rv < lv) return false;
+  }
+  return false;
+}
+
+// --------------------------------------------
+// Información del último release (via /api/release)
+// --------------------------------------------
+export interface ReleaseInfo {
+  available: boolean;
+  version: string;
+  tag: string;
+  name: string;
+  notes: string;
+  apkUrl: string | null;
+  apkSize: number | null;
+  publishedAt: string | null;
+  changelog: {
+    version: string;
+    date: string;
+    title: string;
+    changes: string[];
+  } | null;
+  currentVersion: string;
+}
+
+/**
+ * Consulta el último release publicado en GitHub (a través del
+ * backend en Vercel). Usa apiFetch para resolver la URL absoluta
+ * cuando se ejecuta dentro de la APK.
+ */
+export async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
+  try {
+    // Import dinámico para evitar ciclo con api.ts en SSR
+    const { apiFetch } = await import('@/lib/api');
+    const res = await apiFetch('/api/release', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data as ReleaseInfo;
+  } catch {
+    // Silencioso: sin red no hay actualización posible
+    return null;
+  }
+}
+
+/**
+ * ¿Hay una actualización disponible para esta instalación?
+ * Solo significativo en APK nativa: compara la versión compilada
+ * (APP_VERSION) con la del último release de GitHub.
+ */
+export async function checkForUpdate(): Promise<ReleaseInfo | null> {
+  const release = await fetchLatestRelease();
+  if (!release?.apkUrl) return null;
+  if (!isNewerVersion(release.version, APP_VERSION)) return null;
+  return release;
+}
+
+// --------------------------------------------
+// Progreso de descarga (eventos del plugin nativo)
+// --------------------------------------------
+export type ProgressListener = (progress: {
+  progress: number; // 0-100
+  bytesDownloaded?: number;
+  bytesTotal?: number;
+}) => void;
+
+export function onDownloadProgress(listener: ProgressListener) {
+  return ApkUpdater.addListener('progress', (data) => {
+    listener({
+      progress: Math.min(100, Math.max(0, data?.progress ?? 0)),
+      bytesDownloaded: data?.bytesDownloaded,
+      bytesTotal: data?.bytesTotal,
+    });
+  });
+}
+
+// --------------------------------------------
+// Orquestación completa: permiso → descarga → instalación
+// --------------------------------------------
+export type UpdateStep = 'idle' | 'permission' | 'downloading' | 'ready' | 'installing' | 'error';
+
+export interface UpdateFlowHandlers {
+  onStep?: (step: UpdateStep) => void;
+  onProgress?: (progress: number) => void;
+  onError?: (message: string) => void;
+}
+
+/**
+ * Ejecuta el flujo completo de actualización nativa.
+ * Devuelve true si el instalador del sistema se lanzó con éxito.
+ */
+export async function runNativeUpdate(
+  apkUrl: string,
+  version: string,
+  handlers: UpdateFlowHandlers = {}
+): Promise<boolean> {
+  const { onStep, onProgress, onError } = handlers;
+
+  try {
+    // 1) Permiso de instalación (Android 8+ exige "apps desconocidas")
+    onStep?.('permission');
+    const perm = await ApkUpdater.checkInstallPermission();
+    if (!perm.canInstall) {
+      // Abre Ajustes del sistema y espera a que el usuario vuelva
+      const result = await ApkUpdater.requestInstallPermission();
+      if (!result.granted) {
+        onError?.(
+          'Necesitas permitir "Instalar apps desconocidas" para PalomaGest en Ajustes para poder actualizar.'
+        );
+        return false;
+      }
+    }
+
+    // 2) Descarga del APK con progreso
+    onStep?.('downloading');
+    const progressSub = await onDownloadProgress((p) => onProgress?.(p.progress));
+    try {
+      const fileName = `palomagest-v${version.replace(/^v/i, '')}.apk`;
+      const { fileUri } = await ApkUpdater.download({ url: apkUrl, fileName });
+      onProgress?.(100);
+      onStep?.('ready');
+
+      // 3) Lanzar el instalador nativo de Android
+      onStep?.('installing');
+      await ApkUpdater.install({ fileUri });
+      return true;
+    } finally {
+      progressSub.remove();
+    }
+  } catch (err: any) {
+    onStep?.('error');
+    onError?.(err?.message || 'No se pudo completar la descarga. Comprueba tu conexión e inténtalo de nuevo.');
+    return false;
+  }
+}

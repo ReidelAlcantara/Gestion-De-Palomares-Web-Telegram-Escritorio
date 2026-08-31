@@ -1,35 +1,70 @@
 // ============================================
 // UPDATE DIALOG - PalomaGest
 // ============================================
-// Detecta si hay una nueva versión de la app disponible.
-// Compara la versión del cliente (APP_VERSION compilada) con
-// la versión del servidor (/api/version).
+// Detecta si hay una nueva versión disponible y ofrece actualizar.
 //
-// Si el servidor tiene una versión más nueva, muestra un dialog
-// modal con el changelog y un botón "Actualizar" que recarga la
-// página para aplicar los cambios.
+// Dos modos según plataforma:
 //
-// Funciona en: Web, PWA, Telegram MiniApp, y APK (Capacitor).
+// ▸ WEB / PWA / TELEGRAM
+//   Compara la versión del cliente (APP_VERSION compilada) con la
+//   del servidor (/api/version). Si el servidor es más nuevo muestra
+//   el dialog con changelog y "Actualizar Ahora" recarga la página.
+//
+// ▸ APK ANDROID (Capacitor nativo)
+//   Al iniciar consulta el último release de GitHub (/api/release,
+//   proxy del repo PalomaGest-APK). Si el release es más nuevo que
+//   la versión compilada en la APK muestra el dialog con:
+//     "Actualizar ahora" → descarga el APK (progreso visible) y
+//                          lanza el instalador nativo de Android
+//     "Después"          → pospone (se vuelve a ofrecer al reiniciar)
 // ============================================
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, X, RefreshCw, ChevronDown, ChevronUp, Check } from 'lucide-react';
+import { Sparkles, X, RefreshCw, ChevronDown, ChevronUp, Check, Download, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { APP_VERSION, type ChangelogEntry } from '@/lib/version';
 import { haptic } from '@/lib/haptics';
+import {
+  isNativeApp,
+  updaterAvailable,
+  checkForUpdate,
+  runNativeUpdate,
+  type ReleaseInfo,
+  type UpdateStep,
+} from '@/lib/apk-updater';
 
 const STORAGE_KEY = 'palomagest-version-seen';
+const NATIVE_DISMISS_KEY = 'palomagest-native-update-dismissed';
 const CHECK_INTERVAL = 5 * 60 * 1000; // 5 minutos
 
+// Formatear bytes a MB legible
+function formatMB(bytes: number | null | undefined): string {
+  if (!bytes || bytes <= 0) return '';
+  return `· ${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function UpdateDialog() {
+  // ----- Modo de plataforma -----
+  const [isNative, setIsNative] = useState(false);
+  const nativeSupported = useRef(false);
+
+  // ----- Estado común -----
   const [showDialog, setShowDialog] = useState(false);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
   const [changelog, setChangelog] = useState<ChangelogEntry | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [updating, setUpdating] = useState(false);
   const checkTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // ----- Estado nativo (APK) -----
+  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  const [nativeStep, setNativeStep] = useState<UpdateStep>('idle');
+  const [progress, setProgress] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const downloadStarted = useRef(false);
+  const apkFileUri = useRef<string | null>(null);
 
   // Comparar versiones: devuelve true si server > client
   function isNewerVersion(server: string, client: string): boolean {
@@ -44,11 +79,15 @@ export function UpdateDialog() {
     return false;
   }
 
-  // Verificar versión
-  async function checkVersion() {
+  // ============================================
+  // MODO WEB: verificar versión contra /api/version
+  // force=true ignora el estado "ya vista" (botón manual en Configuración)
+  // Devuelve true si se mostró el dialog de actualización
+  // ============================================
+  async function checkVersion(force = false): Promise<boolean> {
     try {
       const res = await fetch('/api/version', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json();
 
       const serverVer = data.version;
@@ -60,14 +99,15 @@ export function UpdateDialog() {
           ? localStorage.getItem(STORAGE_KEY)
           : null;
 
-        if (seenVersion !== serverVer) {
+        if (force || seenVersion !== serverVer) {
           setServerVersion(serverVer);
           const entry = data.changelog?.find((c: ChangelogEntry) => c.version === serverVer);
           setChangelog(entry || null);
           setShowDialog(true);
           haptic.medium();
+          return true;
         }
-        return;
+        return false;
       }
 
       // Caso 2: las versiones son iguales → verificar si el usuario YA vio
@@ -79,26 +119,76 @@ export function UpdateDialog() {
           ? localStorage.getItem(STORAGE_KEY)
           : null;
 
-        if (seenVersion !== serverVer) {
-          // El usuario no ha visto el changelog de esta versión
+        if (force || seenVersion !== serverVer) {
           setServerVersion(serverVer);
           const entry = data.changelog?.find((c: ChangelogEntry) => c.version === serverVer);
           setChangelog(entry || null);
           setShowDialog(true);
           haptic.medium();
+          return true;
         }
       }
+      return false;
     } catch {
       // Silencioso: si no se puede verificar, no molestar al usuario
+      return false;
     }
   }
 
+  // ============================================
+  // MODO NATIVO (APK): verificar contra GitHub Releases
+  // force=true ignora la posposición de la sesión (botón manual)
+  // Devuelve true si se mostró el dialog de actualización
+  // ============================================
+  async function checkNativeRelease(force = false): Promise<boolean> {
+    const rel = await checkForUpdate();
+    if (!rel) return false;
+
+    // ¿El usuario ya pospuso esta versión en esta sesión de la app?
+    let dismissed: string | null = null;
+    try { dismissed = sessionStorage.getItem(NATIVE_DISMISS_KEY); } catch { /* noop */ }
+    if (!force && dismissed === rel.version) return false;
+
+    if (force) {
+      try { sessionStorage.removeItem(NATIVE_DISMISS_KEY); } catch { /* noop */ }
+    }
+
+    setRelease(rel);
+    setServerVersion(rel.version);
+    setChangelog(rel.changelog);
+    setNativeStep('idle');
+    setProgress(0);
+    setErrorMsg(null);
+    setShowDialog(true);
+    haptic.medium();
+    return true;
+  }
+
+  // ============================================
+  // Efecto inicial: detectar plataforma y programar checks
+  // ============================================
   useEffect(() => {
+    const native = isNativeApp();
+    setIsNative(native);
+    nativeSupported.current = native && updaterAvailable();
+
     // Verificar al montar (después de 3s para no bloquear carga inicial)
-    const initialTimer = setTimeout(checkVersion, 3000);
+    const initialTimer = setTimeout(() => {
+      if (native) {
+        if (nativeSupported.current) checkNativeRelease();
+      } else {
+        checkVersion();
+      }
+    }, 3000);
 
     // Verificar periódicamente
-    checkTimer.current = setInterval(checkVersion, CHECK_INTERVAL);
+    checkTimer.current = setInterval(() => {
+      if (native) {
+        if (nativeSupported.current) checkNativeRelease();
+      } else {
+        checkVersion();
+      }
+    }, CHECK_INTERVAL);
 
     return () => {
       clearTimeout(initialTimer);
@@ -106,18 +196,80 @@ export function UpdateDialog() {
     };
   }, []);
 
-  // Escuchar cuando la app vuelve a estar visible (tab change)
+  // Escuchar cuando la app vuelve a estar visible (tab change / regreso del instalador)
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        checkVersion();
+        if (isNative) {
+          if (nativeSupported.current) checkNativeRelease();
+        } else {
+          checkVersion();
+        }
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, []);
+  }, [isNative]);
 
-  const handleUpdate = () => {
+  // ============================================
+  // Comprobación MANUAL de actualizaciones
+  // (botón "Comprobar actualizaciones" en Configuración)
+  // Evento: palomagest-check-update
+  // detail.onComplete({ update, version }) → feedback para el llamador
+  // ============================================
+  useEffect(() => {
+    const handler = async (event: Event) => {
+      const detail = (event as CustomEvent).detail as {
+        onComplete?: (result: { update: boolean; version: string }) => void;
+      } | undefined;
+
+      // ----- APK nativa: comprobar contra GitHub Releases -----
+      if (isNative && nativeSupported.current) {
+        const rel = await checkForUpdate();
+        if (rel?.apkUrl) {
+          try { sessionStorage.removeItem(NATIVE_DISMISS_KEY); } catch { /* noop */ }
+          setRelease(rel);
+          setServerVersion(rel.version);
+          setChangelog(rel.changelog);
+          setNativeStep('idle');
+          setProgress(0);
+          setErrorMsg(null);
+          setShowDialog(true);
+          haptic.medium();
+          detail?.onComplete?.({ update: true, version: rel.version });
+        } else {
+          detail?.onComplete?.({ update: false, version: APP_VERSION });
+        }
+        return;
+      }
+
+      // ----- Web / PWA / Telegram: comprobar contra /api/version -----
+      try {
+        const res = await fetch('/api/version', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (isNewerVersion(data.version, APP_VERSION)) {
+          setServerVersion(data.version);
+          const entry = data.changelog?.find((c: ChangelogEntry) => c.version === data.version);
+          setChangelog(entry || null);
+          setShowDialog(true);
+          haptic.medium();
+          detail?.onComplete?.({ update: true, version: data.version });
+        } else {
+          detail?.onComplete?.({ update: false, version: data.version || APP_VERSION });
+        }
+      } catch {
+        detail?.onComplete?.({ update: false, version: APP_VERSION });
+      }
+    };
+    window.addEventListener('palomagest-check-update', handler as EventListener);
+    return () => window.removeEventListener('palomagest-check-update', handler as EventListener);
+  }, [isNative]);
+
+  // ============================================
+  // Handlers WEB: actualizar = recargar
+  // ============================================
+  const handleUpdateWeb = () => {
     setUpdating(true);
     haptic.success();
 
@@ -132,15 +284,76 @@ export function UpdateDialog() {
     }, 800);
   };
 
+  // ============================================
+  // Handlers NATIVO: permiso → descarga → instalación
+  // ============================================
+  const handleUpdateNative = async () => {
+    if (!release?.apkUrl) return;
+    haptic.success();
+    setErrorMsg(null);
+
+    // Si ya se descargó, solo reintentar la instalación
+    // (el plugin nativo recuerda el último APK descargado)
+    if (downloadStarted.current && nativeStep === 'ready') {
+      setNativeStep('installing');
+      try {
+        const { ApkUpdater } = await import('@/lib/apk-updater');
+        await ApkUpdater.install({});
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'No se pudo lanzar el instalador.');
+        setNativeStep('ready');
+      }
+      return;
+    }
+
+    downloadStarted.current = true;
+    const ok = await runNativeUpdate(release.apkUrl, release.version, {
+      onStep: (step) => setNativeStep(step),
+      onProgress: (p) => setProgress(p),
+      onError: (msg) => setErrorMsg(msg),
+    });
+
+    if (ok) {
+      // El instalador del sistema se lanzó: si el usuario vuelve sin instalar,
+      // el dialog queda en estado "Reintentar instalación"
+      setNativeStep('ready');
+    }
+  };
+
   const handleDismiss = () => {
     setShowDialog(false);
     haptic.tick();
 
-    // Marcar como vista para no volver a mostrar
-    if (typeof window !== 'undefined' && serverVersion) {
+    if (isNative && serverVersion) {
+      // Pospuesto para esta sesión de la app: se volverá a ofrecer al reiniciar
+      try { sessionStorage.setItem(NATIVE_DISMISS_KEY, serverVersion); } catch { /* noop */ }
+      // Reset del flujo para la próxima vez
+      downloadStarted.current = false;
+      apkFileUri.current = null;
+      setNativeStep('idle');
+      setProgress(0);
+    } else if (typeof window !== 'undefined' && serverVersion) {
+      // Web: marcar como vista para no volver a mostrar
       localStorage.setItem(STORAGE_KEY, serverVersion);
     }
   };
+
+  // ============================================
+  // Render: textos y botones según modo
+  // ============================================
+  const isUpdateAvailable = serverVersion !== null && serverVersion !== APP_VERSION;
+
+  // Etiqueta del botón primario
+  let primaryLabel = 'Actualizar Ahora';
+  let primaryDisabled = updating;
+  if (isNative) {
+    if (nativeStep === 'permission') primaryLabel = 'Preparando...';
+    else if (nativeStep === 'downloading') primaryLabel = `Descargando... ${Math.round(progress)}%`;
+    else if (nativeStep === 'installing') primaryLabel = 'Abriendo instalador...';
+    else if (nativeStep === 'ready' && downloadStarted.current) primaryLabel = 'Reintentar instalación';
+    else primaryLabel = 'Descargar e instalar';
+    primaryDisabled = updating || nativeStep === 'downloading' || nativeStep === 'installing';
+  }
 
   return (
     <AnimatePresence>
@@ -188,14 +401,18 @@ export function UpdateDialog() {
                   boxShadow: '0 0 30px -5px oklch(0.65 0.29 350 / 0.6)',
                 }}
               >
-                <Sparkles className="size-8 text-white" style={{ filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.5))' }} />
+                {isNative && isUpdateAvailable ? (
+                  <Download className="size-8 text-white" style={{ filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.5))' }} />
+                ) : (
+                  <Sparkles className="size-8 text-white" style={{ filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.5))' }} />
+                )}
               </motion.div>
 
               <p className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground mb-1">
-                {serverVersion !== APP_VERSION ? 'Nueva versión disponible' : 'Novedades de esta versión'}
+                {isUpdateAvailable ? 'Nueva versión disponible' : 'Novedades de esta versión'}
               </p>
               <h2 className="text-xl font-black text-foreground tracking-tighter uppercase">
-                {serverVersion !== APP_VERSION ? (
+                {isUpdateAvailable ? (
                   <>v{APP_VERSION} <span className="text-muted-foreground/40">→</span>{' '}
                   <span className="text-neon-magenta">v{serverVersion}</span></>
                 ) : (
@@ -204,10 +421,16 @@ export function UpdateDialog() {
               </h2>
 
               {changelog && (
-                <p className="text-[10px] font-bold text-muted-foreground mt-1 mb-4">
+                <p className="text-[10px] font-bold text-muted-foreground mt-1 mb-2">
                   {changelog.title}
                 </p>
               )}
+
+              {isNative && release?.apkSize ? (
+                <p className="text-[9px] font-bold text-muted-foreground/60">
+                  Descarga directa desde GitHub {formatMB(release.apkSize)}
+                </p>
+              ) : null}
             </div>
 
             {/* Changelog */}
@@ -243,14 +466,57 @@ export function UpdateDialog() {
               </div>
             )}
 
+            {/* Barra de progreso de descarga (solo APK) */}
+            {isNative && (nativeStep === 'downloading' || nativeStep === 'ready') && downloadStarted.current && (
+              <div className="px-6 pb-2 relative z-10">
+                <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${Math.max(2, progress)}%` }}
+                    transition={{ ease: 'easeOut', duration: 0.3 }}
+                    className="h-full rounded-full"
+                    style={{
+                      background: 'linear-gradient(90deg, oklch(0.65 0.29 350), oklch(0.78 0.18 200))',
+                      boxShadow: '0 0 12px oklch(0.65 0.29 350 / 0.8)',
+                    }}
+                  />
+                </div>
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground text-center mt-1.5">
+                  {nativeStep === 'ready'
+                    ? 'Descarga completada'
+                    : `Descargando actualización · ${Math.round(progress)}%`}
+                </p>
+              </div>
+            )}
+
+            {/* Aviso de permiso / error (solo APK) */}
+            {isNative && nativeStep === 'permission' && (
+              <div className="px-6 pb-2 relative z-10">
+                <div className="flex items-start gap-2 p-3 rounded-2xl bg-primary/10 border border-primary/20">
+                  <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
+                  <p className="text-[10px] font-bold text-foreground/80 leading-snug">
+                    Android pedirá permiso para instalar apps de fuentes desconocidas la primera vez. Actívalo para PalomaGest y vuelve.
+                  </p>
+                </div>
+              </div>
+            )}
+            {isNative && errorMsg && (
+              <div className="px-6 pb-2 relative z-10">
+                <div className="flex items-start gap-2 p-3 rounded-2xl bg-destructive/10 border border-destructive/20">
+                  <AlertTriangle className="size-4 text-destructive shrink-0 mt-0.5" />
+                  <p className="text-[10px] font-bold text-foreground/80 leading-snug">{errorMsg}</p>
+                </div>
+              </div>
+            )}
+
             {/* Footer con botones */}
             <div className="p-6 pt-4 relative z-10 space-y-2">
               <Button
-                onClick={handleUpdate}
-                disabled={updating}
+                onClick={isNative ? handleUpdateNative : handleUpdateWeb}
+                disabled={primaryDisabled}
                 className="w-full btn-neon text-white font-black uppercase tracking-widest text-xs h-12 rounded-2xl"
               >
-                {updating ? (
+                {primaryDisabled && nativeStep !== 'permission' ? (
                   <motion.div
                     animate={{ rotate: 360 }}
                     transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
@@ -259,24 +525,26 @@ export function UpdateDialog() {
                   </motion.div>
                 ) : (
                   <>
-                    <RefreshCw className="size-4 mr-2" />
-                    Actualizar Ahora
+                    {isNative ? <Download className="size-4 mr-2" /> : <RefreshCw className="size-4 mr-2" />}
+                    {primaryLabel}
                   </>
                 )}
               </Button>
 
               <button
                 onClick={handleDismiss}
-                className="w-full text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors py-2"
+                disabled={nativeStep === 'downloading'}
+                className="w-full text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors py-2 disabled:opacity-40"
               >
-                Recordarme después
+                {isNative && isUpdateAvailable ? 'Después' : 'Recordarme después'}
               </button>
             </div>
 
             {/* Cerrar */}
             <button
               onClick={handleDismiss}
-              className="absolute top-4 right-4 size-8 rounded-xl glass-card flex items-center justify-center text-muted-foreground hover:text-foreground z-20"
+              disabled={nativeStep === 'downloading'}
+              className="absolute top-4 right-4 size-8 rounded-xl glass-card flex items-center justify-center text-muted-foreground hover:text-foreground z-20 disabled:opacity-40"
             >
               <X className="size-4" />
             </button>

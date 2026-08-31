@@ -147,6 +147,77 @@ Ya está configurado en el dashboard de Vercel → Settings → Environment Vari
 
 ---
 
+## 🔄 Auto-actualización de la APK (desde v3.6.0)
+
+La app Android **comprueba automáticamente** al iniciarse si hay una versión
+nueva publicada en GitHub Releases y permite actualizarse sin salir de la app:
+
+```
+APK al iniciar ──► GET /api/release (Vercel) ──► proxy GitHub Releases
+                        │
+                        ▼
+          ¿versión del release > versión compilada?
+                        │ sí
+                        ▼
+        Dialog: [Actualizar ahora] / [Después]
+                        │
+                        ▼
+   Permiso "Instalar apps desconocidas" (Android 8+)
+                        │
+                        ▼
+   Descarga del APK (DownloadManager, progreso visible)
+                        │
+                        ▼
+   Instalador nativo de Android (instala sobre la app)
+```
+
+### Componentes del sistema
+
+| Pieza | Archivo | Rol |
+|-------|---------|-----|
+| Proxy de releases | `src/app/api/release/route.ts` | Consulta GitHub Releases con caché de 5 min |
+| Lib JS del updater | `src/lib/apk-updater.ts` | Registro del plugin + orquestación |
+| Dialog de actualización | `src/components/layout/UpdateDialog.tsx` | UI: "Actualizar ahora" / "Después" + progreso |
+| Plugin nativo | `android/app/src/main/java/.../ApkUpdaterPlugin.java` | DownloadManager + FileProvider + instalador |
+| Chequeo manual | `ConfiguracionScreen.tsx` | Botón "Comprobar actualizaciones" |
+
+### Publicar una actualización (procedimiento)
+
+Para que las APKs instaladas detecten e instalen una nueva versión:
+
+1. **Sube la versión** en `src/lib/version.ts` (`APP_VERSION`) y en `package.json`
+2. **Compila la APK** nueva (pasos de arriba) con la misma keystore de firma
+3. **Despliega el backend** a Vercel (`/api/version` y `/api/release` deben
+   conocer la versión nueva)
+4. **Crea el release** en el repo público `ReidelAlcantara/PalomaGest-APK`:
+   - Tag: `vX.Y.Z` (exactamente la misma versión que compilaste)
+   - Asset: `PalomaGest-vX.Y.Z.apk` (el .apk firmado)
+
+Al abrir la app, los usuarios verán el dialog con el changelog y podrán
+descargar e instalar la actualización directamente.
+
+### Notas del plugin nativo
+
+- El plugin `ApkUpdater` usa `DownloadManager` de Android (descarga en segundo
+  plano con notificación del sistema) y `FileProvider` para pasar el APK al
+  instalador (`ACTION_VIEW` + MIME `application/vnd.android.package-archive`).
+- Requiere el permiso `REQUEST_INSTALL_PACKAGES` en `AndroidManifest.xml`
+  (ya incluido). Android 8+ pedirá al usuario activar "Instalar apps
+  desconocidas" para PalomaGest la primera vez; el dialog lo guía.
+- El APK se descarga al almacenamiento privado de la app
+  (`getExternalFilesDir(DIRECTORY_DOWNLOADS)`) — no requiere permisos de
+  almacenamiento.
+- En web/PWA/Telegram el updater es un no-op: el dialog clásico de
+  "recargar para actualizar" sigue funcionando igual.
+
+## 🔐 Firma de releases (keystore)
+
+La APK se firma con `android-signing/palomagest-release.jks` (repo privado).
+La configuración de firma vive en `android/app/build.gradle` vía
+`palomagest.properties` (o variables de entorno). **IMPORTANTE**: usa siempre
+la misma keystore — si cambias la firma, Android exigirá desinstalar la app
+antes de instalar la actualización (los usuarios pierden la sesión local).
+
 ## 🐛 Solución de problemas
 
 ### "Configuration 'compile' is obsolete"

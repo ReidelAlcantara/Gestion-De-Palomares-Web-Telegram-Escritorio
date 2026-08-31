@@ -13,9 +13,15 @@ coverage
 .nyc_output
 test-results
 playwright-report
-# Capacitor (proyecto Android nativo generado, no versionar)
-android/
+# Capacitor: el proyecto Android SÍ se versiona (contiene el plugin
+# nativo ApkUpdater de auto-actualización), pero no sus builds
+android/.gradle/
+android/app/build/
+android/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
 out/
-# Keystore de firma (¡NUNCA versionar!)
+# Keystores: ignorados por defecto. La keystore oficial de release se
+# fuerza con `git add -f android/palomagest-release.jks` (repo PRIVADO)
 *.jks
 *.keystore

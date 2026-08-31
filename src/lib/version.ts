@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.5.3';
+export const APP_VERSION = '3.6.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.6.0',
+    date: '2026-08-31',
+    title: 'Auto-Actualización de la APK desde GitHub Releases',
+    changes: [
+      '🔄 La app Android comprueba GitHub Releases al iniciarse y detecta versiones nuevas',
+      '⬇️ Dialog de actualización: "Actualizar ahora" o "Después" (se ofrece de nuevo al reiniciar)',
+      '📦 Descarga del APK con barra de progreso integrada en la app',
+      '🤖 Instalación nativa: Android abre el instalador del sistema al terminar la descarga',
+      '🔐 Gestión automática del permiso "Instalar apps desconocidas" (Android 8+)',
+      '🔎 Botón "Comprobar actualizaciones" en Configuración → Sistema',
+      '☁️ Nuevo endpoint /api/release: proxy cacheado de GitHub Releases (sin rate-limits)',
+    ],
+  },
   {
     version: '3.5.3',
     date: '2026-08-30',
@@ -168,4 +182,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.5.1';
+export const PREVIOUS_VERSION = '3.5.3';

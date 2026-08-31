@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- APKs descargados por el auto-actualizador (DownloadManager) -->
+    <external-files-path name="downloads" path="Download/" />
+</paths>

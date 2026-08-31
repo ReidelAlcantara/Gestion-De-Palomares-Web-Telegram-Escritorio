@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PalomaGest</string>
+    <string name="title_activity_main">PalomaGest</string>
+    <string name="package_name">com.ada.palomagest.com</string>
+    <string name="custom_url_scheme">com.ada.palomagest.com</string>
+</resources>
