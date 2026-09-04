@@ -195,10 +195,21 @@ describe('checkUploadRateLimit', () => {
 });
 
 describe('getClientIP', () => {
-  it('debe extraer la primera IP de X-Forwarded-For', () => {
+  it('debe extraer la ÚLTIMA IP de X-Forwarded-For (la que añade el proxy de confianza)', () => {
+    // Fase 2: las primeras entradas pueden venir falsificadas por
+    // el cliente; Vercel AÑADE la IP real al final de la lista
     const request = new Request('https://example.com', {
       headers: {
         'x-forwarded-for': '203.0.113.1, 70.41.3.18',
+      },
+    });
+    expect(getClientIP(request)).toBe('70.41.3.18');
+  });
+
+  it('con una sola entrada (sin falsificación) devuelve esa IP', () => {
+    const request = new Request('https://example.com', {
+      headers: {
+        'x-forwarded-for': '203.0.113.1',
       },
     });
     expect(getClientIP(request)).toBe('203.0.113.1');

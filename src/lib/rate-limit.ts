@@ -123,13 +123,23 @@ export function checkEmailRegisterRateLimit(ip: string) {
 
 // ============================================
 // Extrae la IP del cliente de una request de Next.js
-// Considera el header X-Forwarded-For (cuando hay proxy/CDN)
+// Considera el header X-Forwarded-For.
+//
+// SEGURIDAD: en Vercel, el cliente PUEDE falsificar las primeras
+// entradas de X-Forwarded-For; Vercel AÑADE la IP real al final
+// de la lista. Por eso se toma la ÚLTIMA entrada — la primera
+// permitiría rotar IPs falsas y evadir los rate limits.
 // ============================================
 export function getClientIP(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
-    // Tomar la primera IP de la lista (cliente original)
-    return forwarded.split(',')[0].trim();
+    const entries = forwarded
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (entries.length > 0) {
+      return entries[entries.length - 1]; // la que añadió el proxy de confianza
+    }
   }
   const realIP = request.headers.get('x-real-ip');
   if (realIP) return realIP;
