@@ -7,6 +7,10 @@ node_modules
 public/sw.js
 public/workbox-*.js
 public/swe-worker-*.js
+# Sourcemaps generados por next-pwa junto al SW
+public/sw.js.map
+public/workbox-*.js.map
+public/swe-worker-*.js.map
 # Build artifacts
 *.tsbuildinfo
 coverage

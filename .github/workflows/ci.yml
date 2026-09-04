@@ -1,16 +1,17 @@
 # ============================================
-# CI - PalomaGest (Fase 1 - auditoría)
+# CI - PalomaGest (Fase 1-2 - auditoría)
 # ============================================
-# En cada push a main y cada PR:
+# Job `quality` en cada push a main y cada PR:
 #   1. typecheck (bloqueante): TypeScript estricto sin errores
-#   2. tests (bloqueante): vitest (incluye suite de autorización Fase 0)
+#   2. tests (bloqueante): vitest (autorización F0 + revocación F2)
 #   3. build (bloqueante): compilación de producción con envs dummy
-#   4. lint (informativo): aún hay 4 errores preexistentes heredados
-#      (reglas react-hooks/set-state-in-effect); al limpiarlos se
-#      cambiará continue-on-error a false
+#   4. lint (informativo): 4 errores heredados (set-state-in-effect)
 #
-# Nota: prisma generate se ejecuta antes de los tests porque los
-# route handlers importan @/lib/db (necesita el client generado).
+# Job `e2e` (Fase 2) — SOLO diario (06:30 UTC) y manual:
+#   Playwright contra PRODUCCIÓN: humo + regresión de seguridad
+#   (401s, headers, rutas públicas, rate-limit).
+#   No corre en push para no competir con el deploy de Vercel
+#   (los tests validarían el despliegue ANTERIOR, no el nuevo).
 # ============================================
 name: CI
 
@@ -19,6 +20,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Diario 06:30 UTC = 02:30 Cuba (horario de menor uso)
+    - cron: '30 6 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -64,3 +68,43 @@ jobs:
           DATABASE_URL: postgresql://ci-dummy:ci-dummy@localhost:5432/ci-dummy
           LICENSE_SECRET_SEED: ci-dummy-seed-for-build-only
         run: npm run build
+
+  # ============================================
+  # E2E (Fase 2): monitoreo continuo de producción
+  # Solo en schedule y manual — ver cabecera del workflow
+  # ============================================
+  e2e:
+    name: E2E contra producción
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Instalar Chromium para Playwright
+        run: npx playwright install chromium --with-deps
+
+      - name: E2E: humo + regresión de seguridad (producción)
+        env:
+          BASE_URL: https://gestiondepalomares.cu
+        run: npm run test:e2e
+
+      - name: Subir evidencia de fallos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-fallo
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

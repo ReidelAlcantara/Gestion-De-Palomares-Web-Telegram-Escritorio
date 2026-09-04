@@ -120,6 +120,14 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 // 2. JWT token (header Authorization: Bearer <token>)
 //
 // Usa cache en memoria para reducir queries a la BD.
+//
+// REVOCACIÓN (Fase 2): los JWT llevan tv (tokenVersion) en el
+// payload; se valida contra users.tokenVersion en BD. Un bump
+// del valor (endpoint /api/auth/revoke-tokens) invalida todas
+// las sesiones JWT emitidas con versiones anteriores, con una
+// latencia máxima de CACHE_TTL_MS (60s) por el cache.
+// Los JWT antiguos sin tv se tratan como 0 (migración suave:
+// las sesiones existentes siguen válidas).
 // ============================================
 export async function extractUserId(request: Request): Promise<string | null> {
   try {
@@ -129,7 +137,27 @@ export async function extractUserId(request: Request): Promise<string | null> {
       const token = authHeader.slice(7);
       const payload = verifyJWT(token);
       if (payload?.userId) {
-        return payload.userId as string;
+        const userId = payload.userId as string;
+        const tokenVersion = (payload.tv as number | undefined) ?? 0;
+
+        // Cache del tokenVersion vigente del usuario
+        const cacheKey = `tv:${userId}`;
+        const cachedVersion = getCachedUserId(cacheKey);
+        if (cachedVersion !== null) {
+          // cachedVersion almacena el tokenVersion como string
+          return Number(cachedVersion) === tokenVersion ? userId : null;
+        }
+
+        const user = await db.user.findUnique({
+          where: { id: userId },
+          select: { tokenVersion: true },
+        });
+
+        if (user) {
+          setCachedUserId(cacheKey, String(user.tokenVersion));
+          return user.tokenVersion === tokenVersion ? userId : null;
+        }
+        return null;
       }
     }
 

@@ -160,6 +160,7 @@ model User {
   isDarkMode    Boolean   @default(false)                  // Preferencia de tema oscuro del usuario
   reducedMotion Boolean   @default(false)                  // Preferencia de reducción de animaciones (accesibilidad)
   tipsCompleted Boolean   @default(false)                  // Indica si el usuario completó los tips iniciales
+  tokenVersion   Int       @default(0)                      // Revocación de JWT (Fase 2): bump invalida sesiones activas
   createdAt     DateTime  @default(now())                  // Fecha de creación del registro
   updatedAt     DateTime  @updatedAt                      // Fecha de última actualización
 

@@ -87,6 +87,7 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       telegramId: user.telegramId,
       platform: 'desktop',
+      tv: user.tokenVersion ?? 0, // revocación Fase 2
     }, 30);
 
     console.log(`[DESKTOP AUTH] Sesión creada para usuario: ${user.username} (${user.telegramId})`);

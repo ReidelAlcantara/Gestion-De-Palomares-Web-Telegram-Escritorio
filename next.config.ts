@@ -13,6 +13,7 @@
 // ============================================
 import type { NextConfig } from "next";
 import withPWAInit from "@ducanh2912/next-pwa";
+import { withSentryConfig } from "@sentry/nextjs";
 
 // ============================================
 // Configuración para la APK (export estático):
@@ -131,7 +132,7 @@ const nextConfig: NextConfig = {
 
 // ============================================
 // Export: configuración móvil para APK si MOBILE_BUILD=1,
-// configuración web (PWA) en caso contrario
+// configuración web (PWA + Sentry) en caso contrario
 // (única sentencia export para mantener el módulo estático)
 // ============================================
 const isMobileBuild = process.env.MOBILE_BUILD === '1';
@@ -147,6 +148,22 @@ const withPWA = withPWAInit({
   },
 });
 
+// ============================================
+// SENTRY (Fase 2): observa errores web (server + cliente).
+// No-op sin DSN. Solo en el config WEB: el export estático
+// de la APK no lleva instrumentación (los errores del WebView
+// no son observables desde aquí; futura fase añadirá reporte
+// nativo en la APK si se necesita).
+// Sin authToken/org/project: la subida de sourcemaps queda
+// desactivada (requiere crear un auth token de Sentry y las
+// env SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT).
+// ============================================
+const withSentry = (cfg: NextConfig): NextConfig =>
+  withSentryConfig(cfg, {
+    silent: true,
+    disableLogger: true,
+  });
+
 export default isMobileBuild
   ? mobileConfig // Export estático: sin servidor, sin SW, sin headers
-  : withPWA(nextConfig);
+  : withSentry(withPWA(nextConfig));
