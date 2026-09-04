@@ -53,9 +53,49 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   reactStrictMode: false,
-  // Headers para CORS en API routes + PWA
+
+  // ============================================
+  // HEADERS DE SEGURIDAD (Fase 1 - auditoría)
+  // ============================================
+  // CSP calibrada para PalomaGest:
+  //  - script/style 'unsafe-inline': Next.js inyecta scripts de
+  //    hidratación y estilos inline (sin middleware de nonces no
+  //    hay alternativa; no se usa 'unsafe-eval' en producción)
+  //  - img: Cloudinary (fotos) + Vercel Blob + avatares de Telegram
+  //  - frame-ancestors: Telegram Web carga la MiniApp en iframe
+  //    (NÓtese que NO se envía X-Frame-Options: bloquearía la
+  //    MiniApp en Telegram Web; frame-ancestors es el mecanismo
+  //    moderno y equivalente)
+  //  - La APK no se ve afectada: sus assets se sirven localmente
+  //    desde el WebView de Capacitor (androidScheme https://localhost)
+  // ============================================
   async headers() {
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "media-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+    ].join('; ');
+
     return [
+      {
+        // Headers de seguridad para TODAS las respuestas
+        source: '/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: csp },
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+        ],
+      },
       {
         source: '/api/:path*',
         headers: [

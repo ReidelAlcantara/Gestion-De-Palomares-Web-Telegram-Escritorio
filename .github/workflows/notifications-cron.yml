@@ -12,7 +12,9 @@
 # CONFIGURACION (debes hacer esto una vez):
 # 1. Ve a GitHub → Settings → Secrets and variables → Actions → New repository secret
 # 2. Name: APP_URL
-#    Value: https://gestion-de-palomares-web-telegram-e.vercel.app
+#    Value: https://gestiondepalomares.cu
+#    (dominio propio desde Fase dominio; el alias vercel.app sigue
+#    funcionando pero usa el canónico)
 # 3. Name: CRON_SECRET
 #    Value: (el mismo valor que configuraste en Vercel env vars)
 #

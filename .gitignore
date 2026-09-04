@@ -21,7 +21,17 @@ android/build/
 android/capacitor-cordova-android-plugins/build/
 android/local.properties
 out/
-# Keystores: ignorados por defecto. La keystore oficial de release se
-# fuerza con `git add -f android/palomagest-release.jks` (repo PRIVADO)
+# ============================================
+# FIRMA ANDROID (Fase 1 - seguridad):
+# La keystore de release y el fichero de propiedades con sus
+# contraseñas NO se versionan. Copia de seguridad custodiada
+# FUERA del repo por el propietario.
+#
+# Para firmar una APK: colocar ambos ficheros en android/ antes
+# de ejecutar ./gradlew assembleRelease (build.gradle los detecta
+# automáticamente si existen; sin ellos el build produce una APK
+# sin firmar).
+# ============================================
 *.jks
 *.keystore
+android/palomagest.properties

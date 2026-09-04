@@ -1,0 +1,64 @@
+# ============================================
+# BACKUP SEMANAL DE LA BASE DE DATOS (Fase 1 - auditoría)
+# ============================================
+# Copia de seguridad completa de Neon (PostgreSQL) cada domingo
+# 03:00 UTC, guardada como artifact de GitHub (retención 90 días).
+#
+# CONFIGURACIÓN (una sola vez, usuario):
+#   GitHub → Settings → Secrets and variables → Actions →
+#   New repository secret:
+#     Name:  NEON_DATABASE_URL
+#     Value: postgresql://neondb_owner:...@...neon.tech/neondb?sslmode=require
+#     (la misma DATABASE_URL de Vercel)
+#
+# Restaurar una copia (manual, tras un incidente):
+#   1. Descargar el artifact desde la pestaña Actions
+#   2. pg_restore --clean --if-exists -d "<DATABASE_URL>" backup.dump
+#
+# Nota de seguridad: el secret vive en un repo PRIVADO. Si el repo
+# se hiciera público algún día, rotar la clave de Neon ANTES.
+# ============================================
+name: Neon Backup (semanal)
+
+on:
+  schedule:
+    # Domingos 03:00 UTC
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    name: pg_dump de Neon
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Instalar cliente PostgreSQL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - name: Dump de la base de datos
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -z "$NEON_DATABASE_URL" ]; then
+            echo "::error::Falta el secret NEON_DATABASE_URL (ver cabecera del workflow)"
+            exit 1
+          fi
+          TIMESTAMP=$(date -u +%Y%m%d-%H%M)
+          echo "Generando backup $TIMESTAMP..."
+          pg_dump "$NEON_DATABASE_URL" \
+            --format=custom \
+            --no-owner \
+            --no-privileges \
+            --file="palomagest-backup-$TIMESTAMP.dump"
+          ls -lh palomagest-backup-*.dump
+
+      - name: Guardar como artifact (90 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: palomagest-backup-${{ github.run_id }}
+          path: palomagest-backup-*.dump
+          retention-days: 90
+          if-no-files-found: error
