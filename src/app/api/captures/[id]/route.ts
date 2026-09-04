@@ -23,6 +23,14 @@ export async function GET(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const capture = await db.capture.findUnique({
       where: { id },
       include: {
@@ -40,7 +48,7 @@ export async function GET(
       },
     });
 
-    if (!capture || (userId && capture.userId !== userId)) {
+    if (!capture || (capture.userId !== userId)) {
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para verla' },
         { status: 404 }
@@ -76,12 +84,20 @@ export async function PUT(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la captura existe y pertenece al usuario
     const existingCapture = await db.capture.findUnique({
       where: { id },
     });
 
-    if (!existingCapture || (userId && existingCapture.userId !== userId)) {
+    if (!existingCapture || (existingCapture.userId !== userId)) {
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -189,12 +205,20 @@ export async function DELETE(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la captura existe y pertenece al usuario
     const existingCapture = await db.capture.findUnique({
       where: { id },
     });
 
-    if (!existingCapture || (userId && existingCapture.userId !== userId)) {
+    if (!existingCapture || (existingCapture.userId !== userId)) {
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }

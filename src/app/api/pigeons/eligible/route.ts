@@ -25,6 +25,14 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const sex = searchParams.get('sex');
 
@@ -47,7 +55,7 @@ export async function GET(request: NextRequest) {
     // Buscar IDs de palomas que están en reproducciones activas (del usuario)
     const activeBreedings = await db.breeding.findMany({
       where: {
-        userId: userId || undefined,
+        userId, // filtro estricto por usuario (Fase 0)
         state: { in: activeBreedingStates },
       },
       select: { 
@@ -70,7 +78,7 @@ export async function GET(request: NextRequest) {
     // Buscar palomas activas del sexo solicitado que no estén ocupadas
     const eligiblePigeons = await db.pigeon.findMany({
       where: {
-        userId: userId || undefined,
+        userId, // filtro estricto por usuario (Fase 0)
         status: 'ACTIVE',
         sex: sex as Sex,
         // Excluir palomas que ya están en reproducción activa

@@ -109,6 +109,18 @@ export function checkUploadRateLimit(userId: string) {
   return checkRateLimit(`upload:${userId}`, 30, 10 * 60 * 1000);
 }
 
+// /auth/email/login: máximo 10 intentos por 15 minutos por IP+email
+// (Fase 0: evita fuerza bruta de contraseñas contra el login)
+export function checkEmailLoginRateLimit(ip: string, email: string) {
+  return checkRateLimit(`email-login:${ip}:${email}`, 10, 15 * 60 * 1000);
+}
+
+// /auth/email/register: máximo 5 registros por hora por IP
+// (Fase 0: evita creación masiva de cuentas basura)
+export function checkEmailRegisterRateLimit(ip: string) {
+  return checkRateLimit(`email-register:${ip}`, 5, 60 * 60 * 1000);
+}
+
 // ============================================
 // Extrae la IP del cliente de una request de Next.js
 // Considera el header X-Forwarded-For (cuando hay proxy/CDN)

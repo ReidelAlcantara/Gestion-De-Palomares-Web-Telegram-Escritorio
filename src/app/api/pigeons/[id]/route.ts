@@ -32,6 +32,14 @@ export async function GET(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Buscar la paloma por ID con su relación de usuario
     const pigeon = await db.pigeon.findUnique({
       where: { id },
@@ -51,7 +59,7 @@ export async function GET(
     });
 
     // Verificar que la paloma exista y pertenezca al usuario (o compatibilidad findFirst)
-    if (!pigeon || (userId && pigeon.userId !== userId)) {
+    if (!pigeon || (pigeon.userId !== userId)) {
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso para verla' },
         { status: 404 }
@@ -112,9 +120,17 @@ export async function PUT(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la paloma exista y pertenezca al usuario
     const existing = await db.pigeon.findUnique({ where: { id } });
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -247,9 +263,17 @@ export async function DELETE(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la paloma exista y pertenezca al usuario
     const existing = await db.pigeon.findUnique({ where: { id } });
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json(
         { error: 'Paloma no encontrada' },
         { status: 404 }

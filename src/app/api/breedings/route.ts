@@ -35,13 +35,21 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const state = searchParams.get('state');
     const search = searchParams.get('search');
 
     // Construir cláusula WHERE dinámica
     const where: Record<string, unknown> = {
-      userId: userId || undefined,
+      userId, // filtro estricto por usuario (Fase 0)
     };
 
     if (state) {
@@ -174,10 +182,10 @@ export async function POST(request: NextRequest) {
     const male = await db.pigeon.findUnique({ where: { id: maleId } });
     const female = await db.pigeon.findUnique({ where: { id: femaleId } });
 
-    if (!male || (userId && male.userId !== userId)) {
+    if (!male || (male.userId !== userId)) {
       return NextResponse.json({ error: 'No se encontró la paloma macho o no tienes permiso' }, { status: 404 });
     }
-    if (!female || (userId && female.userId !== userId)) {
+    if (!female || (female.userId !== userId)) {
       return NextResponse.json({ error: 'No se encontró la paloma hembra o no tienes permiso' }, { status: 404 });
     }
     
@@ -197,7 +205,7 @@ export async function POST(request: NextRequest) {
     // Verificar que macho no esté en otra reproducción activa
     const maleActiveBreeding = await db.breeding.findFirst({
       where: {
-        userId: userId || undefined,
+        userId, // filtro estricto por usuario (Fase 0)
         maleId,
         state: { in: ACTIVE_STATES },
       },
@@ -212,7 +220,7 @@ export async function POST(request: NextRequest) {
     // Verificar que hembra no esté en otra reproducción activa
     const femaleActiveBreeding = await db.breeding.findFirst({
       where: {
-        userId: userId || undefined,
+        userId, // filtro estricto por usuario (Fase 0)
         femaleId,
         state: { in: ACTIVE_STATES },
       },
@@ -249,7 +257,7 @@ export async function POST(request: NextRequest) {
       // Verificar que los corredores existen y están activos (y pertenecen al usuario)
       if (fosterMaleId) {
         const fm = await db.pigeon.findUnique({ where: { id: fosterMaleId } });
-        if (!fm || (userId && fm.userId !== userId)) return NextResponse.json({ error: 'No se encontró el macho corredor o no tienes permiso' }, { status: 404 });
+        if (!fm || (fm.userId !== userId)) return NextResponse.json({ error: 'No se encontró el macho corredor o no tienes permiso' }, { status: 404 });
         if (fm.status !== 'ACTIVE') return NextResponse.json({ error: 'El macho corredor no está activo' }, { status: 400 });
 
         // Verificar que no esté en otra reproducción activa como corredor o reproductor

@@ -23,6 +23,14 @@ export async function GET(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const breeding = await db.breeding.findUnique({
       where: { id },
       include: {
@@ -40,7 +48,7 @@ export async function GET(
       },
     });
 
-    if (!breeding || (userId && breeding.userId !== userId)) {
+    if (!breeding || (breeding.userId !== userId)) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
@@ -101,9 +109,17 @@ export async function PUT(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la reproducción existe y pertenece al usuario
     const existing = await db.breeding.findUnique({ where: { id } });
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para editarla' }, { status: 404 });
     }
 
@@ -138,14 +154,14 @@ export async function PUT(
     if (body.fosterMaleId !== undefined) {
       if (body.fosterMaleId) {
         const fm = await db.pigeon.findUnique({ where: { id: body.fosterMaleId } });
-        if (!fm || (userId && fm.userId !== userId)) return NextResponse.json({ error: 'Macho corredor no encontrado o sin permiso' }, { status: 404 });
+        if (!fm || (fm.userId !== userId)) return NextResponse.json({ error: 'Macho corredor no encontrado o sin permiso' }, { status: 404 });
       }
       updateData.fosterMaleId = body.fosterMaleId || null;
     }
     if (body.fosterFemaleId !== undefined) {
       if (body.fosterFemaleId) {
         const ff = await db.pigeon.findUnique({ where: { id: body.fosterFemaleId } });
-        if (!ff || (userId && ff.userId !== userId)) return NextResponse.json({ error: 'Hembra corredora no encontrada o sin permiso' }, { status: 404 });
+        if (!ff || (ff.userId !== userId)) return NextResponse.json({ error: 'Hembra corredora no encontrada o sin permiso' }, { status: 404 });
       }
       updateData.fosterFemaleId = body.fosterFemaleId || null;
     }
@@ -204,8 +220,16 @@ export async function DELETE(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const breeding = await db.breeding.findUnique({ where: { id } });
-    if (!breeding || (userId && breeding.userId !== userId)) {
+    if (!breeding || (breeding.userId !== userId)) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para marcarla como fallida' }, { status: 404 });
     }
 

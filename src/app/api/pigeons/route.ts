@@ -54,6 +54,14 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Extraer parámetros de búsqueda de la URL
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
@@ -63,7 +71,7 @@ export async function GET(request: NextRequest) {
 
     // Construir la cláusula WHERE de forma dinámica
     const where: Record<string, unknown> = {
-      userId: userId || undefined, // Filtrar por usuario si se proporciona
+      userId, // filtro estricto por usuario (Fase 0)
     };
 
     // Filtrar por estado si se proporciona

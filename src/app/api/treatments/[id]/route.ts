@@ -20,6 +20,14 @@ export async function GET(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const treatment = await db.treatment.findUnique({
       where: { id },
       include: {
@@ -33,7 +41,7 @@ export async function GET(
       },
     });
 
-    if (!treatment || (userId && treatment.userId !== userId)) {
+    if (!treatment || (treatment.userId !== userId)) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 
@@ -92,8 +100,16 @@ export async function PUT(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const existing = await db.treatment.findUnique({ where: { id } });
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso para editarlo' }, { status: 404 });
     }
 
@@ -152,9 +168,17 @@ export async function PATCH(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     if (action === 'complete') {
       const existing = await db.treatment.findUnique({ where: { id } });
-      if (!existing || (userId && existing.userId !== userId)) {
+      if (!existing || (existing.userId !== userId)) {
         return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
       }
 
@@ -186,7 +210,7 @@ export async function PATCH(
         const activePigeons = await db.pigeon.findMany({ 
           where: { 
             status: 'ACTIVE',
-            userId: userId || undefined,
+            userId, // filtro estricto por usuario (Fase 0)
           }, 
           select: { id: true } 
         });

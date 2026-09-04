@@ -25,6 +25,14 @@ export async function GET(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const transaction = await db.transaction.findUnique({
       where: { id },
       include: {
@@ -42,7 +50,7 @@ export async function GET(
       },
     });
 
-    if (!transaction || (userId && transaction.userId !== userId)) {
+    if (!transaction || (transaction.userId !== userId)) {
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para verla' },
         { status: 404 }
@@ -81,12 +89,20 @@ export async function PUT(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({
       where: { id },
     });
 
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -178,12 +194,20 @@ export async function DELETE(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({
       where: { id },
     });
 
-    if (!existing || (userId && existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId)) {
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }

@@ -30,6 +30,14 @@ export async function POST(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     if (!chicks || !Array.isArray(chicks) || chicks.length === 0) {
       return NextResponse.json(
         { error: 'Debes registrar al menos un pichón' },
@@ -53,7 +61,7 @@ export async function POST(
       },
     });
 
-    if (!breeding || (userId && breeding.userId !== userId)) {
+    if (!breeding || (breeding.userId !== userId)) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 

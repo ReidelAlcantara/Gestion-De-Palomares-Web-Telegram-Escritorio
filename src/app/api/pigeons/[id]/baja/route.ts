@@ -30,6 +30,14 @@ export async function POST(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Validar el tipo de baja
     const { type, reason } = body;
     const validTypes = ['DEATH', 'LOSS', 'SALE'];
@@ -51,7 +59,7 @@ export async function POST(
 
     // Verificar que la paloma exista y pertenezca al usuario
     const pigeon = await db.pigeon.findUnique({ where: { id } });
-    if (!pigeon || (userId && pigeon.userId !== userId)) {
+    if (!pigeon || (pigeon.userId !== userId)) {
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso para esta acción' },
         { status: 404 }

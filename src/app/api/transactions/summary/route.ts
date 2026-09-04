@@ -20,6 +20,14 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const period = searchParams.get('period') || 'all';
     const dateStr = searchParams.get('date');
@@ -38,7 +46,7 @@ export async function GET(request: NextRequest) {
 
     // Construir cláusula WHERE para rango de fechas
     const where: Record<string, unknown> = {
-      userId: userId || undefined,
+      userId, // filtro estricto por usuario (Fase 0)
     };
     if (startDate) {
       where.createdAt = { gte: startDate };

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createJWT } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { checkEmailRegisterRateLimit, getClientIP } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,6 +27,25 @@ export async function POST(request: NextRequest) {
     }
     if (!username?.trim()) {
       return NextResponse.json({ error: 'Nombre de usuario requerido' }, { status: 400 });
+    }
+
+    // ============================================
+    // SEGURIDAD (Fase 0): rate limiting del registro
+    // 5 registros / hora por IP (evita cuentas basura)
+    // ============================================
+    const clientIP = getClientIP(request);
+    const rateLimit = checkEmailRegisterRateLimit(clientIP);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados registros desde esta IP. Intenta nuevamente en ${rateLimit.retryAfter} segundos.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfter || 60) },
+        }
+      );
     }
 
     // Verificar si el email ya está registrado

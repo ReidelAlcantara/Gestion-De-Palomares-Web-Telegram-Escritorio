@@ -29,6 +29,14 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type');
     const itemType = searchParams.get('itemType');
@@ -37,7 +45,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search');
 
     const where: Record<string, unknown> = {
-      userId: userId || undefined,
+      userId, // filtro estricto por usuario (Fase 0)
     };
 
     if (type) {
@@ -250,7 +258,7 @@ export async function POST(request: NextRequest) {
         where: { id: body.pigeonId },
       });
 
-      if (!existingPigeon || (userId && existingPigeon.userId !== userId)) {
+      if (!existingPigeon || (existingPigeon.userId !== userId)) {
         return NextResponse.json(
           { error: 'La paloma no existe o no tienes permiso' },
           { status: 404 }

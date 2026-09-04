@@ -30,11 +30,19 @@ export async function POST(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que el tratamiento existe y pertenece al usuario
     const treatment = await db.treatment.findUnique({
       where: { id: treatmentId },
     });
-    if (!treatment || (userId && treatment.userId !== userId)) {
+    if (!treatment || (treatment.userId !== userId)) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 
@@ -48,7 +56,7 @@ export async function POST(
 
     // Verificar que la paloma existe y pertenece al usuario
     const pigeon = await db.pigeon.findUnique({ where: { id: pigeonId } });
-    if (!pigeon || (userId && pigeon.userId !== userId)) {
+    if (!pigeon || (pigeon.userId !== userId)) {
       return NextResponse.json({ error: 'Paloma no encontrada o no tienes permiso' }, { status: 404 });
     }
 
@@ -124,9 +132,17 @@ export async function DELETE(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar permisos sobre el tratamiento
     const treatment = await db.treatment.findUnique({ where: { id: treatmentId } });
-    if (!treatment || (userId && treatment.userId !== userId)) {
+    if (!treatment || (treatment.userId !== userId)) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 

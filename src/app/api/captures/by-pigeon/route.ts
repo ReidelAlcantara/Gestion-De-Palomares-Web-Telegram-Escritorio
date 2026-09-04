@@ -27,6 +27,14 @@ export async function GET(request: NextRequest) {
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const pigeonId = searchParams.get('pigeonId');
 
@@ -52,7 +60,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    if (!pigeon || (userId && pigeon.userId !== userId)) {
+    if (!pigeon || (pigeon.userId !== userId)) {
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso' },
         { status: 404 }
@@ -63,7 +71,7 @@ export async function GET(request: NextRequest) {
     const captures = await db.capture.findMany({
       where: { 
         capturerPigeonId: pigeonId,
-        userId: userId || undefined,
+        userId, // filtro estricto por usuario (Fase 0)
       },
       orderBy: { captureDate: 'desc' },
     });

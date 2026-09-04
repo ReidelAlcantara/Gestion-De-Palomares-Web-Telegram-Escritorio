@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createJWT } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { checkEmailLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +20,26 @@ export async function POST(request: NextRequest) {
 
     if (!email?.trim() || !password) {
       return NextResponse.json({ error: 'Email y contraseña requeridos' }, { status: 400 });
+    }
+
+    // ============================================
+    // SEGURIDAD (Fase 0): rate limiting del login
+    // 10 intentos / 15 min por combinación IP+email
+    // (evita fuerza bruta de contraseñas)
+    // ============================================
+    const clientIP = getClientIP(request);
+    const rateLimit = checkEmailLoginRateLimit(clientIP, email.trim().toLowerCase());
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Demasiados intentos de login. Intenta nuevamente en ${rateLimit.retryAfter} segundos.`,
+          retryAfter: rateLimit.retryAfter,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfter || 60) },
+        }
+      );
     }
 
     // Buscar cuenta por email

@@ -56,9 +56,17 @@ export async function PATCH(
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
     // Verificar que la reproducción existe y pertenece al usuario
     const breeding = await db.breeding.findUnique({ where: { id } });
-    if (!breeding || (userId && breeding.userId !== userId)) {
+    if (!breeding || (breeding.userId !== userId)) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
