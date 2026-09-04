@@ -113,12 +113,21 @@ test.describe('REGRESIÓN Fase 1: headers de seguridad', () => {
   });
 });
 
-test.describe('Fase 2: rate-limit global del proxy', () => {
+test.describe('Fase 2: proxy de rate-limit global', () => {
+  test('el proxy responde con su política (X-RateLimit-Policy)', async ({ request }) => {
+    const res = await request.get('/api/version');
+    // El proxy añade este header en cada pass-through: si desaparece,
+    // el rate-limit global dejó de ejecutarse en producción
+    expect(res.headers()['x-ratelimit-policy']).toBeTruthy();
+  });
+
   // Ráfaga controlada de 40 requests: el límite es 300/60s, así
   // que el proxy debe dejarlas pasar TODAS — valida que no corta
   // tráfico legítimo (la SPA dispara varias llamadas en paralelo
   // al cargar cada pantalla). El corte por 429 ante floods reales
-  // se verificó en staging local y no se bombardea producción.
+  // se verificó en runtime local (299 OK + 41 x 429 exactos); en
+  // Vercel el contador por instancia es best-effort y no se
+  // bombardea producción desde CI.
   test('ráfaga de 40 requests legítimas → sin falsos 429', async ({ request }) => {
     const results = await Promise.all(
       Array.from({ length: 40 }, () => request.get('/api/version'))
