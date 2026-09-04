@@ -95,7 +95,7 @@ jobs:
       - name: Instalar Chromium para Playwright
         run: npx playwright install chromium --with-deps
 
-      - name: E2E: humo + regresión de seguridad (producción)
+      - name: "E2E: humo y regresión de seguridad contra producción"
         env:
           BASE_URL: https://gestiondepalomares.cu
         run: npm run test:e2e
