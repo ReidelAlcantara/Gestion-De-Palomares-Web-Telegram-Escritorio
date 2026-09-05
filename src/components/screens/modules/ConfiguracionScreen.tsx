@@ -68,6 +68,7 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v3.7.0', date: '05/09/2026', changes: 'Auditoría de seguridad en 5 fases: autenticación en todas las rutas API, anti fuerza bruta en el login, sesiones revocables, 8 cabeceras de seguridad y rate limit global. Monitorización Sentry, FIX MiniApp de Telegram, migración a Prisma 7 y 26 correcciones de renderizado.' },
   { version: 'v3.6.2', date: '01/09/2026', changes: 'FIX Android: el botón de retroceso del sistema ahora retrocede a la pantalla anterior en vez de cerrar la app. Cierra el menú lateral si está abierto y en la pantalla principal sale con doble pulsación.' },
   { version: 'v3.6.1', date: '01/09/2026', changes: 'FIX Android: "Registro no encontrado" al abrir capturas de un palomo (auth y URL del backend), chips de rol/estado ya no se recortan en el perfil. Icono oficial de la APK unificado en web, PWA y Telegram.' },
   { version: 'v3.6.0', date: '31/08/2026', changes: 'Auto-actualización de la APK: comprobación contra GitHub Releases al iniciar, dialog Actualizar/Después, descarga con progreso e instalación nativa. Botón de comprobación manual en Configuración.' },

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.6.2';
+export const APP_VERSION = '3.7.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,23 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.7.0',
+    date: '2026-09-05',
+    title: 'Auditoría de seguridad completa + estabilidad y rendimiento',
+    changes: [
+      '🔒 Auditoría de seguridad en 5 fases: todas las rutas API exigen sesión válida (cerrados accesos sin autenticación y filtrados entre usuarios)',
+      '🛡️ Protección anti fuerza bruta en el login y límite global de 300 peticiones/minuto contra abusos',
+      '🎫 Sesiones revocables: los tokens quedan invalidados al cambiar la contraseña o cerrar sesión',
+      '🌐 8 cabeceras de seguridad y aislamiento cross-origin (CSP, HSTS, COOP/CORP) en toda la app',
+      '👁️ Monitorización de errores con Sentry: cualquier fallo se detecta y corrige antes',
+      '📱 FIX MiniApp de Telegram: desbloqueados recursos web que degradaban la app (expansión, tema y datos nativos)',
+      '⚡ Base de datos migrada a Prisma 7 (motor liviano sin Rust): consultas más rápidas y deployments más ágiles',
+      '🧹 26 correcciones de renderizado y estado de React: interfaz más fluida, menos cargas duplicadas',
+      '📦 Dependencias actualizadas y auditadas: 0 vulnerabilidades conocidas en producción',
+      '🧪 Suite de tests renovada (Vitest 5): 100 comprobaciones automáticas en cada release',
+    ],
+  },
   {
     version: '3.6.2',
     date: '2026-09-01',
@@ -204,4 +221,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.5.3';
+export const PREVIOUS_VERSION = '3.6.2';
