@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.8.0';
+export const APP_VERSION = '3.9.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.9.0',
+    date: '2026-09-06',
+    title: 'Modo Offline COMPLETO: Tratamientos, Reproducción y Finanzas sin conexión',
+    changes: [
+      '💊 Salud: consulta e inicia tratamientos sin conexión (con pacientes específicos o todo el palomar) y cierra ciclos clínicos offline',
+      '❤️ Reproducción: registra cruces, evoluciona fases, marca fallidas y anota nacimientos de pichones sin datos móviles',
+      '💰 Finanzas: compras y ventas de palomas/artículos offline, con balance e ingresos calculados en el dispositivo',
+      '📊 Todos los módulos se consultan sin conexión (copia local en el dispositivo) y se sincronizan solos al reconectar',
+      '🛡️ Las reglas de negocio se validan en el servidor al sincronizar (estados de reproducción, duplicados de tratamiento, máx. 3 pichones)',
+      '🔄 Compra/venta de paloma offline en dos pasos garantizados (paloma + transacción) sin perder la integridad del palomar',
+    ],
+  },
   {
     version: '3.8.0',
     date: '2026-09-06',
@@ -234,4 +247,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.7.0';
+export const PREVIOUS_VERSION = '3.8.0';

@@ -70,6 +70,7 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v3.9.0', date: '06/09/2026', changes: 'Modo Offline COMPLETO: Tratamientos (alta con pacientes y cierre de ciclo), Reproducción (cruces, evolución de fases, fallidas y pichones) y Compra-Venta (compras/ventas de palomas y artículos con balance local) funcionan sin conexión. Las reglas de negocio se validan al sincronizar. 118 tests automáticos.' },
   { version: 'v3.8.0', date: '06/09/2026', changes: 'Modo Offline: consulta de palomas y capturas sin conexión, registro de capturas en campo, edición y baja offline, sincronización bidireccional automática e idempotente al reconectar, panel de sync en Configuración.' },
   { version: 'v3.7.0', date: '05/09/2026', changes: 'Auditoría de seguridad en 5 fases: autenticación en todas las rutas API, anti fuerza bruta en el login, sesiones revocables, 8 cabeceras de seguridad y rate limit global. Monitorización Sentry, FIX MiniApp de Telegram, migración a Prisma 7 y 26 correcciones de renderizado.' },
   { version: 'v3.6.2', date: '01/09/2026', changes: 'FIX Android: el botón de retroceso del sistema ahora retrocede a la pantalla anterior en vez de cerrar la app. Cierra el menú lateral si está abierto y en la pantalla principal sale con doble pulsación.' },
