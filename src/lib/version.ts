@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.7.0';
+export const APP_VERSION = '3.8.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.8.0',
+    date: '2026-09-06',
+    title: 'Modo Offline: tus datos sin conexión + sync automática',
+    changes: [
+      '📴 Modo offline real: palomas y capturas se consultan sin datos móviles (copia local en el dispositivo)',
+      '📝 Registra palomas y capturas en el campo sin conexión — se sincronizan solas al reconectar',
+      '🔄 Sincronización bidireccional automática: al abrir la app, al recuperar la red y al volver a primer plano',
+      '✏️ Editar perfil y dar de baja también funciona offline',
+      '📊 Nuevo panel de sincronización en Configuración: estado, cambios pendientes y botón "Sincronizar ahora"',
+      '🛡️ Operaciones idempotentes: si la conexión se corta a mitad de sincronización, nada se duplica',
+    ],
+  },
   {
     version: '3.7.0',
     date: '2026-09-05',
@@ -221,4 +234,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.6.2';
+export const PREVIOUS_VERSION = '3.7.0';
