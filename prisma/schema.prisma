@@ -863,9 +863,9 @@ model EmailAccount {
   id           String   @id @default(cuid())
   userId       String   @unique                              // FK al usuario (1:1)
   email        String   @unique                              // Email único
-  passwordHash String                                       // Hash bcrypt de la contraseña
+  passwordHash String?                                       // Hash bcrypt (null si la cuenta es solo-Google)
   provider     String   @default("email")                    // "email" o "google"
-  googleId     String?                                       // ID de Google OAuth (si provider=google)
+  googleId     String?  @unique                              // ID de Google OAuth (si provider=google) — "sub" del ID token
   verified     Boolean  @default(false)                      // Email verificado
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt

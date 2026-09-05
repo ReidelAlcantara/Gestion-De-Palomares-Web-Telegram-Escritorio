@@ -121,6 +121,14 @@ export function checkEmailRegisterRateLimit(ip: string) {
   return checkRateLimit(`email-register:${ip}`, 5, 60 * 60 * 1000);
 }
 
+// /auth/google: máximo 10 intentos por 15 minutos por IP
+// (mismo presupuesto que email login: el ID token lo firma Google,
+// pero limitamos igual para no quemar la cuota de tokeninfo ni
+// permitir probing de credentials robados a otras apps)
+export function checkGoogleLoginRateLimit(ip: string) {
+  return checkRateLimit(`google-login:${ip}`, 10, 15 * 60 * 1000);
+}
+
 // ============================================
 // Extrae la IP del cliente de una request de Next.js
 // Considera el header X-Forwarded-For.

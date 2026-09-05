@@ -52,6 +52,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email no registrado' }, { status: 404 });
     }
 
+    // Cuentas creadas vía Google (sin contraseña): guiar al botón de
+    // Google en vez de comparar un hash inexistente
+    if (!account.passwordHash) {
+      return NextResponse.json(
+        { error: 'Esta cuenta se creó con Google. Usa el botón "Continuar con Google".' },
+        { status: 401 }
+      );
+    }
+
     // Verificar password
     const valid = await bcrypt.compare(password, account.passwordHash);
     if (!valid) {

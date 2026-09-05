@@ -1,9 +1,11 @@
 // ============================================
 // WEB LOGIN SCREEN - PalomaGest
-// Pantalla de inicio de sesión con 3 opciones:
+// Pantalla de inicio de sesión con 4 opciones:
 // 1. Telegram ID + código 6 dígitos
 // 2. Email + password
-// 3. Registrarse con email (nueva cuenta)
+// 3. Continuar con Google (si NEXT_PUBLIC_GOOGLE_CLIENT_ID está
+//    configurado — feature dormante hasta activar credenciales)
+// 4. Registrarse con email (nueva cuenta)
 // ============================================
 'use client';
 
@@ -16,6 +18,7 @@ import { apiFetch } from '@/lib/api';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { haptic } from '@/lib/haptics';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 type LoginMethod = 'select' | 'telegram' | 'email' | 'register';
 type TelegramStep = 'telegram-id' | 'verify-code' | 'success';
@@ -203,6 +206,19 @@ export function WebLoginScreen() {
                     <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Ya tengo cuenta con email</p>
                   </div>
                 </button>
+
+                {/* Continuar con Google (solo si las credenciales están
+                    configuradas en build: de lo contrario null = oculto) */}
+                {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
+                  <>
+                    <div className="flex items-center gap-3 py-1">
+                      <div className="h-px flex-1 bg-border/50" />
+                      <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-40">o</span>
+                      <div className="h-px flex-1 bg-border/50" />
+                    </div>
+                    <GoogleSignInButton onError={setError} />
+                  </>
+                )}
 
                 {/* Botón Registrarse */}
                 <button onClick={() => { haptic.tick(); setMethod('register'); setError(''); }}

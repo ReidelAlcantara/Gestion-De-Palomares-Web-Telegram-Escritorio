@@ -93,16 +93,21 @@ const nextConfig: NextConfig = {
   async headers() {
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://telegram.org",
+      // accounts.google.com: Google Identity Services (botón "Continuar
+      // con Google" del login). Solo se usa si NEXT_PUBLIC_GOOGLE_CLIENT_ID
+      // está configurado; listar el origen es inofensivo si no lo está.
+      "script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org https://lh3.googleusercontent.com",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.ingest.sentry.io",
+      "connect-src 'self' https://*.ingest.sentry.io https://accounts.google.com",
       "media-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+      // GIS renderiza su botón en un iframe de accounts.google.com
+      "frame-src https://accounts.google.com",
     ].join('; ');
 
     return [
