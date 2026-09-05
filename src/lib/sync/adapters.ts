@@ -1,0 +1,297 @@
+// ============================================
+// SYNC OFFLINE (cliente) - Adaptadores espejo → datos de pantalla
+// ============================================
+// Convierten filas crudas del espejo local (SyncRow) a los shapes que
+// esperan las tarjetas/pantallas de Tratamientos, Reproducción y
+// CompraVenta, resolviendo las referencias a palomas desde el propio
+// espejo (offline incluido). Los campos calculados (progreso, isActive,
+// duración, eclosión esperada, edad de pichones) se recalculan en lectura
+// porque dependen de la fecha actual; los relacionales (pigeonCount,
+// pigeons cacheados del GET, chicks vía birthBreedingId) vienen en la
+// fila del espejo tal como los devolvió el servidor.
+// ============================================
+import { calculateAge } from '@/lib/age-calculator';
+import type { TreatmentCardData } from '@/components/treatment/TreatmentCard';
+import type { BreedingCardData } from '@/components/breeding/BreedingCard';
+import type { SyncRow } from './types';
+
+// ============================================
+// Helpers de coerción (el espejo es plano y sin tipos)
+// ============================================
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function nstr(v: unknown): string | null {
+  return typeof v === 'string' && v ? v : null;
+}
+
+function bool(v: unknown, fallback = false): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+function num(v: unknown, fallback = 0): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v !== '' && Number.isFinite(Number(v))) return Number(v);
+  return fallback;
+}
+
+/** Mapa id → fila del espejo de palomas (resolución de referencias offline). */
+export function pigeonsByIdMap(pigeons: SyncRow[]): Map<string, SyncRow> {
+  return new Map(pigeons.map((p) => [p.id, p]));
+}
+
+// Referencia mínima de paloma (mismo shape que devuelven los GET REST)
+interface PigeonRef {
+  id: string;
+  name: string;
+  color: string;
+  sex: string;
+  role: string;
+}
+
+function pigeonRef(p: SyncRow | undefined, fallbackId: string): PigeonRef {
+  if (!p) return { id: fallbackId, name: '—', color: '', sex: '', role: '' };
+  return {
+    id: str(p.id, fallbackId),
+    name: str(p.name, '—'),
+    color: str(p.color),
+    sex: str(p.sex, 'UNDEFINED'),
+    role: str(p.role, 'UNDEFINED'),
+  };
+}
+
+// ============================================
+// TRATAMIENTOS
+// ============================================
+// Métricas dependientes de hoy (misma fórmula que /api/treatments)
+export function treatmentMetrics(startDate: string, endDate: string): { progress: number; isActive: boolean; durationDays: number } {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  const today = new Date();
+  const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+  const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+  const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+  const isActive = today >= start && today <= end;
+  return { progress, isActive, durationDays: totalDays };
+}
+
+// Referencia de paloma con campos opcionales de detalle (status/photo)
+export type TreatmentPigeonRef = TreatmentCardData['pigeons'][number] & {
+  status?: string;
+  photo?: string | null;
+};
+
+// Resultado del adaptador de tratamientos (pigeons enriquecidos)
+export interface TreatmentMirrorData extends TreatmentCardData {
+  pigeons: TreatmentPigeonRef[];
+}
+
+function treatmentPigeonRef(p: SyncRow | undefined, fallbackId: string): TreatmentPigeonRef {
+  const base = pigeonRef(p, fallbackId);
+  if (!p) return base;
+  return { ...base, status: str(p.status, 'ACTIVE'), photo: nstr(p.photo) };
+}
+
+// Fila del espejo → TreatmentMirrorData (+ pigeons para el detalle)
+export function toTreatmentData(t: SyncRow, pigeonsById?: Map<string, SyncRow>): TreatmentMirrorData {
+  const startDate = str(t.startDate, new Date().toISOString());
+  const endDate = str(t.endDate, new Date().toISOString());
+  const { progress, isActive, durationDays } = treatmentMetrics(startDate, endDate);
+
+  // Pacientes: (a) array cacheado del GET online, (b) resolución por
+  // pigeonIds (tratamiento creado offline), (c) vacío
+  let pigeons: TreatmentPigeonRef[] = [];
+  if (Array.isArray(t.pigeons)) {
+    pigeons = (t.pigeons as unknown[]).map((p) => treatmentPigeonRef(p as SyncRow, str((p as SyncRow | null)?.id)));
+  } else if (Array.isArray(t.pigeonIds) && pigeonsById) {
+    pigeons = (t.pigeonIds as unknown[])
+      .map((id) => pigeonsById.get(String(id)))
+      .filter((p): p is SyncRow => !!p)
+      .map((p) => treatmentPigeonRef(p, p.id));
+  }
+  const pigeonCount = Number.isInteger(t.pigeonCount)
+    ? num(t.pigeonCount, 0)
+    : Array.isArray(t.pigeonIds)
+      ? (t.pigeonIds as unknown[]).length
+      : pigeons.length;
+
+  return {
+    id: str(t.id),
+    disease: str(t.disease),
+    medication: str(t.medication),
+    dosage: str(t.dosage),
+    frequency: str(t.frequency),
+    startDate,
+    endDate,
+    duration: num(t.duration, durationDays),
+    veterinarian: nstr(t.veterinarian),
+    observations: nstr(t.observations),
+    isAllLoft: bool(t.isAllLoft),
+    createdAt: str(t.createdAt, t.updatedAt),
+    progress,
+    isActive,
+    pigeonCount,
+    pigeons,
+  };
+}
+
+// ============================================
+// REPRODUCCIONES
+// ============================================
+// Eclosión esperada: segundo huevo + 17 días (misma regla que el servidor)
+export function expectedHatchFrom(secondEggDate: string | null): string | null {
+  if (!secondEggDate) return null;
+  return new Date(new Date(secondEggDate).getTime() + 17 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+// Fila del espejo → BreedingCardData
+export function toBreedingData(b: SyncRow, pigeonsById: Map<string, SyncRow>): BreedingCardData {
+  const firstEggDate = nstr(b.firstEggDate);
+  const secondEggDate = nstr(b.secondEggDate);
+  return {
+    id: str(b.id),
+    maleId: str(b.maleId),
+    femaleId: str(b.femaleId),
+    firstEggDate,
+    secondEggDate,
+    expectedHatchDate: nstr(b.expectedHatchDate) ?? expectedHatchFrom(secondEggDate),
+    useFosters: bool(b.useFosters),
+    fosterMaleId: nstr(b.fosterMaleId),
+    fosterFemaleId: nstr(b.fosterFemaleId),
+    state: str(b.state, 'CROSS_REGISTERED'),
+    notes: nstr(b.notes),
+    chickCount: 0, // lo completa el llamador con breedingChicks()
+    // Preferir la referencia anidada cacheada del GET online (incluye
+    // palomas cuya tumba ya salió del espejo); si no, resolver por id
+    male: typeof b.male === 'object' && b.male !== null
+      ? (b.male as unknown as PigeonRef)
+      : pigeonRef(pigeonsById.get(str(b.maleId)), str(b.maleId)),
+    female: typeof b.female === 'object' && b.female !== null
+      ? (b.female as unknown as PigeonRef)
+      : pigeonRef(pigeonsById.get(str(b.femaleId)), str(b.femaleId)),
+    fosterMale: b.fosterMaleId
+      ? (typeof b.fosterMale === 'object' && b.fosterMale !== null
+          ? (b.fosterMale as unknown as PigeonRef)
+          : pigeonRef(pigeonsById.get(str(b.fosterMaleId)), str(b.fosterMaleId)))
+      : null,
+    fosterFemale: b.fosterFemaleId
+      ? (typeof b.fosterFemale === 'object' && b.fosterFemale !== null
+          ? (b.fosterFemale as unknown as PigeonRef)
+          : pigeonRef(pigeonsById.get(str(b.fosterFemaleId)), str(b.fosterFemaleId)))
+      : null,
+  };
+}
+
+// Pichones de una reproducción: palomas del espejo con birthBreedingId
+// (misma relación que usa el servidor: Pigeon.birthBreeding → Breeding)
+export interface BreedingChick {
+  id: string;
+  name: string;
+  color: string;
+  sex: string;
+  role: string;
+  birthDate: string | null;
+  status: string;
+  photo: string | null;
+  age: { value: number; unit: string; label: string } | null;
+}
+
+export function breedingChicks(allPigeons: SyncRow[], breedingId: string): BreedingChick[] {
+  return allPigeons
+    .filter((p) => p.birthBreedingId === breedingId && !p.deletedAt)
+    .map((c) => {
+      const birthDate = nstr(c.birthDate);
+      return {
+        id: str(c.id),
+        name: str(c.name, 'Pichón'),
+        color: str(c.color),
+        sex: str(c.sex, 'UNDEFINED'),
+        role: str(c.role, 'CHICK'),
+        birthDate,
+        status: str(c.status, 'ACTIVE'),
+        photo: nstr(c.photo),
+        age: birthDate ? calculateAge(new Date(birthDate)) : null,
+      };
+    });
+}
+
+// ============================================
+// TRANSACCIONES
+// ============================================
+export interface TransactionMirrorData {
+  id: string;
+  type: string;
+  itemType: string;
+  value: number;
+  contact: string | null;
+  observations: string | null;
+  createdAt: string;
+  pigeonId: string | null;
+  pigeonName: string | null;
+  pigeonColor: string | null;
+  articleName: string | null;
+  articleCategory: string | null;
+  pigeon: {
+    id: string;
+    name: string;
+    color: string;
+    photo: string | null;
+    status: string;
+  } | null;
+}
+
+// Fila del espejo → TransactionMirrorData (value llega como string Decimal)
+export function toTransactionData(t: SyncRow, pigeonsById: Map<string, SyncRow>): TransactionMirrorData {
+  const pigeonId = nstr(t.pigeonId);
+  const pigeonRow = pigeonId ? pigeonsById.get(pigeonId) : undefined;
+  // Preferir la referencia anidada cacheada del GET online; si no, por id
+  const nested = typeof t.pigeon === 'object' && t.pigeon !== null
+    ? (t.pigeon as { id?: unknown; name?: unknown; color?: unknown; photo?: unknown; status?: unknown })
+    : undefined;
+  const source = nested ?? (pigeonRow
+    ? {
+        id: pigeonRow.id,
+        name: str(pigeonRow.name, '—'),
+        color: str(pigeonRow.color),
+        photo: nstr(pigeonRow.photo),
+        status: str(pigeonRow.status, 'ACTIVE'),
+      }
+    : undefined);
+  return {
+    id: str(t.id),
+    type: str(t.type, 'PURCHASE'),
+    itemType: str(t.itemType, 'ARTICLE'),
+    value: num(t.value),
+    contact: nstr(t.contact),
+    observations: nstr(t.observations),
+    createdAt: str(t.createdAt, t.updatedAt),
+    pigeonId,
+    pigeonName: nstr(t.pigeonName),
+    pigeonColor: nstr(t.pigeonColor),
+    articleName: nstr(t.articleName),
+    articleCategory: nstr(t.articleCategory),
+    pigeon: source && typeof source.id === 'string'
+      ? {
+          id: str(source.id),
+          name: str(source.name, '—'),
+          color: str(source.color),
+          photo: nstr(source.photo),
+          status: str(source.status, 'ACTIVE'),
+        }
+      : null,
+  };
+}
+
+// Resumen financiero local (mismo cálculo que /api/transactions/summary).
+// value puede llegar como number (adaptado) o string (Decimal del servidor)
+export function transactionsSummary(rows: { type: string; value: number | string }[]): { totalIncome: number; totalExpenses: number; netBalance: number } {
+  let totalIncome = 0;
+  let totalExpenses = 0;
+  for (const r of rows) {
+    const v = typeof r.value === 'number' ? r.value : Number(r.value) || 0;
+    if (r.type === 'SALE') totalIncome += v;
+    else totalExpenses += v;
+  }
+  return { totalIncome, totalExpenses, netBalance: totalIncome - totalExpenses };
+}

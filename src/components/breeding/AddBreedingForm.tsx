@@ -29,6 +29,8 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { isOnline } from '@/lib/platform';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 
 // ============================================
 // Interfaz para paloma elegible
@@ -79,10 +81,32 @@ export function AddBreedingForm() {
   const [showFosterFemaleDropdown, setShowFosterFemaleDropdown] = useState(false);
 
   // ============================================
-  // Carga de datos iniciales
+  // Carga de datos iniciales (sync offline v3.9.0: cache-first)
   // ============================================
   useEffect(() => {
     async function loadEligible() {
+      // 1. Espejo local al instante (offline incluido): elegibles = espejo
+      //    de palomas activas filtrado por sexo
+      try {
+        const cachedPigeons = await getCachedRows('pigeons');
+        if (cachedPigeons.length > 0) {
+          const active = cachedPigeons
+            .filter((p) => p.status === 'ACTIVE')
+            .map((p) => ({
+              id: String(p.id),
+              name: String(p.name ?? ''),
+              color: String(p.color ?? ''),
+              sex: String(p.sex ?? 'UNDEFINED'),
+              role: String(p.role ?? 'UNDEFINED'),
+              birthDate: (p.birthDate as string | null) ?? null,
+            }));
+          setEligibleMales(active.filter((p) => p.sex === 'MALE'));
+          setEligibleFemales(active.filter((p) => p.sex === 'FEMALE'));
+          setAllPigeons(active);
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+
+      // 2. Refresco online
       try {
         const [malesRes, femalesRes, allRes] = await Promise.all([
           apiFetch('/api/pigeons/eligible?sex=MALE'),
@@ -92,9 +116,15 @@ export function AddBreedingForm() {
 
         if (malesRes.ok) setEligibleMales(await malesRes.json());
         if (femalesRes.ok) setEligibleFemales(await femalesRes.json());
-        if (allRes.ok) setAllPigeons(await allRes.json());
+        if (allRes.ok) {
+          const rows = await allRes.json();
+          setAllPigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
       } catch (error) {
-        toast.error('Error al sincronizar ejemplares disponibles');
+        // Sin red: los elegibles del espejo ya están cargados arriba
+        if (isOnline()) toast.error('Error al sincronizar ejemplares disponibles');
+        else console.warn('[AddBreedingForm] ejemplares online no disponibles:', error);
       } finally {
         setIsLoading(false);
       }
@@ -130,26 +160,30 @@ export function AddBreedingForm() {
 
     setIsSubmitting(true);
     try {
-      const res = await apiFetch('/api/breedings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          maleId, femaleId,
-          firstEggDate: firstEggDate || null,
-          secondEggDate: secondEggDate || null,
+      // Sync offline (v3.9.0): cruce registrable sin red — se aplica local
+      // (la pareja se valida contra el espejo) y se sincroniza al reconectar
+      const result = await syncMutate('breedings', 'create', {
+        data: {
+          maleId,
+          femaleId,
+          firstEggDate: firstEggDate ? new Date(firstEggDate).toISOString() : null,
+          secondEggDate: secondEggDate ? new Date(secondEggDate).toISOString() : null,
           useFosters,
           fosterMaleId: useFosters ? (fosterMaleId || null) : null,
           fosterFemaleId: useFosters ? (fosterFemaleId || null) : null,
           notes: notes.trim() || null,
-        }),
+        },
       });
 
-      if (res.ok) {
-        toast.success('Linaje registrado exitosamente');
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Linaje guardado offline — se sincronizará al reconectar'
+            : 'Linaje registrado exitosamente'
+        );
         navigate('reproduccion');
       } else {
-        const d = await res.json();
-        toast.error(d.error || 'Fallo en el registro');
+        toast.error(result.error || 'Fallo en el registro');
       }
     } catch {
       toast.error('Error de conexión');

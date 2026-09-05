@@ -35,6 +35,8 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { isOnline } from '@/lib/platform';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 
 // ============================================
 // Interfaces y Tipado
@@ -52,6 +54,31 @@ interface DiseaseOption {
   symptoms: string;
   treatment: string;
   cause: string;
+}
+
+// Cache de catálogos clínicos (pequeños, localStorage — offline v3.9.0)
+type ListsKey = 'diseases' | 'medications' | 'frequencies';
+function readListsCache(): Partial<Record<ListsKey, string[]>> {
+  try {
+    const raw = localStorage.getItem('palomagest-lists-cache');
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      diseases: Array.isArray(parsed.diseases) ? parsed.diseases : undefined,
+      medications: Array.isArray(parsed.medications) ? parsed.medications : undefined,
+      frequencies: Array.isArray(parsed.frequencies) ? parsed.frequencies : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function writeListsCache(key: ListsKey, value: string[]): void {
+  try {
+    const raw = localStorage.getItem('palomagest-lists-cache');
+    const parsed = raw ? JSON.parse(raw) : {};
+    parsed[key] = value;
+    localStorage.setItem('palomagest-lists-cache', JSON.stringify(parsed));
+  } catch { /* sin espacio: ignorar */ }
 }
 
 const containerVariants = {
@@ -94,6 +121,29 @@ export function AddTreatmentForm() {
 
   useEffect(() => {
     async function loadData() {
+      // Cache-first (sync offline v3.9.0): catálogos en localStorage y
+      // pacientes en el espejo local — permite registrar tratamientos sin red
+      const cached = readListsCache();
+      if (cached.diseases?.length) setDiseasesList(cached.diseases);
+      if (cached.medications?.length) setMedicationsList(cached.medications);
+      if (cached.frequencies?.length) setFrequenciesList(cached.frequencies);
+      try {
+        const cachedPigeons = await getCachedRows('pigeons');
+        if (cachedPigeons.length > 0) {
+          setPigeons(
+            cachedPigeons
+              .filter((p) => p.status === 'ACTIVE')
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name ?? ''),
+                color: String(p.color ?? ''),
+                sex: String(p.sex ?? 'UNDEFINED'),
+                role: String(p.role ?? 'UNDEFINED'),
+              }))
+          );
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+
       try {
         const [pigeonsRes, knowledgeRes, listRes, medRes] = await Promise.all([
           apiFetch('/api/pigeons?status=ACTIVE'),
@@ -102,23 +152,41 @@ export function AddTreatmentForm() {
           apiFetch('/api/configurable-lists?type=medications'),
         ]);
 
-        if (pigeonsRes.ok) setPigeons(await pigeonsRes.json());
+        if (pigeonsRes.ok) {
+          const rows = await pigeonsRes.json();
+          setPigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
         if (knowledgeRes.ok) {
           const k = await knowledgeRes.json();
-          setDiseasesList(k.diseases.map((d: DiseaseOption) => d.name));
-          setMedicationsList(k.medications);
           setFrequenciesList(k.frequencies);
+          writeListsCache('frequencies', k.frequencies);
+          setDiseasesList(prev => {
+            const merged = [...new Set([...k.diseases.map((d: DiseaseOption) => d.name), ...prev])];
+            return merged;
+          });
+          setMedicationsList(prev => [...new Set([...k.medications, ...prev])]);
         }
         if (listRes.ok) {
            const customD: string[] = await listRes.json();
-           setDiseasesList(prev => [...new Set([...prev, ...customD])]);
+           setDiseasesList(prev => {
+             const merged = [...new Set([...prev, ...customD])];
+             writeListsCache('diseases', merged);
+             return merged;
+           });
         }
         if (medRes.ok) {
            const customM: string[] = await medRes.json();
-           setMedicationsList(prev => [...new Set([...prev, ...customM])]);
+           setMedicationsList(prev => {
+             const merged = [...new Set([...prev, ...customM])];
+             writeListsCache('medications', merged);
+             return merged;
+           });
         }
       } catch (error) {
-        toast.error('Error al sincronizar vademécum');
+        // Sin red: catálogos/pacientes locales ya cargados arriba
+        if (isOnline()) toast.error('Error al sincronizar vademécum');
+        else console.warn('[AddTreatmentForm] vademécum online no disponible:', error);
       } finally {
         setIsLoadingData(false);
       }
@@ -145,28 +213,32 @@ export function AddTreatmentForm() {
 
     setIsSubmitting(true);
     try {
-      const res = await apiFetch('/api/treatments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Sync offline (v3.9.0): protocolo sanitario registrable sin red —
+      // se aplica local y se sincroniza al reconectar (pigeonIds incluidos)
+      const result = await syncMutate('treatments', 'create', {
+        data: {
           disease: disease.trim(),
           medication: medication.trim(),
           dosage: dosage.trim(),
           frequency,
-          startDate,
-          endDate,
+          startDate: new Date(startDate).toISOString(),
+          endDate: new Date(endDate).toISOString(),
           isAllLoft,
           pigeonIds: isAllLoft ? undefined : pigeonIds,
-          veterinarian: veterinarian.trim() || undefined,
-          observations: observations.trim() || undefined,
-        }),
+          veterinarian: veterinarian.trim() || null,
+          observations: observations.trim() || null,
+        },
       });
 
-      if (res.ok) {
-        toast.success('Protocolo iniciado correctamente');
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Protocolo guardado offline — se sincronizará al reconectar'
+            : 'Protocolo iniciado correctamente'
+        );
         navigate('tratamientos');
       } else {
-        toast.error('Error al validar protocolo');
+        toast.error(result.error || 'Error al validar protocolo');
       }
     } catch {
       toast.error('Error de red clínica');

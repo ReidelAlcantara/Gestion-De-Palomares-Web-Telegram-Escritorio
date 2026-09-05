@@ -39,6 +39,8 @@ import {
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { getCachedRow, getCachedRows, cacheRows, syncMutate } from '@/lib/sync/engine';
+import { toTreatmentData, pigeonsByIdMap } from '@/lib/sync/adapters';
 import type { TreatmentCardData } from './TreatmentCard';
 
 // ============================================
@@ -78,18 +80,42 @@ export function TreatmentDetailScreen() {
 
   const loadTreatment = useCallback(async () => {
     if (!selectedTreatmentId) return;
+    // 1. Espejo local al instante (offline incluido): pacientes desde el
+    //    propio espejo (pigeonIds o los cacheados del GET)
+    let fromMirror = false;
+    try {
+      const row = await getCachedRow('treatments', selectedTreatmentId);
+      if (row) {
+        fromMirror = true;
+        const pigeonRows = await getCachedRows('pigeons');
+        const byId = pigeonsByIdMap(pigeonRows);
+        const data = toTreatmentData(row, byId);
+        setTreatment({
+          ...data,
+          pigeons: data.pigeons.map((p) => ({
+            ...p,
+            status: p.status ?? 'ACTIVE',
+            photo: p.photo ?? null,
+          })),
+        });
+      }
+    } catch { /* espejo no disponible */ }
+
+    // 2. Refresco online
     setLoading(true);
     try {
       // apiFetch: JWT + URL absoluta del backend en la APK (fetch crudo fallaba en Android)
       const res = await apiFetch(`/api/treatments/${selectedTreatmentId}`);
       if (res.ok) {
-        setTreatment(await res.json());
-      } else {
+        const detail = await res.json();
+        setTreatment(detail);
+        void cacheRows('treatments', [detail]);
+      } else if (!fromMirror) {
         toast.error('Sesión clínica expirada');
         navigate('tratamientos');
       }
     } catch {
-      toast.error('Error de red clínica');
+      // Sin red: el espejo local (si se cargó arriba) queda en pantalla
     } finally {
       setLoading(false);
     }
@@ -106,18 +132,24 @@ export function TreatmentDetailScreen() {
     if (!treatment) return;
     setIsCompleting(true);
     try {
-      // apiFetch: JWT + URL absoluta del backend en la APK (fetch crudo fallaba en Android)
-      const res = await apiFetch(`/api/treatments/${treatment.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'complete' }),
+      // Sync offline (v3.9.0): cerrar ciclo = adelantar endDate a hoy; el
+      // servidor recalcula duration, cancela planes y escribe historial
+      const today = new Date();
+      const duration = Math.max(1, Math.ceil((today.getTime() - new Date(treatment.startDate).getTime()) / (1000 * 60 * 60 * 24)));
+      const result = await syncMutate('treatments', 'update', {
+        id: treatment.id,
+        data: { endDate: today.toISOString(), duration },
       });
-      if (res.ok) {
-        toast.success('Protocolo cerrado exitosamente');
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Protocolo cerrado offline — se sincronizará al reconectar'
+            : 'Protocolo cerrado exitosamente'
+        );
         setShowCompleteDialog(false);
-        loadTreatment();
+        await loadTreatment();
       } else {
-        toast.error('No se pudo cerrar el protocolo');
+        toast.error(result.error || 'No se pudo cerrar el protocolo');
       }
     } catch {
       toast.error('Error de sincronización');

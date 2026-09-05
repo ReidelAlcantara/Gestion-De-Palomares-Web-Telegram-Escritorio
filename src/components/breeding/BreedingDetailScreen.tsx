@@ -43,6 +43,9 @@ import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import type { BreedingCardData } from './BreedingCard';
 import { apiFetch } from '@/lib/api';
+import { getCachedRow, getCachedRows, cacheRows, syncMutate } from '@/lib/sync/engine';
+import { toBreedingData, breedingChicks, pigeonsByIdMap } from '@/lib/sync/adapters';
+import { genId } from '@/lib/sync/types';
 
 // ============================================
 // Interfaz e Identidad Visual
@@ -117,17 +120,41 @@ export function BreedingDetailScreen() {
 
   const loadBreeding = useCallback(async () => {
     if (!selectedBreedingId) return;
+    // 1. Espejo local al instante (offline incluido): pareja desde el espejo
+    //    de palomas y pichones vía birthBreedingId
+    let fromMirror = false;
+    try {
+      const row = await getCachedRow('breedings', selectedBreedingId);
+      if (row) {
+        fromMirror = true;
+        const pigeonRows = await getCachedRows('pigeons');
+        const byId = pigeonsByIdMap(pigeonRows);
+        const chicks = breedingChicks(pigeonRows, selectedBreedingId);
+        const data = toBreedingData(row, byId);
+        setBreeding({
+          ...data,
+          chickCount: chicks.length,
+          failedReason: (row.failedReason as string | null) ?? null,
+          createdAt: String(row.createdAt ?? row.updatedAt ?? ''),
+          chicks,
+        });
+      }
+    } catch { /* espejo no disponible */ }
+
+    // 2. Refresco online
     setLoading(true);
     try {
       const res = await apiFetch(`/api/breedings/${selectedBreedingId}`);
       if (res.ok) {
-        setBreeding(await res.json());
-      } else {
+        const detail = await res.json();
+        setBreeding(detail);
+        void cacheRows('breedings', [detail]);
+      } else if (!fromMirror) {
         toast.error('Sesión caducada o registro no encontrado');
         navigate('reproduccion');
       }
     } catch {
-      toast.error('Error de red');
+      // Sin red: el espejo local (si se cargó arriba) queda en pantalla
     } finally {
       setLoading(false);
     }
@@ -145,19 +172,23 @@ export function BreedingDetailScreen() {
     const steps = ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN', 'COMPLETED'];
     const currentIdx = steps.indexOf(breeding.state);
     if (currentIdx === -1 || currentIdx === steps.length - 1) return;
-    
+
     const next = steps[currentIdx + 1];
     try {
-      const res = await apiFetch(`/api/breedings/${breeding.id}/state`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: next }),
+      // Sync offline (v3.9.0): la máquina de estados se valida en el servidor
+      const result = await syncMutate('breedings', 'update', {
+        id: breeding.id,
+        data: { state: next },
       });
-      if (res.ok) {
-        toast.success(`Evolución: ${next.replace('_', ' ')}`);
-        loadBreeding();
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Evolución guardada offline — se sincronizará al reconectar'
+            : `Evolución: ${next.replace('_', ' ')}`
+        );
+        await loadBreeding();
       } else {
-        toast.error('Error al actualizar fase');
+        toast.error(result.error || 'Error al actualizar fase');
       }
     } catch {
       toast.error('Fallo en la comunicación');
@@ -168,15 +199,22 @@ export function BreedingDetailScreen() {
     if (!breeding) return;
     setIsFailing(true);
     try {
-      const res = await apiFetch(`/api/breedings/${breeding.id}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ failedReason: failReason.trim() || undefined }),
+      // Sync offline (v3.9.0): marcar fallida = update de estado (paridad con
+      // el DELETE REST, que es lógico: state FAILED + motivo)
+      const result = await syncMutate('breedings', 'update', {
+        id: breeding.id,
+        data: { state: 'FAILED', failedReason: failReason.trim() || undefined },
       });
-      if (res.ok) {
-        toast.error('Reproducción marcada como fallida');
+      if (result.ok) {
+        toast.error(
+          result.queued
+            ? 'Marcada como fallida offline — se sincronizará al reconectar'
+            : 'Reproducción marcada como fallida'
+        );
         setShowFailDialog(false);
-        loadBreeding();
+        await loadBreeding();
+      } else {
+        toast.error(result.error || 'Error al procesar baja');
       }
     } catch {
       toast.error('Error al procesar baja');
@@ -187,22 +225,59 @@ export function BreedingDetailScreen() {
 
   const handleRegisterChick = async () => {
     if (!breeding) return;
+    if (breeding.chicks.length >= 3) {
+      toast.error('Máximo 3 pichones por reproducción');
+      return;
+    }
     setIsSubmittingChick(true);
     try {
-      const res = await apiFetch(`/api/breedings/${breeding.id}/register-chick`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chicks: [{ name: chickName.trim() || undefined, birthDate: chickBirthDate || undefined }],
-        }),
+      // Sync offline (v3.9.0): 2 ops FIFO — el pichón es una paloma nueva
+      // (role CHICK + birthBreedingId + padres biológicos) y después se
+      // avanza el estado de la reproducción (paridad con register-chick)
+      const chickId = genId();
+      const birthDate = chickBirthDate
+        ? new Date(chickBirthDate).toISOString()
+        : new Date().toISOString();
+      const name = chickName.trim() || `Pichón ${String(breeding.chicks.length + 1).padStart(2, '0')}`;
+
+      const pigeonRes = await syncMutate('pigeons', 'create', {
+        id: chickId,
+        data: {
+          name,
+          color: 'Sin definir',
+          sex: 'UNDEFINED',
+          role: 'CHICK',
+          birthDate,
+          birthBreedingId: breeding.id,
+          motherId: breeding.femaleId,
+          fatherId: breeding.maleId,
+        },
       });
-      if (res.ok) {
-        toast.success('Pichón vinculado al linaje');
-        setShowChickDialog(false);
-        setChickName('');
-        setChickBirthDate('');
-        loadBreeding();
+      if (!pigeonRes.ok) {
+        toast.error(pigeonRes.error || 'Error al registrar cría');
+        return;
       }
+
+      if (breeding.state !== 'CHICKS_BORN') {
+        const stateRes = await syncMutate('breedings', 'update', {
+          id: breeding.id,
+          data: { state: 'CHICKS_BORN' },
+        });
+        if (!stateRes.ok) {
+          // El pichón quedó registrado; el estado se ajusta al reintentar
+          toast.error(stateRes.error || 'Pichón registrado, pero no se pudo avanzar la fase');
+        }
+      }
+
+      toast.success(
+        pigeonRes.queued
+          ? 'Pichón guardado offline — se sincronizará al reconectar'
+          : 'Pichón vinculado al linaje'
+      );
+      setShowChickDialog(false);
+      setChickName('');
+      setChickBirthDate('');
+      await loadBreeding();
     } catch {
       toast.error('Error al registrar cría');
     } finally {

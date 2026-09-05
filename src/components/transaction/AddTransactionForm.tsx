@@ -39,6 +39,8 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { genId } from '@/lib/sync/types';
 
 // ============================================
 // Constantes y Configuración
@@ -72,6 +74,16 @@ interface ExistingPigeon {
   sex: string;
   color: string;
   photo: string | null;
+}
+
+// Cache simple de catálogos configurables (pequeños, localStorage)
+function writeListsCache(key: 'colors' | 'breeds', value: string[]): void {
+  try {
+    const raw = localStorage.getItem('palomagest-lists-cache');
+    const parsed = raw ? JSON.parse(raw) : {};
+    parsed[key] = value;
+    localStorage.setItem('palomagest-lists-cache', JSON.stringify(parsed));
+  } catch { /* sin espacio: ignorar */ }
 }
 
 const containerVariants = {
@@ -122,17 +134,58 @@ export function AddTransactionForm() {
 
   useEffect(() => {
     async function loadData() {
+      // Cache-first (sync offline v3.9.0): catálogos en localStorage y
+      // palomas en el espejo local — permite registrar compras/ventas sin red
+      try {
+        const raw = localStorage.getItem('palomagest-lists-cache');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.colors) && parsed.colors.length) setColorOptions(parsed.colors);
+          if (Array.isArray(parsed.breeds) && parsed.breeds.length) setBreedOptions(parsed.breeds);
+        }
+      } catch { /* cache corrupta: ignorar */ }
+      try {
+        const cachedPigeons = await getCachedRows('pigeons');
+        if (cachedPigeons.length > 0) {
+          setActivePigeons(
+            cachedPigeons
+              .filter((p) => p.status === 'ACTIVE')
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name ?? ''),
+                role: String(p.role ?? 'UNDEFINED'),
+                sex: String(p.sex ?? 'UNDEFINED'),
+                color: String(p.color ?? ''),
+                photo: (p.photo as string | null) ?? null,
+              }))
+          );
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+
       try {
         const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
           apiFetch('/api/configurable-lists?type=colors'),
           apiFetch('/api/configurable-lists?type=breeds'),
           apiFetch('/api/pigeons?status=ACTIVE'),
         ]);
-        if (colorsRes.ok) setColorOptions(await colorsRes.json());
-        if (breedsRes.ok) setBreedOptions(await breedsRes.json());
-        if (pigeonsRes.ok) setActivePigeons(await pigeonsRes.json());
+        if (colorsRes.ok) {
+          const v = await colorsRes.json();
+          setColorOptions(v);
+          writeListsCache('colors', v);
+        }
+        if (breedsRes.ok) {
+          const v = await breedsRes.json();
+          setBreedOptions(v);
+          writeListsCache('breeds', v);
+        }
+        if (pigeonsRes.ok) {
+          const rows = await pigeonsRes.json();
+          setActivePigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
       } catch (error) {
-        toast.error('Error al sincronizar listas');
+        // Sin red: catálogos/palomas locales ya cargados arriba
+        console.warn('[AddTransactionForm] catálogos online no disponibles:', error);
       }
     }
     loadData();
@@ -165,41 +218,86 @@ export function AddTransactionForm() {
 
     setIsSubmitting(true);
     try {
-      const payload: any = {
+      // Sync offline (v3.9.0): un solo camino de mutación.
+      // COMPRA de paloma = 2 ops FIFO: crear la paloma (id del cliente) y
+      // luego la transacción que la referencia. VENTA de paloma = 2 ops:
+      // baja de la paloma (paridad con el REST: INACTIVE + bajaType SALE) y
+      // luego la transacción. Artículo = 1 op.
+      let pigeonId: string | undefined;
+
+      if (isPurchase && isPigeon) {
+        const newId = genId();
+        const pigeonRes = await syncMutate('pigeons', 'create', {
+          id: newId,
+          data: {
+            name: pigeonName.trim(),
+            color: pigeonColor.trim(),
+            breed: pigeonBreed.trim() || null,
+            sex: pigeonSex,
+            role: pigeonRole,
+            observations: observations.trim() || null,
+          },
+        });
+        if (!pigeonRes.ok) {
+          toast.error(pigeonRes.error || 'Error al registrar la paloma');
+          return;
+        }
+        pigeonId = newId;
+      } else if (!isPurchase && isPigeon) {
+        const bajaRes = await syncMutate('pigeons', 'update', {
+          id: selectedPigeonId,
+          data: {
+            status: 'INACTIVE',
+            bajaType: 'SALE',
+            bajaDate: new Date().toISOString(),
+            bajaReason: observations.trim() || 'Venta registrada',
+          },
+        });
+        if (!bajaRes.ok) {
+          toast.error(bajaRes.error || 'Error al dar de baja la paloma');
+          return;
+        }
+        pigeonId = selectedPigeonId;
+      }
+
+      const txData: Record<string, unknown> = {
         type: txType,
         itemType,
         value: Number(value),
         contact: contact.trim() || null,
         observations: observations.trim() || null,
       };
-
       if (isPurchase && isPigeon) {
-        payload.pigeonName = pigeonName.trim();
-        payload.pigeonColor = pigeonColor.trim();
-        payload.pigeonSex = pigeonSex;
-        payload.pigeonRole = pigeonRole;
-        payload.pigeonBreed = pigeonBreed.trim() || null;
+        txData.pigeonId = pigeonId;
+        txData.pigeonName = pigeonName.trim();
+        txData.pigeonColor = pigeonColor.trim();
+        txData.pigeonSex = pigeonSex;
+        txData.pigeonRole = pigeonRole;
+        txData.pigeonObservations = observations.trim() || null;
       } else if (isPurchase && !isPigeon) {
-        payload.articleName = articleName.trim();
-        payload.articleDescription = articleDescription.trim() || null;
-        payload.articleCategory = articleCategory || null;
+        txData.articleName = articleName.trim();
+        txData.articleDescription = articleDescription.trim() || null;
+        txData.articleCategory = articleCategory || null;
       } else if (!isPurchase && isPigeon) {
-        payload.pigeonId = selectedPigeonId;
+        txData.pigeonId = pigeonId;
       } else if (!isPurchase && !isPigeon) {
-        payload.articleName = articleName.trim();
+        txData.articleName = articleName.trim();
       }
 
-      const res = await apiFetch('/api/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const result = await syncMutate('transactions', 'create', { data: txData });
 
-      if (res.ok) {
-        toast.success(`Registro de ${isPurchase ? 'compra' : 'venta'} guardado`);
+      if (result.ok) {
+        const kind = isPurchase ? 'compra' : 'venta';
+        toast.success(
+          result.queued
+            ? `Registro de ${kind} guardado offline — se sincronizará al reconectar`
+            : `Registro de ${kind} guardado`
+        );
         navigate('compra-venta');
       } else {
-        toast.error('Error al guardar transacción');
+        // La paloma ya quedó registrada/dada de baja: la transacción se
+        // reintenta manualmente; avisar con claridad
+        toast.error(result.error || 'Error al guardar transacción');
       }
     } catch {
       toast.error('Error de red');

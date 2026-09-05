@@ -20,15 +20,30 @@
 //     original; deletedAt queda para tumbas de limpieza.
 //   - pigeons.create calcula colorEditableAt/sexEditableAt/roleEditableAt
 //     desde birthDate (igual que POST /api/pigeons) y escribe historial.
-//   - transactions de compra de paloma: el cliente debe enviar ANTES la op
-//     de creación de la paloma (FIFO del outbox lo garantiza); este handler
-//     no crea palomas implícitas.
+//     Acepta birthBreedingId (pichones registrados offline, paridad con
+//     POST /api/breedings/[id]/register-chick).
+//   - treatments: create valida fechas/pacientes (pigeonIds → TreatmentPigeon)
+//     y duplicados simultáneos como POST /api/treatments; update recalcula
+//     duration y, si endDate se adelanta a hoy ("completar"), cancela planes
+//     pendientes y escribe historial como PATCH action=complete.
+//   - breedings: create valida padres/corredores/no duplicados activos como
+//     POST /api/breedings; update valida la máquina de estados
+//     (CROSS_REGISTERED→EGGS_LAID→INCUBATING→CHICKS_BORN→COMPLETED, FAILED
+//     desde cualquier activo) y recalcula expectedHatchDate. Marcar fallida
+//     = update { state: 'FAILED', failedReason } (paridad con el DELETE REST,
+//     que es lógico, no tumba).
+//   - transactions de compra/venta de paloma: el cliente debe enviar ANTES
+//     la op de la paloma (create para compra, update con baja SALE para
+//     venta; FIFO del outbox lo garantiza); este handler no crea ni baja
+//     palomas implícitas, solo valida la propiedad del pigeonId.
 //   - treatments creados offline: se registra el tratamiento; los planes de
 //     notificación solo se generan en el flujo online (documentado).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { cancelTreatmentPlans } from '@/lib/notifications';
+import { BreedingState } from '@/generated/prisma/client';
 
 // ============================================
 // Tipos y validación
@@ -76,14 +91,14 @@ function pick(data: Record<string, unknown> | undefined, allowed: string[], date
 // ============================================
 const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: string[]; required: string[] }> = {
   pigeons: {
-    create: ['name', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations'],
+    create: ['name', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'birthBreedingId'],
     update: ['name', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'status', 'bajaType', 'bajaDate', 'bajaReason'],
     dates: ['birthDate', 'bajaDate'],
     required: ['name', 'color', 'sex', 'role'],
   },
   breedings: {
     create: ['maleId', 'femaleId', 'fosterMaleId', 'fosterFemaleId', 'useFosters', 'firstEggDate', 'secondEggDate', 'notes'],
-    update: ['state', 'firstEggDate', 'secondEggDate', 'notes', 'useFosters', 'fosterMaleId', 'fosterFemaleId'],
+    update: ['state', 'firstEggDate', 'secondEggDate', 'notes', 'useFosters', 'fosterMaleId', 'fosterFemaleId', 'failedReason'],
     dates: ['firstEggDate', 'secondEggDate'],
     required: ['maleId', 'femaleId'],
   },
@@ -117,6 +132,25 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
   if (op.action === 'create') {
     for (const req of wl.required) {
       if (!data[req]) return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+    }
+    // Pichón vinculado a una reproducción (paridad con register-chick):
+    // el vínculo debe apuntar a una reproducción del propio usuario
+    if (typeof data.birthBreedingId === 'string' && data.birthBreedingId) {
+      if (!ID_RE.test(data.birthBreedingId)) {
+        return { clientOpId: op.clientOpId, status: 'error', error: 'birthBreedingId inválido' };
+      }
+      const breeding = await db.breeding.findUnique({ where: { id: data.birthBreedingId } });
+      if (!breeding || breeding.userId !== userId) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'Reproducción de nacimiento no encontrada' };
+      }
+      if (breeding.state === 'FAILED' || breeding.state === 'COMPLETED') {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se pueden registrar pichones en una reproducción completada o fallida' };
+      }
+      // Máximo 3 pichones por reproducción (paridad con register-chick)
+      const existingChicks = await db.pigeon.count({ where: { birthBreedingId: data.birthBreedingId, deletedAt: null } });
+      if (existingChicks >= 3) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'Máximo 3 pichones por reproducción' };
+      }
     }
     // Fechas de edición condicional (paridad con POST /api/pigeons)
     if (data.birthDate) {
@@ -173,6 +207,413 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
   // update
   const pigeon = await db.pigeon.update({ where: { id: op.id }, data });
   return { clientOpId: op.clientOpId, status: 'applied', record: pigeon };
+}
+
+// ============================================
+// TRATAMIENTOS: paridad con POST/PATCH /api/treatments(+/[id])
+// ============================================
+// create acepta pigeonIds (pacientes específicos) como el POST REST:
+// valida propiedad, duplicados simultáneos y crea los TreatmentPigeon.
+// update recalcula duration al cambiar fechas; adelantar endDate a hoy
+// ("completar" offline) cancela planes pendientes y escribe historial.
+async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
+  const wl = WHITELISTS.treatments;
+  const isCreate = op.action === 'create';
+  const data = pick(op.data, isCreate ? wl.create : wl.update, wl.dates);
+
+  if (isCreate) {
+    for (const req of wl.required) {
+      if (!data[req]) return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+    }
+    const start = data.startDate as Date;
+    const end = data.endDate as Date;
+    if (start > end) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'La fecha de inicio debe ser anterior o igual a la de fin' };
+    }
+
+    // Pacientes específicos (como pigeonIds del POST REST)
+    const rawIds = op.data?.pigeonIds;
+    const pigeonIds = Array.isArray(rawIds)
+      ? [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))]
+      : [];
+    const isAllLoft = data.isAllLoft === true;
+    if (!isAllLoft && pigeonIds.length === 0) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'Selecciona al menos una paloma o marca "Todo el palomar"' };
+    }
+    if (pigeonIds.length > 0) {
+      const owned = await db.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
+      if (owned !== pigeonIds.length) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'Una o más palomas no pertenecen a tu palomar' };
+      }
+    }
+
+    const duration = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+
+    // Duplicados simultáneos (misma enfermedad+medicación, fechas solapadas)
+    if (pigeonIds.length > 0) {
+      const overlapping = await db.treatment.findMany({
+        where: {
+          deletedAt: null,
+          userId,
+          disease: String(data.disease),
+          medication: String(data.medication),
+          startDate: { lte: end },
+          endDate: { gte: start },
+          isAllLoft: false,
+          treatmentPigeons: { some: { pigeonId: { in: pigeonIds } } },
+        },
+        select: { id: true },
+      });
+      if (overlapping.length > 0) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: `Ya existe un tratamiento activo de ${data.disease} con ${data.medication} para alguna de esas palomas` };
+      }
+    }
+
+    // Idempotente: si ya existe (reintento), aplicar como actualización
+    const existing = op.id ? await db.treatment.findUnique({ where: { id: op.id } }) : null;
+    if (existing && existing.userId !== userId) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
+    }
+
+    const treatment = existing
+      ? await db.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
+      : await db.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
+
+    // Vínculos con pacientes (skipDuplicates → replay idempotente)
+    if (pigeonIds.length > 0) {
+      await db.treatmentPigeon.createMany({
+        data: pigeonIds.map((pigeonId) => ({ treatmentId: treatment.id, pigeonId })),
+        skipDuplicates: true,
+      });
+      await db.pigeonProfileHistory.createMany({
+        data: pigeonIds.map((pigeonId) => ({
+          pigeonId,
+          module: 'TREATMENT',
+          action: 'CREATED',
+          summary: `Tratamiento de ${data.disease} con ${data.medication}`,
+          relatedId: treatment.id,
+        })),
+      });
+    } else if (isAllLoft) {
+      const activePigeons = await db.pigeon.findMany({
+        where: { deletedAt: null, userId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (activePigeons.length > 0) {
+        await db.pigeonProfileHistory.createMany({
+          data: activePigeons.map((p) => ({
+            pigeonId: p.id,
+            module: 'TREATMENT',
+            action: 'CREATED',
+            summary: `Tratamiento de ${data.disease} con ${data.medication} (todo el palomar)`,
+            relatedId: treatment.id,
+          })),
+        });
+      }
+    }
+
+    return { clientOpId: op.clientOpId, status: 'applied', record: treatment };
+  }
+
+  if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
+  const existing = await db.treatment.findUnique({ where: { id: op.id } });
+  if (!existing || existing.userId !== userId) {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'treatments no encontrado' };
+  }
+
+  if (op.action === 'delete') {
+    const record = await db.treatment.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
+    return { clientOpId: op.clientOpId, status: 'applied', record };
+  }
+
+  // update: fechas → recalcular duration (paridad con PUT)
+  const newStart = data.startDate instanceof Date ? data.startDate : existing.startDate;
+  const newEnd = data.endDate instanceof Date ? data.endDate : existing.endDate;
+  if (newStart > newEnd) {
+    return { clientOpId: op.clientOpId, status: 'error', error: 'La fecha de inicio debe ser anterior o igual a la de fin' };
+  }
+  data.duration = Math.max(1, Math.ceil((newEnd.getTime() - newStart.getTime()) / (1000 * 60 * 60 * 24)));
+
+  const record = await db.treatment.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+
+  // "Completar" offline: endDate adelantada a hoy sobre un tratamiento
+  // activo → cancelar planes pendientes + historial (paridad PATCH complete)
+  const today = new Date();
+  const completedEarly = newEnd <= today && existing.endDate > today;
+  if (completedEarly) {
+    try {
+      await cancelTreatmentPlans(op.id);
+    } catch {
+      /* planes no bloqueantes */
+    }
+    const pigeonLinks = await db.treatmentPigeon.findMany({ where: { treatmentId: op.id }, select: { pigeonId: true } });
+    const historyTargets = existing.isAllLoft
+      ? (await db.pigeon.findMany({ where: { deletedAt: null, status: 'ACTIVE', userId }, select: { id: true } })).map((p) => p.id)
+      : pigeonLinks.map((pl) => pl.pigeonId);
+    if (historyTargets.length > 0) {
+      await db.pigeonProfileHistory.createMany({
+        data: historyTargets.map((pigeonId) => ({
+          pigeonId,
+          module: 'TREATMENT',
+          action: 'UPDATED',
+          summary: `Tratamiento de ${existing.disease} completado`,
+          relatedId: op.id,
+        })),
+      });
+    }
+  }
+
+  return { clientOpId: op.clientOpId, status: 'applied', record };
+}
+
+// ============================================
+// REPRODUCCIONES: paridad con POST/PUT/PATCH /api/breedings(+/[id]/state)
+// ============================================
+const BREEDING_ACTIVE_STATES: BreedingState[] = ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN'];
+const BREEDING_TRANSITIONS: Record<string, string[]> = {
+  CROSS_REGISTERED: ['EGGS_LAID', 'FAILED'],
+  EGGS_LAID: ['INCUBATING', 'FAILED'],
+  INCUBATING: ['CHICKS_BORN', 'FAILED'],
+  CHICKS_BORN: ['COMPLETED', 'FAILED'],
+};
+
+async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
+  const wl = WHITELISTS.breedings;
+  const isCreate = op.action === 'create';
+  const data = pick(op.data, isCreate ? wl.create : wl.update, wl.dates);
+
+  if (isCreate) {
+    for (const req of wl.required) {
+      if (!data[req]) return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+    }
+    const { maleId, femaleId } = data as { maleId?: string; femaleId?: string };
+    if (!maleId || !femaleId || maleId === femaleId) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'El macho y la hembra son obligatorios (y distintos)' };
+    }
+
+    // Padres: propiedad, sexo y estado activo (paridad con POST REST)
+    const [male, female] = await Promise.all([
+      db.pigeon.findUnique({ where: { id: maleId } }),
+      db.pigeon.findUnique({ where: { id: femaleId } }),
+    ]);
+    if (!male || male.userId !== userId) return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se encontró la paloma macho o no tienes permiso' };
+    if (!female || female.userId !== userId) return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se encontró la paloma hembra o no tienes permiso' };
+    if (male.sex !== 'MALE') return { clientOpId: op.clientOpId, status: 'error', error: 'La paloma seleccionada como macho no es macho' };
+    if (female.sex !== 'FEMALE') return { clientOpId: op.clientOpId, status: 'error', error: 'La paloma seleccionada como hembra no es hembra' };
+    if (male.status !== 'ACTIVE' || female.status !== 'ACTIVE') {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'Ambos reproductores deben estar activos' };
+    }
+
+    // Ninguno en otra reproducción activa (paridad con POST REST)
+    const busy = await db.breeding.findFirst({
+      where: {
+        deletedAt: null,
+        userId,
+        state: { in: BREEDING_ACTIVE_STATES },
+        OR: [{ maleId }, { femaleId }],
+      },
+      select: { maleId: true },
+    });
+    if (busy) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: `"${busy.maleId === maleId ? male.name : female.name}" ya está en una reproducción activa` };
+    }
+
+    // Corredores: no pueden ser los padres biológicos ni estar ocupados
+    const useFosters = data.useFosters === true;
+    const fosterMaleId = useFosters ? ((data.fosterMaleId as string | null) || null) : null;
+    const fosterFemaleId = useFosters ? ((data.fosterFemaleId as string | null) || null) : null;
+    if (fosterMaleId && (fosterMaleId === maleId || fosterMaleId === femaleId)) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'El macho corredor no puede ser un padre biológico' };
+    }
+    if (fosterFemaleId && (fosterFemaleId === maleId || fosterFemaleId === femaleId)) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'La hembra corredora no puede ser una madre biológica' };
+    }
+    if (fosterMaleId && fosterMaleId === fosterFemaleId) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'Los corredores no pueden ser la misma paloma' };
+    }
+    if (fosterMaleId || fosterFemaleId) {
+      const fosterIds = [fosterMaleId, fosterFemaleId].filter(Boolean) as string[];
+      const busyFoster = await db.breeding.findFirst({
+        where: {
+          deletedAt: null,
+          state: { in: BREEDING_ACTIVE_STATES },
+          OR: [
+            { maleId: { in: fosterIds } },
+            { femaleId: { in: fosterIds } },
+            { fosterMaleId: { in: fosterIds } },
+            { fosterFemaleId: { in: fosterIds } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (busyFoster) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'Un corredor ya está ocupado en otra reproducción' };
+      }
+    }
+
+    // Derivados: eclosión esperada y estado inicial (paridad POST REST)
+    const firstEggDate = (data.firstEggDate as Date | null) ?? null;
+    const secondEggDate = (data.secondEggDate as Date | null) ?? null;
+    const expectedHatchDate = secondEggDate
+      ? new Date(secondEggDate.getTime() + 17 * 24 * 60 * 60 * 1000)
+      : null;
+    const initialState = firstEggDate || secondEggDate ? 'EGGS_LAID' : 'CROSS_REGISTERED';
+
+    // Idempotente: si ya existe (reintento), aplicar como actualización
+    const existing = op.id ? await db.breeding.findUnique({ where: { id: op.id } }) : null;
+    if (existing && existing.userId !== userId) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
+    }
+
+    const breeding = existing
+      ? await db.breeding.update({
+          where: { id: existing.id },
+          data: { ...data, useFosters, fosterMaleId, fosterFemaleId, expectedHatchDate },
+        })
+      : await db.breeding.create({
+          data: {
+            ...data,
+            useFosters,
+            fosterMaleId,
+            fosterFemaleId,
+            expectedHatchDate,
+            state: initialState,
+            id: op.id,
+            userId,
+          } as any,
+        });
+
+    if (!existing) {
+      await db.pigeonProfileHistory.create({
+        data: {
+          pigeonId: maleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${female.name} (sincronización)`,
+          relatedId: breeding.id,
+        },
+      });
+      await db.pigeonProfileHistory.create({
+        data: {
+          pigeonId: femaleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${male.name} (sincronización)`,
+          relatedId: breeding.id,
+        },
+      });
+    }
+
+    return { clientOpId: op.clientOpId, status: 'applied', record: breeding };
+  }
+
+  if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
+  const existing = await db.breeding.findUnique({ where: { id: op.id } });
+  if (!existing || existing.userId !== userId) {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'breedings no encontrado' };
+  }
+
+  if (op.action === 'delete') {
+    const record = await db.breeding.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
+    return { clientOpId: op.clientOpId, status: 'applied', record };
+  }
+
+  // update: terminadas no se editan (paridad con PUT y state-route)
+  if (existing.state === 'COMPLETED' || existing.state === 'FAILED') {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se puede editar una reproducción completada o fallida' };
+  }
+
+  // Máquina de estados (paridad con PATCH /state)
+  if (data.state !== undefined && data.state !== existing.state) {
+    const allowed = BREEDING_TRANSITIONS[existing.state] ?? [];
+    if (!allowed.includes(String(data.state))) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: `Transición inválida: ${existing.state} → ${data.state}` };
+    }
+    if (data.state === 'FAILED' && !data.failedReason) {
+      data.failedReason = 'Reproducción marcada como fallida (sincronización)';
+    }
+  }
+
+  // Derivados de huevos (paridad con PUT)
+  const newSecondEgg = data.secondEggDate !== undefined
+    ? (data.secondEggDate as Date | null)
+    : existing.secondEggDate;
+  if (newSecondEgg) {
+    data.expectedHatchDate = new Date(newSecondEgg.getTime() + 17 * 24 * 60 * 60 * 1000);
+  } else if (data.secondEggDate !== undefined) {
+    data.expectedHatchDate = null;
+  }
+  const newFirstEgg = data.firstEggDate !== undefined ? (data.firstEggDate as Date | null) : existing.firstEggDate;
+  const anyEgg = newFirstEgg || newSecondEgg || existing.firstEggDate || existing.secondEggDate;
+  if (data.state === undefined && existing.state === 'CROSS_REGISTERED' && anyEgg) {
+    data.state = 'EGGS_LAID';
+  }
+
+  const completedNow = data.state === 'COMPLETED';
+  const record = await db.breeding.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+
+  if (completedNow) {
+    await db.pigeonProfileHistory.createMany({
+      data: [
+        { pigeonId: existing.maleId, module: 'BREEDING', action: 'UPDATED', summary: 'Reproducción completada exitosamente', relatedId: op.id },
+        { pigeonId: existing.femaleId, module: 'BREEDING', action: 'UPDATED', summary: 'Reproducción completada exitosamente', relatedId: op.id },
+      ],
+    });
+  }
+
+  return { clientOpId: op.clientOpId, status: 'applied', record };
+}
+
+// ============================================
+// TRANSACCIONES: paridad de seguridad con POST /api/transactions
+// ============================================
+// La paloma no se crea ni se baja aquí: el cliente envía ANTES la op de
+// pigeons correspondiente (FIFO). Aquí solo se valida la propiedad.
+async function applyTransactionOp(userId: string, op: PushOp): Promise<OpResult> {
+  const wl = WHITELISTS.transactions;
+
+  if (op.action === 'create') {
+    const data = pick(op.data, wl.create, wl.dates);
+    for (const req of wl.required) {
+      if (data[req] === undefined || data[req] === null || data[req] === '') {
+        return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+      }
+    }
+    if (data.type !== 'PURCHASE' && data.type !== 'SALE') {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'type debe ser PURCHASE o SALE' };
+    }
+    if (data.itemType !== 'PIGEON' && data.itemType !== 'ARTICLE') {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'itemType debe ser PIGEON o ARTICLE' };
+    }
+    const value = Number(data.value);
+    if (!Number.isFinite(value) || value < 0) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'Valor monetario inválido' };
+    }
+
+    // Paloma vinculada: debe ser del usuario (paridad de seguridad REST)
+    if (typeof data.pigeonId === 'string' && data.pigeonId) {
+      if (!ID_RE.test(data.pigeonId)) {
+        return { clientOpId: op.clientOpId, status: 'error', error: 'pigeonId inválido' };
+      }
+      const pigeon = await db.pigeon.findUnique({ where: { id: data.pigeonId } });
+      if (!pigeon || pigeon.userId !== userId) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'La paloma no existe o no tienes permiso' };
+      }
+    }
+
+    // Idempotente: si ya existe (reintento), aplicar como actualización
+    const existing = op.id ? await db.transaction.findUnique({ where: { id: op.id } }) : null;
+    if (existing && existing.userId !== userId) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
+    }
+    const record = existing
+      ? await db.transaction.update({ where: { id: existing.id }, data })
+      : await db.transaction.create({ data: { ...data, value, id: op.id, userId } as any });
+    return { clientOpId: op.clientOpId, status: 'applied', record };
+  }
+
+  // update / delete: camino genérico (whitelist acotada)
+  return applyGenericOp(userId, op, db.transaction, 'transactions');
 }
 
 async function applyGenericOp(
@@ -274,11 +715,14 @@ export async function POST(request: NextRequest) {
       try {
         if (op.entity === 'pigeons') {
           result = await applyPigeonOp(userId, op);
+        } else if (op.entity === 'treatments') {
+          result = await applyTreatmentOp(userId, op);
+        } else if (op.entity === 'breedings') {
+          result = await applyBreedingOp(userId, op);
+        } else if (op.entity === 'transactions') {
+          result = await applyTransactionOp(userId, op);
         } else {
-          const model = (db as unknown as Record<string, unknown>)[
-            op.entity === 'breedings' ? 'breeding' : op.entity === 'captures' ? 'capture' : op.entity === 'treatments' ? 'treatment' : 'transaction'
-          ];
-          result = await applyGenericOp(userId, op, model, op.entity);
+          result = await applyGenericOp(userId, op, db.capture, 'captures');
         }
       } catch (err) {
         console.error(`Error aplicando op ${op.entity}/${op.action}:`, err);

@@ -281,3 +281,59 @@ describe('fullSync (push del outbox)', () => {
     expect(await store.outboxAll()).toHaveLength(1); // conservada para reintento
   });
 });
+
+describe('ops compuestas offline (v3.9.0: Tratamientos/Reproducción/CompraVenta)', () => {
+  it('venta de paloma offline: baja + transacción encoladas en orden FIFO', async () => {
+    mockIsOnline.mockReturnValue(false);
+    // Estado previo: la paloma vive en el espejo (de un pull anterior)
+    await store.put('pigeons', [{ id: 'srv-1', name: 'Vendible', color: 'Azul', sex: 'MALE', role: 'CORREDOR', status: 'ACTIVE', updatedAt: '2026-09-01T00:00:00.000Z' }]);
+
+    // 1ª op: baja por venta (paridad REST: INACTIVE + bajaType SALE)
+    const baja = await syncMutate('pigeons', 'update', {
+      id: 'srv-1',
+      data: { status: 'INACTIVE', bajaType: 'SALE', bajaDate: new Date().toISOString(), bajaReason: 'Venta registrada' },
+    });
+    expect(baja.queued).toBe(true);
+
+    // 2ª op: la transacción que referencia la paloma
+    const tx = await syncMutate('transactions', 'create', {
+      data: { type: 'SALE', itemType: 'PIGEON', pigeonId: 'srv-1', value: 120 },
+    });
+    expect(tx.queued).toBe(true);
+
+    // FIFO estricto: baja ANTES que la transacción (integridad referencial)
+    const ops = await store.outboxAll();
+    expect(ops.map((o) => o.entity)).toEqual(['pigeons', 'transactions']);
+    expect(ops[0].action).toBe('update');
+    expect(ops[1].data?.pigeonId).toBe('srv-1');
+
+    // Optimismo local: la paloma quedó INACTIVE en el espejo
+    const pigeon = await store.get('pigeons', 'srv-1');
+    expect(pigeon?.status).toBe('INACTIVE');
+  });
+
+  it('registro de pichón offline: paloma nueva + avance de estado en orden FIFO', async () => {
+    mockIsOnline.mockReturnValue(false);
+
+    const chick = await syncMutate('pigeons', 'create', {
+      id: 'chick-1',
+      data: { name: 'Pichón 01', color: 'Sin definir', sex: 'UNDEFINED', role: 'CHICK', birthDate: new Date().toISOString(), birthBreedingId: 'b-1', motherId: 'f-1', fatherId: 'm-1' },
+    });
+    expect(chick.queued).toBe(true);
+
+    const state = await syncMutate('breedings', 'update', {
+      id: 'b-1',
+      data: { state: 'CHICKS_BORN' },
+    });
+    expect(state.queued).toBe(true);
+
+    const ops = await store.outboxAll();
+    expect(ops.map((o) => o.entity)).toEqual(['pigeons', 'breedings']);
+    expect(ops[0].data?.birthBreedingId).toBe('b-1');
+
+    // Optimismo local: el pichón ya está en el espejo de palomas
+    const row = await store.get('pigeons', 'chick-1');
+    expect(row?.role).toBe('CHICK');
+    expect(row?.birthBreedingId).toBe('b-1');
+  });
+});

@@ -339,6 +339,12 @@ export async function getCachedRows(entity: SyncEntity): Promise<SyncRow[]> {
     .sort((a, b) => (a.createdAt && b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
 }
 
+/** Fila viva del espejo por id (pantallas de detalle offline). */
+export async function getCachedRow(entity: SyncEntity, id: string): Promise<SyncRow | undefined> {
+  const row = await store.get(entity, id);
+  return row && !row.deletedAt ? row : undefined;
+}
+
 /** Escribir filas del API REST en el espejo local (respuestas GET en pantalla). */
 export async function cacheRows(entity: SyncEntity, rows: unknown[]): Promise<void> {
   if (!Array.isArray(rows)) return;

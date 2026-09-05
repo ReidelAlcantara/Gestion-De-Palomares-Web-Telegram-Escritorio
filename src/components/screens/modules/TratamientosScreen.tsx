@@ -16,6 +16,8 @@ import { useAppStore } from '@/store/app-store';
 import { TreatmentCard, type TreatmentCardData } from '@/components/treatment/TreatmentCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api';
+import { getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { toTreatmentData, pigeonsByIdMap } from '@/lib/sync/adapters';
 
 const WEEK_DAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 
@@ -43,17 +45,33 @@ export function TratamientosScreen() {
   });
   const [calendarTreatments, setCalendarTreatments] = useState<any>(null);
 
-  // Cargar datos
+  // Cargar datos (sync offline v3.9.0: cache-first + espejo en cada lectura)
   const loadTreatments = useCallback(async () => {
+    // 1. Espejo local al instante (offline incluido)
+    try {
+      const [treatmentRows, pigeonRows] = await Promise.all([
+        getCachedRows('treatments'),
+        getCachedRows('pigeons'),
+      ]);
+      if (treatmentRows.length > 0) {
+        const byId = pigeonsByIdMap(pigeonRows);
+        setTreatments(treatmentRows.map((t) => toTreatmentData(t, byId)));
+      }
+    } catch { /* espejo no disponible */ }
+
+    // 2. Refresco online
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
       const res = await apiFetch(`/api/treatments?${params.toString()}`);
       if (res.ok) {
-        setTreatments(await res.json());
+        const rows: TreatmentCardData[] = await res.json();
+        setTreatments(rows);
+        void cacheRows('treatments', rows);
       }
     } catch (error) {
+      // Sin red: el espejo local (si se cargó arriba) queda en pantalla
       console.error(error);
     } finally {
       setLoading(false);
@@ -83,6 +101,15 @@ export function TratamientosScreen() {
     const completed = treatments.filter(t => !t.isActive).length;
     return { active, completed, total: treatments.length };
   }, [treatments]);
+
+  // Búsqueda local (offline: el filtro del servidor no está disponible)
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return treatments;
+    return treatments.filter(
+      (t) => t.disease.toLowerCase().includes(q) || t.medication.toLowerCase().includes(q)
+    );
+  }, [treatments, search]);
 
   // Calendario Grid
   const calendarGrid = useMemo(() => {
@@ -240,11 +267,11 @@ export function TratamientosScreen() {
                     <div className="space-y-3">
                        {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
                     </div>
-                  ) : breedingsCount(treatments.filter(t => t.isActive)) === 0 ? (
+                  ) : breedingsCount(filtered.filter(t => t.isActive)) === 0 ? (
                     <EmptyState text="Sin tratamientos activos" icon={Zap} />
                   ) : (
                     <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
-                       {treatments.filter(t => t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
+                       {filtered.filter(t => t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
                     </motion.div>
                   )}
                </AnimatePresence>
@@ -256,11 +283,11 @@ export function TratamientosScreen() {
                      <div className="space-y-3">
                         {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
                      </div>
-                  ) : breedingsCount(treatments.filter(t => !t.isActive)) === 0 ? (
+                  ) : breedingsCount(filtered.filter(t => !t.isActive)) === 0 ? (
                      <EmptyState text="Sin historial" icon={History} />
                   ) : (
                     <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
-                       {treatments.filter(t => !t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
+                       {filtered.filter(t => !t.isActive).map((t, i) => <TreatmentCard key={t.id} treatment={t} index={i} />)}
                     </motion.div>
                   )}
                </AnimatePresence>

@@ -15,6 +15,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { BreedingCard, type BreedingCardData } from '@/components/breeding/BreedingCard';
 import { apiFetch } from '@/lib/api';
+import { getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { toBreedingData, breedingChicks, pigeonsByIdMap } from '@/lib/sync/adapters';
 
 // ============================================
 // Variantes de Animación
@@ -33,17 +35,39 @@ export function ReproduccionScreen() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
-  // Cargar datos
+  // Cargar datos (sync offline v3.9.0: cache-first + espejo en cada lectura)
   const loadBreedings = useCallback(async () => {
+    // 1. Espejo local al instante (offline incluido): pareja y pichones se
+    //    resuelven desde el espejo de palomas (chicks vía birthBreedingId)
+    try {
+      const [breedingRows, pigeonRows] = await Promise.all([
+        getCachedRows('breedings'),
+        getCachedRows('pigeons'),
+      ]);
+      if (breedingRows.length > 0) {
+        const byId = pigeonsByIdMap(pigeonRows);
+        setBreedings(
+          breedingRows.map((b) => {
+            const data = toBreedingData(b, byId);
+            return { ...data, chickCount: breedingChicks(pigeonRows, data.id).length };
+          })
+        );
+      }
+    } catch { /* espejo no disponible */ }
+
+    // 2. Refresco online
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
       const res = await apiFetch(`/api/breedings?${params.toString()}`);
       if (res.ok) {
-        setBreedings(await res.json());
+        const rows = await res.json();
+        setBreedings(rows);
+        void cacheRows('breedings', rows);
       }
     } catch (error) {
+      // Sin red: el espejo local (si se cargó arriba) queda en pantalla
       console.error(error);
     } finally {
       setLoading(false);

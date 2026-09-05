@@ -40,32 +40,12 @@ import { toast } from 'sonner';
 import { haptic } from '@/lib/haptics';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { toTransactionData, transactionsSummary, pigeonsByIdMap, type TransactionMirrorData } from '@/lib/sync/adapters';
 
 // ============================================
 // Tipos
 // ============================================
-interface TransactionData {
-  id: string;
-  type: string;
-  itemType: string;
-  value: number;
-  contact: string | null;
-  observations: string | null;
-  createdAt: string;
-  pigeonId: string | null;
-  pigeonName: string | null;
-  pigeonColor: string | null;
-  articleName: string | null;
-  articleCategory: string | null;
-  pigeon: {
-    id: string;
-    name: string;
-    color: string;
-    photo: string | null;
-    status: string;
-  } | null;
-}
-
 interface FinancialSummary {
   totalIncome: number;
   totalExpenses: number;
@@ -90,7 +70,7 @@ export function CompraVentaScreen() {
   const navigate = useAppStore((s) => s.navigate);
 
   const [loading, setLoading] = useState(true);
-  const [transactions, setTransactions] = useState<TransactionData[]>([]);
+  const [transactions, setTransactions] = useState<TransactionMirrorData[]>([]);
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [mainTab, setMainTab] = useState('transactions');
@@ -135,9 +115,25 @@ export function CompraVentaScreen() {
     }
   };
 
-  // Cargar datos
+  // Cargar datos (sync offline v3.9.0: cache-first + espejo en cada lectura;
+  // el resumen se computa localmente desde el espejo cuando no hay red)
   useEffect(() => {
     async function loadData() {
+      // 1. Espejo local al instante (offline incluido)
+      try {
+        const [txRows, pigeonRows] = await Promise.all([
+          getCachedRows('transactions'),
+          getCachedRows('pigeons'),
+        ]);
+        if (txRows.length > 0) {
+          const byId = pigeonsByIdMap(pigeonRows);
+          const adapted = txRows.map((t) => toTransactionData(t, byId));
+          setTransactions(adapted);
+          setSummary(transactionsSummary(adapted));
+        }
+      } catch { /* espejo no disponible */ }
+
+      // 2. Refresco online
       setLoading(true);
       try {
         const [txRes, sumRes] = await Promise.all([
@@ -145,9 +141,19 @@ export function CompraVentaScreen() {
           apiFetch('/api/transactions/summary'),
         ]);
 
-        if (txRes.ok) setTransactions(await txRes.json());
-        if (sumRes.ok) setSummary(await sumRes.json());
+        if (txRes.ok) {
+          const rows = await txRes.json();
+          setTransactions(rows);
+          void cacheRows('transactions', rows);
+          if (sumRes.ok) {
+            setSummary(await sumRes.json());
+          } else {
+            // summary caído: computarlo de las filas recién traídas
+            setSummary(transactionsSummary(rows));
+          }
+        }
       } catch (error) {
+        // Sin red: el espejo local (si se cargó arriba) queda en pantalla
         console.error(error);
       } finally {
         setLoading(false);
