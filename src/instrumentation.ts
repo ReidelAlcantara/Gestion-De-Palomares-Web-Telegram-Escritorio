@@ -15,7 +15,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
-  const dsn = process.env.SENTRY_DSN;
+  // SENTRY_DSN es "Sensitive" en Vercel (enmascarada); como red de
+  // seguridad, si quedara vacía se usa la pública como fuente única.
+  const dsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN;
   if (!dsn) return; // No configurado: instrumentación desactivada
 
   const Sentry = await import('@sentry/nextjs');
@@ -48,7 +50,7 @@ export async function onRequestError(
   }
 ) {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  if (!process.env.SENTRY_DSN) return; // No configurado: no reportar
+  if (!process.env.SENTRY_DSN && !process.env.NEXT_PUBLIC_SENTRY_DSN) return; // No configurado: no reportar
 
   const Sentry = await import('@sentry/nextjs');
   return Sentry.captureRequestError(error, request, context);
