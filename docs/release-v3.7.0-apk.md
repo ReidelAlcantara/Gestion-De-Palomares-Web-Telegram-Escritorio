@@ -1,4 +1,13 @@
-# Release v3.7.0 — Publicación de la APK (paso manual de firma)
+# Release v3.7.0 — Publicación de la APK
+
+> ✅ **COMPLETADO — 2026-09-05**: la APK se compiló, firmó y publicó desde el
+> entorno del asistente. El keystore se recuperó del historial de git
+> (commit `3ea04cc`, archivos eliminados del tree pero gitignored al
+> restaurarse) y el certificado coincide byte a byte con el de la v3.6.2
+> (SHA-256 `4827cbda…`), por lo que actualiza sobre instalación.
+> Release: https://github.com/ReidelAlcantara/PalomaGest-APK/releases/tag/v3.7.0 ·
+> `/api/release` → `source: github`. Este documento queda como guía para
+> FUTUROS releases.
 
 Fecha: 2026-09-05 · Commit web `bced393` · Deploy `dpl_74L1KWsXJ7DkYjMW1bCt1aDEmvEJ` (READY) · CI success.
 
