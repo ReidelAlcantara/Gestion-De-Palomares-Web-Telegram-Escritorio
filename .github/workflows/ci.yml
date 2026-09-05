@@ -5,7 +5,7 @@
 #   1. typecheck (bloqueante): TypeScript estricto sin errores
 #   2. tests (bloqueante): vitest (autorización F0 + revocación F2)
 #   3. build (bloqueante): compilación de producción con envs dummy
-#   4. lint (informativo): 4 errores heredados (set-state-in-effect)
+#   4. lint (bloqueante): ESLint sin errores ni advertencias
 #
 # Job `e2e` (Fase 2) — SOLO diario (06:30 UTC) y manual:
 #   Playwright contra PRODUCCIÓN: humo + regresión de seguridad
@@ -57,8 +57,7 @@ jobs:
       - name: Tests (bloqueante)
         run: npm test
 
-      - name: Lint (informativo por ahora)
-        continue-on-error: true
+      - name: Lint (bloqueante)
         run: npm run lint
 
       - name: Build de producción (bloqueante)

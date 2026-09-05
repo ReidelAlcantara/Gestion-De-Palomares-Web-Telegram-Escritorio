@@ -28,7 +28,7 @@ function isCapacitor(): boolean {
 // o cuando la app se sirve desde un origen distinto al backend
 const API_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || '';
 
-interface FetchOptions extends RequestInit {}
+type FetchOptions = RequestInit;
 
 function readWebToken(): string | null {
   if (typeof window === 'undefined') return null;

@@ -56,28 +56,48 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
 
   // ============================================
-  // HEADERS DE SEGURIDAD (Fase 1 - auditoría)
+  // HEADERS DE SEGURIDAD (Fase 1 → ampliado en Fase 3)
   // ============================================
   // CSP calibrada para PalomaGest:
-  //  - script/style 'unsafe-inline': Next.js inyecta scripts de
-  //    hidratación y estilos inline (sin middleware de nonces no
-  //    hay alternativa; no se usa 'unsafe-eval' en producción)
+  //  - script: https://telegram.org → telegram-web-app.js (script
+  //    oficial inyectado en layout.tsx; sin él la MiniApp pierde
+  //    expand/tema/initData nativo — corregido en Fase 3: la CSP
+  //    de Fase 1 lo bloqueaba silenciosamente)
+  //  - style 'unsafe-inline': estilos inline de Next/Tailwind
+  //    (sin nonces no hay alternativa en este modo)
   //  - img: Cloudinary (fotos) + Vercel Blob + avatares de Telegram
+  //  - connect: https://*.ingest.sentry.io → reportes del SDK de
+  //    Sentry desde el navegador (sin esto, el DSN de cliente se
+  //    hornea pero el navegador bloquea cada reporte)
   //  - frame-ancestors: Telegram Web carga la MiniApp en iframe
   //    (NÓtese que NO se envía X-Frame-Options: bloquearía la
   //    MiniApp en Telegram Web; frame-ancestors es el mecanismo
   //    moderno y equivalente)
   //  - La APK no se ve afectada: sus assets se sirven localmente
   //    desde el WebView de Capacitor (androidScheme https://localhost)
+  //
+  // Headers añadidos en Fase 3 (aislamiento cross-origin):
+  //  - COOP same-origin: rompe la referencia window.opener contra
+  //    ventanas de otros orígenes (Spectre-style attacks). NO afecta
+  //    iframes — la MiniApp en Telegram sigue funcionando.
+  //  - CORP same-origin: nuestros recursos solo pueden incrustarse
+  //    en modo no-cors desde nuestro origen. Las navegaciones (top
+  //    e iframe) NO están sujetas a CORP → MiniApp a salvo; las
+  //    imágenes de Cloudinary se cargan desde SU dominio (sus
+  //    headers, no los nuestros).
+  //  - X-Permitted-Cross-Domain-Policies: none (legacy Flash/PDF).
+  //  - COEP omitido deliberadamente: exigiría CORP en TODA imagen
+  //    de terceros (Cloudinary) y rompería la app; solo se necesita
+  //    para SharedArrayBuffer, que no usamos.
   // ============================================
   async headers() {
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline' https://telegram.org",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org",
       "font-src 'self' data:",
-      "connect-src 'self'",
+      "connect-src 'self' https://*.ingest.sentry.io",
       "media-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
@@ -95,6 +115,9 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+          { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+          { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
         ],
       },
       {

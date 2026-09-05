@@ -134,40 +134,50 @@ export const offlineQueue = new OfflineQueue();
 // Hook para sincronización automática
 // ============================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
 
 export function useOfflineSync() {
-  const [online, setOnline] = useState(true);
-  const [pendingCount, setPendingCount] = useState(0);
+  // Estado derivado de stores externos vía useSyncExternalStore:
+  // lectura inicial SIN setState-in-effect y sin riesgo de
+  // "tearing". Los snapshots son primitivas (boolean/número),
+  // por lo que la estabilidad referencial está garantizada.
+  const online = useSyncExternalStore(
+    onConnectivityChange, // subscribe: (cb) => unsubscribe — firma compatible
+    isOnline,             // snapshot: navigator.onLine
+    () => true            // snapshot del servidor (SSR)
+  );
+
+  const pendingCount = useSyncExternalStore(
+    (onStoreChange) => offlineQueue.subscribe(onStoreChange),
+    () => offlineQueue.pendingCount,
+    () => 0
+  );
+
   const [syncing, setSyncing] = useState(false);
 
+  // Effect SOLO de efectos secundarios: al reconectar, procesar
+  // la cola pendiente y avisar al resto de la app. El estado
+  // (online/pendingCount) ya no se toca aquí — llega vía store.
   useEffect(() => {
-    setOnline(isOnline());
-    setPendingCount(offlineQueue.pendingCount);
-
     const unsubscribeConn = onConnectivityChange(async (isOn) => {
-      setOnline(isOn);
       if (isOn && offlineQueue.pendingCount > 0) {
         setSyncing(true);
-        const result = await offlineQueue.processQueue();
-        setSyncing(false);
-        setPendingCount(offlineQueue.pendingCount);
+        try {
+          const result = await offlineQueue.processQueue();
 
-        // Disparar evento global para que los componentes sepan que se sincronizó
-        if (typeof window !== 'undefined' && result.success > 0) {
-          window.dispatchEvent(new CustomEvent('palomagest-synced', { detail: result }));
+          // Disparar evento global para que los componentes sepan que se sincronizó
+          if (typeof window !== 'undefined' && result.success > 0) {
+            window.dispatchEvent(new CustomEvent('palomagest-synced', { detail: result }));
+          }
+        } finally {
+          setSyncing(false);
         }
       }
     });
 
-    const unsubscribeQueue = offlineQueue.subscribe(() => {
-      setPendingCount(offlineQueue.pendingCount);
-    });
-
     return () => {
       unsubscribeConn();
-      unsubscribeQueue();
     };
   }, []);
 
