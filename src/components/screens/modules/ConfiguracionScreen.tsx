@@ -38,6 +38,7 @@ import {
   MapPin,
   Github,
   Monitor,
+  RefreshCw,
   Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -62,6 +63,7 @@ import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
+import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
 
 // ============================================
@@ -140,6 +142,22 @@ export function ConfiguracionScreen() {
   // Diálogos
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
+
+  // Sincronización offline (v3.8.0): estado y disparo manual
+  const { online, pendingCount, syncing, lastSyncAt } = useOfflineSync();
+  const [syncNow, setSyncNow] = useState(false);
+  const handleSyncNow = () => {
+    setSyncNow(true);
+    window.dispatchEvent(new CustomEvent('palomagest-sync-now'));
+    // Liberar el botón: el estado real de syncing llega vía useOfflineSync;
+    // timeout de respaldo por si el ciclo es cortísimo
+    setTimeout(() => setSyncNow(false), 3000);
+  };
+  const formatLastSync = () => {
+    if (!lastSyncAt) return 'Nunca';
+    const d = new Date(lastSyncAt);
+    return d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
 
   // Comprobación manual de actualizaciones
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -516,6 +534,33 @@ export function ConfiguracionScreen() {
                         <><Loader2 className="size-4 mr-2 animate-spin" /> Comprobando...</>
                       ) : (
                         <><Sparkles className="size-4 mr-2" /> Comprobar actualizaciones</>
+                      )}
+                    </Button>
+                 </div>
+
+                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                    <div className="flex items-center justify-between">
+                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Sincronización</h3>
+                       <Badge className={online ? 'bg-emerald-500/10 text-emerald-400 border-none text-[8px] font-black tracking-widest uppercase' : 'bg-amber-500/10 text-amber-400 border-none text-[8px] font-black tracking-widest uppercase'}>
+                          {online ? 'Online' : 'Offline'}
+                       </Badge>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                       Tus datos se guardan en el dispositivo y se sincronizan solos al recuperar la conexión.
+                       Última sincronización: <span className="text-foreground">{formatLastSync()}</span>
+                       {pendingCount > 0 && (
+                         <span className="text-amber-400"> · {pendingCount} cambio{pendingCount > 1 ? 's' : ''} pendiente{pendingCount > 1 ? 's' : ''}</span>
+                       )}
+                    </p>
+                    <Button
+                      onClick={handleSyncNow}
+                      disabled={!online || syncing || syncNow}
+                      className="w-full h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                    >
+                      {(syncing || syncNow) ? (
+                        <><Loader2 className="size-4 mr-2 animate-spin" /> Sincronizando...</>
+                      ) : (
+                        <><RefreshCw className="size-4 mr-2" /> Sincronizar ahora</>
                       )}
                     </Button>
                  </div>

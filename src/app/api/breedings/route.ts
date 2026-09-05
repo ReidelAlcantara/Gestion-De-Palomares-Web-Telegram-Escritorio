@@ -205,6 +205,7 @@ export async function POST(request: NextRequest) {
     // Verificar que macho no esté en otra reproducción activa
     const maleActiveBreeding = await db.breeding.findFirst({
       where: {
+        deletedAt: null,
         userId, // filtro estricto por usuario (Fase 0)
         maleId,
         state: { in: ACTIVE_STATES },
@@ -220,6 +221,7 @@ export async function POST(request: NextRequest) {
     // Verificar que hembra no esté en otra reproducción activa
     const femaleActiveBreeding = await db.breeding.findFirst({
       where: {
+        deletedAt: null,
         userId, // filtro estricto por usuario (Fase 0)
         femaleId,
         state: { in: ACTIVE_STATES },
@@ -263,6 +265,7 @@ export async function POST(request: NextRequest) {
         // Verificar que no esté en otra reproducción activa como corredor o reproductor
         const fmActive = await db.breeding.findFirst({
           where: {
+            deletedAt: null,
             state: { in: ACTIVE_STATES },
             OR: [
               { maleId: fosterMaleId },
@@ -287,6 +290,7 @@ export async function POST(request: NextRequest) {
 
         const ffActive = await db.breeding.findFirst({
           where: {
+            deletedAt: null,
             state: { in: ACTIVE_STATES },
             OR: [
               { maleId: fosterFemaleId },

@@ -33,6 +33,7 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { syncMutate } from '@/lib/sync/engine';
 
 // ============================================
 // Opciones y Constantes
@@ -164,10 +165,10 @@ export function AddPigeonForm() {
     }
     setIsSubmitting(true);
     try {
-      const res = await apiFetch('/api/pigeons', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Sync offline (v3.8.0): un solo camino — se aplica local y se envía
+      // por /api/sync/push (idempotente); sin red queda en el outbox
+      const result = await syncMutate('pigeons', 'create', {
+        data: {
           name: name.trim(),
           color: color.trim(),
           breed: breed.trim() || null,
@@ -178,13 +179,17 @@ export function AddPigeonForm() {
           fatherId: fatherId || null,
           photo: photoUrl || null,
           observations: observations.trim() || null,
-        }),
+        },
       });
-      if (res.ok) {
-        toast.success(`"${name.trim()}" ya es parte del Palomar`);
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? `"${name.trim()}" guardada offline — se sincronizará al reconectar`
+            : `"${name.trim()}" ya es parte del Palomar`
+        );
         navigate('mi-palomar');
       } else {
-        toast.error('Error al registrar ejemplar');
+        toast.error(result.error || 'Error al registrar ejemplar');
       }
     } catch {
       toast.error('Error de red');

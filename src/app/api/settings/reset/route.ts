@@ -91,7 +91,13 @@ export async function POST(request: NextRequest) {
       db.monthlyStatistics.deleteMany({ where: { userId: user.id } }),
     ]);
 
-    // 7. Eliminar el usuario
+    // 7. Estado de sync offline y log de operaciones (v3.8.0, sin FK a users)
+    await Promise.all([
+      db.syncState.deleteMany({ where: { userId: user.id } }),
+      db.syncOpLog.deleteMany({ where: { userId: user.id } }),
+    ]);
+
+    // 8. Eliminar el usuario
     await db.user.delete({ where: { id: user.id } });
 
     return NextResponse.json({

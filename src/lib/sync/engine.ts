@@ -1,0 +1,357 @@
+// ============================================
+// SYNC OFFLINE (cliente) - Motor de sincronización
+// ============================================
+// Ciclo bidireccional (pull → push FIFO → eventos):
+//   - fullSync(): pull delta (cursor por updatedAt, tumbas incluidas) +
+//     push del outbox en orden FIFO + evento 'palomagest-synced'.
+//   - syncMutate(): ÚNICO camino de mutación de las entidades sincronizadas:
+//     aplica local (optimista) y envía por /api/sync/push; si no hay red
+//     (o falla) la operación queda en el outbox y se envía al reconectar.
+//     Un solo camino online/offline = sin bifurcaciones inconsistentes.
+//
+// Disparadores (los registra SyncProvider): arranque, reconexión,
+// visibilidad/foreground (Capacitor), intervalo de 5 min y evento manual
+// 'palomagest-sync-now'.
+//
+// Invariantes:
+//   - Idempotencia: clientOpId único por operación (el servidor deduplica).
+//   - Orden: el outbox se procesa FIFO (las referencias entre entidades
+//     creadas offline se respetan).
+//   - Propiedad: las ops nunca cruzan usuarios (el servidor lo verifica).
+//   - 401 (revocación/expiración): el outbox NO se purga — se conserva y
+//     se reintenta tras re-login.
+// ============================================
+import { apiFetch } from '@/lib/api';
+import { isOnline, onConnectivityChange } from '@/lib/platform';
+import { DexieStore, type LocalStore } from './local-db';
+import { setSyncStatus } from './store';
+import { genId, SYNC_ENTITIES, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
+
+// Store inyectable (tests) — por defecto Dexie/IndexedDB
+let store: LocalStore = new DexieStore();
+
+export function setLocalStore(s: LocalStore): void {
+  store = s;
+}
+
+// Resultado de una mutación desde una pantalla
+export interface SyncMutateResult {
+  ok: boolean;
+  queued: boolean; // true: quedó en el outbox (offline)
+  record?: SyncRow;
+  error?: string;
+}
+
+// ============================================
+// Identidad local: la BD local es por usuario (wipe al cambiar de cuenta)
+// ============================================
+function resolveUserKey(): string {
+  if (typeof window === 'undefined') return 'ssr';
+  try {
+    const raw = localStorage.getItem('palomagest-web-user');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.id) return String(parsed.id);
+    }
+  } catch {
+    /* JSON corrupto: caer al siguiente método */
+  }
+  const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id?: number } } } } })
+    .Telegram?.WebApp?.initDataUnsafe?.user?.id;
+  if (tg) return `tg-${tg}`;
+  return 'anon';
+}
+
+async function refreshPending(): Promise<void> {
+  const ops = await store.outboxAll();
+  setSyncStatus({ pending: ops.length });
+}
+
+// ============================================
+// PULL: delta desde el cursor (tumbas incluidas)
+// ============================================
+async function applyPullBatch(data: PullResponse): Promise<void> {
+  for (const entity of SYNC_ENTITIES) {
+    const rows = data.entities?.[entity] ?? [];
+    const alive = rows.filter((r) => !r.deletedAt);
+    if (alive.length > 0) await store.put(entity, alive);
+    for (const dead of rows) {
+      if (dead.deletedAt && dead.id) await store.remove(entity, dead.id);
+    }
+  }
+}
+
+async function pullAll(): Promise<void> {
+  const storedEpoch = (await store.metaGet<number>('epoch')) ?? 0;
+  let cursor = await store.metaGet<string>('cursor');
+
+  const firstUrl = cursor ? `/api/sync/pull?since=${encodeURIComponent(cursor)}` : '/api/sync/pull';
+  const firstRes = await apiFetch(firstUrl, { cache: 'no-store' });
+  if (!firstRes.ok) throw new Error(`pull HTTP ${firstRes.status}`);
+  let data: PullResponse = await firstRes.json();
+
+  // Cambio de época: invalidación total de la caché local (p. ej. borrado
+  // de datos del usuario desde Configuración) → limpiar y re-pull completo
+  if (data.epoch !== storedEpoch) {
+    const userKey = resolveUserKey();
+    await store.wipe();
+    await store.metaSet('userKey', userKey);
+    await store.metaSet('epoch', data.epoch);
+    cursor = undefined;
+    const fullRes = await apiFetch('/api/sync/pull', { cache: 'no-store' });
+    if (!fullRes.ok) throw new Error(`pull HTTP ${fullRes.status}`);
+    data = await fullRes.json();
+  }
+
+  // Bucle de paginación (hasMore) con guard anticiclado
+  let guard = 0;
+  for (;;) {
+    await applyPullBatch(data);
+    // El cursor solo avanza (guard anti-regresión: un lote vacío o un
+    // reloj rezagado nunca debe devolver el cursor hacia atrás)
+    cursor = !cursor || data.cursor > cursor ? data.cursor : cursor;
+    await store.metaSet('cursor', cursor);
+    if (!data.hasMore) break;
+    if (++guard > 100) break;
+    const res = await apiFetch(`/api/sync/pull?since=${encodeURIComponent(cursor)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`pull HTTP ${res.status}`);
+    data = await res.json();
+  }
+}
+
+// ============================================
+// PUSH: outbox FIFO en batches, idempotente
+// ============================================
+interface PushSummary {
+  ok: number;
+  conflicted: number;
+  dropped: number;
+}
+
+const PUSH_BATCH = 25;
+const MAX_ATTEMPTS = 3;
+
+async function pushOutbox(): Promise<PushSummary> {
+  const ops = await store.outboxAll();
+  const summary: PushSummary = { ok: 0, conflicted: 0, dropped: 0 };
+  if (ops.length === 0) return summary;
+
+  for (let i = 0; i < ops.length; i += PUSH_BATCH) {
+    const batch = ops.slice(i, i + PUSH_BATCH);
+    let res: Response;
+    try {
+      res = await apiFetch('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ops: batch.map((o) => ({ clientOpId: o.clientOpId, entity: o.entity, action: o.action, id: o.id, data: o.data })) }),
+      });
+    } catch {
+      // Red caída a mitad del flush: conservar el resto del outbox
+      break;
+    }
+    if (res.status === 401) break; // sesión inválida: NO purgar (re-login → reintento)
+    if (!res.ok) break; // 4xx/5xx del batch: reintentar en el próximo ciclo
+
+    const data: PushResponse = await res.json();
+    const toRemove: string[] = [];
+    for (const r of data.results) {
+      const op = batch.find((b) => b.clientOpId === r.clientOpId);
+      if (r.status === 'applied' || r.status === 'replayed') {
+        toRemove.push(r.clientOpId);
+        summary.ok++;
+        // El servidor manda: aplicar su versión (fechas reales, defaults)
+        if (op && r.record && typeof r.record === 'object') {
+          await store.put(op.entity, [r.record as SyncRow]);
+        }
+      } else if (r.status === 'conflict') {
+        // El registro cambió/borró en el servidor: la op se descarta
+        toRemove.push(r.clientOpId);
+        summary.conflicted++;
+        console.warn('[sync] conflicto aplicando op:', r.error);
+      } else {
+        // error de validación: reintentar poco (permanente) → descartar tras N
+        if (op) {
+          op.attempts = (op.attempts ?? 0) + 1;
+          if (op.attempts >= MAX_ATTEMPTS) {
+            toRemove.push(r.clientOpId);
+            summary.dropped++;
+            console.error('[sync] op descartada tras', MAX_ATTEMPTS, 'intentos:', r.error);
+          } else {
+            await store.outboxUpdate(op);
+          }
+        }
+      }
+    }
+    await store.outboxRemove(toRemove);
+  }
+
+  await refreshPending();
+  return summary;
+}
+
+// ============================================
+// fullSync: pull → push → evento
+// ============================================
+let syncing = false;
+
+export async function fullSync(): Promise<void> {
+  if (syncing) return;
+  if (!isOnline()) {
+    await refreshPending();
+    return;
+  }
+  syncing = true;
+  setSyncStatus({ state: 'syncing' });
+  try {
+    // ¿Cambió la cuenta local? (login distinto / reset) → wipe + re-pull
+    const userKey = resolveUserKey();
+    const storedUser = await store.metaGet<string>('userKey');
+    if (storedUser !== undefined && storedUser !== userKey) {
+      await store.wipe();
+    }
+    await store.metaSet('userKey', userKey);
+
+    await pullAll();
+    const pushSummary = await pushOutbox();
+
+    // Re-pull corto: traer las versiones de servidor de lo recién aplicado
+    await pullAll();
+
+    setSyncStatus({ state: 'idle', lastSyncAt: Date.now(), lastResult: 'ok' });
+
+    if (typeof window !== 'undefined' && (pushSummary.ok > 0 || pushSummary.conflicted > 0)) {
+      window.dispatchEvent(
+        new CustomEvent('palomagest-synced', {
+          detail: { success: pushSummary.ok, failed: pushSummary.conflicted + pushSummary.dropped },
+        })
+      );
+    }
+  } catch (err) {
+    setSyncStatus({ state: 'idle', lastResult: 'error' });
+    console.warn('[sync] fullSync falló (se reintentará):', err);
+  } finally {
+    syncing = false;
+    await refreshPending();
+  }
+}
+
+// ============================================
+// syncMutate: mutación única para las pantallas
+// ============================================
+export async function syncMutate(
+  entity: SyncEntity,
+  action: 'create' | 'update' | 'delete',
+  payload: { id?: string; data?: Record<string, unknown> }
+): Promise<SyncMutateResult> {
+  const clientOpId = genId();
+  const id = action === 'create' ? (payload.id ?? genId()) : payload.id;
+  const data = payload.data;
+
+  // Snapshot previo para revertir si el servidor rechaza (4xx)
+  const prevRow = id ? await store.get(entity, id) : undefined;
+
+  // 1. Aplicación local optimista
+  if (action === 'create' && id) {
+    const row = {
+      ...(data ?? {}),
+      id,
+      updatedAt: new Date().toISOString(),
+      deletedAt: null,
+    } as SyncRow;
+    await store.put(entity, [row]);
+  } else if (action === 'update' && id) {
+    await store.patch(entity, id, { ...(data ?? {}), updatedAt: new Date().toISOString() });
+  } else if (action === 'delete' && id) {
+    await store.remove(entity, id);
+  }
+
+  // 2. Envío inmediato si hay red (un solo camino: /api/sync/push)
+  if (isOnline()) {
+    try {
+      const res = await apiFetch('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ops: [{ clientOpId, entity, action, id, data }] }),
+      });
+      if (res.ok) {
+        const d: PushResponse = await res.json();
+        const r = d.results?.[0];
+        if (r && (r.status === 'applied' || r.status === 'replayed')) {
+          if (r.record && typeof r.record === 'object') {
+            await store.put(entity, [r.record as SyncRow]);
+          }
+          return { ok: true, queued: false, record: r.record as SyncRow | undefined };
+        }
+        // conflict/error: revertir el optimismo local (el estado del
+        // servidor es la verdad; la próxima pantalla de datos lo refleja)
+        await revertLocal(entity, action, id, prevRow);
+        return { ok: false, queued: false, error: r?.error ?? 'Operación rechazada' };
+      }
+      // 400 del endpoint (validación de batch): revertir, no encolar
+      await revertLocal(entity, action, id, prevRow);
+      return { ok: false, queued: false, error: 'Error del servidor' };
+    } catch {
+      // Red caída en el intento → caer al outbox (abajo), la op local queda
+    }
+  }
+
+  // 3. Sin red (o intento fallido por red) → outbox FIFO
+  const op: Omit<OutboxRow, 'seq'> = {
+    clientOpId,
+    entity,
+    action,
+    id,
+    data,
+    enqueuedAt: Date.now(),
+    attempts: 0,
+  };
+  await store.outboxAdd(op);
+  await refreshPending();
+  return { ok: true, queued: true };
+}
+
+async function revertLocal(
+  entity: SyncEntity,
+  action: 'create' | 'update' | 'delete',
+  id: string | undefined,
+  prevRow: SyncRow | undefined
+): Promise<void> {
+  if (!id) return;
+  if (action === 'create') {
+    // ¿existía antes? (create idempotente sobre registro ya existente)
+    if (prevRow) await store.put(entity, [prevRow]);
+    else await store.remove(entity, id);
+  } else if (prevRow) {
+    await store.put(entity, [prevRow]);
+  } else if (action === 'delete') {
+    // no sabemos el estado previo: quitar y que el pull lo traiga
+    await store.remove(entity, id);
+  }
+}
+
+// ============================================
+// Lecturas cache-first para pantallas
+// ============================================
+export async function getCachedRows(entity: SyncEntity): Promise<SyncRow[]> {
+  const rows = await store.list(entity);
+  return rows
+    .filter((r) => !r.deletedAt)
+    .sort((a, b) => (a.createdAt && b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
+}
+
+/** Escribir filas del API REST en el espejo local (respuestas GET en pantalla). */
+export async function cacheRows(entity: SyncEntity, rows: unknown[]): Promise<void> {
+  if (!Array.isArray(rows)) return;
+  const valid = rows.filter(
+    (r): r is SyncRow => !!r && typeof r === 'object' && typeof (r as SyncRow).id === 'string'
+  );
+  if (valid.length > 0) await store.put(entity, valid);
+}
+
+export function subscribeToPending(): () => void {
+  // Reconexión → fullSync (lo registra SyncProvider; esto expone el acceso
+  // al store para quien solo quiera leer el pendiente)
+  return onConnectivityChange(() => {
+    void refreshPending();
+  });
+}

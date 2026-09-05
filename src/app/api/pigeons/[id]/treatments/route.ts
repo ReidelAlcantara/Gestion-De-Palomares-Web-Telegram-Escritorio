@@ -51,6 +51,7 @@ export async function GET(
     // Obtener también tratamientos de palomar completo (isAllLoft = true)
     const allLoftTreatments = await db.treatment.findMany({
       where: {
+        deletedAt: null,
         userId,
         isAllLoft: true,
       },

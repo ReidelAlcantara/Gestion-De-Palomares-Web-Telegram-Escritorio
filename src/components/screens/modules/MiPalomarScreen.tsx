@@ -33,6 +33,9 @@ import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import { PigeonCard, type PigeonCardData } from '@/components/pigeon/PigeonCard';
 import { apiFetch } from '@/lib/api';
+import { getCachedRows, cacheRows } from '@/lib/sync/engine';
+import type { SyncRow } from '@/lib/sync/types';
+import { calculateAge } from '@/lib/age-calculator';
 import { usePullToRefresh, PullIndicator } from '@/components/hooks/usePullToRefresh';
 
 // ============================================
@@ -77,6 +80,38 @@ function MiniKPI({ label, value, colorClass }: { label: string; value: number; c
 // ============================================
 // Pantalla MiPalomarScreen
 // ============================================
+// ============================================
+// Adaptadores del espejo local (sync offline v3.8.0)
+// ============================================
+// El espejo local guarda las filas crudas del servidor; aquí se adaptan
+// a PigeonCardData (edad calculada en cliente, igual que el GET).
+function toPigeonCards(rows: SyncRow[]): PigeonCardData[] {
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    color: String(r.color ?? ''),
+    breed: (r.breed as string | null) ?? null,
+    sex: String(r.sex ?? 'UNDEFINED'),
+    birthDate: (r.birthDate as string | null) ?? null,
+    role: String(r.role ?? 'UNDEFINED'),
+    photo: (r.photo as string | null) ?? null,
+    status: String(r.status ?? 'ACTIVE'),
+    bajaType: (r.bajaType as string | null) ?? null,
+    bajaDate: (r.bajaDate as string | null) ?? null,
+    age: r.birthDate ? calculateAge(new Date(r.birthDate as string)) : null,
+  }));
+}
+
+// Réplica local de los filtros del servidor (search/status/sex)
+function applyLocalFilters(rows: SyncRow[], search: string, filter: string): SyncRow[] {
+  let out = rows;
+  const s = search.trim().toLowerCase();
+  if (s) out = out.filter((r) => String(r.name ?? '').toLowerCase().includes(s));
+  if (filter && !filter.startsWith('sex:')) out = out.filter((r) => r.status === filter);
+  if (filter.startsWith('sex:')) out = out.filter((r) => r.sex === filter.replace('sex:', ''));
+  return out;
+}
+
 export function MiPalomarScreen() {
   const navigate = useAppStore((s) => s.navigate);
   const currentScreen = useAppStore((s) => s.currentScreen);
@@ -110,13 +145,22 @@ export function MiPalomarScreen() {
 
       const res = await apiFetch(`/api/pigeons?${params.toString()}`);
       if (res.ok) {
-        setPigeons(await res.json());
+        const rows = await res.json();
+        setPigeons(rows);
+        // Espejo local (sync offline v3.8.0): alimentado por cada lectura online
+        void cacheRows('pigeons', rows);
       } else {
         const data = await res.json();
         setError(data.error || 'Error al cargar');
       }
     } catch (err) {
-      setError('Error de conexión');
+      // Sin red (sync offline v3.8.0): mostrar el espejo local filtrado
+      const cached = await getCachedRows('pigeons');
+      if (cached.length > 0) {
+        setPigeons(toPigeonCards(applyLocalFilters(cached, searchQuery, activeFilter)));
+      } else {
+        setError('Sin conexión y sin datos locales');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -133,6 +177,23 @@ export function MiPalomarScreen() {
       void loadPigeons();
     });
   }, [loadPigeons]);
+
+  // Cache-first (sync offline v3.8.0): pintar el espejo local al instante
+  // (offline incluido) mientras arranca la petición de red
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      void (async () => {
+        const cached = await getCachedRows('pigeons');
+        if (!cancelled && cached.length > 0) {
+          setPigeons(toPigeonCards(applyLocalFilters(cached, '', '')));
+        }
+      })();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Stats para el Dashboard superior
   const stats = useMemo(() => {

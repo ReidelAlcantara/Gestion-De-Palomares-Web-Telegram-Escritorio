@@ -46,11 +46,11 @@ export async function GET(request: NextRequest) {
       inactivePigeons,
       allPigeons,
     ] = await Promise.all([
-      db.pigeon.count({ where: { userId: user.id } }),
-      db.pigeon.count({ where: { userId: user.id, status: 'ACTIVE' } }),
-      db.pigeon.count({ where: { userId: user.id, status: 'INACTIVE' } }),
+      db.pigeon.count({ where: { deletedAt: null, userId: user.id } }),
+      db.pigeon.count({ where: { deletedAt: null, userId: user.id, status: 'ACTIVE' } }),
+      db.pigeon.count({ where: { deletedAt: null, userId: user.id, status: 'INACTIVE' } }),
       db.pigeon.findMany({
-        where: { userId: user.id },
+        where: { deletedAt: null, userId: user.id },
         select: { sex: true, role: true, color: true, breed: true },
       }),
     ]);
@@ -88,14 +88,14 @@ export async function GET(request: NextRequest) {
       failedBreedings,
       completedBreedingsWithChicks,
     ] = await Promise.all([
-      db.breeding.count({ where: { userId: user.id } }),
+      db.breeding.count({ where: { deletedAt: null, userId: user.id } }),
       db.breeding.count({
-        where: { userId: user.id, state: { in: ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN'] } },
+        where: { deletedAt: null, userId: user.id, state: { in: ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN'] } },
       }),
-      db.breeding.count({ where: { userId: user.id, state: 'COMPLETED' } }),
-      db.breeding.count({ where: { userId: user.id, state: 'FAILED' } }),
+      db.breeding.count({ where: { deletedAt: null, userId: user.id, state: 'COMPLETED' } }),
+      db.breeding.count({ where: { deletedAt: null, userId: user.id, state: 'FAILED' } }),
       db.breeding.findMany({
-        where: { userId: user.id, state: 'COMPLETED' },
+        where: { deletedAt: null, userId: user.id, state: 'COMPLETED' },
         include: { chicks: true, male: { select: { name: true } }, female: { select: { name: true } } },
       }),
     ]);
@@ -132,9 +132,9 @@ export async function GET(request: NextRequest) {
     // ============================================
     const now = new Date();
     const [totalTreatments, allTreatments] = await Promise.all([
-      db.treatment.count({ where: { userId: user.id } }),
+      db.treatment.count({ where: { deletedAt: null, userId: user.id } }),
       db.treatment.findMany({
-        where: { userId: user.id },
+        where: { deletedAt: null, userId: user.id },
         select: { disease: true, medication: true, startDate: true, endDate: true },
       }),
     ]);
@@ -181,10 +181,10 @@ export async function GET(request: NextRequest) {
     const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [totalCaptures, capturesThisMonth, allCaptures] = await Promise.all([
-      db.capture.count({ where: { userId: user.id } }),
-      db.capture.count({ where: { userId: user.id, captureDate: { gte: firstOfMonth } } }),
+      db.capture.count({ where: { deletedAt: null, userId: user.id } }),
+      db.capture.count({ where: { deletedAt: null, userId: user.id, captureDate: { gte: firstOfMonth } } }),
       db.capture.findMany({
-        where: { userId: user.id },
+        where: { deletedAt: null, userId: user.id },
         select: {
           capturerPigeonId: true,
           weatherConditions: true,
@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
     // 5. Estadísticas Financieras
     // ============================================
     const transactions = await db.transaction.findMany({
-      where: { userId: user.id },
+      where: { deletedAt: null, userId: user.id },
       select: { type: true, value: true, itemType: true, articleName: true, pigeonName: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     });

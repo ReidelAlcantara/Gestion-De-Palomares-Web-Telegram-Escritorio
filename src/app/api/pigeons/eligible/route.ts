@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
     // Buscar IDs de palomas que están en reproducciones activas (del usuario)
     const activeBreedings = await db.breeding.findMany({
       where: {
+        deletedAt: null,
         userId, // filtro estricto por usuario (Fase 0)
         state: { in: activeBreedingStates },
       },
@@ -78,6 +79,7 @@ export async function GET(request: NextRequest) {
     // Buscar palomas activas del sexo solicitado que no estén ocupadas
     const eligiblePigeons = await db.pigeon.findMany({
       where: {
+        deletedAt: null,
         userId, // filtro estricto por usuario (Fase 0)
         status: 'ACTIVE',
         sex: sex as Sex,

@@ -226,8 +226,10 @@ export async function DELETE(
     }
 
     // Eliminar el registro de captura
-    await db.capture.delete({
+    // Soft delete (v3.8.0): tumba para el sync offline, nunca hard delete
+    await db.capture.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
 
     return NextResponse.json({

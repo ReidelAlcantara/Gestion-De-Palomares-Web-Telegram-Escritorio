@@ -192,6 +192,7 @@ export async function POST(request: NextRequest) {
     if (!isAllLoft && pigeonIds && pigeonIds.length > 0) {
       const ownedCount = await db.pigeon.count({
         where: {
+          deletedAt: null,
           id: { in: pigeonIds },
           userId: user.id,
         },
@@ -210,6 +211,7 @@ export async function POST(request: NextRequest) {
       // Buscar tratamientos activos que se superpongan con las mismas enfermedad+medicamento
       const overlappingTreatments = await db.treatment.findMany({
         where: {
+          deletedAt: null,
           userId: user.id,
           disease: disease.trim(),
           medication: medication.trim(),
@@ -272,6 +274,7 @@ export async function POST(request: NextRequest) {
       if (isAllLoft) {
         const activePigeons = await tx.pigeon.findMany({
           where: {
+            deletedAt: null,
             userId: user.id,
             status: 'ACTIVE',
           },

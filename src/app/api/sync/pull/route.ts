@@ -1,0 +1,104 @@
+// ============================================
+// API: /api/sync/pull - Descarga delta (sync offline, v3.8.0)
+// ============================================
+// GET - Devuelve los registros modificados del usuario desde el cursor
+//      indicado, incluyendo TUMBAS (deletedAt) para que el cliente
+//      elimine su copia local. Por usuario, autenticado.
+//
+// Query params:
+//   - since: ISO timestamp del último cursor del cliente (omitir = full pull)
+//
+// Respuesta:
+//   {
+//     cursor: ISO — nuevo cursor (max updatedAt devuelto),
+//     epoch: number — época de sync (cambio => el cliente debe limpiar su BD local),
+//     hasMore: boolean — true si algún entidad llegó al límite por lote,
+//     entities: { pigeons: [...], breedings: [...], captures: [...],
+//                 treatments: [...], transactions: [...] }
+//   }
+//
+// Diseño: cursor monótono por updatedAt (asc). Duplicados entre lotes son
+// inofensivos (el cliente hace upsert por id). Registros con la MISMA
+// marca temporal que el cursor pueden re-enviarse (idempotente) pero nunca
+// omitirse.
+// ============================================
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { extractUserId } from '@/lib/auth';
+
+// Límite por lote y entidad: 500 registros (~un palomar completo por lote)
+const BATCH_LIMIT = 500;
+
+export async function GET(request: NextRequest) {
+  try {
+    const userId = await extractUserId(request);
+
+    // SEGURIDAD (Fase 0): sin autenticación válida no hay datos
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'No autorizado: se requiere autenticación válida' },
+        { status: 401 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const sinceParam = searchParams.get('since');
+    const since = sinceParam ? new Date(sinceParam) : null;
+    // Validar el cursor: una fecha inválida se trata como full pull
+    if (sinceParam && (!since || isNaN(since.getTime()))) {
+      return NextResponse.json(
+        { error: 'Parámetro "since" inválido: debe ser un ISO timestamp' },
+        { status: 400 }
+      );
+    }
+
+    const where = {
+      userId,
+      ...(since ? { updatedAt: { gt: since } } : {}),
+    };
+
+    // Consulta delta de las 5 entidades sincronizadas (incluye tumbas)
+    const [pigeons, breedings, captures, treatments, transactions] = await Promise.all([
+      db.pigeon.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+      db.breeding.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+      db.capture.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+      db.treatment.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+      db.transaction.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+    ]);
+
+    // Época de sync: si cambia, el cliente limpia su BD local y re-pulla
+    const syncState = await db.syncState.upsert({
+      where: { userId },
+      create: { userId, lastPullAt: new Date() },
+      update: { lastPullAt: new Date() },
+    });
+
+    // Nuevo cursor: la marca temporal más alta devuelta
+    const all = [...pigeons, ...breedings, ...captures, ...treatments, ...transactions];
+    const maxUpdated = all.reduce<Date | null>(
+      (acc, r) => (!acc || r.updatedAt > acc ? r.updatedAt : acc),
+      null
+    );
+    const cursor = maxUpdated ? maxUpdated.toISOString() : (since ? since.toISOString() : new Date().toISOString());
+
+    const hasMore =
+      pigeons.length === BATCH_LIMIT ||
+      breedings.length === BATCH_LIMIT ||
+      captures.length === BATCH_LIMIT ||
+      treatments.length === BATCH_LIMIT ||
+      transactions.length === BATCH_LIMIT;
+
+    return NextResponse.json({
+      cursor,
+      epoch: syncState.epoch,
+      hasMore,
+      entities: { pigeons, breedings, captures, treatments, transactions },
+    });
+  } catch (error) {
+    console.error('Error en sync pull:', error);
+    return NextResponse.json(
+      { error: 'Error interno del servidor al sincronizar (pull)' },
+      { status: 500 }
+    );
+  }
+}

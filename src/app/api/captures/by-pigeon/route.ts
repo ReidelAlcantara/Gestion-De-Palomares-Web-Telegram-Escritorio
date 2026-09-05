@@ -70,6 +70,7 @@ export async function GET(request: NextRequest) {
     // Obtener todas las capturas de la paloma (y del usuario)
     const captures = await db.capture.findMany({
       where: { 
+        deletedAt: null,
         capturerPigeonId: pigeonId,
         userId, // filtro estricto por usuario (Fase 0)
       },

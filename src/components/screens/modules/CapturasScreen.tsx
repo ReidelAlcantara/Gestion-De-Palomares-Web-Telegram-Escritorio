@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import { CaptureGroupCard } from '@/components/capture/CaptureGroupCard';
 import { apiFetch } from '@/lib/api';
+import { getCachedRows, cacheRows } from '@/lib/sync/engine';
+import type { SyncRow } from '@/lib/sync/types';
 
 // ============================================
 // Tipos
@@ -67,6 +69,36 @@ const containerVariants = {
 // ============================================
 // Pantalla principal CapturasScreen
 // ============================================
+// Adaptador del espejo local (sync offline v3.8.0): fila cruda → CaptureData,
+// resolviendo la paloma captora desde el espejo local de palomas
+function toCaptureData(c: SyncRow, pigeonsById: Map<string, SyncRow>): CaptureData {
+  const capturer = c.capturerPigeonId ? pigeonsById.get(String(c.capturerPigeonId)) : undefined;
+  return {
+    id: String(c.id),
+    capturerPigeonId: String(c.capturerPigeonId ?? ''),
+    capturedName: String(c.capturedName ?? ''),
+    ringNumber: (c.ringNumber as string | null) ?? null,
+    capturedColor: String(c.capturedColor ?? ''),
+    capturedSex: String(c.capturedSex ?? 'UNDEFINED'),
+    capturedBreed: (c.capturedBreed as string | null) ?? null,
+    captureDate: String(c.captureDate ?? ''),
+    captureTime: (c.captureTime as string | null) ?? null,
+    weatherConditions: (c.weatherConditions as string | null) ?? null,
+    observations: (c.observations as string | null) ?? null,
+    capturerPigeon: capturer
+      ? {
+          id: String(capturer.id),
+          name: String(capturer.name ?? ''),
+          color: String(capturer.color ?? ''),
+          role: String(capturer.role ?? 'UNDEFINED'),
+          sex: String(capturer.sex ?? 'UNDEFINED'),
+          photo: (capturer.photo as string | null) ?? null,
+          status: String(capturer.status ?? 'ACTIVE'),
+        }
+      : { id: String(c.capturerPigeonId ?? ''), name: '—', color: '', role: '', sex: '', photo: null, status: '' },
+  };
+}
+
 export function CapturasScreen() {
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
@@ -75,16 +107,33 @@ export function CapturasScreen() {
   const [captures, setCaptures] = useState<CaptureData[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Cargar datos
+  // Cargar datos (sync offline v3.8.0: cache-first + espejo en cada lectura)
   useEffect(() => {
     async function loadCaptures() {
+      // 1. Espejo local al instante (offline incluido): resolver el nombre
+      //    de la paloma captora desde el espejo local de palomas
+      try {
+        const [captureRows, pigeonRows] = await Promise.all([
+          getCachedRows('captures'),
+          getCachedRows('pigeons'),
+        ]);
+        if (captureRows.length > 0) {
+          const byId = new Map(pigeonRows.map((p) => [p.id, p]));
+          setCaptures(captureRows.map((c) => toCaptureData(c, byId)));
+        }
+      } catch { /* espejo no disponible */ }
+
+      // 2. Refresco online
       setLoading(true);
       try {
         const res = await apiFetch('/api/captures');
         if (res.ok) {
-          setCaptures(await res.json());
+          const rows = await res.json();
+          setCaptures(rows);
+          void cacheRows('captures', rows);
         }
       } catch (error) {
+        // Sin red: el espejo local (si se cargó arriba) queda en pantalla
         console.error(error);
       } finally {
         setLoading(false);

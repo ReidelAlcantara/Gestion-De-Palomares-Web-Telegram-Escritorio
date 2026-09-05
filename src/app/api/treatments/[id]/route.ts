@@ -209,6 +209,7 @@ export async function PATCH(
       if (existing.isAllLoft) {
         const activePigeons = await db.pigeon.findMany({ 
           where: { 
+            deletedAt: null,
             status: 'ACTIVE',
             userId, // filtro estricto por usuario (Fase 0)
           }, 

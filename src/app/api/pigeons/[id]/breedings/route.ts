@@ -39,6 +39,7 @@ export async function GET(
     // Obtener reproducciones donde esta paloma participa (como macho, hembra, o corredores)
     const breedings = await db.breeding.findMany({
       where: {
+        deletedAt: null,
         userId,
         OR: [
           { maleId: pigeonId },

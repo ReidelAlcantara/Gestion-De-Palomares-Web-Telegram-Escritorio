@@ -17,6 +17,7 @@ import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { StatsigProviderWrapper } from "@/components/providers/StatsigProviderWrapper";
+import { SyncProvider } from "@/lib/sync/provider";
 import { Analytics } from "@vercel/analytics/next";
 
 const geistSans = Geist({
@@ -98,9 +99,11 @@ export default function RootLayout({
       >
         <TelegramProvider>
           <AuthProvider>
-            <StatsigProviderWrapper>
-              {children}
-            </StatsigProviderWrapper>
+            <SyncProvider>
+              <StatsigProviderWrapper>
+                {children}
+              </StatsigProviderWrapper>
+            </SyncProvider>
           </AuthProvider>
         </TelegramProvider>
         <Toaster />

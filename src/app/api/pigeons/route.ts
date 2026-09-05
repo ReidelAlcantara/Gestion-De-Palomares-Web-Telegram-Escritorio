@@ -72,6 +72,7 @@ export async function GET(request: NextRequest) {
     // Construir la cláusula WHERE de forma dinámica
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
+      deletedAt: null, // soft delete (v3.8.0): excluir tumbas
     };
 
     // Filtrar por estado si se proporciona

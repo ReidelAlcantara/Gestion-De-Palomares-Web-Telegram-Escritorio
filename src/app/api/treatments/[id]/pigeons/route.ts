@@ -73,6 +73,7 @@ export async function POST(
     // Verificar duplicado de enfermedad+medicamento para la misma paloma en tratamientos que se superpongan
     const overlapping = await db.treatment.findFirst({
       where: {
+        deletedAt: null,
         disease: treatment.disease,
         medication: treatment.medication,
         startDate: { lte: treatment.endDate },

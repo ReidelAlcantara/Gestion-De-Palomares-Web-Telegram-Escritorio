@@ -242,8 +242,10 @@ export async function DELETE(
     }
 
     // Eliminar la transacción
-    await db.transaction.delete({
+    // Soft delete (v3.8.0): tumba para el sync offline, nunca hard delete
+    await db.transaction.update({
       where: { id },
+      data: { deletedAt: new Date() },
     });
 
     return NextResponse.json({

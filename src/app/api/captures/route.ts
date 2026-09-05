@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
     // Construir cláusula WHERE dinámica
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
+      deletedAt: null, // soft delete (v3.8.0): excluir tumbas
     };
 
     if (search && search.trim()) {

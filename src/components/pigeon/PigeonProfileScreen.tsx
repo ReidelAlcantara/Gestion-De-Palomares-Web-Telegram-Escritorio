@@ -49,6 +49,7 @@ import {
 } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { syncMutate } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 // ============================================
@@ -246,19 +247,32 @@ export function PigeonProfileScreen() {
     if (!pigeon || !editName.trim()) return;
     setIsSaving(true);
     try {
-      const res = await apiFetch(`/api/pigeons/${pigeon.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Sync offline (v3.8.0): edición con outbox si no hay red
+      const result = await syncMutate('pigeons', 'update', {
+        id: pigeon.id,
+        data: {
           name: editName.trim(), color: editColor.trim(), breed: editBreed.trim() || null,
           sex: editSex, role: editRole, observations: editObservations.trim() || null,
           birthDate: editBirthDate || null, photo: editPhotoUrl || null,
-        }),
+        },
       });
-      if (res.ok) {
-        toast.success('Perfil actualizado');
+      if (result.ok) {
+        toast.success(result.queued ? 'Guardado offline — se sincronizará al reconectar' : 'Perfil actualizado');
         setIsEditing(false);
-        await loadPigeonData();
+        if (result.queued) {
+          // Sin red: reflejar la edición en el estado local hasta el próximo sync
+          setPigeon((prev: any) => prev ? {
+            ...prev,
+            name: editName.trim(), color: editColor.trim(), breed: editBreed.trim() || null,
+            sex: editSex, role: editRole, observations: editObservations.trim() || null,
+            birthDate: editBirthDate || null,
+            photo: editPhotoUrl || prev.photo,
+          } : prev);
+        } else {
+          await loadPigeonData();
+        }
+      } else {
+        toast.error(result.error || 'Error al guardar');
       }
     } catch { toast.error('Error de conexión'); }
     finally { setIsSaving(false); }
@@ -268,15 +282,26 @@ export function PigeonProfileScreen() {
     if (!pigeon || !bajaType) return;
     setIsProcessingBaja(true);
     try {
-      const res = await apiFetch(`/api/pigeons/${pigeon.id}/baja`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: bajaType, reason: bajaReason }),
+      // Sync offline (v3.8.0): baja = status INACTIVE + motivo (con outbox)
+      const result = await syncMutate('pigeons', 'update', {
+        id: pigeon.id,
+        data: {
+          status: 'INACTIVE',
+          bajaType,
+          bajaReason: bajaReason.trim() || null,
+          bajaDate: new Date().toISOString(),
+        },
       });
-      if (res.ok) {
-        toast.success('Baja registrada');
+      if (result.ok) {
+        toast.success(result.queued ? 'Baja registrada offline — se sincronizará al reconectar' : 'Baja registrada');
         setShowBajaDialog(false);
-        await loadPigeonData();
+        if (result.queued) {
+          setPigeon((prev: any) => prev ? { ...prev, status: 'INACTIVE', bajaType, bajaReason: bajaReason.trim() || null } : prev);
+        } else {
+          await loadPigeonData();
+        }
+      } else {
+        toast.error(result.error || 'Error al registrar la baja');
       }
     } catch { toast.error('Error'); }
     finally { setIsProcessingBaja(false); }

@@ -220,6 +220,7 @@ model Pigeon {
   roleEditableAt  DateTime?                                     // Fecha a partir de la cual el rol es editable (nacimiento + 90 días)
   createdAt       DateTime     @default(now())                  // Fecha de creación del registro
   updatedAt       DateTime     @updatedAt                      // Fecha de última actualización
+  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)       // Propietario del palomar
@@ -246,6 +247,7 @@ model Pigeon {
   @@index([sex])           // Filtrado por sexo
   @@index([motherId])      // Búsqueda de genealogía (madre)
   @@index([fatherId])      // Búsqueda de genealogía (padre)
+  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("pigeons")
 }
 
@@ -273,6 +275,7 @@ model Breeding {
   failedReason     String?                                    // Motivo detallado si la reproducción falló
   createdAt        DateTime  @default(now())                  // Fecha de creación del registro
   updatedAt        DateTime  @updatedAt                      // Fecha de última actualización
+  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)            // Propietario del palomar
@@ -287,6 +290,7 @@ model Breeding {
   @@index([state])         // Filtrado por estado del cruce
   @@index([maleId])        // Búsqueda por macho reproductor
   @@index([femaleId])      // Búsqueda por hembra reproductora
+  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("breedings")
 }
 
@@ -314,6 +318,7 @@ model Treatment {
   isAllLoft       Boolean      @default(false)               // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
   createdAt       DateTime     @default(now())               // Fecha de creación del registro
   updatedAt       DateTime     @updatedAt                    // Fecha de última actualización
+  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario del palomar
@@ -324,6 +329,7 @@ model Treatment {
   @@index([userId])        // Búsqueda por propietario
   @@index([startDate])     // Filtrado por fecha de inicio
   @@index([endDate])       // Filtrado por fecha de fin
+  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("treatments")
 }
 
@@ -402,6 +408,7 @@ model Capture {
   observations        String?                                       // Observaciones adicionales del usuario
   createdAt           DateTime  @default(now())                     // Fecha de creación del registro
   updatedAt           DateTime  @updatedAt                         // Fecha de última actualización
+  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)     // Propietario del palomar
@@ -411,6 +418,7 @@ model Capture {
   @@index([userId])            // Búsqueda por propietario
   @@index([capturerPigeonId])  // Filtrado por paloma captora
   @@index([captureDate])       // Filtrado por fecha de captura
+  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("captures")
 }
 
@@ -449,6 +457,7 @@ model Transaction {
   observations      String?                                       // Observaciones adicionales generales
   createdAt         DateTime  @default(now())                     // Fecha de creación del registro
   updatedAt         DateTime  @updatedAt                         // Fecha de última actualización
+  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)         // Propietario del palomar
@@ -459,6 +468,7 @@ model Transaction {
   @@index([type])          // Filtrado por tipo (compra/venta)
   @@index([itemType])      // Filtrado por tipo de ítem (paloma/artículo)
   @@index([createdAt])     // Ordenamiento por fecha
+  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("transactions")
 }
 
@@ -865,4 +875,36 @@ model EmailAccount {
   @@index([email])
   @@index([provider])
   @@map("email_accounts")
+}
+
+// ============================================
+// MODELOS DE SINCRONIZACIÓN OFFLINE (v3.8.0)
+// ============================================
+
+// Estado de sync por usuario. "epoch" permite invalidar en bloque la caché
+// local de un cliente (p. ej. tras "borrar todos mis datos": el pull detecta
+// el cambio de epoch y el cliente limpia su BD local y re-pulla desde cero).
+model SyncState {
+  userId     String    @id
+  epoch      Int       @default(0)
+  lastPullAt DateTime?
+  updatedAt  DateTime  @updatedAt
+
+  @@map("sync_state")
+}
+
+// Registro de operaciones aplicadas (idempotencia del push). clientOpId lo
+// genera el cliente (único por operación); si el mismo batch se reintenta
+// (red caída a mitad, crash), las ops ya aplicadas se responden como
+// "replayed" sin duplicar efectos.
+model SyncOpLog {
+  clientOpId String   @id
+  userId     String
+  entity     String
+  action     String
+  result     String   // applied | replayed | conflict | error
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("sync_op_log")
 }

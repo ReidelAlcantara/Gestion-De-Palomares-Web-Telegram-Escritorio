@@ -33,6 +33,7 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 
 // ============================================
 // Opciones de configuración
@@ -50,6 +51,16 @@ const WEATHER_OPTIONS = [
   { label: 'Ventoso', icon: Wind },
   { label: 'Cubierto', icon: Box },
 ];
+
+// Cache simple de catálogos configurables (pequeños, localStorage)
+function writeListsCache(key: 'colors' | 'breeds', value: string[]): void {
+  try {
+    const raw = localStorage.getItem('palomagest-lists-cache');
+    const parsed = raw ? JSON.parse(raw) : {};
+    parsed[key] = value;
+    localStorage.setItem('palomagest-lists-cache', JSON.stringify(parsed));
+  } catch { /* sin espacio: ignorar */ }
+}
 
 interface ExistingPigeon {
   id: string;
@@ -99,17 +110,58 @@ export function AddCaptureForm() {
 
   useEffect(() => {
     async function loadData() {
+      // Cache-first (sync offline v3.8.0): catálogos en localStorage y
+      // palomas en el espejo local — permite registrar capturas sin red
+      try {
+        const cached = localStorage.getItem('palomagest-lists-cache');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed.colors) && parsed.colors.length) setColorOptions(parsed.colors);
+          if (Array.isArray(parsed.breeds) && parsed.breeds.length) setBreedOptions(parsed.breeds);
+        }
+      } catch { /* cache corrupta: ignorar */ }
+      try {
+        const cachedPigeons = await getCachedRows('pigeons');
+        if (cachedPigeons.length > 0) {
+          setExistingPigeons(
+            cachedPigeons
+              .filter((p) => p.status === 'ACTIVE')
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name ?? ''),
+                role: String(p.role ?? 'UNDEFINED'),
+                sex: String(p.sex ?? 'UNDEFINED'),
+                color: String(p.color ?? ''),
+                photo: (p.photo as string | null) ?? null,
+              }))
+          );
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+
       try {
         const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
           apiFetch('/api/configurable-lists?type=colors'),
           apiFetch('/api/configurable-lists?type=breeds'),
           apiFetch('/api/pigeons?status=ACTIVE'),
         ]);
-        if (colorsRes.ok) setColorOptions(await colorsRes.json());
-        if (breedsRes.ok) setBreedOptions(await breedsRes.json());
-        if (pigeonsRes.ok) setExistingPigeons(await pigeonsRes.json());
+        if (colorsRes.ok) {
+          const v = await colorsRes.json();
+          setColorOptions(v);
+          writeListsCache('colors', v);
+        }
+        if (breedsRes.ok) {
+          const v = await breedsRes.json();
+          setBreedOptions(v);
+          writeListsCache('breeds', v);
+        }
+        if (pigeonsRes.ok) {
+          const rows = await pigeonsRes.json();
+          setExistingPigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
       } catch (error) {
-        toast.error('Error al sincronizar catálogos');
+        // Sin red: ya se cargaron los catálogos/palomas locales arriba
+        console.warn('[AddCaptureForm] catálogos online no disponibles:', error);
       }
     }
     loadData();
@@ -132,10 +184,10 @@ export function AddCaptureForm() {
     }
     setIsSubmitting(true);
     try {
-      const res = await apiFetch('/api/captures', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Sync offline (v3.8.0): registro en campo sin datos móviles —
+      // se guarda local y se sincroniza al reconectar
+      const result = await syncMutate('captures', 'create', {
+        data: {
           capturerPigeonId,
           capturedName: capturedName.trim(),
           ringNumber: ringNumber.trim() || null,
@@ -146,13 +198,17 @@ export function AddCaptureForm() {
           captureTime: captureTime || null,
           weatherConditions: weatherConditions || null,
           observations: observations.trim() || null,
-        }),
+        },
       });
-      if (res.ok) {
-        toast.success(`Captura de "${capturedName.trim()}" exitosa`);
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? `Captura de "${capturedName.trim()}" guardada offline — se sincronizará al reconectar`
+            : `Captura de "${capturedName.trim()}" exitosa`
+        );
         navigate('capturas');
       } else {
-        toast.error('Error al procesar el registro');
+        toast.error(result.error || 'Error al procesar el registro');
       }
     } catch {
       toast.error('Error de conexión');

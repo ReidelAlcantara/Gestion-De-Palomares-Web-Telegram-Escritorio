@@ -39,6 +39,7 @@ export async function GET(
     // Obtener capturas donde esta paloma es la capturadora
     const asCapturer = await db.capture.findMany({
       where: {
+        deletedAt: null,
         userId,
         capturerPigeonId: pigeonId,
       },

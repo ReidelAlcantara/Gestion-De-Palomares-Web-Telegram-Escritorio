@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
     // Buscar tratamientos que se superpongan con este mes
     const treatments = await db.treatment.findMany({
       where: {
+        deletedAt: null,
         userId, // filtro estricto por usuario (Fase 0)
         startDate: { lte: monthEnd },
         endDate: { gte: monthStart },
