@@ -97,7 +97,11 @@ export function NotificationDrawer({
 
   React.useEffect(() => {
     if (open) {
-      fetchNotifications();
+      // Microtask: difiere el setIsLoading(true) síncrono del arranque de la
+      // petición fuera del cuerpo del effect (evita el render en cascada)
+      queueMicrotask(() => {
+        void fetchNotifications();
+      });
     }
   }, [open, fetchNotifications]);
 

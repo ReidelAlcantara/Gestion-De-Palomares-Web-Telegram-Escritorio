@@ -47,7 +47,9 @@ function formatMB(bytes: number | null | undefined): string {
 
 export function UpdateDialog() {
   // ----- Modo de plataforma -----
-  const [isNative, setIsNative] = useState(false);
+  // Init perezoso: la plataforma no cambia durante la vida del componente,
+  //  así se evita el setState síncrono en el effect de montaje
+  const [isNative] = useState(() => isNativeApp());
   const nativeSupported = useRef(false);
 
   // ----- Estado común -----
@@ -63,8 +65,9 @@ export function UpdateDialog() {
   const [nativeStep, setNativeStep] = useState<UpdateStep>('idle');
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const downloadStarted = useRef(false);
-  const apkFileUri = useRef<string | null>(null);
+  // Se lee durante el render (etiqueta del botón / barra de progreso):
+  //  debe ser estado, no ref (react-hooks/refs prohíbe leer refs en render)
+  const [downloadStarted, setDownloadStarted] = useState(false);
 
   // Comparar versiones: devuelve true si server > client
   function isNewerVersion(server: string, client: string): boolean {
@@ -171,8 +174,7 @@ export function UpdateDialog() {
   // Efecto inicial: detectar plataforma y programar checks
   // ============================================
   useEffect(() => {
-    const native = isNativeApp();
-    setIsNative(native);
+    const native = isNative;
     nativeSupported.current = native && updaterAvailable();
 
     // Verificar al montar (después de 3s para no bloquear carga inicial)
@@ -299,7 +301,7 @@ export function UpdateDialog() {
 
     // Si ya se descargó, solo reintentar la instalación
     // (el plugin nativo recuerda el último APK descargado)
-    if (downloadStarted.current && nativeStep === 'ready') {
+    if (downloadStarted && nativeStep === 'ready') {
       setNativeStep('installing');
       try {
         const { ApkUpdater } = await import('@/lib/apk-updater');
@@ -311,7 +313,7 @@ export function UpdateDialog() {
       return;
     }
 
-    downloadStarted.current = true;
+    setDownloadStarted(true);
     const ok = await runNativeUpdate(release.apkUrl, release.version, {
       onStep: (step) => setNativeStep(step),
       onProgress: (p) => setProgress(p),
@@ -333,8 +335,7 @@ export function UpdateDialog() {
       // Pospuesto para esta sesión de la app: se volverá a ofrecer al reiniciar
       try { sessionStorage.setItem(NATIVE_DISMISS_KEY, serverVersion); } catch { /* noop */ }
       // Reset del flujo para la próxima vez
-      downloadStarted.current = false;
-      apkFileUri.current = null;
+      setDownloadStarted(false);
       setNativeStep('idle');
       setProgress(0);
     } else if (typeof window !== 'undefined' && serverVersion) {
@@ -355,7 +356,7 @@ export function UpdateDialog() {
     if (nativeStep === 'permission') primaryLabel = 'Preparando...';
     else if (nativeStep === 'downloading') primaryLabel = `Descargando... ${Math.round(progress)}%`;
     else if (nativeStep === 'installing') primaryLabel = 'Abriendo instalador...';
-    else if (nativeStep === 'ready' && downloadStarted.current) primaryLabel = 'Reintentar instalación';
+    else if (nativeStep === 'ready' && downloadStarted) primaryLabel = 'Reintentar instalación';
     else primaryLabel = 'Descargar e instalar';
     primaryDisabled = updating || nativeStep === 'downloading' || nativeStep === 'installing';
   }
@@ -472,7 +473,7 @@ export function UpdateDialog() {
             )}
 
             {/* Barra de progreso de descarga (solo APK) */}
-            {isNative && (nativeStep === 'downloading' || nativeStep === 'ready') && downloadStarted.current && (
+            {isNative && (nativeStep === 'downloading' || nativeStep === 'ready') && downloadStarted && (
               <div className="px-6 pb-2 relative z-10">
                 <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
                   <motion.div

@@ -61,7 +61,10 @@ export function TratamientosScreen() {
   }, [search]);
 
   useEffect(() => {
-    loadTreatments();
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void loadTreatments();
+    });
   }, [loadTreatments]);
 
   useEffect(() => {

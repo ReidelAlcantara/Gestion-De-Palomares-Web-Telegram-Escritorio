@@ -44,7 +44,25 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills"]
+  // public/sw.js, workbox-*.js y swe-worker-*.js son artefactos generados
+  // por next-pwa en el build (están en .gitignore, no existen en CI) —
+  // se excluyen del lint para que el resultado local == CI
+  ignores: [
+    "node_modules/**",
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    "examples/**",
+    "skills",
+    "public/sw.js",
+    "public/sw.js.map",
+    "public/workbox-*.js",
+    "public/workbox-*.js.map",
+    "public/swe-worker-*.js",
+    "public/swe-worker-*.js.map",
+    "src/generated/**",
+  ]
 }];
 
 export default eslintConfig;

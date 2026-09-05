@@ -151,9 +151,27 @@ export function CompeticionesScreen() {
 
   const { pullDistance, isRefreshing, pullProps } = usePullToRefresh(loadAll);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
-  useEffect(() => { if (activeTab === 'rankings') loadRankings(rankPeriod); }, [activeTab, rankPeriod, loadRankings]);
-  useEffect(() => { if (activeTab === 'points') loadPoints(); }, [activeTab, loadPoints]);
+  // Microtask: difiere el setLoading síncrono del arranque de cada carga
+  // fuera del cuerpo del effect (evita el render en cascada)
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadAll();
+    });
+  }, [loadAll]);
+  useEffect(() => {
+    if (activeTab === 'rankings') {
+      queueMicrotask(() => {
+        void loadRankings(rankPeriod);
+      });
+    }
+  }, [activeTab, rankPeriod, loadRankings]);
+  useEffect(() => {
+    if (activeTab === 'points') {
+      queueMicrotask(() => {
+        void loadPoints();
+      });
+    }
+  }, [activeTab, loadPoints]);
 
   return (
     <div className="min-h-screen pb-32 relative" {...pullProps}>

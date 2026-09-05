@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { Sex, BreedingState } from '@prisma/client';
+import { Sex, BreedingState } from '@/generated/prisma/client';
 
 export async function GET(request: NextRequest) {
   try {

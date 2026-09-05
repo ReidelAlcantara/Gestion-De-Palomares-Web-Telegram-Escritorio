@@ -50,12 +50,14 @@ export function SelectionDrawer({
     );
   }, [options, searchQuery]);
 
-  // Resetear búsqueda al cerrar
-  React.useEffect(() => {
-    if (!open) {
-      setSearchQuery('');
-    }
-  }, [open]);
+  // Resetear búsqueda al cerrar: ajuste de estado durante el render
+  // (patrón oficial de React para estado derivado de props, sin effect —
+  // ver https://react.dev/learn/you-might-not-need-an-effect)
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) setSearchQuery('');
+  }
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>

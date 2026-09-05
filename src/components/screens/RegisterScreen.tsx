@@ -4,7 +4,7 @@
 // ============================================
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Camera, User, Building2, ChevronRight, Sparkles, ShieldCheck, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -27,10 +27,11 @@ const staggerItem = {
 };
 
 export function RegisterScreen() {
+  // username: null = "sin editar" → se deriva el default de Telegram
+  // en el render (patrón de valor por defecto, sin effect)
+  const [usernameInput, setUsernameInput] = useState<string | null>(null);
   const [loftName, setLoftName] = useState('');
-  const [username, setUsername] = useState('');
   const [location, setLocation] = useState('');
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
   const { user: telegramUser, initData, isReady } = useTelegram();
   const setUserData = useAppStore((s) => s.setUserData);
@@ -40,13 +41,15 @@ export function RegisterScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (telegramUser && isReady) {
-      const defaultName = telegramUser.firstName || telegramUser.username || `User_${telegramUser.id.toString().slice(-4)}`;
-      setUsername(defaultName);
-      if (telegramUser.photoUrl) setPhotoUrl(telegramUser.photoUrl);
-    }
-  }, [telegramUser, isReady]);
+  // Valores derivados de Telegram (sin estado propio):
+  //  - username efectivo = lo escrito por el usuario, o el default de Telegram
+  //  - photoUrl = foto del usuario de Telegram (no editable aquí)
+  const defaultUsername =
+    telegramUser && isReady
+      ? telegramUser.firstName || telegramUser.username || `User_${telegramUser.id.toString().slice(-4)}`
+      : '';
+  const username = usernameInput ?? defaultUsername;
+  const photoUrl = telegramUser?.photoUrl ?? null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,7 +178,7 @@ export function RegisterScreen() {
                       placeholder="Nombre de Usuario"
                       required
                       className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" 
-                      value={username} onChange={e => setUsername(e.target.value)} 
+                      value={username} onChange={e => setUsernameInput(e.target.value)} 
                    />
                 </div>
              </div>

@@ -28,10 +28,6 @@ export function AdminScreen() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
-
   const fetchStats = async () => {
     setLoading(true);
     try {
@@ -50,6 +46,13 @@ export function AdminScreen() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void fetchStats();
+    });
+  }, []);
 
   // ============================================
   // Utilidades reales (antes eran botones falsos

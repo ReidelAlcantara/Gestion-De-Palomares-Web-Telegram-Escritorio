@@ -12,7 +12,7 @@
 // ============================================
 
 import { db } from '@/lib/db';
-import { TreatmentPlanType, NotificationType } from '@prisma/client';
+import { TreatmentPlanType, NotificationType } from '@/generated/prisma/client';
 
 // ============================================
 // Genera los TreatmentPlan + Notification para un tratamiento

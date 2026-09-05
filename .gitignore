@@ -40,3 +40,6 @@ out/
 *.keystore
 android/palomagest.properties
 
+
+# Cliente Prisma 7 generado (prisma generate en CI/build, no versionar)
+src/generated/

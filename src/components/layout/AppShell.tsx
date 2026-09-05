@@ -135,9 +135,25 @@ export function AppShell() {
   const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
-  const [showOnboarding, setShowOnboarding] = useState(false);
 
-  // ============================================
+  // Onboarding para recién registrados: estado DERIVADO (sin effect).
+  // El flag de localStorage se lee una sola vez al montar (init perezoso)
+  // y "dismissed" se activa por evento al completar el wizard.
+  const [onboardingCompleted] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return !!localStorage.getItem('palomagest-onboarding-completed');
+    } catch {
+      return false;
+    }
+  });
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const showOnboarding =
+    isAuthenticated &&
+    currentScreen === 'configuracion' &&
+    !onboardingCompleted &&
+    !onboardingDismissed;
+
   // SAFE AREA APK (Capacitor): marcar <html> con
   // `capacitor-native` para activar las reglas de
   // safe-area (header bajo barra de estado, barra
@@ -150,16 +166,6 @@ export function AppShell() {
       document.documentElement.classList.add('capacitor-native');
     }
   }, []);
-
-  // Detectar si el usuario necesita onboarding (recién registrado)
-  useEffect(() => {
-    if (isAuthenticated && currentScreen === 'configuracion') {
-      const completed = typeof window !== 'undefined' && localStorage.getItem('palomagest-onboarding-completed');
-      if (!completed) {
-        setShowOnboarding(true);
-      }
-    }
-  }, [isAuthenticated, currentScreen]);
 
   // ============================================
   // Redirigir a web-login si es web y no autenticado
@@ -284,7 +290,7 @@ export function AppShell() {
 
       {/* Onboarding Wizard (recién registrados) */}
       {showOnboarding && (
-        <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+        <OnboardingWizard onComplete={() => setOnboardingDismissed(true)} />
       )}
 
       {/* Contenedor de pantallas con animaciones */}

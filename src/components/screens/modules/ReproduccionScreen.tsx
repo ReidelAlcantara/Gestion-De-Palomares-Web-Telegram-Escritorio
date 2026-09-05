@@ -50,8 +50,12 @@ export function ReproduccionScreen() {
     }
   }, [search]);
 
+  // Microtask: difiere el setLoading(true) síncrono del arranque de la
+  // carga fuera del cuerpo del effect (evita el render en cascada)
   useEffect(() => {
-    loadBreedings();
+    queueMicrotask(() => {
+      void loadBreedings();
+    });
   }, [loadBreedings]);
 
   // Estadísticas Premium

@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { PigeonRole } from '@prisma/client';
+import { PigeonRole } from '@/generated/prisma/client';
 
 export async function POST(
   request: NextRequest,

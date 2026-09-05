@@ -87,7 +87,8 @@ export function CaptureDetailScreen() {
 
   useEffect(() => {
     if (!selectedPigeonId) {
-      setLoading(false);
+      // Microtask: difiere el setLoading síncrono fuera del effect
+      queueMicrotask(() => setLoading(false));
       return;
     }
     async function fetchData() {
@@ -109,7 +110,10 @@ export function CaptureDetailScreen() {
         setLoading(false);
       }
     }
-    fetchData();
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void fetchData();
+    });
   }, [selectedPigeonId]);
 
   const maxCount = stats ? Math.max(...stats.monthlyCounts.map((m) => m.count), 1) : 1;

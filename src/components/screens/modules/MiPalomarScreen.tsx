@@ -95,12 +95,10 @@ export function MiPalomarScreen() {
     return () => clearTimeout(timer);
   }, [debouncedSearch]);
 
-  // Pull-to-refresh
-  const { pullDistance, isRefreshing, pullProps } = usePullToRefresh(async () => {
-    await loadPigeons();
-  });
-
   // Cargar datos (Migrado a apiFetch para seguridad)
+  // Declarado ANTES de usePullToRefresh: el callback del pull-to-refresh
+  // referencia loadPigeons; declararlo después rompía la memoización
+  // (react-hooks/immutability: acceso antes de la declaración)
   const loadPigeons = useCallback(async () => {
     setIsLoading(true);
     setError(null);
@@ -124,8 +122,16 @@ export function MiPalomarScreen() {
     }
   }, [searchQuery, activeFilter]);
 
+  // Pull-to-refresh
+  const { pullDistance, isRefreshing, pullProps } = usePullToRefresh(async () => {
+    await loadPigeons();
+  });
+
   useEffect(() => {
-    loadPigeons();
+    // Microtask: difiere el setIsLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void loadPigeons();
+    });
   }, [loadPigeons]);
 
   // Stats para el Dashboard superior

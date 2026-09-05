@@ -96,7 +96,10 @@ export function TreatmentDetailScreen() {
   }, [selectedTreatmentId, navigate]);
 
   useEffect(() => {
-    loadTreatment();
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void loadTreatment();
+    });
   }, [loadTreatment]);
 
   const handleComplete = async () => {

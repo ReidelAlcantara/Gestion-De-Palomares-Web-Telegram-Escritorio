@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { ConfigurableListType } from '@prisma/client';
+import { ConfigurableListType } from '@/generated/prisma/client';
 
 // ============================================
 // Datos de enfermedades comunes de palomas

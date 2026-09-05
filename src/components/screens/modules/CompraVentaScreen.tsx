@@ -166,14 +166,6 @@ export function CompraVentaScreen() {
     finally { setMarketLoading(false); }
   };
 
-  useEffect(() => {
-    if (mainTab === 'market') {
-      loadMarket();
-      // Cargar palomas del usuario para seleccionar al vender
-      loadUserPigeons();
-    }
-  }, [mainTab]);
-
   // Cargar palomas activas del usuario para selector de venta
   const loadUserPigeons = async () => {
     try {
@@ -181,6 +173,16 @@ export function CompraVentaScreen() {
       if (res.ok) setUserPigeons(await res.json());
     } catch { /* silent */ }
   };
+
+  useEffect(() => {
+    if (mainTab === 'market') {
+      // Microtask: difiere el setMarketLoading(true) síncrono fuera del effect
+      queueMicrotask(() => {
+        void loadMarket();
+        void loadUserPigeons();
+      });
+    }
+  }, [mainTab]);
 
   // Publicar en mercado
   const handlePublish = async () => {

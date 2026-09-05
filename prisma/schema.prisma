@@ -2,15 +2,17 @@
 // ESQUEMA PRISMA - PalomaGest
 // Aplicación de gestión de palomares (Telegram MiniApp)
 // Configurado para PostgreSQL (Neon) con tipos nativos
+// Prisma 7: la URL de conexión vive en prisma.config.ts (migraciones)
+// y el cliente se conecta vía driver adapter (@prisma/adapter-pg)
 // ============================================
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 // ============================================

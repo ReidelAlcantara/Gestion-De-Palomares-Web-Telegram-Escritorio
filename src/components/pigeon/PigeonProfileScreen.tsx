@@ -206,7 +206,12 @@ export function PigeonProfileScreen() {
     finally { setIsLoading(false); }
   }, [selectedPigeonId]);
 
-  useEffect(() => { loadPigeonData(); }, [loadPigeonData]);
+  useEffect(() => {
+    // Microtask: difiere el setIsLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void loadPigeonData();
+    });
+  }, [loadPigeonData]);
 
   // --- Handlers ---
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

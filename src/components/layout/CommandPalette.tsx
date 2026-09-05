@@ -54,10 +54,14 @@ export function CommandPalette() {
 
   // ============================================
   // Búsqueda de palomas cuando el query tiene 2+ caracteres
+  // (los resultados se filtran al render por longitud del query;
+  //  no hace falta limpiar el estado sincrónicamente en el effect)
   // ============================================
+  const trimmedQuery = query.trim();
+  const visiblePigeonResults = trimmedQuery.length >= 2 ? pigeonResults : [];
+
   useEffect(() => {
     if (!query.trim() || query.trim().length < 2) {
-      setPigeonResults([]);
       return;
     }
 
@@ -145,10 +149,8 @@ export function CommandPalette() {
     );
   }, [query, commands]);
 
-  // Reset selección cuando cambia query
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+  // Nota: la selección se resetea en el onChange del input (manejador
+  // de evento) — no se necesita un effect que observe el query.
 
   // ============================================
   // Navegación con teclado
@@ -212,7 +214,7 @@ export function CommandPalette() {
               <input
                 ref={inputRef}
                 value={query}
-                onChange={e => setQuery(e.target.value)}
+                onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }}
                 onKeyDown={handleKeyDown}
                 placeholder="Buscar palomas, pantallas, acciones... (Ctrl+K)"
                 className="flex-1 bg-transparent outline-none text-sm font-medium placeholder:text-muted-foreground/60 text-foreground"
@@ -225,13 +227,13 @@ export function CommandPalette() {
             {/* Resultados */}
             <div className="max-h-[50vh] overflow-y-auto premium-scrollbar p-2">
               {/* Resultados de búsqueda de palomas */}
-              {(pigeonResults.length > 0 || searchingPigeons) && query.trim().length >= 2 && (
+              {(visiblePigeonResults.length > 0 || searchingPigeons) && query.trim().length >= 2 && (
                 <div className="mb-2">
                   <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/50 px-3 py-2 flex items-center gap-2">
                     <Bird className="size-3" /> Palomas
                     {searchingPigeons && <span className="animate-pulse text-neon-cyan">buscando...</span>}
                   </p>
-                  {pigeonResults.map((pigeon) => {
+                  {visiblePigeonResults.map((pigeon) => {
                     globalIndex++;
                     const isSelected = globalIndex === selectedIndex;
                     return (
@@ -268,7 +270,7 @@ export function CommandPalette() {
               )}
 
               {/* Comandos de navegación/acciones */}
-              {filteredCommands.length === 0 && pigeonResults.length === 0 && !searchingPigeons ? (
+              {filteredCommands.length === 0 && visiblePigeonResults.length === 0 && !searchingPigeons ? (
                 <div className="p-8 text-center">
                   <Search className="size-8 text-muted-foreground/20 mx-auto mb-2" />
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">

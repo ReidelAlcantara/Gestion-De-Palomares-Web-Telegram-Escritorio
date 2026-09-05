@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { BreedingState } from '@prisma/client';
+import { BreedingState } from '@/generated/prisma/client';
 
 // ============================================
 // Estados de reproducción activa (no terminada)

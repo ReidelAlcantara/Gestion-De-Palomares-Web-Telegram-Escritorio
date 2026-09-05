@@ -133,7 +133,12 @@ export function BreedingDetailScreen() {
     }
   }, [selectedBreedingId, navigate]);
 
-  useEffect(() => { loadBreeding(); }, [loadBreeding]);
+  useEffect(() => {
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect
+    queueMicrotask(() => {
+      void loadBreeding();
+    });
+  }, [loadBreeding]);
 
   const handleAdvanceState = async () => {
     if (!breeding) return;
