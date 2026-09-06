@@ -18,6 +18,7 @@ import { apiFetch } from '@/lib/api';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { haptic } from '@/lib/haptics';
+import { postAuthScreen } from '@/lib/flow';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 type LoginMethod = 'select' | 'telegram' | 'email' | 'register';
@@ -40,7 +41,6 @@ export function WebLoginScreen() {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regUsername, setRegUsername] = useState('');
-  const [regLoftName, setRegLoftName] = useState('');
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -83,7 +83,8 @@ export function WebLoginScreen() {
         setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: data.user.loftPhoto, location: data.user.location });
         haptic.success();
         setTgStep('success');
-        setTimeout(() => navigate('dashboard'), 1500);
+        // v4.0.0: sin palomar configurado → paso 2 antes del dashboard
+        setTimeout(() => navigate(postAuthScreen(data.user)), 1500);
       } else setError(data.error || 'Código inválido');
     } catch { setError('Error de conexión'); }
     finally { setIsLoading(false); }
@@ -106,7 +107,9 @@ export function WebLoginScreen() {
         setRegistered(true); setTipsCompleted(true);
         setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: null, location: data.user.location });
         haptic.success();
-        navigate('dashboard');
+        // v4.0.0: login de cuenta existente; si nunca configuró
+        // palomar (loftName null y sin flag local) → paso 2
+        navigate(postAuthScreen(data.user));
       } else setError(data.error || 'Error al iniciar sesión');
     } catch { setError('Error de conexión'); }
     finally { setIsLoading(false); }
@@ -123,7 +126,7 @@ export function WebLoginScreen() {
     try {
       const res = await apiFetch('/api/auth/email/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: regEmail.trim(), password: regPassword, username: regUsername.trim(), loftName: regLoftName.trim() || undefined }),
+        body: JSON.stringify({ email: regEmail.trim(), password: regPassword, username: regUsername.trim() }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -131,7 +134,7 @@ export function WebLoginScreen() {
         setRegistered(true); setTipsCompleted(true);
         setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: null, location: data.user.location });
         haptic.success();
-        navigate('configuracion'); // Onboarding: configurar palomar
+        navigate('loft-setup'); // v4.0.0: cuenta creada → paso 2 (configurar palomar)
       } else setError(data.error || 'Error al registrarse');
     } catch { setError('Error de conexión'); }
     finally { setIsLoading(false); }
@@ -369,7 +372,7 @@ export function WebLoginScreen() {
                 </button>
                 <div className="text-center space-y-2">
                   <h2 className="text-xl font-black uppercase tracking-tight">Crear Cuenta</h2>
-                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Regístrate sin necesidad de Telegram</p>
+                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Después configurarás tu palomar</p>
                 </div>
                 <div className="space-y-2">
                   <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre de usuario</Label>
@@ -379,12 +382,6 @@ export function WebLoginScreen() {
                       onChange={(e) => { setRegUsername(e.target.value); setError(''); }}
                       className="w-full h-12 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20" autoFocus />
                   </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre del palomar (opcional)</Label>
-                  <input type="text" placeholder="Ej: Palomar Los Campeones" value={regLoftName}
-                    onChange={(e) => setRegLoftName(e.target.value)}
-                    className="w-full h-12 px-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20" />
                 </div>
                 <div className="space-y-2">
                   <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Email</Label>

@@ -476,24 +476,13 @@ export function LandingScreen() {
           style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.3), transparent 70%)' }} />
 
         <div className="relative max-w-4xl mx-auto text-center">
-          {/* Badge */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card-premium border border-primary/30 mb-8 glow-pulse neon-magenta"
-          >
-            <Sparkles className="size-3.5 text-neon-cyan" />
-            <span className="text-[10px] font-black uppercase tracking-widest text-foreground">
-              Gestión Integral de Palomares · v{APP_VERSION}
-            </span>
-          </motion.div>
-
-          {/* Logo animado */}
+          {/* Logo de la app — CENTRADO y encima del badge de versión
+              (v4.0.0: el usuario pidió icono arriba, diálogo debajo) */}
           <motion.div
             initial={{ scale: 0.8, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: 'spring' as const, stiffness: 200, damping: 20 }}
-            className="relative inline-block mb-8"
+            className="relative inline-block mb-6"
           >
             {[1, 2, 3].map((i) => (
               <motion.div
@@ -527,6 +516,18 @@ export function LandingScreen() {
             </div>
           </motion.div>
 
+          {/* Badge de versión — DEBAJO del icono */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-card-premium border border-primary/30 mb-8 glow-pulse neon-magenta"
+          >
+            <Sparkles className="size-3.5 text-neon-cyan" />
+            <span className="text-[10px] font-black uppercase tracking-widest text-foreground">
+              Gestión Integral de Palomares · v{APP_VERSION}
+            </span>
+          </motion.div>
+
           {/* Título principal */}
           <motion.h1
             initial={{ opacity: 0, y: 20 }}
@@ -557,7 +558,7 @@ export function LandingScreen() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.7 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8"
+            className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4"
           >
             <Button
               onClick={handleStartTrial}
@@ -565,7 +566,7 @@ export function LandingScreen() {
               className="w-full sm:w-auto h-14 px-8 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-sm shadow-2xl shadow-primary/30 group"
             >
               <Sparkles className="size-4 mr-2 group-hover:rotate-12 transition-transform" />
-              Iniciar 30 Días Gratis
+              Empezar Gratis
               <ArrowRight className="size-4 ml-2 group-hover:translate-x-1 transition-transform" />
             </Button>
             <Button
@@ -593,6 +594,17 @@ export function LandingScreen() {
               </Button>
             </a>
           </motion.div>
+
+          {/* v4.0.0: métodos de creación de cuenta — el flujo nuevo
+              (cuenta primero con correo/Google/Telegram, palomar después) */}
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.8 }}
+            className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground mb-8"
+          >
+            Crea tu cuenta con correo, Google o Telegram · luego configuras tu palomar
+          </motion.p>
 
           {/* Trust signals */}
           <motion.div

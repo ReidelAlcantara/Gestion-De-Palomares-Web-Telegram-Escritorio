@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.10.0';
+export const APP_VERSION = '4.0.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,21 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.0.0',
+    date: '2026-09-06',
+    title: 'Nueva generación: flujo Cuenta → Palomar y navegación sin drawer en web',
+    changes: [
+      '🚀 NUEVO flujo de alta: "Empezar Gratis" crea primero la cuenta (correo, Google o Telegram) y DESPUÉS configura el palomar — adiós al "Acceso denegado, abre desde Telegram"',
+      '🖼️ El logo del palomar ahora lo ELIGE el usuario (galería/cámara) en el paso de configuración y en Configuración — la foto de Telegram ya no lo sobrescribe en cada sesión',
+      '🧭 Web y PWA sin menú lateral: barra inferior FLOTANTE con 5 destinos + hoja "Más" (Estadísticas, Competiciones, Compra-Venta, Configuración, Licencia, tu perfil y Cerrar sesión)',
+      '📱 La APK y la MiniApp de Telegram conservan su drawer clásico — cada plataforma con su mejor navegación',
+      '🎯 Landing renovado: icono oficial centrado sobre el badge de versión y CTAs del nuevo flujo',
+      '⚙️ Módulo Configuración reorganizado: listas con color e icono propio por tipo (colores, razas, clima, categorías), contadores y diálogo de reinicio siempre visible',
+      '👑 Administración por correo: tu email (reidelalcantarac@gmail.com) también abre el Panel Admin además del ID de Telegram',
+      '📋 Offline auditado y documentado por fases (docs/offline-fases-restantes.md): 5 entidades completas + plan C1-C5 para catálogos, calendario y sociales',
+    ],
+  },
   {
     version: '3.10.0',
     date: '2026-09-06',
@@ -260,4 +275,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.9.0';
+export const PREVIOUS_VERSION = '3.10.0';

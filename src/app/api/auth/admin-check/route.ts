@@ -1,13 +1,14 @@
 // ============================================
 // API: /api/auth/admin-check - Verificar si el usuario es administrador
 // ============================================
-// GET - Retorna { isAdmin: boolean } sin exponer el ADMIN_TELEGRAM_ID.
+// GET - Retorna { isAdmin: boolean } sin exponer las credenciales.
 //
-// Verifica que el usuario autenticado (via JWT o initData) tenga
-// el telegramId configurado en la variable de entorno ADMIN_TELEGRAM_ID
-// de Vercel. Solo el dueño de la app tiene acceso a funciones de admin.
+// v4.0.0: DOS vías de administración (basta una):
+//   1. ADMIN_TELEGRAM_ID: el telegramId del dueño (histórica).
+//   2. ADMIN_EMAIL: el email de la cuenta (correo o Google) del
+//      dueño — ej: reidelalcantarac@gmail.com.
 //
-// Si ADMIN_TELEGRAM_ID no está configurado, nadie es admin.
+// Si ninguna de las dos está configurada, nadie es admin.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -24,16 +25,21 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Si ADMIN_TELEGRAM_ID no está configurado en el servidor, nadie es admin
+    // Credenciales de admin (ninguna es obligatoria por separado)
     const adminTelegramId = process.env.ADMIN_TELEGRAM_ID;
-    if (!adminTelegramId) {
+    const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+
+    if (!adminTelegramId && !adminEmail) {
       return NextResponse.json({ isAdmin: false });
     }
 
-    // Buscar el telegramId del usuario autenticado
+    // Buscar el telegramId y el email vinculado del usuario autenticado
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { telegramId: true },
+      select: {
+        telegramId: true,
+        emailAccount: { select: { email: true } },
+      },
     });
 
     if (!user) {
@@ -43,8 +49,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Comparar sin exponer el ID del admin al cliente
-    const isAdmin = user.telegramId?.toString() === adminTelegramId;
+    // Comparar sin exponer las credenciales del admin al cliente.
+    // v4.0.0: DOS vías de administración (basta una):
+    //   1. ADMIN_TELEGRAM_ID (la histórica, por Telegram ID)
+    //   2. ADMIN_EMAIL (nueva): el dueño también es admin con su
+    //      cuenta de correo/Google (ej: reidelalcantarac@gmail.com)
+    const isAdmin =
+      user.telegramId?.toString() === adminTelegramId ||
+      (!!adminEmail && user.emailAccount?.email?.toLowerCase() === adminEmail);
 
     return NextResponse.json({ isAdmin });
   } catch (error) {

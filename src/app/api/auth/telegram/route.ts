@@ -135,15 +135,20 @@ export async function POST(request: NextRequest) {
         ...(username && { username: username.trim() }),
         ...(loftName && { loftName: loftName.trim() }),
         ...(location && { location: location.trim() }),
-        // Actualizar foto de perfil si está disponible
-        ...(telegramUser.photoUrl && { loftPhoto: telegramUser.photoUrl }),
+        // v4.0.0: NO sobrescribir loftPhoto ni en update ni en create —
+        // el logo del palomar lo elige el usuario (paso 2 del onboarding
+        // o Configuración → Perfil) y persiste entre sesiones.
       },
       create: {
         telegramId,
         username: defaultUsername.trim(),
         loftName: loftName ? loftName.trim() : null,
         location: location ? location.trim() : null,
-        loftPhoto: telegramUser.photoUrl || null,
+        // v4.0.0: SIN foto automática de Telegram — el logo del palomar
+        // lo elige el usuario en "Configurar Palomar" (paso 2 del
+        // onboarding) o en Configuración → Perfil. Si no elige, se
+        // muestran las iniciales del palomar.
+        loftPhoto: null,
         // Valores por defecto
         isDarkMode: false,
         reducedMotion: false,

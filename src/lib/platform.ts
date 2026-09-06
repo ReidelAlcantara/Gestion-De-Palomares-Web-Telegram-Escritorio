@@ -58,6 +58,32 @@ export const isPWA = () => {
   );
 };
 
+// ============================================
+// v4.0.0 — NATIVO (APK Capacitor)
+// Determina si el shell debe usar el menú lateral (drawer):
+//   - APK nativa: SÍ conserva drawer (decisión de producto)
+//   - Telegram MiniApp: SÍ conserva drawer
+//   - Web/PWA en navegador: NO — la navegación vive en la barra
+//     inferior flotante + hoja "Más" (reemplazo del drawer)
+// ============================================
+export function isNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  // @ts-ignore - Capacitor inyecta esto en runtime
+  return !!(window as any).Capacitor?.isNativePlatform?.();
+}
+
+/** ¿Debe mostrarse el drawer lateral? (APK + Telegram) */
+export function drawerNavigationEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isNativeApp() || detectPlatform() === 'telegram';
+}
+
+/** ¿Barra inferior flotante con hoja "Más"? (web/PWA sin drawer) */
+export function floatingBottomBarEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return !isNativeApp() && detectPlatform() !== 'telegram';
+}
+
 // Alias de compatibilidad hacia atrás
 export const isDesktop = () => isWeb();
 export const isMobile = () => isWeb();

@@ -121,7 +121,7 @@ entidades) · Análisis de diseño: `docs/offline-sync-analisis.md`.
 - `src/lib/sync/__tests__/adapters.test.ts` (9 tests): métricas de
   tratamiento, resolución de pacientes, pichones con edad, coerción Decimal,
   resumen financiero.
-- Suite completa: 131/131.
+- Suite completa: 136/136 (v4.0.0: +5 tests del flujo cuenta→palomar).
 
 ## Limitaciones documentadas
 

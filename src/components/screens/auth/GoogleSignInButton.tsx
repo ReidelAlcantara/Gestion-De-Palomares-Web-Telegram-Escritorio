@@ -27,6 +27,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
+import { postAuthScreen } from '@/lib/flow';
 import { Loader2 } from 'lucide-react';
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -93,7 +94,9 @@ export function GoogleSignInButton({ onError }: { onError?: (msg: string) => voi
           setTipsCompleted(Boolean(data.user.tipsCompleted));
           setUserData(data.user);
           haptic.success();
-          navigate('dashboard');
+          // v4.0.0: cuenta nueva (sin palomar) → configurar palomar;
+          // cuenta existente → dashboard.
+          navigate(postAuthScreen(data.user));
         } else {
           // 503 configured:false, 401 token inválido, 429 rate limit…
           onError?.(data.error || 'No se pudo iniciar sesión con Google');

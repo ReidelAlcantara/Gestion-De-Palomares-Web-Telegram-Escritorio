@@ -224,15 +224,27 @@ export function generateVerificationCode(): string {
 // Verificar si un usuario es administrador
 // Helper compartido por todas las rutas admin
 // (antes estaba duplicado en 5+ archivos)
+//
+// v4.0.0: DOS vías (basta una):
+//   1. ADMIN_TELEGRAM_ID — el telegramId del dueño (histórica)
+//   2. ADMIN_EMAIL — el email de la cuenta (correo/Google) del dueño
 // ============================================
 export async function isAdminUser(userId: string): Promise<boolean> {
   const adminTelegramId = process.env.ADMIN_TELEGRAM_ID;
-  if (!adminTelegramId) return false;
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (!adminTelegramId && !adminEmail) return false;
 
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { telegramId: true },
+    select: {
+      telegramId: true,
+      emailAccount: { select: { email: true } },
+    },
   });
+  if (!user) return false;
 
-  return user?.telegramId === adminTelegramId;
+  return (
+    (!!adminTelegramId && user.telegramId === adminTelegramId) ||
+    (!!adminEmail && user.emailAccount?.email?.toLowerCase() === adminEmail)
+  );
 }

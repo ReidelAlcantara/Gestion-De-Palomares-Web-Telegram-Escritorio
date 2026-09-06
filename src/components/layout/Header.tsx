@@ -17,6 +17,7 @@ import { useAppStore } from '@/store/app-store';
 import { NotificationDrawer } from './NotificationDrawer';
 import { apiFetch } from '@/lib/api';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
+import { useDrawerNavigation } from '@/components/hooks/usePlatformLayout';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { haptic } from '@/lib/haptics';
 
@@ -78,6 +79,11 @@ export function Header() {
     const interval = setInterval(checkNotifications, 60000); // Cada minuto
     return () => clearInterval(interval);
   }, []);
+
+  // v4.0.0: la hamburguesa solo existe donde existe el drawer
+  // (APK nativa + Telegram). En web/PWA la navegación vive en la
+  // barra inferior flotante y el header queda limpio.
+  const showDrawerButton = useDrawerNavigation();
 
   // La detección de online/offline ahora la maneja useOfflineSync()
   // pero necesitamos el efecto por compatibilidad con código existente
@@ -187,46 +193,49 @@ export function Header() {
               onOpenChange={setIsNotificationsOpen} 
             />
 
-            {/* Botón hamburguesa - Animación Premium */}
-            <motion.button
-              whileTap={{ scale: 0.92, rotate: isDrawerOpen ? -5 : 5 }}
-              whileHover={{ scale: 1.05 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleDrawer();
-              }}
-              className="flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-all duration-300"
-              aria-label={isDrawerOpen ? 'Cerrar menú' : 'Abrir menú'}
-            >
-              <div className="relative size-5 flex flex-col justify-between items-end">
-                <motion.span
-                  animate={{
-                    width: isDrawerOpen ? '100%' : '100%',
-                    rotate: isDrawerOpen ? 45 : 0,
-                    y: isDrawerOpen ? 9 : 0,
-                  }}
-                  className="h-0.5 bg-foreground/80 rounded-full block origin-center"
-                  transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
-                />
-                <motion.span
-                  animate={{
-                    width: isDrawerOpen ? '0%' : '70%',
-                    opacity: isDrawerOpen ? 0 : 1,
-                  }}
-                  className="h-0.5 bg-foreground/80 rounded-full block"
-                  transition={{ duration: 0.2 }}
-                />
-                <motion.span
-                  animate={{
-                    width: isDrawerOpen ? '100%' : '100%',
-                    rotate: isDrawerOpen ? -45 : 0,
-                    y: isDrawerOpen ? -9 : 0,
-                  }}
-                  className="h-0.5 bg-foreground/80 rounded-full block origin-center"
-                  transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
-                />
-              </div>
-            </motion.button>
+            {/* Botón hamburguesa - Animación Premium
+                (solo APK/Telegram; en web/PWA no hay drawer) */}
+            {showDrawerButton && (
+              <motion.button
+                whileTap={{ scale: 0.92, rotate: isDrawerOpen ? -5 : 5 }}
+                whileHover={{ scale: 1.05 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleDrawer();
+                }}
+                className="flex items-center justify-center size-10 rounded-xl hover:bg-muted transition-all duration-300"
+                aria-label={isDrawerOpen ? 'Cerrar menú' : 'Abrir menú'}
+              >
+                <div className="relative size-5 flex flex-col justify-between items-end">
+                  <motion.span
+                    animate={{
+                      width: isDrawerOpen ? '100%' : '100%',
+                      rotate: isDrawerOpen ? 45 : 0,
+                      y: isDrawerOpen ? 9 : 0,
+                    }}
+                    className="h-0.5 bg-foreground/80 rounded-full block origin-center"
+                    transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
+                  />
+                  <motion.span
+                    animate={{
+                      width: isDrawerOpen ? '0%' : '70%',
+                      opacity: isDrawerOpen ? 0 : 1,
+                    }}
+                    className="h-0.5 bg-foreground/80 rounded-full block"
+                    transition={{ duration: 0.2 }}
+                  />
+                  <motion.span
+                    animate={{
+                      width: isDrawerOpen ? '100%' : '100%',
+                      rotate: isDrawerOpen ? -45 : 0,
+                      y: isDrawerOpen ? -9 : 0,
+                    }}
+                    className="h-0.5 bg-foreground/80 rounded-full block origin-center"
+                    transition={{ type: 'spring' as const, stiffness: 260, damping: 20 }}
+                  />
+                </div>
+              </motion.button>
+            )}
           </div>
         </div>
       </div>

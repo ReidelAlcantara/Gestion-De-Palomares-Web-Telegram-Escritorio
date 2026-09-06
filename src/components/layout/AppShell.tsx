@@ -13,11 +13,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
+import { useDrawerNavigation } from '@/components/hooks/usePlatformLayout';
 import { Header } from './Header';
 import { Drawer } from './Drawer';
 import { SplashScreen } from '@/components/screens/SplashScreen';
 import { TipsScreen } from '@/components/screens/TipsScreen';
-import { RegisterScreen } from '@/components/screens/RegisterScreen';
+import { AccountScreen } from '@/components/screens/auth/AccountScreen';
+import { LoftSetupScreen } from '@/components/screens/auth/LoftSetupScreen';
 import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
 import { LandingScreen } from '@/components/screens/LandingScreen';
 import { CommandPalette } from './CommandPalette';
@@ -55,6 +57,7 @@ const noHeaderScreens: Screen[] = [
   'splash',
   'tips',
   'register',
+  'loft-setup',
   'desktop-login',
   'landing',
   // Los formularios modales de pantalla completa tampoco muestran header
@@ -97,7 +100,9 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   splash: SplashScreen,
   landing: LandingScreen,
   tips: TipsScreen,
-  register: RegisterScreen,
+  // v4.0.0: flujo Cuenta (paso 1) → Configurar Palomar (paso 2)
+  register: AccountScreen,
+  'loft-setup': LoftSetupScreen,
   'desktop-login': WebLoginScreen,
   dashboard: DashboardScreen,
   // Módulo Mi Palomar: listado, formulario de alta y perfil
@@ -139,6 +144,12 @@ export function AppShell() {
 
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
 
+  // v4.0.0: el drawer lateral SOLO en APK nativa y Telegram MiniApp.
+  // En web/PWA la navegación completa vive en la barra inferior
+  // flotante + hoja "Más" (BottomNav). useSyncExternalStore resuelve
+  // SSR/hidratación sin setState en effects.
+  const drawerEnabled = useDrawerNavigation();
+
   // Onboarding para recién registrados: estado DERIVADO (sin effect).
   // El flag de localStorage se lee una sola vez al montar (init perezoso)
   // y "dismissed" se activa por evento al completar el wizard.
@@ -177,14 +188,18 @@ export function AppShell() {
   useEffect(() => {
     if (authLoading) return;
 
+    // v4.0.0: 'register' (crear cuenta) es accesible SIN sesión en web
+    // (el punto de entrada desde el landing "Empezar Gratis").
     if (platform === 'web' && !isAuthenticated) {
-      if (currentScreen !== 'desktop-login') {
+      if (currentScreen !== 'desktop-login' && currentScreen !== 'register') {
         navigate('desktop-login');
       }
     }
 
-    // Si está autenticado pero NO es premium, forzar licencia
-    if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion') {
+    // Si está autenticado pero NO es premium, forzar licencia.
+    // Excepciones: licencia, configuración (wizard) y loft-setup
+    // (el onboarding de palomar va ANTES de la puerta de licencia).
+    if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion' && currentScreen !== 'loft-setup' && currentScreen !== 'register') {
       navigate('licencia');
       return;
     }
@@ -231,7 +246,7 @@ export function AppShell() {
   // Solo se activa en pantallas que tienen header (no en modales)
   // ============================================
   useEffect(() => {
-    if (!showHeader) return; // No activar swipe en pantallas modales
+    if (!showHeader || !drawerEnabled) return; // Swipe solo donde hay drawer (APK/Telegram)
     const container = containerRef.current;
     if (!container) return;
 
@@ -265,7 +280,7 @@ export function AppShell() {
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchend', handleTouchEnd);
     };
-  }, [showHeader]);
+  }, [showHeader, drawerEnabled]);
 
   return (
     // Contenedor principal con ancho máximo de 480px
@@ -276,8 +291,10 @@ export function AppShell() {
       {/* Header: se muestra en todas las pantallas excepto splash/tips/register/desktop-login y modales full-screen */}
       {showHeader && <Header />}
 
-      {/* Drawer lateral */}
-      <Drawer />
+      {/* Drawer lateral — SOLO APK nativa + Telegram (v4.0.0).
+          En web/PWA se eliminó: la navegación vive en la barra
+          inferior flotante con hoja "Más" (ver BottomNav). */}
+      {drawerEnabled && <Drawer />}
 
       {/* Command Palette (Ctrl+K / Cmd+K) */}
       <CommandPalette />

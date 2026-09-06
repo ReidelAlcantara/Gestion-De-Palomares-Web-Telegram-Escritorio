@@ -20,6 +20,7 @@ export type Screen =
   | 'landing'
   | 'tips'
   | 'register'
+  | 'loft-setup'
   | 'desktop-login'
   | 'dashboard'
   | 'mi-palomar'

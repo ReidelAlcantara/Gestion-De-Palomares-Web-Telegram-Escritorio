@@ -40,6 +40,10 @@ import {
   Monitor,
   RefreshCw,
   Loader2,
+  Camera,
+  Feather,
+  CloudSun,
+  Package,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -70,6 +74,7 @@ import { apiFetch } from '@/lib/api';
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v4.0.0', date: '06/09/2026', changes: 'Nueva generación: flujo de alta correcto (cuenta con correo/Google/Telegram primero, configuración del palomar después, con logo elegido por el usuario), barra inferior flotante + hoja Más en web/PWA (drawer solo en APK y Telegram), landing renovado, Configuración reorganizada con color por lista y administración también por email. 136 tests automáticos.' },
   { version: 'v3.10.0', date: '06/09/2026', changes: 'Cuentas con Google: botón "Continuar con Google" en el login (crea cuenta o entra sin contraseña; vincula tu cuenta email existente conservando la contraseña). Edición y borrado de capturas sin conexión, historial de éxitos por palomo instantáneo desde la copia local. 131 tests automáticos.' },
   { version: 'v3.9.0', date: '06/09/2026', changes: 'Modo Offline COMPLETO: Tratamientos (alta con pacientes y cierre de ciclo), Reproducción (cruces, evolución de fases, fallidas y pichones) y Compra-Venta (compras/ventas de palomas y artículos con balance local) funcionan sin conexión. Las reglas de negocio se validan al sincronizar. 118 tests automáticos.' },
   { version: 'v3.8.0', date: '06/09/2026', changes: 'Modo Offline: consulta de palomas y capturas sin conexión, registro de capturas en campo, edición y baja offline, sincronización bidireccional automática e idempotente al reconectar, panel de sync en Configuración.' },
@@ -89,11 +94,17 @@ const CHANGELOG = [
   { version: 'v2.1.0', date: '12/04/2026', changes: 'App original con Tauri: 9 módulos, genealogía, reproducción, tratamientos, capturas, finanzas, estadísticas, licencias.' },
 ];
 
+// ============================================
+// Config de listas configurables (v4.0.0)
+// Iconos Lucide reales (los emojis 🎨 no renderizaban en algunos
+// WebViews) y color de acento POR LISTA, aplicado a chip, borde
+// y botón para que cada lista se distinga a simple vista.
+// ============================================
 const CONFIG_LIST_TYPES = [
-  { key: 'colors', label: 'Colores', icon: '🎨', color: 'text-pink-500', bg: 'bg-pink-500/10' },
-  { key: 'breeds', label: 'Razas', icon: '🕊️', color: 'text-blue-500', bg: 'bg-blue-500/10' },
-  { key: 'weather', label: 'Clima', icon: '🌤️', color: 'text-amber-500', bg: 'bg-amber-500/10' },
-  { key: 'categories', label: 'Categorías', icon: '📦', color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+  { key: 'colors', label: 'Colores', icon: Palette, color: 'oklch(0.72 0.20 350)', bg: 'bg-pink-500/10' },
+  { key: 'breeds', label: 'Razas', icon: Feather, color: 'oklch(0.70 0.15 240)', bg: 'bg-blue-500/10' },
+  { key: 'weather', label: 'Clima', icon: CloudSun, color: 'oklch(0.80 0.16 85)', bg: 'bg-amber-500/10' },
+  { key: 'categories', label: 'Categorías', icon: Package, color: 'oklch(0.70 0.17 160)', bg: 'bg-emerald-500/10' },
 ];
 
 // ============================================
@@ -133,6 +144,45 @@ export function ConfiguracionScreen() {
   const [username, setUsername] = useState('');
   const [location, setLocation] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Logo del palomar (v4.0.0): elegido por el usuario aquí también
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    setLogoPreview(URL.createObjectURL(file));
+    setUploadingLogo(true);
+    try {
+      const reader = new FileReader();
+      const base64 = await new Promise<string>((resolve, reject) => {
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('read-error'));
+        reader.readAsDataURL(file);
+      });
+      const res = await apiFetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: base64, filename: `loft-${Date.now()}` }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLogoUrl(data.url);
+        setUserData({ loftPhoto: data.url });
+        toast.success('Logo del palomar actualizado');
+      } else {
+        setLogoPreview(null);
+        toast.error('Error al subir el logo');
+      }
+    } catch {
+      setLogoPreview(null);
+      toast.error('Error al subir el logo');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   // Listas
   const [lists, setLists] = useState<Record<string, string[]>>({});
@@ -197,12 +247,14 @@ export function ConfiguracionScreen() {
           setLoftName(data.loftName || '');
           setUsername(data.username || '');
           setLocation(data.location || '');
+          setLogoUrl(data.loftPhoto || null);
         }
       } catch {
         if (userData) {
           setLoftName(userData.loftName || '');
           setUsername(userData.username || '');
           setLocation(userData.location || '');
+          setLogoUrl(userData.loftPhoto || null);
         }
       }
     }
@@ -229,11 +281,11 @@ export function ConfiguracionScreen() {
       const res = await apiFetch('/api/settings/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ loftName, username, location }),
+        body: JSON.stringify({ loftName, username, location, ...(logoUrl ? { loftPhoto: logoUrl } : {}) }),
       });
       if (res.ok) {
         toast.success('Perfil actualizado');
-        setUserData({ loftName, username, location });
+        setUserData({ loftName, username, location, ...(logoUrl ? { loftPhoto: logoUrl } : {}) });
       }
     } finally { setSaving(false); }
   };
@@ -390,6 +442,32 @@ export function ConfiguracionScreen() {
             {activeTab === 'profile' && (
               <motion.div key="profile" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                  <div className="glass-card p-6 rounded-[2rem] space-y-6">
+                    {/* Logo del palomar (v4.0.0): elegido por el usuario */}
+                    <div className="flex flex-col items-center gap-3 pb-2">
+                      <label className="relative group cursor-pointer" aria-label="Cambiar logo del palomar">
+                        <input type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
+                        <div className="size-24 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg shadow-primary/20 transition-transform group-hover:scale-105">
+                          {(logoPreview || logoUrl) ? (
+                            <img src={logoPreview || logoUrl || ''} alt="Logo" className="size-full object-cover rounded-[1.4rem]" />
+                          ) : uploadingLogo ? (
+                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
+                              <Loader2 className="size-7 animate-spin text-white/70" />
+                            </div>
+                          ) : (
+                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
+                              <Camera className="size-7 text-white/60" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="absolute bottom-0 right-0 size-7 rounded-xl bg-primary text-white flex items-center justify-center shadow-lg border-2 border-background">
+                          <Camera className="size-3.5" />
+                        </div>
+                      </label>
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground text-center">
+                        {uploadingLogo ? 'Subiendo logo…' : 'Toca para cambiar el logo de tu palomar'}
+                      </p>
+                    </div>
+
                     <div className="space-y-4">
                        <div className="space-y-2">
                           <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre Palomar</Label>
@@ -423,20 +501,41 @@ export function ConfiguracionScreen() {
 
             {activeTab === 'lists' && (
               <motion.div key="lists" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                 {CONFIG_LIST_TYPES.map(lt => (
-                   <div key={lt.key} className="glass-card p-6 rounded-[2rem] space-y-4">
+                 {CONFIG_LIST_TYPES.map(lt => {
+                   const LtIcon = lt.icon;
+                   return (
+                   <div key={lt.key} className="glass-card p-6 rounded-[2rem] space-y-4"
+                     style={{ boxShadow: `0 0 24px -12px ${lt.color.replace(')', ' / 0.5)')}` }}>
                       <div className="flex items-center gap-3">
-                         <div className={`size-10 rounded-xl ${lt.bg} flex items-center justify-center text-lg`}>{lt.icon}</div>
-                         <h3 className="text-sm font-black uppercase tracking-tight">{lt.label}</h3>
+                         <div className="size-10 rounded-xl flex items-center justify-center"
+                           style={{ background: `${lt.color.replace(')', ' / 0.15)')}`, border: `1px solid ${lt.color.replace(')', ' / 0.3)')}` }}>
+                            <LtIcon className="size-5" style={{ color: lt.color }} />
+                         </div>
+                         <h3 className="text-sm font-black uppercase tracking-tight flex-1">{lt.label}</h3>
+                         <Badge className="border-none text-[8px] font-black tracking-widest uppercase"
+                           style={{ background: `${lt.color.replace(')', ' / 0.12)')}`, color: lt.color }}>
+                            {(lists[lt.key] || []).length}
+                         </Badge>
                       </div>
                       <div className="flex flex-wrap gap-2">
+                         {(lists[lt.key] || []).length === 0 && !loadingLists[lt.key] && (
+                           <p className="text-[10px] font-bold text-muted-foreground/50 py-1">Sin elementos todavía.</p>
+                         )}
                          {(lists[lt.key] || []).map(item => (
-                           <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1.5 rounded-xl border-none bg-muted/50 text-[10px] font-bold">
+                           <span key={item}
+                             className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-xl text-[10px] font-bold transition-colors"
+                             style={{
+                               background: `${lt.color.replace(')', ' / 0.1)')}`,
+                               border: `1px solid ${lt.color.replace(')', ' / 0.25)')}`,
+                               color: lt.color,
+                             }}>
                               {item}
-                              <button onClick={() => handleDeleteListItem(lt.key, item)} className="ml-2 size-5 rounded-lg bg-background/50 flex items-center justify-center hover:text-destructive">
+                              <button onClick={() => handleDeleteListItem(lt.key, item)}
+                                className="size-5 rounded-lg bg-background/60 flex items-center justify-center hover:text-destructive transition-colors"
+                                aria-label={`Eliminar ${item}`}>
                                  <X className="size-3" />
                               </button>
-                           </Badge>
+                           </span>
                          ))}
                       </div>
                       <div className="flex gap-2">
@@ -445,13 +544,17 @@ export function ConfiguracionScreen() {
                            placeholder={`Nuevo ${lt.label.toLowerCase()}...`}
                            value={newItemTexts[lt.key] || ''}
                            onChange={e => setNewItemTexts(prev => ({ ...prev, [lt.key]: e.target.value }))}
+                           style={{ color: 'var(--foreground)' }}
                          />
-                         <Button size="icon" className="size-12 rounded-xl" onClick={() => handleAddListItem(lt.key)}>
+                         <Button size="icon" className="size-12 rounded-xl"
+                           style={{ background: `${lt.color.replace(')', ' / 0.9)')}`, color: '#fff' }}
+                           onClick={() => handleAddListItem(lt.key)}>
                             <Plus className="size-5" />
                          </Button>
                       </div>
                    </div>
-                 ))}
+                   );
+                 })}
               </motion.div>
             )}
 
@@ -608,10 +711,11 @@ export function ConfiguracionScreen() {
          </AnimatePresence>
       </div>
 
-      {/* Dialogo Reset */}
+      {/* Dialogo Reset — z-[100] para garantizarse por ENCIMA de la
+          barra inferior (z-30) y de la hoja "Más" (z-90) */}
       <AnimatePresence>
         {resetDialogOpen && (
-          <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => setResetDialogOpen(false)}>
+          <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => setResetDialogOpen(false)}>
              <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="w-full max-w-sm glass-card p-8 rounded-[3rem] space-y-6 text-center border-white/10" onClick={e => e.stopPropagation()}>
                 <div className="size-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
                    <Trash2 className="size-8" />
