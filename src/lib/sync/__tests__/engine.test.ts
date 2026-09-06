@@ -62,7 +62,7 @@ class FakeStore implements LocalStore {
 }
 
 // ---- Módulo bajo test (con store inyectable) ----
-import { setLocalStore, syncMutate, fullSync } from '../engine';
+import { setLocalStore, syncMutate, fullSync, getCachedRows } from '../engine';
 
 let store: FakeStore;
 
@@ -335,5 +335,75 @@ describe('ops compuestas offline (v3.9.0: Tratamientos/Reproducción/CompraVenta
     const row = await store.get('pigeons', 'chick-1');
     expect(row?.role).toBe('CHICK');
     expect(row?.birthBreedingId).toBe('b-1');
+  });
+});
+
+describe('edición y borrado de capturas offline (v3.10.0)', () => {
+  it('editar captura offline: optimistic patch en el espejo + op update en outbox (sin capturerPigeonId)', async () => {
+    mockIsOnline.mockReturnValue(false);
+    // Estado previo: captura viva en el espejo (de un pull anterior)
+    await store.put('captures', [{
+      id: 'cap-1', capturerPigeonId: 'srv-1', capturedName: 'La Zurita', capturedColor: 'Azul',
+      capturedSex: 'FEMALE', captureDate: '2026-08-20T00:00:00.000Z',
+      ringNumber: null, capturedBreed: null, captureTime: '10:30',
+      weatherConditions: null, observations: null,
+      deletedAt: null, updatedAt: '2026-09-01T00:00:00.000Z',
+    }]);
+
+    const result = await syncMutate('captures', 'update', {
+      id: 'cap-1',
+      data: {
+        capturedName: 'La Zurita II',
+        capturedColor: 'Gris',
+        captureDate: '2026-08-21T00:00:00.000Z',
+        observations: 'Edición en campo sin datos',
+      },
+    });
+    expect(result.queued).toBe(true);
+
+    // Optimismo local: el espejo ya refleja la edición
+    const row = await store.get('captures', 'cap-1');
+    expect(row?.capturedName).toBe('La Zurita II');
+    expect(row?.capturedColor).toBe('Gris');
+    expect(row?.observations).toBe('Edición en campo sin datos');
+
+    // La op quedó en el outbox (FIFO) con los datos de edición
+    const ops = await store.outboxAll();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].entity).toBe('captures');
+    expect(ops[0].action).toBe('update');
+    expect(ops[0].id).toBe('cap-1');
+    expect(ops[0].data?.capturedName).toBe('La Zurita II');
+    // La paloma captora NO viaja en el update (regla REST: no se reasigna)
+    expect(ops[0].data?.capturerPigeonId).toBeUndefined();
+  });
+
+  it('borrar captura offline: tumba local + op delete en outbox; getCachedRows la excluye', async () => {
+    mockIsOnline.mockReturnValue(false);
+    await store.put('captures', [{
+      id: 'cap-2', capturerPigeonId: 'srv-1', capturedName: 'Ajena', capturedColor: 'Negro',
+      capturedSex: 'MALE', captureDate: '2026-08-01T00:00:00.000Z',
+      deletedAt: null, updatedAt: '2026-09-01T00:00:00.000Z',
+    }]);
+
+    const result = await syncMutate('captures', 'delete', { id: 'cap-2' });
+    expect(result.queued).toBe(true);
+
+    // Semántica del engine: hard-remove local (la fila desaparece ya de
+    // las lecturas); la TUMBA vive en el servidor y llega a otros
+    // dispositivos por el pull delta
+    const row = await store.get('captures', 'cap-2');
+    expect(row).toBeUndefined();
+
+    // Las lecturas cache-first la excluyen
+    const live = await getCachedRows('captures');
+    expect(live.find((c) => c.id === 'cap-2')).toBeUndefined();
+
+    // La op delete quedó en el outbox
+    const ops = await store.outboxAll();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].entity).toBe('captures');
+    expect(ops[0].action).toBe('delete');
+    expect(ops[0].id).toBe('cap-2');
   });
 });

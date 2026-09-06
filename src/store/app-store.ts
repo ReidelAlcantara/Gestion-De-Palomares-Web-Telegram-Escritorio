@@ -34,6 +34,7 @@ export type Screen =
   | 'capturas'
   | 'capturas-add'
   | 'capturas-detail'
+  | 'capturas-edit'
   | 'competiciones'
   | 'compra-venta'
   | 'compra-venta-add'
@@ -111,6 +112,9 @@ interface AppState {
   // ID del tratamiento actualmente seleccionado
   selectedTreatmentId: string | null;
   setSelectedTreatmentId: (id: string | null) => void;
+  // ID de la captura actualmente seleccionada (edición offline)
+  selectedCaptureId: string | null;
+  setSelectedCaptureId: (id: string | null) => void;
 
   // --- Licencia ---
   isPremium: boolean;
@@ -198,6 +202,8 @@ export const useAppStore = create<AppState>()(
       setSelectedBreedingId: (id: string | null) => set({ selectedBreedingId: id }),
       selectedTreatmentId: null,
       setSelectedTreatmentId: (id: string | null) => set({ selectedTreatmentId: id }),
+      selectedCaptureId: null,
+      setSelectedCaptureId: (id: string | null) => set({ selectedCaptureId: id }),
 
       // --- Licencia ---
       isPremium: false,

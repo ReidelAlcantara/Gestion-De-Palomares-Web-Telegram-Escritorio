@@ -102,20 +102,26 @@ entidades) · Análisis de diseño: `docs/offline-sync-analisis.md`.
 - **Configuración**: tarjeta "Sincronización" (estado online/offline,
   pendientes, última sync, botón manual → evento `palomagest-sync-now`).
 
-Pendiente de cableado: edición de capturas. El motor y los endpoints ya lo
-soportan (update whitelist de captures completa).
+- **Capturas — edición y borrado (v3.10.0)**: pantalla de detalle
+  (historial por palomo) cache-first con estadísticas y gráfico computados
+  en local; **editar captura offline** (todos los campos de la whitelist
+  REST, sin reasignar la paloma captora — regla de paridad) y **borrado
+  offline con confirmación** (remove local + op delete → tumba en el
+  servidor, propagada al resto de dispositivos por pull delta).
 
 ## Tests
 
-- `src/lib/sync/__tests__/engine.test.ts` (10 tests): outbox optimista, adopción
+- `src/lib/sync/__tests__/engine.test.ts` (12 tests): outbox optimista, adopción
   de versión del servidor, conflicto con reversión, tumbas, época, cambio de
   usuario, FIFO + conflicto, red caída conserva el outbox, **venta de paloma
   offline (baja + transacción FIFO)** y **registro de pichón offline (paloma +
-  avance de estado FIFO)**.
+  avance de estado FIFO)**, **edición de captura offline (patch optimista +
+  op update sin capturerPigeonId)** y **borrado de captura offline (remove
+  local + op delete)**.
 - `src/lib/sync/__tests__/adapters.test.ts` (9 tests): métricas de
   tratamiento, resolución de pacientes, pichones con edad, coerción Decimal,
   resumen financiero.
-- Suite completa: 118/118.
+- Suite completa: 131/131.
 
 ## Limitaciones documentadas
 

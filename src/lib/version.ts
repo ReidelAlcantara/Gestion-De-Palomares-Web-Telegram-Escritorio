@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '3.9.0';
+export const APP_VERSION = '3.10.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '3.10.0',
+    date: '2026-09-06',
+    title: 'Cuentas con Google + edición de capturas sin conexión',
+    changes: [
+      '🔐 Nueva opción "Continuar con Google" en el login: crea tu cuenta o entra con un toque, sin contraseñas',
+      '🔗 Si ya tenías cuenta con email, Google se vincula automáticamente (conservas tu contraseña: ambos accesos funcionan)',
+      '✏️ Edita capturas sin conexión: nombre, anilla, color, sexo, raza, fecha, hora, clima y observaciones se corrigen en campo',
+      '🗑️ Elimina capturas offline con confirmación — el borrado se sincroniza y se propaga a tus otros dispositivos',
+      '📊 El historial de éxitos por palomo ahora abre instantáneo desde la copia local (estadísticas y gráfico incluidos)',
+      '🛡️ Login con Google verificado 100% en servidor (firma, audiencia y email verificado) con las mismas sesiones revocables',
+    ],
+  },
   {
     version: '3.9.0',
     date: '2026-09-06',
@@ -247,4 +260,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.8.0';
+export const PREVIOUS_VERSION = '3.9.0';

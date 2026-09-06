@@ -38,6 +38,7 @@ import { TreatmentDetailScreen } from '@/components/treatment/TreatmentDetailScr
 import { CapturasScreen } from '@/components/screens/modules/CapturasScreen';
 import { AddCaptureForm } from '@/components/capture/AddCaptureForm';
 import { CaptureDetailScreen } from '@/components/capture/CaptureDetailScreen';
+import { EditCaptureForm } from '@/components/capture/EditCaptureForm';
 import { CompeticionesScreen } from '@/components/screens/modules/CompeticionesScreen';
 import { CompraVentaScreen } from '@/components/screens/modules/CompraVentaScreen';
 import { AddTransactionForm } from '@/components/transaction/AddTransactionForm';
@@ -65,6 +66,7 @@ const noHeaderScreens: Screen[] = [
   'tratamientos-detail',
   'capturas-add',
   'capturas-detail',
+  'capturas-edit',
   'compra-venta-add',
 ];
 
@@ -114,6 +116,7 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   capturas: CapturasScreen,
   'capturas-add': AddCaptureForm,
   'capturas-detail': CaptureDetailScreen,
+  'capturas-edit': EditCaptureForm,
   competiciones: CompeticionesScreen,
   'compra-venta': CompraVentaScreen,
   'compra-venta-add': AddTransactionForm,

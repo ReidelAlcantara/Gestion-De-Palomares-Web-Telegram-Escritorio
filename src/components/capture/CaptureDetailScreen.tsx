@@ -24,6 +24,10 @@ import {
   History,
   ShieldCheck,
   Trophy,
+  Edit3,
+  Trash2,
+  Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -31,6 +35,9 @@ import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender, getRoleColor, getSexLabel } from '@/lib/age-calculator';
 import { apiFetch } from '@/lib/api';
+import { toast } from 'sonner';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+import type { SyncRow } from '@/lib/sync/types';
 
 // ============================================
 // Interfaces e Identidad
@@ -76,23 +83,116 @@ const itemVariants = {
   visible: { opacity: 1, scale: 1, y: 0 },
 };
 
+// ============================================
+// Adaptadores del espejo local (sync offline v3.10.0)
+// ============================================
+// Fila cruda del espejo → CaptureItem (mismos campos que devuelve
+// /api/captures/by-pigeon)
+function toCaptureItem(c: SyncRow): CaptureItem {
+  return {
+    id: String(c.id),
+    capturedName: String(c.capturedName ?? ''),
+    ringNumber: (c.ringNumber as string | null) ?? null,
+    capturedColor: String(c.capturedColor ?? ''),
+    capturedSex: String(c.capturedSex ?? 'UNDEFINED'),
+    capturedBreed: (c.capturedBreed as string | null) ?? null,
+    captureDate: String(c.captureDate ?? ''),
+    captureTime: (c.captureTime as string | null) ?? null,
+    weatherConditions: (c.weatherConditions as string | null) ?? null,
+    observations: (c.observations as string | null) ?? null,
+  };
+}
+
+// Estadísticas idénticas a las del servidor, computadas en local
+// (offline OK): total, mes, año, último éxito y 12 meses de progreso
+function computeStats(items: CaptureItem[]): CaptureStats {
+  const now = new Date();
+  const thisMonth = items.filter((c) => {
+    const d = new Date(c.captureDate);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  }).length;
+  const thisYear = items.filter((c) => new Date(c.captureDate).getFullYear() === now.getFullYear()).length;
+  const lastCaptureDate = items.length > 0
+    ? items.map((c) => c.captureDate).sort().at(-1) ?? null
+    : null;
+
+  // Progreso mensual: últimos 12 meses con al menos una captura
+  // (mismo formato que el endpoint: { month: 'nombre año', count })
+  const byMonth = new Map<string, number>();
+  for (const c of items) {
+    const d = new Date(c.captureDate);
+    const key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, '0')}`;
+    byMonth.set(key, (byMonth.get(key) ?? 0) + 1);
+  }
+  const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const monthlyCounts = Array.from(byMonth.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-12)
+    .map(([key, count]) => {
+      const [y, m] = key.split('-');
+      return { month: `${monthNames[Number(m)]} ${y}`, count };
+    });
+
+  return { total: items.length, thisMonth, thisYear, lastCaptureDate, monthlyCounts };
+}
+
 export function CaptureDetailScreen() {
   const goBack = useAppStore((s) => s.goBack);
   const selectedPigeonId = useAppStore((s) => s.selectedPigeonId);
+  const setSelectedCaptureId = useAppStore((s) => s.setSelectedCaptureId);
+  const navigate = useAppStore((s) => s.navigate);
 
   const [loading, setLoading] = useState(true);
   const [pigeon, setPigeon] = useState<PigeonData | null>(null);
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
   const [stats, setStats] = useState<CaptureStats | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Carga de datos (sync offline v3.10.0: cache-first)
+  // 1. Espejo local al instante (offline incluido): capturas del palomo
+  //    + datos de la paloma + estadísticas computadas en local
+  // 2. Refresco online best-effort (mantenido para datos frescos)
   useEffect(() => {
     if (!selectedPigeonId) {
-      // Microtask: difiere el setLoading síncrono fuera del effect
       queueMicrotask(() => setLoading(false));
       return;
     }
+
+    async function loadFromMirror() {
+      try {
+        const [captureRows, pigeonRows] = await Promise.all([
+          getCachedRows('captures'),
+          getCachedRows('pigeons'),
+        ]);
+        const pigeonRow = pigeonRows.find((p) => String(p.id) === String(selectedPigeonId));
+        if (!pigeonRow) return; // espejo sin la paloma: esperar al refresco online
+
+        const mine = captureRows
+          .filter((c) => String(c.capturerPigeonId) === String(selectedPigeonId))
+          .sort((a, b) => String(b.captureDate).localeCompare(String(a.captureDate)));
+
+        const pigeonData: PigeonData = {
+          id: String(pigeonRow.id),
+          name: String(pigeonRow.name ?? ''),
+          color: String(pigeonRow.color ?? ''),
+          role: String(pigeonRow.role ?? 'UNDEFINED'),
+          sex: String(pigeonRow.sex ?? 'UNDEFINED'),
+          photo: (pigeonRow.photo as string | null) ?? null,
+          status: String(pigeonRow.status ?? 'ACTIVE'),
+        };
+        const items = mine.map(toCaptureItem);
+
+        setPigeon(pigeonData);
+        setCaptures(items);
+        setStats(computeStats(items));
+        setLoading(false); // espejo en pantalla sin esperar la red
+      } catch { /* espejo no disponible */ }
+    }
+
     async function fetchData() {
       setLoading(true);
+      loadFromMirror();
       try {
         // apiFetch (no fetch crudo): en la APK añade el JWT de sesión y
         // resuelve la URL absoluta del backend en Vercel. Con fetch relativo
@@ -103,18 +203,58 @@ export function CaptureDetailScreen() {
           setPigeon(data.pigeon);
           setCaptures(data.captures);
           setStats(data.stats);
+          // Mantener el espejo fresco para la próxima lectura offline
+          // (mismo patrón que CapturasScreen: upsert por id, el próximo
+          // pull delta siempre deja la verdad del servidor)
+          if (Array.isArray(data.captures)) {
+            void cacheRows('captures', data.captures).catch(() => {/* merge: fila ya existe */});
+          }
         }
       } catch (error) {
+        // Sin red: el espejo local (si se cargó arriba) queda en pantalla
         console.error('Error al cargar capturas:', error);
       } finally {
         setLoading(false);
       }
     }
-    // Microtask: difiere el setLoading(true) síncrono fuera del effect
     queueMicrotask(() => {
       void fetchData();
     });
   }, [selectedPigeonId]);
+
+  // Editar captura: navega al formulario (cache-first, offline OK)
+  const handleEdit = (capture: CaptureItem) => {
+    setSelectedCaptureId(capture.id);
+    navigate('capturas-edit');
+  };
+
+  // Eliminar captura (soft delete offline): syncMutate → outbox FIFO si
+  // no hay red; el servidor aplica el borrado lógico y propaga la tumba
+  // al resto de dispositivos en el próximo pull delta
+  const handleDelete = async (capture: CaptureItem) => {
+    setConfirmDeleteId(null);
+    setDeletingId(capture.id);
+    try {
+      const result = await syncMutate('captures', 'delete', { id: capture.id });
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Captura eliminada offline — se sincronizará al reconectar'
+            : 'Captura eliminada'
+        );
+        // Reflejar la eliminación en el estado local hasta el próximo sync
+        const remaining = captures.filter((c) => c.id !== capture.id);
+        setCaptures(remaining);
+        setStats(computeStats(remaining));
+      } else {
+        toast.error(result.error || 'Error al eliminar');
+      }
+    } catch {
+      toast.error('Error de conexión');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const maxCount = stats ? Math.max(...stats.monthlyCounts.map((m) => m.count), 1) : 1;
 
@@ -350,9 +490,33 @@ export function CaptureDetailScreen() {
                                   </div>
                                </div>
                             </div>
-                            <div className="text-right">
-                               <p className="text-[11px] font-black text-foreground/80">{new Date(capture.captureDate).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })}</p>
-                               <p className="text-[8px] font-bold text-muted-foreground uppercase opacity-50">{capture.captureTime || '--:--'}</p>
+                            <div className="text-right space-y-2">
+                               <div>
+                                  <p className="text-[11px] font-black text-foreground/80">{new Date(capture.captureDate).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })}</p>
+                                  <p className="text-[8px] font-bold text-muted-foreground uppercase opacity-50">{capture.captureTime || '--:--'}</p>
+                               </div>
+                               {/* Acciones (edit/delete offline) */}
+                               <div className="flex justify-end gap-1.5">
+                                  <motion.button
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={() => handleEdit(capture)}
+                                    className="size-8 rounded-xl bg-background/60 border border-white/5 flex items-center justify-center hover:border-cyan-500/30 transition-colors"
+                                    title="Editar captura"
+                                  >
+                                     <Edit3 className="size-3.5 text-cyan-500/80" />
+                                  </motion.button>
+                                  <motion.button
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={() => setConfirmDeleteId(capture.id)}
+                                    disabled={deletingId === capture.id}
+                                    className="size-8 rounded-xl bg-background/60 border border-white/5 flex items-center justify-center hover:border-red-500/30 transition-colors"
+                                    title="Eliminar captura"
+                                  >
+                                     {deletingId === capture.id
+                                       ? <Loader2 className="size-3.5 text-red-500/80 animate-spin" />
+                                       : <Trash2 className="size-3.5 text-red-500/80" />}
+                                  </motion.button>
+                               </div>
                             </div>
                          </div>
 
@@ -386,6 +550,55 @@ export function CaptureDetailScreen() {
              </div>
           </motion.div>
        </motion.div>
+
+       {/* Diálogo de confirmación de borrado */}
+       <AnimatePresence>
+         {confirmDeleteId && (
+           <motion.div
+             initial={{ opacity: 0 }}
+             animate={{ opacity: 1 }}
+             exit={{ opacity: 0 }}
+             className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 backdrop-blur-sm p-6"
+             onClick={() => setConfirmDeleteId(null)}
+           >
+             <motion.div
+               initial={{ scale: 0.9, opacity: 0 }}
+               animate={{ scale: 1, opacity: 1 }}
+               exit={{ scale: 0.9, opacity: 0 }}
+               className="glass-card rounded-[2rem] p-6 w-full max-w-xs space-y-4"
+               onClick={(e) => e.stopPropagation()}
+             >
+               <div className="flex items-center gap-3">
+                 <div className="size-10 rounded-2xl bg-red-500/10 flex items-center justify-center shrink-0">
+                   <AlertTriangle className="size-5 text-red-500" />
+                 </div>
+                 <div>
+                   <p className="text-sm font-black uppercase tracking-tight">¿Eliminar captura?</p>
+                   <p className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">Esta acción no se puede deshacer</p>
+                 </div>
+               </div>
+               <div className="flex gap-3">
+                 <Button
+                   variant="outline"
+                   className="flex-1 h-12 rounded-2xl border-white/10 text-[10px] font-black uppercase tracking-widest"
+                   onClick={() => setConfirmDeleteId(null)}
+                 >
+                   Cancelar
+                 </Button>
+                 <Button
+                   className="flex-1 h-12 rounded-2xl bg-red-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-red-600/90"
+                   onClick={() => {
+                     const capture = captures.find((c) => c.id === confirmDeleteId);
+                     if (capture) void handleDelete(capture);
+                   }}
+                 >
+                   Eliminar
+                 </Button>
+               </div>
+             </motion.div>
+           </motion.div>
+         )}
+       </AnimatePresence>
     </motion.div>
   );
 }
