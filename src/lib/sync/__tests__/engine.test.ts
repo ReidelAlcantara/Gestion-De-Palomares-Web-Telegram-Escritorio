@@ -20,17 +20,19 @@ vi.mock('@/lib/platform', () => ({
 }));
 
 // ---- Store falso en memoria ----
-import type { LocalStore } from '../local-db';
+import type { LocalStore, GlobalCacheRow } from '../local-db';
 import type { OutboxRow, SyncRow } from '../types';
 
-type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions';
+type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile';
 
 class FakeStore implements LocalStore {
   rows: Record<Entity, Map<string, SyncRow>> = {
     pigeons: new Map(), breedings: new Map(), captures: new Map(),
     treatments: new Map(), transactions: new Map(),
+    catalog: new Map(), profile: new Map(),
   };
   outboxRows: OutboxRow[] = [];
+  globalCache: Map<string, GlobalCacheRow> = new Map();
   private seq = 0;
   meta: Record<string, unknown> = {};
 
@@ -59,6 +61,8 @@ class FakeStore implements LocalStore {
   }
   async metaGet<T = unknown>(key: string): Promise<T | undefined> { return this.meta[key] as T | undefined; }
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }
+  async globalGet(key: string) { return this.globalCache.get(key); }
+  async globalPut(row: GlobalCacheRow) { this.globalCache.set(row.key, row); }
 }
 
 // ---- Módulo bajo test (con store inyectable) ----
@@ -407,3 +411,223 @@ describe('edición y borrado de capturas offline (v3.10.0)', () => {
     expect(ops[0].id).toBe('cap-2');
   });
 });
+
+describe('catálogo y perfil offline (v4.1.0 — Fase C1)', () => {
+  it('alta de ítem de catálogo offline: espejo optimista + op en outbox', async () => {
+    mockIsOnline.mockReturnValue(false);
+
+    const result = await syncMutate('catalog', 'create', {
+      id: 'cat-1',
+      data: { listType: 'colors', value: 'Moteado' },
+    });
+    expect(result.queued).toBe(true);
+
+    // Espejo: fila presente con id del cliente
+    const row = await store.get('catalog', 'cat-1');
+    expect(row?.listType).toBe('colors');
+    expect(row?.value).toBe('Moteado');
+
+    // Outbox: 1 op FIFO
+    const ops = await store.outboxAll();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].entity).toBe('catalog');
+    expect(ops[0].action).toBe('create');
+    expect(ops[0].data?.listType).toBe('colors');
+  });
+
+  it('pull con catálogo: reemplaza el espejo PERO conserva ítems con op create pendiente', async () => {
+    // Estado local: un ítem creado offline (op pendiente) + un ítem viejo
+    await store.put('catalog', [
+      { id: 'cat-local', listType: 'colors', value: 'Moteado', updatedAt: '2026-09-01T00:00:00.000Z' },
+      { id: 'cat-viejo', listType: 'colors', value: 'Antiguo', updatedAt: '2026-09-01T00:00:00.000Z' },
+    ]);
+    await store.outboxAdd({ clientOpId: 'op-cat', entity: 'catalog', action: 'create', id: 'cat-local', data: { listType: 'colors', value: 'Moteado' }, enqueuedAt: 1, attempts: 0 });
+    await store.metaSet('epoch', 0);
+
+    // Pull trae el catálogo del server (sin 'cat-local' — op aún no aplicada;
+    // sin 'cat-viejo' — fue borrada en el server desde otro dispositivo)
+    mockApiFetch.mockResolvedValueOnce(
+      okJson(pullBody({
+        cursor: '2026-09-06T14:00:00.000Z',
+        entities: {
+          pigeons: [], breedings: [], captures: [], treatments: [], transactions: [],
+          catalog: [{ id: 'cat-server', listType: 'colors', value: 'Azul', sortOrder: 0, updatedAt: '2026-09-06T14:00:00.000Z' }],
+        },
+      }))
+    );
+    // push falla por red (la op create queda pendiente)
+    mockApiFetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+    // re-pull final sin cambios de catálogo (mismo catálogo)
+    mockApiFetch.mockResolvedValueOnce(
+      okJson(pullBody({
+        cursor: '2026-09-06T14:00:00.000Z',
+        entities: {
+          pigeons: [], breedings: [], captures: [], treatments: [], transactions: [],
+          catalog: [{ id: 'cat-server', listType: 'colors', value: 'Azul', sortOrder: 0, updatedAt: '2026-09-06T14:00:00.000Z' }],
+        },
+      }))
+    );
+
+    await fullSync();
+
+    const rows = await store.list('catalog');
+    // cat-viejo eliminada (borrada en server), cat-server añadida,
+    // cat-local conservada (op create pendiente en outbox)
+    expect(rows.map((r) => r.id).sort()).toEqual(['cat-local', 'cat-server']);
+    // La op sigue pendiente
+    expect((await store.outboxAll()).map((o) => o.entity)).toEqual(['catalog']);
+  });
+
+  it('pull con perfil: se espeja con id local "me"; update offline encola op profile.update', async () => {
+    await store.metaSet('epoch', 0);
+
+    // Pull trae el perfil del usuario
+    mockApiFetch.mockResolvedValueOnce(
+      okJson(pullBody({
+        cursor: '2026-09-06T15:00:00.000Z',
+        entities: {
+          pigeons: [], breedings: [], captures: [], treatments: [], transactions: [],
+          profile: [{ id: 'srv-user-1', username: 'Reidel', loftName: 'Mi Palomar', location: 'La Habana', updatedAt: '2026-09-06T15:00:00.000Z' }],
+        },
+      }))
+    );
+    mockApiFetch.mockResolvedValueOnce(okJson(pullBody({ cursor: '2026-09-06T15:00:00.000Z' })));
+
+    await fullSync();
+
+    // El espejo usa el id local sintético 'me'
+    const profile = await store.get('profile', 'me');
+    expect(profile?.loftName).toBe('Mi Palomar');
+    expect(profile?.username).toBe('Reidel');
+
+    // Edición offline del perfil: optimistic patch + op en outbox
+    mockIsOnline.mockReturnValue(false);
+    const result = await syncMutate('profile', 'update', {
+      id: 'me',
+      data: { loftName: 'Palomar Nuevo' },
+    });
+    expect(result.queued).toBe(true);
+
+    const updated = await store.get('profile', 'me');
+    expect(updated?.loftName).toBe('Palomar Nuevo');
+
+    const ops = await store.outboxAll();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].entity).toBe('profile');
+    expect(ops[0].action).toBe('update');
+    expect(ops[0].data?.loftName).toBe('Palomar Nuevo');
+  });
+
+  it('push de perfil aplicado: adopta la versión del server con id "me"', async () => {
+    await store.put('profile', [{ id: 'me', loftName: 'Viejo', username: 'Reidel', updatedAt: '2026-09-01T00:00:00.000Z' }]);
+
+    // El server ecoa el perfil actualizado (con el id REAL del usuario)
+    mockApiFetch.mockImplementationOnce(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const op = body.ops[0];
+      return okJson({
+        results: [{ clientOpId: op.clientOpId, status: 'applied', record: { id: 'srv-user-1', loftName: 'Nuevo', username: 'Reidel', updatedAt: '2026-09-06T16:00:00.000Z' } }],
+        serverTime: '2026-09-06T16:00:00.000Z',
+      });
+    });
+
+    const result = await syncMutate('profile', 'update', {
+      id: 'me',
+      data: { loftName: 'Nuevo' },
+    });
+
+    expect(result.queued).toBe(false);
+    // El espejo mantiene UNA fila 'me' (no aparece una segunda fila con el
+    // id real del server)
+    const rows = await store.list('profile');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('me');
+    expect(rows[0].loftName).toBe('Nuevo');
+    expect(rows[0].updatedAt).toBe('2026-09-06T16:00:00.000Z');
+  });
+});
+
+describe('baja de paciente de tratamiento offline (v4.1.0 — Fase C3)', () => {
+  it('remove_patient: quita el paciente del espejo + op con action remove_patient', async () => {
+    mockIsOnline.mockReturnValue(false);
+    // Tratamiento espejado con 2 pacientes
+    await store.put('treatments', [{
+      id: 't-1', disease: 'Tricomoniasis', medication: 'Metronidazol',
+      startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-09-10T00:00:00.000Z',
+      pigeonIds: ['p1', 'p2'], pigeonCount: 2, isAllLoft: false,
+      pigeons: [
+        { id: 'p1', name: 'Campeón' },
+        { id: 'p2', name: 'Reina' },
+      ],
+      deletedAt: null, updatedAt: '2026-09-01T00:00:00.000Z',
+    }]);
+
+    const result = await syncMutate('treatments', 'remove_patient', {
+      id: 't-1',
+      data: { pigeonId: 'p1' },
+    });
+    expect(result.queued).toBe(true);
+
+    // Reflejo local: p1 fuera de pigeonIds y de pigeons; count recalculado
+    const row = await store.get('treatments', 't-1');
+    expect(row?.pigeonIds).toEqual(['p2']);
+    expect((row?.pigeons as { id: string }[]).map((p) => p.id)).toEqual(['p2']);
+    expect(row?.pigeonCount).toBe(1);
+
+    // La op viaja con la action dedicada y el pigeonId
+    const ops = await store.outboxAll();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].entity).toBe('treatments');
+    expect(ops[0].action).toBe('remove_patient');
+    expect(ops[0].id).toBe('t-1');
+    expect(ops[0].data?.pigeonId).toBe('p1');
+  });
+
+  it('remove_patient con red: adopta la versión del server (pigeons recalculado)', async () => {
+    await store.put('treatments', [{
+      id: 't-1', disease: 'Tricomoniasis', medication: 'Metronidazol',
+      startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-09-10T00:00:00.000Z',
+      pigeonIds: ['p1', 'p2'], pigeonCount: 2, isAllLoft: false,
+      deletedAt: null, updatedAt: '2026-09-01T00:00:00.000Z',
+    }]);
+
+    // El server devuelve el tratamiento con los pacientes restantes (shape
+    // de paridad con GET /api/treatments)
+    mockApiFetch.mockImplementationOnce(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const op = body.ops[0];
+      expect(op.action).toBe('remove_patient');
+      expect(op.data.pigeonId).toBe('p1');
+      return okJson({
+        results: [{
+          clientOpId: op.clientOpId,
+          status: 'applied',
+          record: {
+            id: 't-1', disease: 'Tricomoniasis', medication: 'Metronidazol',
+            startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-09-10T00:00:00.000Z',
+            pigeonCount: 1, isAllLoft: false,
+            pigeons: [{ id: 'p2', name: 'Reina', color: 'Azul', sex: 'FEMALE', role: 'CORREDOR' }],
+            updatedAt: '2026-09-06T17:00:00.000Z',
+          },
+        }],
+        serverTime: '2026-09-06T17:00:00.000Z',
+      });
+    });
+
+    const result = await syncMutate('treatments', 'remove_patient', {
+      id: 't-1',
+      data: { pigeonId: 'p1' },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.queued).toBe(false);
+    expect(await store.outboxAll()).toHaveLength(0);
+
+    // El espejo adoptó la versión del server (pigeonIds deja de importar:
+    // el array pigeons del server manda)
+    const row = await store.get('treatments', 't-1');
+    expect(row?.pigeonCount).toBe(1);
+    expect((row?.pigeons as { id: string }[]).map((p) => p.id)).toEqual(['p2']);
+  });
+});
+

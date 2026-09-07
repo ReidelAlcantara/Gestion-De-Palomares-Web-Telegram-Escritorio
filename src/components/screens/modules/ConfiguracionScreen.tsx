@@ -69,11 +69,14 @@ import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
+import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
+import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
 
 // ============================================
 // Config
 // ============================================
 const CHANGELOG = [
+  { version: 'v4.1.0', date: '07/09/2026', changes: 'Modo Offline para los contornos: catálogos y perfil del palomar editables sin conexión, onboarding 100% offline, calendario de tratamientos y baja de pacientes offline, competiciones/rankings/mercado en lectura con caché de 24 h. 158 tests automáticos.' },
   { version: 'v4.0.0', date: '06/09/2026', changes: 'Nueva generación: flujo de alta correcto (cuenta con correo/Google/Telegram primero, configuración del palomar después, con logo elegido por el usuario), barra inferior flotante + hoja Más en web/PWA (drawer solo en APK y Telegram), landing renovado, Configuración reorganizada con color por lista y administración también por email. 136 tests automáticos.' },
   { version: 'v3.10.0', date: '06/09/2026', changes: 'Cuentas con Google: botón "Continuar con Google" en el login (crea cuenta o entra sin contraseña; vincula tu cuenta email existente conservando la contraseña). Edición y borrado de capturas sin conexión, historial de éxitos por palomo instantáneo desde la copia local. 131 tests automáticos.' },
   { version: 'v3.9.0', date: '06/09/2026', changes: 'Modo Offline COMPLETO: Tratamientos (alta con pacientes y cierre de ciclo), Reproducción (cruces, evolución de fases, fallidas y pichones) y Compra-Venta (compras/ventas de palomas y artículos con balance local) funcionan sin conexión. Las reglas de negocio se validan al sincronizar. 118 tests automáticos.' },
@@ -240,6 +243,18 @@ export function ConfiguracionScreen() {
   // --- Carga ---
   useEffect(() => {
     async function loadProfile() {
+      // Fase C1 (v4.1.0): cache-first — el espejo del sync trae el perfil
+      // (tras el primer pull), offline incluido
+      try {
+        const mirror = await getProfileMirror();
+        if (mirror) {
+          setLoftName(String(mirror.loftName ?? ''));
+          setUsername(String(mirror.username ?? ''));
+          setLocation(String(mirror.location ?? ''));
+          if (mirror.loftPhoto) setLogoUrl(String(mirror.loftPhoto));
+        }
+      } catch { /* espejo no disponible */ }
+      // Refresco online
       try {
         const res = await apiFetch('/api/settings/profile');
         if (res.ok) {
@@ -263,6 +278,12 @@ export function ConfiguracionScreen() {
 
   const loadList = useCallback(async (key: string) => {
     setLoadingLists(prev => ({ ...prev, [key]: true }));
+    // Fase C1: espejo primero (offline OK — se llena con el pull del sync)
+    try {
+      const mirror = await getCatalogValues(key as CatalogListType);
+      if (mirror.length > 0) setLists(prev => ({ ...prev, [key]: mirror }));
+    } catch { /* espejo no disponible */ }
+    // Refresco online
     try {
       const res = await apiFetch(`/api/configurable-lists?type=${key}`);
       if (res.ok) {
@@ -278,14 +299,17 @@ export function ConfiguracionScreen() {
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
-      const res = await apiFetch('/api/settings/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ loftName, username, location, ...(logoUrl ? { loftPhoto: logoUrl } : {}) }),
+      // Fase C1 (v4.1.0): escritura por el motor de sync — optimista local
+      // + push; sin red queda en el outbox y se sincroniza al reconectar
+      const result = await syncMutate('profile', 'update', {
+        id: 'me',
+        data: { loftName, username, location, ...(logoUrl ? { loftPhoto: logoUrl } : {}) },
       });
-      if (res.ok) {
-        toast.success('Perfil actualizado');
+      if (result.ok) {
+        toast.success(result.queued ? 'Perfil guardado offline — se sincronizará al reconectar' : 'Perfil actualizado');
         setUserData({ loftName, username, location, ...(logoUrl ? { loftPhoto: logoUrl } : {}) });
+      } else {
+        toast.error(result.error || 'No se pudo guardar el perfil');
       }
     } finally { setSaving(false); }
   };
@@ -293,29 +317,31 @@ export function ConfiguracionScreen() {
   const handleAddListItem = async (key: string) => {
     const text = newItemTexts[key]?.trim();
     if (!text) return;
-    try {
-      const res = await apiFetch('/api/configurable-lists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: key, value: text }),
-      });
-      if (res.ok) {
-        setNewItemTexts(prev => ({ ...prev, [key]: '' }));
-        await loadList(key);
-      }
-    } catch { toast.error('Error'); }
+    // Duplicado local: la UI no ofrece el alta
+    if ((lists[key] || []).includes(text)) {
+      toast.info('Ese valor ya está en la lista');
+      setNewItemTexts(prev => ({ ...prev, [key]: '' }));
+      return;
+    }
+    // Fase C1 (v4.1.0): alta por el motor de sync (offline OK)
+    const result = await catalogCreate(key as CatalogListType, text);
+    if (result.ok) {
+      setNewItemTexts(prev => ({ ...prev, [key]: '' }));
+      setLists(prev => ({ ...prev, [key]: [...(prev[key] || []), text] }));
+      if (result.queued) toast.success('Ítem guardado offline — se sincronizará al reconectar');
+    } else {
+      toast.error(result.error || 'Error');
+    }
   };
 
   const handleDeleteListItem = async (key: string, item: string) => {
-    try {
-      const res = await apiFetch(`/api/configurable-lists?type=${key}&value=${encodeURIComponent(item)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        await loadList(key);
-      }
-    } catch {
-      toast.error('Error al eliminar ítem');
+    // Fase C1 (v4.1.0): baja por el motor de sync (offline OK)
+    const result = await catalogDelete(key as CatalogListType, item);
+    if (result.ok) {
+      setLists(prev => ({ ...prev, [key]: (prev[key] || []).filter(v => v !== item) }));
+      if (result.queued) toast.success('Ítem eliminado offline — se sincronizará al reconectar');
+    } else {
+      toast.error(result.error || 'Error al eliminar ítem');
     }
   };
 

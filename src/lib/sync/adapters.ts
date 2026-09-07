@@ -137,6 +137,101 @@ export function toTreatmentData(t: SyncRow, pigeonsById?: Map<string, SyncRow>):
 }
 
 // ============================================
+// CALENDARIO DE TRATAMIENTOS (Fase C2)
+// ============================================
+// Deriva la vista de calendario mensual del espejo local (cálculo puro,
+// misma lógica que /api/treatments/calendar): tratamientos que solapan el
+// mes, días del mes en que aplican, progreso/isActive según hoy.
+export interface CalendarTreatment {
+  id: string;
+  disease: string;
+  medication: string;
+  dosage: string;
+  frequency: string;
+  startDate: string;
+  endDate: string;
+  duration: number;
+  isAllLoft: boolean;
+  isActive: boolean;
+  progress: number;
+  pigeonCount: number;
+  daysInMonth: number[];
+}
+
+export interface TreatmentCalendarData {
+  month: string;
+  year: number;
+  totalDaysInMonth: number;
+  treatments: CalendarTreatment[];
+}
+
+/** Filas del espejo → shape de /api/treatments/calendar (paridad total). */
+export function buildTreatmentCalendar(rows: SyncRow[], month: string, today: Date = new Date()): TreatmentCalendarData {
+  const [yearStr, monthStr] = month.split('-');
+  const year = parseInt(yearStr, 10);
+  const monthNum = parseInt(monthStr, 10);
+  const monthStart = new Date(year, monthNum - 1, 1);
+  const monthEnd = new Date(year, monthNum, 0, 23, 59, 59, 999);
+
+  const treatments: CalendarTreatment[] = [];
+  for (const t of rows) {
+    if (t.deletedAt) continue;
+    const start = new Date(str(t.startDate, ''));
+    const end = new Date(str(t.endDate, ''));
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) continue;
+    // Solapamiento con el mes (misma condición que la ruta REST)
+    if (start > monthEnd || end < monthStart) continue;
+
+    const effectiveStart = start < monthStart ? monthStart : start;
+    const effectiveEnd = end > monthEnd ? monthEnd : end;
+
+    const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+    const isActive = today >= start && today <= end;
+
+    const days: number[] = [];
+    const current = new Date(effectiveStart);
+    while (current <= effectiveEnd) {
+      days.push(current.getDate());
+      current.setDate(current.getDate() + 1);
+    }
+
+    const isAllLoft = bool(t.isAllLoft);
+    const pigeonCount = isAllLoft
+      ? -1
+      : Array.isArray(t.pigeonIds)
+        ? (t.pigeonIds as unknown[]).length
+        : Array.isArray(t.pigeons)
+          ? (t.pigeons as unknown[]).length
+          : 0;
+
+    treatments.push({
+      id: str(t.id),
+      disease: str(t.disease),
+      medication: str(t.medication),
+      dosage: str(t.dosage),
+      frequency: str(t.frequency),
+      startDate: start.toISOString(),
+      endDate: end.toISOString(),
+      duration: num(t.duration, totalDays),
+      isAllLoft,
+      isActive,
+      progress,
+      pigeonCount,
+      daysInMonth: days,
+    });
+  }
+
+  return {
+    month,
+    year,
+    totalDaysInMonth: monthEnd.getDate(),
+    treatments,
+  };
+}
+
+// ============================================
 // REPRODUCCIONES
 // ============================================
 // Eclosión esperada: segundo huevo + 17 días (misma regla que el servidor)

@@ -34,6 +34,7 @@ import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { loadCatalogOptions } from '@/lib/sync/catalog';
 
 // ============================================
 // Opciones de configuración
@@ -52,15 +53,8 @@ const WEATHER_OPTIONS = [
   { label: 'Cubierto', icon: Box },
 ];
 
-// Cache simple de catálogos configurables (pequeños, localStorage)
-function writeListsCache(key: 'colors' | 'breeds', value: string[]): void {
-  try {
-    const raw = localStorage.getItem('palomagest-lists-cache');
-    const parsed = raw ? JSON.parse(raw) : {};
-    parsed[key] = value;
-    localStorage.setItem('palomagest-lists-cache', JSON.stringify(parsed));
-  } catch { /* sin espacio: ignorar */ }
-}
+// (v4.1.0 Fase C1) la caché de catálogos vive en el módulo central
+// src/lib/sync/catalog.ts (espejo → localStorage → REST)
 
 interface ExistingPigeon {
   id: string;
@@ -110,18 +104,17 @@ export function AddCaptureForm() {
 
   useEffect(() => {
     async function loadData() {
-      // Cache-first (sync offline v3.8.0): catálogos en localStorage y
-      // palomas en el espejo local — permite registrar capturas sin red
+      // Cache-first (Fase C1 v4.1.0): catálogos desde el espejo del sync
+      // (→ localStorage → REST) y palomas del espejo local — permite
+      // registrar capturas sin red desde el primer uso
       try {
-        const cached = localStorage.getItem('palomagest-lists-cache');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed.colors) && parsed.colors.length) setColorOptions(parsed.colors);
-          if (Array.isArray(parsed.breeds) && parsed.breeds.length) setBreedOptions(parsed.breeds);
-        }
-      } catch { /* cache corrupta: ignorar */ }
-      try {
-        const cachedPigeons = await getCachedRows('pigeons');
+        const [colorsV, breedsV, cachedPigeons] = await Promise.all([
+          loadCatalogOptions('colors'),
+          loadCatalogOptions('breeds'),
+          getCachedRows('pigeons'),
+        ]);
+        if (colorsV.length > 0) setColorOptions(colorsV);
+        if (breedsV.length > 0) setBreedOptions(breedsV);
         if (cachedPigeons.length > 0) {
           setExistingPigeons(
             cachedPigeons
@@ -139,21 +132,7 @@ export function AddCaptureForm() {
       } catch { /* espejo no disponible: seguir con red */ }
 
       try {
-        const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
-          apiFetch('/api/configurable-lists?type=colors'),
-          apiFetch('/api/configurable-lists?type=breeds'),
-          apiFetch('/api/pigeons?status=ACTIVE'),
-        ]);
-        if (colorsRes.ok) {
-          const v = await colorsRes.json();
-          setColorOptions(v);
-          writeListsCache('colors', v);
-        }
-        if (breedsRes.ok) {
-          const v = await breedsRes.json();
-          setBreedOptions(v);
-          writeListsCache('breeds', v);
-        }
+        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
         if (pigeonsRes.ok) {
           const rows = await pigeonsRes.json();
           setExistingPigeons(rows);
@@ -161,7 +140,7 @@ export function AddCaptureForm() {
         }
       } catch (error) {
         // Sin red: ya se cargaron los catálogos/palomas locales arriba
-        console.warn('[AddCaptureForm] catálogos online no disponibles:', error);
+        console.warn('[AddCaptureForm] datos online no disponibles:', error);
       }
     }
     loadData();

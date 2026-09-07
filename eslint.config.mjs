@@ -44,6 +44,17 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
+  // Los scripts de build/CI (CommonJS) usan require() por diseño —
+  // se desactiva la regla solo para esos archivos
+  files: [
+    "**/*.cjs",
+    "scripts/**/*.js",
+    "scripts/**/*.mjs",
+  ],
+  rules: {
+    "@typescript-eslint/no-require-imports": "off",
+  },
+}, {
   // public/sw.js, workbox-*.js y swe-worker-*.js son artefactos generados
   // por next-pwa en el build (están en .gitignore, no existen en CI) —
   // se excluyen del lint para que el resultado local == CI

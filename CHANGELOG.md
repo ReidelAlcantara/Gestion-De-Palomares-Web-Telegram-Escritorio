@@ -4,6 +4,36 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.1.0] — 2026-09-07
+### Modo Offline para los Contornos (Fases C1–C4)
+
+Cierra las 4 fases restantes del plan offline (`docs/offline-fases-restantes.md`; C5 queda condicionada a demanda real). 158 tests automáticos (+22).
+
+#### Catálogos y perfil offline (Fase C1)
+- El pull del sync ahora incluye dos pseudo-entidades completas: `catalog` (todas tus listas configurables) y `profile` (perfil del palomar) — el espejo local siempre las tiene frescas
+- Alta/baja de ítems de listas (colores, razas, clima, categorías, vademécum) SIN red: se guardan en el espejo y se sincronizan al reconectar (ops idempotentes por usuario+lista+valor)
+- Edición del perfil del palomar (nombre, ubicación, logo) offline con aviso "guardado offline"
+- **Onboarding 100% offline**: una cuenta nueva sin red puede completar el asistente entero (antes se trababa en el paso de listas) — las listas base se encolan como ops de catálogo
+- FIX latente: el wizard enviaba `listType` en vez de `type` al POST de listas (las peticiones fallaban en silencio)
+- Formularios de alta (paloma, captura, tratamiento, compra-venta) leen catálogos cache-first del espejo desde el primer uso
+
+#### Calendario de tratamientos offline (Fase C2)
+- El calendario mensual de dosis se deriva del espejo local (cálculo puro, misma lógica que el servidor): visible sin red al instante
+
+#### Baja de paciente de tratamiento (Fase C3)
+- Botón "Retirar paciente" en la ficha médica (tratamientos activos): quita la paloma del protocolo sin red, con historial y réplica multi-dispositivo por pull delta (paridad con el DELETE REST que ya existía)
+
+#### Competiciones y Mercado en lectura offline (Fase C4)
+- Caché global de solo-lectura con TTL de 24 h (IndexedDB): competiciones, rankings, mercado y puntos se consultan sin conexión con aviso "Datos de hace Xh"
+- Las escrituras (participar, publicar, comprar) siguen requiriendo red (validación de estado global en servidor)
+
+#### Infraestructura
+- Schema Dexie v2 (tablas `catalog`, `profile`, `global_cache`) — migración automática del almacenamiento local, sin cambios en la BD de Neon ni migraciones Prisma
+- `/api/seed` comparte las listas base con el cliente (`src/lib/seed-data.ts`, fuente única)
+- Lint: regla no-require-imports desactivada para scripts CommonJS de build (error preexistente)
+
+---
+
 ## [3.6.2] — 2026-09-01
 ### Botón de retroceso de Android
 

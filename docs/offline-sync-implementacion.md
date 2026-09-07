@@ -142,3 +142,96 @@ entidades) · Análisis de diseño: `docs/offline-sync-analisis.md`.
 - Marcar fallida una reproducción offline usa update de estado (paridad con
   el DELETE REST, que es lógico); la op `delete` de breedings queda como
   tumba de limpieza (sin flujo UI asociado).
+
+## v4.1.0 — Contornos offline (Fases C1–C4)
+
+Diseño y motivación: `docs/offline-fases-restantes.md`. Sin migraciones
+Prisma (las ops reutilizan modelos existentes).
+
+### 1. Esquema local (Dexie v2, migración automática)
+
+- Tablas nuevas: `catalog` (espejo de ConfigurableList, índices
+  id/listType/sortOrder), `profile` (fila única id='me') y `global_cache`
+  (caché de solo-lectura {key, value, cachedAt}).
+- `wipe()` limpia catálogo y perfil; `global_cache` NO (datos globales con
+  TTL propio, no espejo del usuario).
+
+### 2. Pull (pseudo-entidades completas)
+
+- `GET /api/sync/pull` incluye además `entities.catalog` (todos los ítems
+  vivos del usuario, sin delta) y `entities.profile` (campos públicos del
+  User). Ambas cuentan para el cursor (monotonía global).
+- Cliente: catálogo con REEMPLAZO del espejo (los ítems que desaparecieron
+  del server se eliminan localmente, SALVO los que tienen op create
+  pendiente en el outbox); perfil con upsert a id local 'me'.
+
+### 3. Push (ops nuevas)
+
+- `catalog create/delete`: idempotente por (userId, listType, value)
+  (upsert/deleteMany, paridad con /api/configurable-lists); create usa el
+  id del cliente; delete responde record null.
+- `profile update`: paridad con PUT /api/settings/profile (username no
+  vacío, trim); el userId sale del JWT; el record se normaliza a 'me' en
+  el cliente.
+- `treatments remove_patient` (Fase C3): paridad con DELETE
+  /api/treatments/[id]/pigeons — valida propiedad y vínculo, borra el
+  TreatmentPigeon, escribe historial y hace touch de updatedAt del
+  tratamiento para que el pull delta lo replique; idempotente (si ya no
+  está vinculado → applied). Devuelve el tratamiento con el shape del GET
+  (pigeons + métricas).
+
+### 4. Cliente (src/lib/sync/)
+
+| Archivo | Rol |
+|---|---|
+| `catalog.ts` (nuevo) | Fachada de listas: `getCatalogValues` (espejo), `loadCatalogOptions` (espejo→localStorage→REST, mantiene el localStorage fresco), `catalogCreate/catalogDelete` (ops por syncMutate) |
+| `global-cache.ts` (nuevo) | `readGlobalCache`/`writeGlobalCache` con TTL 24 h + `formatCacheAge` para banners |
+| `adapters.ts` | + `buildTreatmentCalendar` (Fase C2, paridad con la ruta REST) |
+| `engine.ts` | + pull de pseudo-entidades (replace del catálogo conservando pendientes, perfil 'me'), action `remove_patient` con reflejo local, `getProfileMirror`/`getSyncStore`/`resolveUserKey` exportados |
+| `types.ts` | + SyncEntity 'catalog'/'profile', OutboxRow action 'remove_patient', PROFILE_LOCAL_ID |
+| `local-db.ts` | Dexie v2 + LocalStore.globalGet/globalPut |
+
+### 5. Pantallas cableadas (v4.1.0)
+
+- **OnboardingWizard**: colores/razas del usuario + seed base por
+  `catalogCreate` (ops al motor) — el onboarding completo funciona 100%
+  offline. Con red, la seed base sigue yendo por `/api/seed` (1 request).
+  Las constantes de seed viven en `src/lib/seed-data.ts` (fuente única
+  compartida server/cliente).
+- **Configuración**: perfil cache-first del espejo + guardado por
+  `profile.update` (offline OK); listas cache-first + alta/baja por ops de
+  catálogo (offline OK, con toast "guardado offline").
+- **Tratamientos**: calendario cache-first derivado del espejo (Fase C2).
+- **Ficha médica**: botón "Retirar paciente" (solo tratamientos activos)
+  con confirmación → op `remove_patient` (Fase C3).
+- **Competiciones/CompraVenta**: competiciones, rankings (por periodo),
+  puntos (por usuario) y mercado cache-first con TTL 24 h + banner
+  "Sin conexión · datos de hace Xh" (Fase C4). Escrituras online-only.
+- **Formularios de alta** (paloma, captura, edición de captura,
+  tratamiento, compra-venta): catálogos cache-first desde el espejo
+  (loadCatalogOptions) — funcionan offline desde el primer uso.
+
+### 6. Tests
+
+- `engine.test.ts` (18): + alta de catálogo offline, replace del catálogo
+  conservando pendientes, perfil espejado como 'me' + update offline,
+  adopción del record del server con id 'me', remove_patient offline
+  (reflejo local + op) y con red (adopción del server).
+- `adapters.test.ts` (12): + buildTreatmentCalendar (solapes, frontera de
+  mes, isAllLoft -1, tumbas/fechas inválidas).
+- `catalog.test.ts` (7, nuevo): getCatalogValues (filtro+orden),
+  loadCatalogOptions (espejo→localStorage→REST→vacío), catalogCreate y
+  catalogDelete (id reutilizado).
+- `global-cache.test.ts` (6, nuevo): escritura/lectura, TTL expirado, TTL
+  personalizado, clave inexistente, formato de edad.
+- Suite completa: 158/158.
+
+### 7. Limitaciones documentadas (v4.1.0)
+
+- El catálogo viaja COMPLETO en cada pull (decenas de ítems — sin delta
+  ni tumbas; el cliente reemplaza el espejo). Escalable al tamaño real
+  de las listas.
+- `global_cache` no se limpia con el wipe del usuario (datos globales);
+  caduca sola por TTL.
+- C4 es solo lectura: participar/comprar/publicar requieren red.
+- C5 (merge campo-a-campo) sigue pendiente por decisión de producto.

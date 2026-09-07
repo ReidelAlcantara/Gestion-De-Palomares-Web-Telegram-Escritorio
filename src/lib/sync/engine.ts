@@ -25,13 +25,18 @@ import { apiFetch } from '@/lib/api';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
 import { DexieStore, type LocalStore } from './local-db';
 import { setSyncStatus } from './store';
-import { genId, SYNC_ENTITIES, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
+import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
 
 // Store inyectable (tests) — por defecto Dexie/IndexedDB
 let store: LocalStore = new DexieStore();
 
 export function setLocalStore(s: LocalStore): void {
   store = s;
+}
+
+/** Acceso al store inyectado (módulos satélite: catálogo, caché global). */
+export function getSyncStore(): LocalStore {
+  return store;
 }
 
 // Resultado de una mutación desde una pantalla
@@ -45,7 +50,7 @@ export interface SyncMutateResult {
 // ============================================
 // Identidad local: la BD local es por usuario (wipe al cambiar de cuenta)
 // ============================================
-function resolveUserKey(): string {
+export function resolveUserKey(): string {
   if (typeof window === 'undefined') return 'ssr';
   try {
     const raw = localStorage.getItem('palomagest-web-user');
@@ -78,6 +83,50 @@ async function applyPullBatch(data: PullResponse): Promise<void> {
     for (const dead of rows) {
       if (dead.deletedAt && dead.id) await store.remove(entity, dead.id);
     }
+  }
+
+  // Catálogo (Fase C1): reemplazo del espejo. El server manda la lista
+  // COMPLETA (sin delta/tumbas — los ítems son decenas); los ítems locales
+  // que ya no están en el server se eliminan (borrados hechos desde
+  // cualquier dispositivo o vía REST), EXCEPTO los que tienen una op
+  // create pendiente en el outbox (aún no aplicada — el server no los
+  // conoce todavía).
+  const catalogRows = data.entities?.catalog;
+  if (catalogRows) {
+    const serverIds = new Set(catalogRows.map((r) => r.id));
+    const pendingCreates = new Set(
+      (await store.outboxAll())
+        .filter((o) => o.entity === 'catalog' && o.action === 'create' && o.id)
+        .map((o) => o.id as string)
+    );
+    for (const row of await store.list('catalog')) {
+      if (!serverIds.has(row.id) && !pendingCreates.has(row.id)) {
+        await store.remove('catalog', row.id);
+      }
+    }
+    if (catalogRows.length > 0) await store.put('catalog', catalogRows);
+  }
+
+  // Perfil (Fase C1): registro único con id local sintético 'me' (la fila
+  // real del server puede tener cualquier id — el espejo siempre usa 'me')
+  const profileRows = data.entities?.profile;
+  if (profileRows && profileRows.length > 0) {
+    await store.put('profile', [{ ...profileRows[0], id: PROFILE_LOCAL_ID }]);
+  }
+}
+
+/**
+ * Adopta la versión del server de un registro aplicado por push en el
+ * espejo. Normaliza el perfil a su id local 'me' (la fila del server usa
+ * el id real del usuario).
+ */
+async function applyServerRecord(entity: SyncEntity, record: unknown): Promise<void> {
+  if (!record || typeof record !== 'object') return;
+  const row = record as SyncRow;
+  if (entity === 'profile') {
+    await store.put('profile', [{ ...row, id: PROFILE_LOCAL_ID }]);
+  } else {
+    await store.put(entity, [row]);
   }
 }
 
@@ -161,7 +210,7 @@ async function pushOutbox(): Promise<PushSummary> {
         summary.ok++;
         // El servidor manda: aplicar su versión (fechas reales, defaults)
         if (op && r.record && typeof r.record === 'object') {
-          await store.put(op.entity, [r.record as SyncRow]);
+          await applyServerRecord(op.entity, r.record);
         }
       } else if (r.status === 'conflict') {
         // El registro cambió/borró en el servidor: la op se descarta
@@ -238,9 +287,11 @@ export async function fullSync(): Promise<void> {
 // ============================================
 // syncMutate: mutación única para las pantallas
 // ============================================
+export type SyncMutateAction = 'create' | 'update' | 'delete' | 'remove_patient';
+
 export async function syncMutate(
   entity: SyncEntity,
-  action: 'create' | 'update' | 'delete',
+  action: SyncMutateAction,
   payload: { id?: string; data?: Record<string, unknown> }
 ): Promise<SyncMutateResult> {
   const clientOpId = genId();
@@ -263,6 +314,33 @@ export async function syncMutate(
     await store.patch(entity, id, { ...(data ?? {}), updatedAt: new Date().toISOString() });
   } else if (action === 'delete' && id) {
     await store.remove(entity, id);
+  } else if (action === 'remove_patient' && id) {
+    // Fase C3: quitar el paciente del espejo del tratamiento (pigeonIds
+    // y/o el array pigeons cacheado del GET online)
+    const pigeonId = String(data?.pigeonId ?? '');
+    const row = await store.get(entity, id);
+    if (row && pigeonId) {
+      const changes: Record<string, unknown> = {};
+      let wasLinked = false;
+      if (Array.isArray(row.pigeonIds)) {
+        const next = (row.pigeonIds as unknown[]).filter((pid) => String(pid) !== pigeonId);
+        if (next.length !== (row.pigeonIds as unknown[]).length) wasLinked = true;
+        changes.pigeonIds = next;
+      }
+      if (Array.isArray(row.pigeons)) {
+        const next = (row.pigeons as unknown[]).filter(
+          (p) => String((p as { id?: unknown } | null)?.id ?? '') !== pigeonId
+        );
+        if (next.length !== (row.pigeons as unknown[]).length) wasLinked = true;
+        changes.pigeons = next;
+      }
+      if (wasLinked && Number.isInteger(row.pigeonCount)) {
+        changes.pigeonCount = Math.max(0, Number(row.pigeonCount) - 1);
+      }
+      if (Object.keys(changes).length > 0) {
+        await store.patch(entity, id, { ...changes, updatedAt: new Date().toISOString() });
+      }
+    }
   }
 
   // 2. Envío inmediato si hay red (un solo camino: /api/sync/push)
@@ -278,7 +356,7 @@ export async function syncMutate(
         const r = d.results?.[0];
         if (r && (r.status === 'applied' || r.status === 'replayed')) {
           if (r.record && typeof r.record === 'object') {
-            await store.put(entity, [r.record as SyncRow]);
+            await applyServerRecord(entity, r.record);
           }
           return { ok: true, queued: false, record: r.record as SyncRow | undefined };
         }
@@ -312,7 +390,7 @@ export async function syncMutate(
 
 async function revertLocal(
   entity: SyncEntity,
-  action: 'create' | 'update' | 'delete',
+  action: SyncMutateAction,
   id: string | undefined,
   prevRow: SyncRow | undefined
 ): Promise<void> {
@@ -334,14 +412,25 @@ async function revertLocal(
 // ============================================
 export async function getCachedRows(entity: SyncEntity): Promise<SyncRow[]> {
   const rows = await store.list(entity);
-  return rows
-    .filter((r) => !r.deletedAt)
-    .sort((a, b) => (a.createdAt && b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
+  const alive = rows.filter((r) => !r.deletedAt);
+  // Catálogo (Fase C1): orden natural por sortOrder (insert asc)
+  if (entity === 'catalog') {
+    return alive.sort(
+      (a, b) => (Number(a.sortOrder ?? 0) || 0) - (Number(b.sortOrder ?? 0) || 0)
+    );
+  }
+  return alive.sort((a, b) => (a.createdAt && b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
 }
 
 /** Fila viva del espejo por id (pantallas de detalle offline). */
 export async function getCachedRow(entity: SyncEntity, id: string): Promise<SyncRow | undefined> {
   const row = await store.get(entity, id);
+  return row && !row.deletedAt ? row : undefined;
+}
+
+/** Perfil del palomar desde el espejo (Fase C1). Fila única id 'me'. */
+export async function getProfileMirror(): Promise<SyncRow | undefined> {
+  const row = await store.get('profile', PROFILE_LOCAL_ID);
   return row && !row.deletedAt ? row : undefined;
 }
 

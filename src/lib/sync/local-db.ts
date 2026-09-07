@@ -2,6 +2,10 @@
 // SYNC OFFLINE (cliente) - BD local (Dexie/IndexedDB)
 // ============================================
 // Espejo local de las 5 entidades sincronizadas + outbox + metadatos.
+// v4.1.0 (Fases C1/C4): + tabla 'catalog' (ítems de listas configurables),
+// 'profile' (perfil del palomar, fila única id='me') y 'global_cache'
+// (caché de solo-lectura con TTL para datos globales: competiciones,
+// rankings, mercado).
 // Instancia perezosa: solo en navegador (la app es client-rendered; el
 // export estático de la APK prerenderiza HTML sin tocar IndexedDB).
 //
@@ -12,11 +16,18 @@
 // el motor ni las pantallas.
 // ============================================
 import Dexie, { type Table } from 'dexie';
-import type { SyncRow, OutboxRow } from './types';
+import type { SyncRow, OutboxRow, SyncEntity } from './types';
 
 export interface MetaRow {
   key: string;
   value: unknown;
+}
+
+// Caché global de solo-lectura (Fase C4): filas { key, value, cachedAt }
+export interface GlobalCacheRow {
+  key: string;
+  value: unknown;
+  cachedAt: number; // epoch ms — el TTL lo evalúa el lector
 }
 
 class PalomaLocalDb extends Dexie {
@@ -25,6 +36,9 @@ class PalomaLocalDb extends Dexie {
   captures!: Table<SyncRow, string>;
   treatments!: Table<SyncRow, string>;
   transactions!: Table<SyncRow, string>;
+  catalog!: Table<SyncRow, string>;
+  profile!: Table<SyncRow, string>;
+  global_cache!: Table<GlobalCacheRow, string>;
   outbox!: Table<OutboxRow, number>;
   meta!: Table<MetaRow, string>;
 
@@ -39,6 +53,13 @@ class PalomaLocalDb extends Dexie {
       // outbox: secuencia FIFO + unicidad de clientOpId
       outbox: '++seq, &clientOpId, entity',
       meta: 'key',
+    });
+    // v4.1.0 (Fases C1/C4): solo tablas NUEVAS (Dexie aplica la adición
+    // sin tocar los datos de la versión 1)
+    this.version(2).stores({
+      catalog: 'id, listType, sortOrder',
+      profile: 'id',
+      global_cache: 'key',
     });
   }
 }
@@ -62,11 +83,11 @@ export function getLocalDb(): PalomaLocalDb | null {
 // Interfaz de almacenamiento (testeable / sustituible por SQLite)
 // ============================================
 export interface LocalStore {
-  list(entity: 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions'): Promise<SyncRow[]>;
-  get(entity: 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions', id: string): Promise<SyncRow | undefined>;
-  put(entity: 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions', rows: SyncRow[]): Promise<void>;
-  patch(entity: 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions', id: string, changes: Record<string, unknown>): Promise<SyncRow | undefined>;
-  remove(entity: 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions', id: string): Promise<void>;
+  list(entity: SyncEntity): Promise<SyncRow[]>;
+  get(entity: SyncEntity, id: string): Promise<SyncRow | undefined>;
+  put(entity: SyncEntity, rows: SyncRow[]): Promise<void>;
+  patch(entity: SyncEntity, id: string, changes: Record<string, unknown>): Promise<SyncRow | undefined>;
+  remove(entity: SyncEntity, id: string): Promise<void>;
   wipe(): Promise<void>;
   outboxAdd(op: Omit<OutboxRow, 'seq'>): Promise<void>;
   outboxAll(): Promise<OutboxRow[]>;
@@ -74,6 +95,9 @@ export interface LocalStore {
   outboxRemove(clientOpIds: string[]): Promise<void>;
   metaGet<T = unknown>(key: string): Promise<T | undefined>;
   metaSet(key: string, value: unknown): Promise<void>;
+  // Caché global de solo-lectura con TTL (Fase C4)
+  globalGet(key: string): Promise<GlobalCacheRow | undefined>;
+  globalPut(row: GlobalCacheRow): Promise<void>;
 }
 
 /** Implementación Dexie de LocalStore. No-op segura si no hay BD. */
@@ -82,33 +106,33 @@ export class DexieStore implements LocalStore {
     return getLocalDb();
   }
 
-  async list(entity: Parameters<LocalStore['list']>[0]): Promise<SyncRow[]> {
+  async list(entity: SyncEntity): Promise<SyncRow[]> {
     const db = this.db();
     if (!db) return [];
     return db[entity].toArray();
   }
 
-  async get(entity: Parameters<LocalStore['get']>[0], id: string): Promise<SyncRow | undefined> {
+  async get(entity: SyncEntity, id: string): Promise<SyncRow | undefined> {
     const db = this.db();
     if (!db) return undefined;
     return db[entity].get(id);
   }
 
-  async put(entity: Parameters<LocalStore['put']>[0], rows: SyncRow[]): Promise<void> {
+  async put(entity: SyncEntity, rows: SyncRow[]): Promise<void> {
     const db = this.db();
     if (!db || rows.length === 0) return;
     // bulkPut: upsert por id (duplicados entre lotes del pull, inofensivos)
     await db[entity].bulkPut(rows);
   }
 
-  async patch(entity: Parameters<LocalStore['patch']>[0], id: string, changes: Record<string, unknown>): Promise<SyncRow | undefined> {
+  async patch(entity: SyncEntity, id: string, changes: Record<string, unknown>): Promise<SyncRow | undefined> {
     const db = this.db();
     if (!db) return undefined;
     await db[entity].update(id, changes);
     return db[entity].get(id);
   }
 
-  async remove(entity: Parameters<LocalStore['remove']>[0], id: string): Promise<void> {
+  async remove(entity: SyncEntity, id: string): Promise<void> {
     const db = this.db();
     if (!db) return;
     await db[entity].delete(id);
@@ -117,12 +141,16 @@ export class DexieStore implements LocalStore {
   async wipe(): Promise<void> {
     const db = this.db();
     if (!db) return;
+    // NOTA: global_cache NO se limpia — son datos globales de solo-lectura
+    // con TTL propio (Fase C4), no espejo del usuario
     await Promise.all([
       db.pigeons.clear(),
       db.breedings.clear(),
       db.captures.clear(),
       db.treatments.clear(),
       db.transactions.clear(),
+      db.catalog.clear(),
+      db.profile.clear(),
       db.outbox.clear(),
       db.meta.clear(),
     ]);
@@ -167,5 +195,17 @@ export class DexieStore implements LocalStore {
     const db = this.db();
     if (!db) return;
     await db.meta.put({ key, value });
+  }
+
+  async globalGet(key: string): Promise<GlobalCacheRow | undefined> {
+    const db = this.db();
+    if (!db) return undefined;
+    return db.global_cache.get(key);
+  }
+
+  async globalPut(row: GlobalCacheRow): Promise<void> {
+    const db = this.db();
+    if (!db) return;
+    await db.global_cache.put(row);
   }
 }

@@ -42,6 +42,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { toTransactionData, transactionsSummary, pigeonsByIdMap, type TransactionMirrorData } from '@/lib/sync/adapters';
+import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
+import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
 
 // ============================================
 // Tipos
@@ -78,6 +80,8 @@ export function CompraVentaScreen() {
   // Estado del mercado común
   const [marketListings, setMarketListings] = useState<any[]>([]);
   const [marketLoading, setMarketLoading] = useState(false);
+  // Fase C4 (v4.1.0): edad de la caché global del mercado (null = fresco)
+  const [marketCacheAge, setMarketCacheAge] = useState<number | null>(null);
   const [showMarketForm, setShowMarketForm] = useState(false);
   const [marketForm, setMarketForm] = useState({ type: 'PIGEON', title: '', description: '', price: '', currency: 'USD', contactInfo: '', imageUrl: '', pigeonId: '' });
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -162,13 +166,25 @@ export function CompraVentaScreen() {
     loadData();
   }, []);
 
-  // Cargar listings del mercado
+  // Cargar listings del mercado (Fase C4: caché de solo-lectura con TTL 24 h)
   const loadMarket = async () => {
     setMarketLoading(true);
     try {
+      const cached = await readGlobalCache<any[]>('market');
+      if (cached) {
+        setMarketListings(cached.data);
+        setMarketCacheAge(cached.ageMs);
+      }
+    } catch { /* sin caché */ }
+    try {
       const res = await apiFetch('/api/market');
-      if (res.ok) setMarketListings(await res.json());
-    } catch { /* silent */ }
+      if (res.ok) {
+        const fresh = await res.json();
+        setMarketListings(fresh);
+        setMarketCacheAge(null);
+        void writeGlobalCache('market', fresh);
+      }
+    } catch { /* silent: la caché (si la hay) queda en pantalla */ }
     finally { setMarketLoading(false); }
   };
 
@@ -390,6 +406,9 @@ export function CompraVentaScreen() {
 
           {/* TAB: MERCADO COMÚN */}
           <TabsContent value="market" className="space-y-4">
+            {marketCacheAge != null && marketListings.length > 0 && (
+              <StaleDataBanner ageMs={marketCacheAge} />
+            )}
             {/* Botón publicar */}
             <div className="flex items-center justify-between">
               <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">

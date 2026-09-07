@@ -33,7 +33,8 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
-import { syncMutate } from '@/lib/sync/engine';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { loadCatalogOptions } from '@/lib/sync/catalog';
 
 // ============================================
 // Opciones y Constantes
@@ -103,17 +104,43 @@ export function AddPigeonForm() {
 
   useEffect(() => {
     async function loadData() {
+      // Cache-first (Fase C1): catálogos desde el espejo del sync
+      // (offline OK tras el primer pull) + palomas del espejo local
       try {
-        const [colorsRes, breedsRes, pigeonsRes] = await Promise.all([
-          apiFetch('/api/configurable-lists?type=colors'),
-          apiFetch('/api/configurable-lists?type=breeds'),
-          apiFetch('/api/pigeons?status=ACTIVE'),
+        const [colorsV, breedsV, cachedPigeons] = await Promise.all([
+          loadCatalogOptions('colors'),
+          loadCatalogOptions('breeds'),
+          getCachedRows('pigeons'),
         ]);
-        if (colorsRes.ok) setColorOptions(await colorsRes.json());
-        if (breedsRes.ok) setBreedOptions(await breedsRes.json());
-        if (pigeonsRes.ok) setExistingPigeons(await pigeonsRes.json());
+        if (colorsV.length > 0) setColorOptions(colorsV);
+        if (breedsV.length > 0) setBreedOptions(breedsV);
+        if (cachedPigeons.length > 0) {
+          setExistingPigeons(
+            cachedPigeons
+              .filter((p) => p.status === 'ACTIVE')
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name ?? ''),
+                role: String(p.role ?? 'UNDEFINED'),
+                sex: String(p.sex ?? 'UNDEFINED'),
+                color: String(p.color ?? ''),
+                photo: (p.photo as string | null) ?? null,
+              }))
+          );
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+
+      // Refresco online
+      try {
+        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
+        if (pigeonsRes.ok) {
+          const rows = await pigeonsRes.json();
+          setExistingPigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
       } catch (error) {
-        toast.error('Error al sincronizar datos');
+        // Sin red: catálogos y palomas locales ya cargados arriba
+        console.warn('[AddPigeonForm] datos online no disponibles:', error);
       }
     }
     loadData();

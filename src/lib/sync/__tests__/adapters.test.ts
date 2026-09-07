@@ -19,6 +19,7 @@ import {
   toTransactionData,
   transactionsSummary,
   pigeonsByIdMap,
+  buildTreatmentCalendar,
 } from '../adapters';
 
 // calculateAge usa new Date() internamente: congelar el reloj para pruebas
@@ -195,5 +196,68 @@ describe('toTransactionData / transactionsSummary', () => {
     expect(summary.totalIncome).toBe(100);
     expect(summary.totalExpenses).toBe(50);
     expect(summary.netBalance).toBe(50);
+  });
+});
+
+describe('buildTreatmentCalendar (Fase C2 — calendario offline)', () => {
+  const SEPTEMBER: SyncRow[] = [
+    // Solapa septiembre entero (1→11)
+    {
+      id: 't-sep', updatedAt: '2026-09-05T00:00:00.000Z', createdAt: '2026-09-01T00:00:00.000Z',
+      disease: 'Tricomoniasis', medication: 'Ronidazol', dosage: '5ml/L', frequency: 'diario',
+      startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-09-11T00:00:00.000Z',
+      isAllLoft: false, pigeonIds: ['p-male', 'p-female'],
+    },
+    // Comienza en agosto, termina el 3 de septiembre (frontera de mes)
+    {
+      id: 't-cruce', updatedAt: '2026-08-28T00:00:00.000Z', createdAt: '2026-08-25T00:00:00.000Z',
+      disease: 'Coccidiosis', medication: 'Amprolium', dosage: '1g/L', frequency: 'diario',
+      startDate: '2026-08-28T00:00:00.000Z', endDate: '2026-09-03T00:00:00.000Z',
+      isAllLoft: true,
+    },
+    // Fuera de septiembre (octubre)
+    {
+      id: 't-oct', updatedAt: '2026-10-01T00:00:00.000Z', createdAt: '2026-10-01T00:00:00.000Z',
+      disease: 'Viruela', medication: 'Nistatina', dosage: '2ml/L', frequency: 'semanal',
+      startDate: '2026-10-05T00:00:00.000Z', endDate: '2026-10-15T00:00:00.000Z',
+      isAllLoft: false, pigeonIds: ['p-male'],
+    },
+  ];
+
+  it('deriva el calendario del espejo: solapes, días del mes y tumbas excluidas', () => {
+    const cal = buildTreatmentCalendar(SEPTEMBER, '2026-09');
+
+    expect(cal.month).toBe('2026-09');
+    expect(cal.year).toBe(2026);
+    expect(cal.totalDaysInMonth).toBe(30);
+
+    // t-oct fuera del mes; t-sep y t-cruce dentro
+    expect(cal.treatments.map((t) => t.id).sort()).toEqual(['t-cruce', 't-sep']);
+
+    const sep = cal.treatments.find((t) => t.id === 't-sep')!;
+    expect(sep.daysInMonth).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(sep.pigeonCount).toBe(2);
+    expect(sep.isActive).toBe(true);
+
+    // Frontera de mes: empieza en agosto → días 1-3 de septiembre
+    const cruce = cal.treatments.find((t) => t.id === 't-cruce')!;
+    expect(cruce.daysInMonth).toEqual([1, 2, 3]);
+    expect(cruce.isAllLoft).toBe(true);
+    expect(cruce.pigeonCount).toBe(-1); // -1 = todo el palomar (misma convención REST)
+  });
+
+  it('mes sin tratamientos: estructura vacía válida', () => {
+    const cal = buildTreatmentCalendar(SEPTEMBER, '2026-11');
+    expect(cal.totalDaysInMonth).toBe(30);
+    expect(cal.treatments).toHaveLength(0);
+  });
+
+  it('filas con deletedAt o fechas inválidas se ignoran', () => {
+    const rows = [
+      { ...SEPTEMBER[0], id: 't-tumba', deletedAt: '2026-09-02T00:00:00.000Z' },
+      { ...SEPTEMBER[0], id: 't-mala', startDate: 'no-es-fecha', endDate: 'tampoco' },
+    ];
+    const cal = buildTreatmentCalendar(rows, '2026-09');
+    expect(cal.treatments).toHaveLength(0);
   });
 });

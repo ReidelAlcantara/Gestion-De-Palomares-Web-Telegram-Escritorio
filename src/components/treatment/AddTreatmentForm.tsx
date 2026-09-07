@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { isOnline } from '@/lib/platform';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+import { loadCatalogOptions } from '@/lib/sync/catalog';
 
 // ============================================
 // Interfaces y Tipado
@@ -56,23 +57,20 @@ interface DiseaseOption {
   cause: string;
 }
 
-// Cache de catálogos clínicos (pequeños, localStorage — offline v3.9.0)
-type ListsKey = 'diseases' | 'medications' | 'frequencies';
-function readListsCache(): Partial<Record<ListsKey, string[]>> {
+// Cache de frecuencias clínicas (localStorage — offline v3.9.0; las
+// frecuencias provienen del endpoint medical-knowledge, no del catálogo
+// configurable). diseases/medications usan loadCatalogOptions (Fase C1).
+function readFrequenciesCache(): string[] {
   try {
     const raw = localStorage.getItem('palomagest-lists-cache');
     const parsed = raw ? JSON.parse(raw) : {};
-    return {
-      diseases: Array.isArray(parsed.diseases) ? parsed.diseases : undefined,
-      medications: Array.isArray(parsed.medications) ? parsed.medications : undefined,
-      frequencies: Array.isArray(parsed.frequencies) ? parsed.frequencies : undefined,
-    };
+    return Array.isArray(parsed.frequencies) ? parsed.frequencies : [];
   } catch {
-    return {};
+    return [];
   }
 }
 
-function writeListsCache(key: ListsKey, value: string[]): void {
+function writeListsCache(key: 'diseases' | 'medications' | 'frequencies', value: string[]): void {
   try {
     const raw = localStorage.getItem('palomagest-lists-cache');
     const parsed = raw ? JSON.parse(raw) : {};
@@ -121,14 +119,19 @@ export function AddTreatmentForm() {
 
   useEffect(() => {
     async function loadData() {
-      // Cache-first (sync offline v3.9.0): catálogos en localStorage y
-      // pacientes en el espejo local — permite registrar tratamientos sin red
-      const cached = readListsCache();
-      if (cached.diseases?.length) setDiseasesList(cached.diseases);
-      if (cached.medications?.length) setMedicationsList(cached.medications);
-      if (cached.frequencies?.length) setFrequenciesList(cached.frequencies);
+      // Cache-first (Fase C1 v4.1.0): enfermedades/medicamentos desde el
+      // espejo del sync (→ localStorage → REST) y pacientes en el espejo
+      // local — permite registrar tratamientos sin red desde el primer uso
       try {
-        const cachedPigeons = await getCachedRows('pigeons');
+        const [diseasesV, medicationsV, cachedPigeons] = await Promise.all([
+          loadCatalogOptions('diseases'),
+          loadCatalogOptions('medications'),
+          getCachedRows('pigeons'),
+        ]);
+        if (diseasesV.length) setDiseasesList(diseasesV);
+        if (medicationsV.length) setMedicationsList(medicationsV);
+        const cached = readFrequenciesCache();
+        if (cached.length) setFrequenciesList(cached);
         if (cachedPigeons.length > 0) {
           setPigeons(
             cachedPigeons
@@ -145,11 +148,9 @@ export function AddTreatmentForm() {
       } catch { /* espejo no disponible: seguir con red */ }
 
       try {
-        const [pigeonsRes, knowledgeRes, listRes, medRes] = await Promise.all([
+        const [pigeonsRes, knowledgeRes] = await Promise.all([
           apiFetch('/api/pigeons?status=ACTIVE'),
           apiFetch('/api/treatments/medical-knowledge'),
-          apiFetch('/api/configurable-lists?type=diseases'),
-          apiFetch('/api/configurable-lists?type=medications'),
         ]);
 
         if (pigeonsRes.ok) {
@@ -166,22 +167,6 @@ export function AddTreatmentForm() {
             return merged;
           });
           setMedicationsList(prev => [...new Set([...k.medications, ...prev])]);
-        }
-        if (listRes.ok) {
-           const customD: string[] = await listRes.json();
-           setDiseasesList(prev => {
-             const merged = [...new Set([...prev, ...customD])];
-             writeListsCache('diseases', merged);
-             return merged;
-           });
-        }
-        if (medRes.ok) {
-           const customM: string[] = await medRes.json();
-           setMedicationsList(prev => {
-             const merged = [...new Set([...prev, ...customM])];
-             writeListsCache('medications', merged);
-             return merged;
-           });
         }
       } catch (error) {
         // Sin red: catálogos/pacientes locales ya cargados arriba

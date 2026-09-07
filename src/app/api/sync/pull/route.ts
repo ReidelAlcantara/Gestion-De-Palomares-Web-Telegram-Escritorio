@@ -14,8 +14,18 @@
 //     epoch: number — época de sync (cambio => el cliente debe limpiar su BD local),
 //     hasMore: boolean — true si algún entidad llegó al límite por lote,
 //     entities: { pigeons: [...], breedings: [...], captures: [...],
-//                 treatments: [...], transactions: [...] }
+//                 treatments: [...], transactions: [...],
+//                 catalog: [...], profile: [...] }
 //   }
+//
+// v4.1.0 (Fase C1): además del delta de las 5 entidades, cada pull incluye
+// DOS pseudo-entidades COMPLETAS (sin delta — son pequeñas):
+//   - catalog: todos los ítems vivos de ConfigurableList del usuario
+//     (el cliente reemplaza su espejo: los borrados hechos desde cualquier
+//     dispositivo se reflejan al reconectar).
+//   - profile: el perfil del palomar (User) con campos públicos. Siempre
+//     viaja el último estado (LWW del lado del server).
+// Ambas cuentan para el cálculo del cursor (monotonía global).
 //
 // Diseño: cursor monótono por updatedAt (asc). Duplicados entre lotes son
 // inofensivos (el cliente hace upsert por id). Registros con la MISMA
@@ -58,12 +68,23 @@ export async function GET(request: NextRequest) {
     };
 
     // Consulta delta de las 5 entidades sincronizadas (incluye tumbas)
-    const [pigeons, breedings, captures, treatments, transactions] = await Promise.all([
+    const [pigeons, breedings, captures, treatments, transactions, catalog, profile] = await Promise.all([
       db.pigeon.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
       db.breeding.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
       db.capture.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
       db.treatment.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
       db.transaction.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+      // v4.1.0 (Fase C1): catálogo completo (sin delta — decenas de ítems)
+      db.configurableList.findMany({
+        where: { userId },
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, listType: true, value: true, sortOrder: true, createdAt: true, updatedAt: true },
+      }),
+      // v4.1.0 (Fase C1): perfil del palomar (campos públicos)
+      db.user.findUnique({
+        where: { id: userId },
+        select: { id: true, username: true, loftName: true, loftPhoto: true, location: true, updatedAt: true },
+      }),
     ]);
 
     // Época de sync: si cambia, el cliente limpia su BD local y re-pulla
@@ -73,8 +94,17 @@ export async function GET(request: NextRequest) {
       update: { lastPullAt: new Date() },
     });
 
-    // Nuevo cursor: la marca temporal más alta devuelta
-    const all = [...pigeons, ...breedings, ...captures, ...treatments, ...transactions];
+    // Nuevo cursor: la marca temporal más alta devuelta (incluye catálogo y
+    // perfil — monotonía global del cursor)
+    const all = [
+      ...pigeons,
+      ...breedings,
+      ...captures,
+      ...treatments,
+      ...transactions,
+      ...catalog,
+      ...(profile ? [profile] : []),
+    ];
     const maxUpdated = all.reduce<Date | null>(
       (acc, r) => (!acc || r.updatedAt > acc ? r.updatedAt : acc),
       null
@@ -92,7 +122,15 @@ export async function GET(request: NextRequest) {
       cursor,
       epoch: syncState.epoch,
       hasMore,
-      entities: { pigeons, breedings, captures, treatments, transactions },
+      entities: {
+        pigeons,
+        breedings,
+        captures,
+        treatments,
+        transactions,
+        catalog, // v4.1.0 (Fase C1): lista completa
+        profile: profile ? [profile] : [], // v4.1.0 (Fase C1): registro único
+      },
     });
   } catch (error) {
     console.error('Error en sync pull:', error);

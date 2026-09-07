@@ -17,7 +17,7 @@ import { TreatmentCard, type TreatmentCardData } from '@/components/treatment/Tr
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
-import { toTreatmentData, pigeonsByIdMap } from '@/lib/sync/adapters';
+import { toTreatmentData, pigeonsByIdMap, buildTreatmentCalendar } from '@/lib/sync/adapters';
 
 const WEEK_DAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 
@@ -87,10 +87,26 @@ export function TratamientosScreen() {
 
   useEffect(() => {
     async function loadCalendar() {
+      // Fase C2 — cache-first: derivar el calendario del espejo local
+      // (cálculo puro, misma lógica que la ruta REST). Sin red el calendario
+      // ya está en pantalla al instante.
+      async function fromMirror() {
+        try {
+          const rows = await getCachedRows('treatments');
+          if (rows.length > 0) setCalendarTreatments(buildTreatmentCalendar(rows, calendarMonth));
+        } catch { /* espejo no disponible */ }
+      }
+      await fromMirror();
+
+      // Refresco online (reemplaza la vista local si hay red)
       try {
         const res = await apiFetch(`/api/treatments/calendar?month=${calendarMonth}`);
         if (res.ok) setCalendarTreatments(await res.json());
-      } catch (err) { console.error(err); }
+      } catch {
+        // Sin red: releer el espejo (el pull de arranque pudo terminar
+        // mientras tanto) y quedarlo como vista definitiva
+        await fromMirror();
+      }
     }
     loadCalendar();
   }, [calendarMonth]);

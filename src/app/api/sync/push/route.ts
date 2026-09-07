@@ -38,18 +38,26 @@
 //     palomas implícitas, solo valida la propiedad del pigeonId.
 //   - treatments creados offline: se registra el tratamiento; los planes de
 //     notificación solo se generan en el flujo online (documentado).
+//   - v4.1.0 (Fase C1) ops de catálogo: catalog create/delete por
+//     (userId, listType, value) — upsert/deleteMany idempotentes, paridad
+//     con POST/DELETE /api/configurable-lists.
+//   - v4.1.0 (Fase C1) profile.update: paridad con PUT /api/settings/profile
+//     (username no vacío, trim de campos); el userId viene del JWT.
+//   - v4.1.0 (Fase C3) treatments.remove_patient: baja de paciente
+//     individual (paridad con DELETE /api/treatments/[id]/pigeons) con
+//     touch de updatedAt para replicar por pull delta.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { cancelTreatmentPlans } from '@/lib/notifications';
-import { BreedingState } from '@/generated/prisma/client';
+import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
 
 // ============================================
 // Tipos y validación
 // ============================================
-type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions';
-type Action = 'create' | 'update' | 'delete';
+type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile';
+type Action = 'create' | 'update' | 'delete' | 'remove_patient';
 
 interface PushOp {
   clientOpId: string;
@@ -66,11 +74,23 @@ interface OpResult {
   error?: string;
 }
 
-const ENTITIES: Entity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions'];
-const ACTIONS: Action[] = ['create', 'update', 'delete'];
+const ENTITIES: Entity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions', 'catalog', 'profile'];
+const ACTIONS: Action[] = ['create', 'update', 'delete', 'remove_patient'];
 // ID generado por el cliente (uuid/cuid): longitud y charset acotados
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_OPS = 200;
+
+// Claves cortas de catálogo (las mismas de /api/configurable-lists?type=…)
+const CATALOG_LIST_TYPES: Record<string, ConfigurableListType> = {
+  colors: 'PIGEON_COLORS',
+  breeds: 'PIGEON_BREEDS',
+  roles: 'CUSTOM_ROLES',
+  weather: 'WEATHER_CONDITIONS',
+  categories: 'ARTICLE_CATEGORIES',
+  diseases: 'DISEASES',
+  medications: 'MEDICATIONS',
+  frequencies: 'TREATMENT_FREQUENCIES',
+};
 
 // Extrae solo los campos permitidos; convierte los dateFields (ISO string → Date)
 function pick(data: Record<string, unknown> | undefined, allowed: string[], dateFields: string[]): Record<string, unknown> {
@@ -119,6 +139,21 @@ const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: st
     update: ['value', 'contact', 'observations', 'articleName', 'articleCategory', 'articleDescription'],
     dates: [],
     required: ['type', 'itemType', 'value'],
+  },
+  // v4.1.0 (Fase C1): pseudo-entidades de contorno. Sus handlers son
+  // dedicados (applyCatalogOp / applyProfileOp); las whitelists quedan
+  // declaradas por simetría documental.
+  catalog: {
+    create: ['listType', 'value'],
+    update: [],
+    dates: [],
+    required: ['listType', 'value'],
+  },
+  profile: {
+    create: [],
+    update: ['loftName', 'username', 'location', 'loftPhoto'],
+    dates: [],
+    required: [],
   },
 };
 
@@ -319,6 +354,74 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
   const existing = await db.treatment.findUnique({ where: { id: op.id } });
   if (!existing || existing.userId !== userId) {
     return { clientOpId: op.clientOpId, status: 'conflict', error: 'treatments no encontrado' };
+  }
+
+  // Fase C3 — baja de paciente individual (paridad con DELETE
+  // /api/treatments/[id]/pigeons): quitar el TreatmentPigeon, historial
+  // y touch de updatedAt para que el pull delta lo replique al resto
+  // de dispositivos. Idempotente: si ya no está vinculado → applied.
+  if (op.action === 'remove_patient') {
+    const pigeonId = String(op.data?.pigeonId ?? '');
+    if (!pigeonId || !ID_RE.test(pigeonId)) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'pigeonId inválido' };
+    }
+    if (existing.isAllLoft) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'No se pueden quitar pacientes de un tratamiento de todo el palomar' };
+    }
+    const link = await db.treatmentPigeon.findUnique({
+      where: { treatmentId_pigeonId: { treatmentId: op.id, pigeonId } },
+    });
+    if (link) {
+      await db.treatmentPigeon.delete({ where: { treatmentId_pigeonId: { treatmentId: op.id, pigeonId } } });
+      await db.pigeonProfileHistory.create({
+        data: {
+          pigeonId,
+          module: 'TREATMENT',
+          action: 'DELETED',
+          summary: `Eliminada del tratamiento de ${existing.disease}`,
+          relatedId: op.id,
+        },
+      });
+      // Touch: el cambio debe viajar por el pull delta a otros dispositivos
+      await db.treatment.update({ where: { id: op.id }, data: { updatedAt: new Date() } });
+    }
+    const record = await db.treatment.findUnique({
+      where: { id: op.id },
+      include: {
+        treatmentPigeons: {
+          include: { pigeon: { select: { id: true, name: true, color: true, sex: true, role: true } } },
+        },
+      },
+    });
+    // Shape de paridad con GET /api/treatments (pigeons plano + métricas)
+    const start = new Date(record!.startDate);
+    const end = new Date(record!.endDate);
+    const today = new Date();
+    const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    return {
+      clientOpId: op.clientOpId,
+      status: 'applied',
+      record: {
+        id: record!.id,
+        disease: record!.disease,
+        medication: record!.medication,
+        dosage: record!.dosage,
+        frequency: record!.frequency,
+        startDate: record!.startDate.toISOString(),
+        endDate: record!.endDate.toISOString(),
+        duration: record!.duration,
+        veterinarian: record!.veterinarian,
+        observations: record!.observations,
+        isAllLoft: record!.isAllLoft,
+        createdAt: record!.createdAt.toISOString(),
+        updatedAt: record!.updatedAt.toISOString(),
+        progress: Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100))),
+        isActive: today >= start && today <= end,
+        pigeonCount: record!.isAllLoft ? -1 : record!.treatmentPigeons.length,
+        pigeons: record!.treatmentPigeons.map((tp) => tp.pigeon),
+      },
+    };
   }
 
   if (op.action === 'delete') {
@@ -616,6 +719,101 @@ async function applyTransactionOp(userId: string, op: PushOp): Promise<OpResult>
   return applyGenericOp(userId, op, db.transaction, 'transactions');
 }
 
+// ============================================
+// CATÁLOGO (Fase C1): paridad con POST/DELETE /api/configurable-lists
+// ============================================
+// create: upsert idempotente por (userId, listType, value) — con el id del
+//         cliente si es alta nueva (replay tras crash no duplica).
+// delete: deleteMany por (userId, listType, value); record null (la fila
+//         desaparece del server — el pull replace la quita del espejo).
+async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
+  const listTypeKey = String(op.data?.listType ?? '');
+  const listType = CATALOG_LIST_TYPES[listTypeKey];
+  const value = typeof op.data?.value === 'string' ? op.data.value.trim() : '';
+
+  if (!listType) {
+    return { clientOpId: op.clientOpId, status: 'error', error: `listType inválido: "${listTypeKey}"` };
+  }
+  if (!value) {
+    return { clientOpId: op.clientOpId, status: 'error', error: 'value requerido' };
+  }
+
+  if (op.action === 'create') {
+    // Siguiente sortOrder (misma fórmula que POST /api/configurable-lists)
+    const maxSort = await db.configurableList.aggregate({
+      where: { userId, listType },
+      _max: { sortOrder: true },
+    });
+    const nextSort = ((maxSort as { _max?: { sortOrder?: number } })._max?.sortOrder ?? -1) + 1;
+
+    const existing = await db.configurableList.findUnique({
+      where: { userId_listType_value: { userId, listType, value } },
+    });
+    const item = existing
+      ? existing
+      : await db.configurableList.create({
+          data: {
+            id: op.id && ID_RE.test(op.id) ? op.id : undefined,
+            userId,
+            listType,
+            value,
+            sortOrder: nextSort,
+          },
+        });
+    return { clientOpId: op.clientOpId, status: 'applied', record: item };
+  }
+
+  if (op.action === 'delete') {
+    await db.configurableList.deleteMany({ where: { userId, listType, value } });
+    return { clientOpId: op.clientOpId, status: 'applied', record: null };
+  }
+
+  return { clientOpId: op.clientOpId, status: 'error', error: 'Acción no soportada para catálogo' };
+}
+
+// ============================================
+// PERFIL DEL PALOMAR (Fase C1): paridad con PUT /api/settings/profile
+// ============================================
+// update sobre el usuario autenticado (la op NO necesita id: el userId
+// viene del JWT). Devuelve el perfil saneado (campos públicos).
+async function applyProfileOp(userId: string, op: PushOp): Promise<OpResult> {
+  if (op.action !== 'update') {
+    return { clientOpId: op.clientOpId, status: 'error', error: 'Acción no soportada para perfil' };
+  }
+  const data = pick(op.data, WHITELISTS.profile.update, []);
+
+  const user = await db.user.findUnique({ where: { id: userId } });
+  if (!user) {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'Usuario no encontrado' };
+  }
+
+  const updateData: Record<string, string | null> = {};
+  if (data.loftName !== undefined) updateData.loftName = typeof data.loftName === 'string' ? data.loftName.trim() || null : null;
+  if (data.username !== undefined) {
+    const username = typeof data.username === 'string' ? data.username.trim() : '';
+    if (!username) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'El nombre de usuario no puede estar vacío' };
+    }
+    updateData.username = username;
+  }
+  if (data.location !== undefined) updateData.location = typeof data.location === 'string' ? data.location.trim() || null : null;
+  if (data.loftPhoto !== undefined) updateData.loftPhoto = typeof data.loftPhoto === 'string' ? data.loftPhoto || null : null;
+
+  const updated = await db.user.update({ where: { id: userId }, data: updateData });
+  return {
+    clientOpId: op.clientOpId,
+    status: 'applied',
+    record: {
+      id: updated.id,
+      username: updated.username,
+      loftName: updated.loftName,
+      loftPhoto: updated.loftPhoto,
+      location: updated.location,
+      updatedAt: updated.updatedAt.toISOString(),
+    },
+  };
+}
+
 async function applyGenericOp(
   userId: string,
   op: PushOp,
@@ -721,6 +919,10 @@ export async function POST(request: NextRequest) {
           result = await applyBreedingOp(userId, op);
         } else if (op.entity === 'transactions') {
           result = await applyTransactionOp(userId, op);
+        } else if (op.entity === 'catalog') {
+          result = await applyCatalogOp(userId, op);
+        } else if (op.entity === 'profile') {
+          result = await applyProfileOp(userId, op);
         } else {
           result = await applyGenericOp(userId, op, db.capture, 'captures');
         }

@@ -19,6 +19,9 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
+import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
+import { resolveUserKey } from '@/lib/sync/engine';
+import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
 import { usePullToRefresh, PullIndicator } from '@/components/hooks/usePullToRefresh';
 import { haptic } from '@/lib/haptics';
 import { toast } from 'sonner';
@@ -117,19 +120,52 @@ export function CompeticionesScreen() {
   const [pointsData, setPointsData] = useState<UserPointsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [rankPeriod, setRankPeriod] = useState<'week' | 'month' | 'year' | 'all'>('month');
+  // Fase C4 (v4.1.0): edad de la caché global por fuente (null = fresco)
+  const [cacheAges, setCacheAges] = useState<Record<string, number | null>>({});
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    // Fase C4 (v4.1.0): caché de solo-lectura con TTL 24 h — sin red las
+    // pestañas muestran lo cacheado + aviso de antigüedad
+    try {
+      const cached = await readGlobalCache<Competition[]>('competitions');
+      if (cached) {
+        setCompetitions(cached.data);
+        setCacheAges((prev) => ({ ...prev, competitions: cached.ageMs }));
+      }
+    } catch { /* sin caché */ }
     try {
       const [compsRes] = await Promise.all([
         apiFetch('/api/competitions'),
       ]);
-      if (compsRes.ok) setCompetitions(await compsRes.json());
+      if (compsRes.ok) {
+        const fresh: Competition[] = await compsRes.json();
+        setCompetitions(fresh);
+        setCacheAges((prev) => ({ ...prev, competitions: null }));
+        void writeGlobalCache('competitions', fresh);
+      }
     } catch { toast.error('Error al cargar'); }
     finally { setLoading(false); }
   }, []);
 
   const loadRankings = useCallback(async (period: string) => {
+    // Fase C4: caché por periodo (TTL 24 h)
+    const cacheKey = `rankings:${period}`;
+    try {
+      const cached = await readGlobalCache<{
+        criadorRankings?: RankingEntry[]; rankings?: RankingEntry[];
+        palomoRankings?: PigeonRankingEntry[]; topPigeon?: PigeonRankingEntry | null;
+        pointsPerCapture?: number;
+      }>(cacheKey);
+      if (cached) {
+        const d = cached.data;
+        setRankings(d.criadorRankings || d.rankings || []);
+        setPalomoRankings(d.palomoRankings || []);
+        setTopPigeon(d.topPigeon || null);
+        setPointsPerCapture(d.pointsPerCapture || 100);
+        setCacheAges((prev) => ({ ...prev, rankings: cached.ageMs }));
+      }
+    } catch { /* sin caché */ }
     try {
       const res = await apiFetch(`/api/rankings?period=${period}`);
       if (res.ok) {
@@ -138,14 +174,35 @@ export function CompeticionesScreen() {
         setPalomoRankings(data.palomoRankings || []);
         setTopPigeon(data.topPigeon || null);
         setPointsPerCapture(data.pointsPerCapture || 100);
+        setCacheAges((prev) => ({ ...prev, rankings: null }));
+        void writeGlobalCache(cacheKey, {
+          criadorRankings: data.criadorRankings || data.rankings || [],
+          palomoRankings: data.palomoRankings || [],
+          topPigeon: data.topPigeon || null,
+          pointsPerCapture: data.pointsPerCapture || 100,
+        });
       }
     } catch { /* silent */ }
   }, []);
 
   const loadPoints = useCallback(async () => {
+    // Fase C4: caché por usuario (TTL 24 h) — continuidad de la pestaña
+    const cacheKey = `points:${resolveUserKey()}`;
+    try {
+      const cached = await readGlobalCache<UserPointsData>(cacheKey);
+      if (cached) {
+        setPointsData(cached.data);
+        setCacheAges((prev) => ({ ...prev, points: cached.ageMs }));
+      }
+    } catch { /* sin caché */ }
     try {
       const res = await apiFetch('/api/points');
-      if (res.ok) setPointsData(await res.json());
+      if (res.ok) {
+        const fresh: UserPointsData = await res.json();
+        setPointsData(fresh);
+        setCacheAges((prev) => ({ ...prev, points: null }));
+        void writeGlobalCache(cacheKey, fresh);
+      }
     } catch { /* silent */ }
   }, []);
 
@@ -198,6 +255,9 @@ export function CompeticionesScreen() {
 
           {/* TAB: COMPETICIONES */}
           <TabsContent value="competitions">
+            {cacheAges.competitions != null && !loading && competitions.length > 0 && (
+              <StaleDataBanner ageMs={cacheAges.competitions} className="mb-4" />
+            )}
             {loading ? (
               <div className="flex justify-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>
             ) : competitions.length === 0 ? (
@@ -278,6 +338,9 @@ export function CompeticionesScreen() {
 
           {/* TAB: RANKINGS */}
           <TabsContent value="rankings">
+            {cacheAges.rankings != null && (rankings.length > 0 || palomoRankings.length > 0) && (
+              <StaleDataBanner ageMs={cacheAges.rankings} className="mb-4" />
+            )}
             {/* Selector de período */}
             <div className="flex gap-2 mb-4 overflow-x-auto no-scrollbar">
               {([
@@ -506,6 +569,9 @@ export function CompeticionesScreen() {
 
           {/* TAB: MIS PUNTOS */}
           <TabsContent value="points">
+            {cacheAges.points != null && pointsData && (
+              <StaleDataBanner ageMs={cacheAges.points} className="mb-4" />
+            )}
             {!pointsData ? (
               <div className="flex justify-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>
             ) : (

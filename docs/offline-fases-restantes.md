@@ -1,19 +1,26 @@
-# Modo Offline — Estado y Fases Restantes (post v3.10.0)
+# Modo Offline — Estado y Fases Restantes (post v4.1.0)
 
-Fecha: 2026-09-06 · Revisión v4.0.0.
+Fecha: 2026-09-07 · Revisión v4.1.0.
 Diseño y cableo base: `docs/offline-sync-implementacion.md`.
 
 ## Estado actual: ¿está terminado?
 
-**Sí para el núcleo del producto** — las 5 entidades operativas
+**Sí para el núcleo y los contornos.** Las 5 entidades operativas
 (palomas, reproducciones, tratamientos, capturas, compra-venta) tienen
-**alta + edición + borrado + consulta offline** con sincronización
+alta + edición + borrado + consulta offline con sincronización
 bidireccional idempotente, validación de reglas de negocio en el push,
-tumbas y delta por cursor. 131 tests automáticos cubren el motor.
+tumbas y delta por cursor. Desde v4.1.0 también son offline:
 
-Lo que NO está offline todavía son los **contornos** (catálogos menores,
-vistas derivadas y features globales). Este documento los organiza en
-fases accionables, de mayor a menor impacto.
+- los catálogos y el perfil del palomar (Fase C1, alta/baja/edición),
+- el calendario de tratamientos (Fase C2, derivación local),
+- la baja de pacientes de tratamiento (Fase C3),
+- las consultas de competiciones/rankings/mercado con caché TTL (Fase C4).
+
+158 tests automáticos cubren el motor y los adaptadores.
+
+Lo único pendiente es la **Fase C5** (merge campo-a-campo), explícitamente
+condicionada a demanda real (usuarios con 2+ dispositivos editando los
+mismos registros).
 
 ## Mapa de cobertura actual
 
@@ -21,80 +28,19 @@ fases accionables, de mayor a menor impacto.
 |---|---|---|---|
 | Palomas (Mi Palomar) | ✅ espejo | ✅ alta/edición/baja | completo |
 | Reproducción | ✅ | ✅ cruces/evolución/pichones/fallidas | completo |
-| Tratamientos | ✅ | ✅ alta/cierre de ciclo | calendario online-only |
+| Tratamientos | ✅ | ✅ alta/cierre de ciclo/**baja de paciente** | completo (C3) |
 | Capturas | ✅ | ✅ alta/edición/borrado | completo (v3.10.0) |
 | Compra-Venta | ✅ | ✅ compras/ventas + balance local | completo |
 | Estadísticas | ✅ computadas del espejo | — | Dashboard cache-first |
-| Catálogos (colores/razas/vademécum) | ✅ localStorage | ❌ creación online | Fase C1 |
-| Perfil del palomar (logo, nombre) | ✅ store local | ❌ online | Fase C1 |
-| Calendario de tratamientos | ❌ | — | Fase C2 |
-| Baja de paciente de tratamiento | — | ❌ | Fase C3 |
-| Competiciones (globales) | ❌ | — | Fase C4 |
-| Mercado común (globales) | ❌ | — | Fase C4 |
-| Resolución de conflictos | LWW por registro | — | Fase C5 |
+| Catálogos (colores/razas/vademécum) | ✅ espejo | ✅ alta/baja (C1) | completo (v4.1.0) |
+| Perfil del palomar (logo, nombre) | ✅ espejo | ✅ edición (C1) | completo (v4.1.0) |
+| Calendario de tratamientos | ✅ derivado del espejo | — | completo (C2) |
+| Onboarding de cuenta nueva | ✅ | ✅ listas + seed offline (C1) | completo (v4.1.0) |
+| Competiciones (globales) | ✅ caché TTL 24 h + aviso de edad | ❌ online (C4) | escrituras requieren server |
+| Mercado común (globales) | ✅ caché TTL 24 h + aviso de edad | ❌ online (C4) | escrituras requieren server |
+| Resolución de conflictos | LWW por registro | — | Fase C5 (pendiente) |
 
-## Fases restantes (propuestas)
-
-### Fase C1 — Catálogos y perfil offline (pequeña)
-
-**Qué**: las listas configurables (colores, razas, clima, categorías) y el
-perfil del palomar (nombre, ubicación, logo) hoy exigen red para crear o
-modificar ítems.
-
-**Cómo**:
-1. Extender el espejo Dexie con dos "pseudo-entidades" locales:
-   `catalog_items` (sync de `ConfigurableList` vía pull) y `profile`.
-2. `syncMutate('catalog', 'create'/'delete', …)` con ops nuevas en el push
-   (handlers triviales: insert/delete por `(userId, listType, value)`).
-3. El OnboardingWizard ya funciona con las listas: pasa a escribir por el
-   espejo (hoy llama directo a la API → sin red falla).
-4. Perfil: escritura optimista local + op `profile.update` en el push.
-
-**Esfuerzo estimado**: S. Riesgo bajo (sin reglas de negocio complejas).
-**Beneficio**: el onboarding completo de una cuenta nueva funciona 100%
-offline — hoy un usuario nuevo sin red no puede pasar del paso de listas.
-
-### Fase C2 — Calendario de tratamientos offline (pequeña)
-
-**Qué**: `/api/treatments/calendar` se oculta sin conexión; el listado sí
-funciona.
-
-**Cómo**: derivar el calendario del espejo local (tratamientos con
-pacientes + fechas ya están replicados; el cálculo de días es puro).
-Reemplaza la llamada REST por una función de `adapters.ts` cuando
-`!online`.
-
-**Esfuerzo estimado**: XS. **Beneficio**: visión de dosis programadas en
-campo.
-
-### Fase C3 — Baja de paciente individual de tratamiento (media)
-
-**Qué**: retirar una paloma de un tratamiento activo (TreatmentPigeon) no
-tiene flujo offline (ni REST en la UI original).
-
-**Cómo**: op `treatments.remove_patient` en el push + reflejo local
-(quitar id del array `pigeonIds` del espejo); paridad con un endpoint REST
-nuevo si se decide exponerlo también online.
-
-**Esfuerzo estimado**: S. **Beneficio**: corrección de errores de
-selección sin esperar red.
-
-### Fase C4 — Competiciones y Mercado en lectura offline (media)
-
-**Qué**: son datos GLOBALES (multi-usuario): no entran en el sync por
-usuario. Hoy sin red desaparecen las pestañas.
-
-**Cómo** (solo lectura):
-1. Caché de solo-lectura en Dexie (`global_cache`) con TTL (ej: 24 h):
-   competiciones activas, top rankings, artículos del mercado.
-2. Al abrir offline: banner "Datos de hace Xh" + lo cacheado.
-3. Escrituras (participar, comprar) permanecen online-only (requieren
-   validación de estado global en el servidor).
-
-**Esfuerzo estimado**: M. **Beneficio**: continuidad de las features
-sociales en campo, sin complejidad de merge.
-
-### Fase C5 — Merge campo-a-campo y conflictos UI (grande)
+## Fase C5 — Merge campo-a-campo y conflictos UI (única pendiente)
 
 **Qué**: hoy LWW (gana el último en sincronizar) por registro completo.
 
@@ -105,16 +51,34 @@ sociales en campo, sin complejidad de merge.
 
 **Esfuerzo estimado**: L. **Beneficio**: eliminación de pérdidas silenciosas
 de datos en ediciones concurrentes multi-dispositivo. Solo justificable
-cuando haya usuarios reales con 2+ dispositivos activos.
+cuando haya usuarios reales con 2+ dispositivos activos — es la razón por
+la que quedó fuera de v4.1.0.
 
-## Recomendación de orden
+## Historial de fases (cerradas)
 
-C2 → C1 → C3 → C4 → C5. (C2 primero por costo mínimo y visibilidad
-inmediata; C5 al final, condicionado a demanda real.)
+- **C1 — Catálogos y perfil offline** (v4.1.0): pseudo-entidades
+  `catalog`/`profile` en el espejo (Dexie v2, pull completo), ops
+  `catalog create/delete` y `profile.update` en el push (handlers
+  idempotentes por (userId, listType, value) / userId del JWT),
+  OnboardingWizard escribe por el motor (100% offline, incluida la seed
+  base), Configuración cache-first con alta/baja/edición offline. Incluye
+  FIX del body del wizard ({listType} → motor de sync).
+- **C2 — Calendario de tratamientos offline** (v4.1.0):
+  `buildTreatmentCalendar()` en adapters (paridad exacta con
+  /api/treatments/calendar) + cableo cache-first en TratamientosScreen.
+- **C3 — Baja de paciente individual** (v4.1.0): op
+  `treatments.remove_patient` en el push (paridad con DELETE
+  /api/treatments/[id]/pigeons, touch de updatedAt para réplica delta),
+  reflejo local (pigeonIds/pigeons) y botón en la ficha médica con
+  confirmación.
+- **C4 — Competiciones y Mercado en lectura offline** (v4.1.0): tabla
+  `global_cache` (IndexedDB, TTL 24 h, best-effort) + lecturas cache-first
+  con banner "Datos de hace Xh" en Competiciones/CompraVenta; las
+  escrituras permanecen online-only.
 
-## Regresión y criterios de cierre por fase
+## Regresión y criterios de cierre
 
-- Cada fase debe cerrar con: tests del motor extendidos (si toca push),
-  verificación manual offline (DevTools → offline + IndexedDB inspector),
-  y actualización de este documento y de
+- Cada fase cerró con: tests del motor/adaptadores extendidos (158 en
+  total), verificación manual offline (DevTools → offline + IndexedDB
+  inspector), y actualización de este documento y de
   `docs/offline-sync-implementacion.md`.

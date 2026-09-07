@@ -25,6 +25,7 @@ import {
   Sparkles,
   ArrowRight,
   Loader2,
+  UserMinus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -77,6 +78,9 @@ export function TreatmentDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
+  // Fase C3 (v4.1.0): baja de paciente individual (offline OK)
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   const loadTreatment = useCallback(async () => {
     if (!selectedTreatmentId) return;
@@ -161,6 +165,35 @@ export function TreatmentDetailScreen() {
   const goToPigeon = (pigeonId: string) => {
     setSelectedPigeonId(pigeonId);
     navigate('mi-palomar-profile');
+  };
+
+  // Fase C3 (v4.1.0): retirar una paloma del tratamiento activo sin red.
+  // Paridad con DELETE /api/treatments/[id]/pigeons (la op viaja por el
+  // push del sync con action remove_patient).
+  const handleRemovePatient = async () => {
+    if (!treatment || !removeTarget) return;
+    setIsRemoving(true);
+    try {
+      const result = await syncMutate('treatments', 'remove_patient', {
+        id: treatment.id,
+        data: { pigeonId: removeTarget.id },
+      });
+      if (result.ok) {
+        toast.success(
+          result.queued
+            ? 'Paciente retirado offline — se sincronizará al reconectar'
+            : 'Paciente retirado del tratamiento'
+        );
+        setRemoveTarget(null);
+        await loadTreatment();
+      } else {
+        toast.error(result.error || 'No se pudo retirar el paciente');
+      }
+    } catch {
+      toast.error('Error de sincronización');
+    } finally {
+      setIsRemoving(false);
+    }
   };
 
   const formatDate = (dateStr: string) => 
@@ -322,30 +355,43 @@ export function TreatmentDetailScreen() {
                    </div>
                 ) : (
                    treatment.pigeons.map((p, idx) => (
-                      <motion.button
+                      <motion.div
                         key={p.id}
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: 0.5 + idx * 0.05 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => goToPigeon(p.id)}
                         className="w-full glass-card rounded-2xl p-4 flex items-center justify-between group hover:border-primary/20 transition-all border border-white/5"
                       >
-                         <div className="flex items-center gap-4">
-                            <div className="size-10 rounded-xl bg-primary/5 border border-primary/10 flex items-center justify-center p-0.5">
+                         <button
+                           onClick={() => goToPigeon(p.id)}
+                           className="flex items-center gap-4 flex-1 min-w-0 text-left"
+                         >
+                            <div className="size-10 rounded-xl bg-primary/5 border border-primary/10 flex items-center justify-center p-0.5 shrink-0">
                                {p.photo ? (
                                   <img src={p.photo} alt={p.name} className="size-full rounded-lg object-cover" />
                                ) : (
                                   <Bird className="size-5 text-primary/40" />
                                )}
                             </div>
-                            <div className="text-left">
-                               <p className="text-[11px] font-black uppercase tracking-tight text-foreground/80 group-hover:text-primary transition-colors">{p.name}</p>
-                               <p className="text-[8px] font-bold text-muted-foreground uppercase opacity-40">{p.role} • {p.color}</p>
+                            <div className="text-left min-w-0">
+                               <p className="text-[11px] font-black uppercase tracking-tight text-foreground/80 group-hover:text-primary transition-colors truncate">{p.name}</p>
+                               <p className="text-[8px] font-bold text-muted-foreground uppercase opacity-40 truncate">{p.role} • {p.color}</p>
                             </div>
+                         </button>
+                         <div className="flex items-center gap-2 shrink-0 pl-2">
+                            {/* Fase C3: retirar paciente (solo tratamientos activos) */}
+                            {treatment.isActive && (
+                               <button
+                                 onClick={() => setRemoveTarget({ id: p.id, name: p.name })}
+                                 aria-label={`Retirar ${p.name} del tratamiento`}
+                                 className="size-8 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center hover:bg-destructive/20 transition-colors"
+                               >
+                                  <UserMinus className="size-4" />
+                               </button>
+                            )}
+                            <ChevronRight className="size-4 text-muted-foreground/20 group-hover:translate-x-1 group-hover:text-primary transition-all" />
                          </div>
-                         <ChevronRight className="size-4 text-muted-foreground/20 group-hover:translate-x-1 group-hover:text-primary transition-all" />
-                      </motion.button>
+                      </motion.div>
                    ))
                 )}
              </div>
@@ -421,6 +467,35 @@ export function TreatmentDetailScreen() {
              </DialogFooter>
           </DialogContent>
        </Dialog>
+      {/* Remove Patient Dialog (Fase C3) */}
+      <Dialog open={!!removeTarget} onOpenChange={(open) => { if (!open) setRemoveTarget(null); }}>
+         <DialogContent className="max-w-[360px] mx-auto rounded-[2.5rem] glass-card border border-white/10 p-8 shadow-2xl">
+            <DialogHeader className="items-center text-center space-y-4">
+               <div className="size-16 rounded-[1.8rem] bg-destructive/10 flex items-center justify-center border border-destructive/20">
+                  <UserMinus className="size-8 text-destructive" />
+               </div>
+               <DialogTitle className="text-xl font-black uppercase tracking-tighter">Retirar Paciente</DialogTitle>
+            </DialogHeader>
+
+            <p className="text-[11px] text-center font-bold text-muted-foreground leading-relaxed py-2">
+               ¿Retirar a <span className="text-foreground uppercase">{removeTarget?.name}</span> de este tratamiento?
+               La paloma no vuelve a recibir dosis y el cambio se registra en su historial.
+            </p>
+
+            <DialogFooter className="flex-row gap-3 mt-6">
+               <Button variant="outline" className="flex-1 h-12 rounded-xl text-[10px] font-black uppercase border-white/5" onClick={() => setRemoveTarget(null)}>
+                  Cancelar
+               </Button>
+               <Button
+                  disabled={isRemoving}
+                  onClick={handleRemovePatient}
+                  className="flex-[2] h-12 rounded-xl bg-destructive text-white text-[10px] font-black uppercase shadow-lg shadow-destructive/20"
+               >
+                  {isRemoving ? <Loader2 className="size-4 animate-spin" /> : 'Retirar del Protocolo'}
+               </Button>
+            </DialogFooter>
+         </DialogContent>
+      </Dialog>
     </div>
   );
 }

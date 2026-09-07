@@ -20,6 +20,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
+import { isOnline } from '@/lib/platform';
+import { catalogCreate, type CatalogListType } from '@/lib/sync/catalog';
+import { SEED_BASE_LISTS } from '@/lib/seed-data';
 import { haptic } from '@/lib/haptics';
 import { toast } from 'sonner';
 
@@ -52,14 +55,42 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const handleSeed = async () => {
     setLoading(true); haptic.medium();
     try {
-      for (const color of colors) {
-        await apiFetch('/api/configurable-lists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listType: 'PIGEON_COLORS', value: color }) });
+      // Fase C1 (v4.1.0): las listas del usuario viajan por el motor de
+      // sync (espejo optimista + push/outbox) — el onboarding completo
+      // funciona 100% offline. Antes llamaba directo al POST REST (y con
+      // un body incompatible: {listType} en vez de {type}).
+      let queuedOffline = false;
+      const track = (r: { queued: boolean }) => { if (r.queued) queuedOffline = true; };
+      for (const color of colors) track(await catalogCreate('colors', color));
+      for (const breed of breeds) track(await catalogCreate('breeds', breed));
+
+      // Datos base (vademécum, climas, categorías, frecuencias): con red
+      // → 1 request a /api/seed; sin red → las mismas listas encoladas
+      // como ops de catálogo (se aplican al reconectar, en batches FIFO)
+      let seededOnline = false;
+      if (isOnline()) {
+        try {
+          const res = await apiFetch('/api/seed', { method: 'POST' });
+          seededOnline = res.ok;
+        } catch {
+          // La red cayó a mitad: caer a la siembra offline
+        }
       }
-      for (const breed of breeds) {
-        await apiFetch('/api/configurable-lists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listType: 'PIGEON_BREEDS', value: breed }) });
+      if (!seededOnline) {
+        for (const [listType, items] of Object.entries(SEED_BASE_LISTS)) {
+          for (const item of items) {
+            track(await catalogCreate(listType as CatalogListType, item.value));
+          }
+        }
       }
-      await apiFetch('/api/seed', { method: 'POST' });
-      haptic.success(); toast.success('Configuración guardada'); setStep('done');
+
+      haptic.success();
+      toast.success(
+        queuedOffline
+          ? 'Configuración guardada offline — se sincronizará al reconectar'
+          : 'Configuración guardada'
+      );
+      setStep('done');
     } catch { toast.error('Error al guardar'); } finally { setLoading(false); }
   };
 
