@@ -73,6 +73,14 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "public/swe-worker-*.js",
     "public/swe-worker-*.js.map",
     "src/generated/**",
+    // v4.2.0: artefactos del build Android local (web assets copiados a
+    // android/app/build tras `cap sync`) — en CI no existen; ignorarlos
+    // mantiene el lint local == CI
+    "android/app/build/**",
+    "android/build/**",
+    "android/capacitor-cordova-android-plugins/build/**",
+    "android/app/src/main/assets/public/**",
+    ".mobile-build-excluded/**",
   ]
 }];
 

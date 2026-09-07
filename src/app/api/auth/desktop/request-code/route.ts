@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
     // Enviar código via bot de Telegram
     const message = `🔐 *Código de Verificación PalomaGest*\n\nTu código para iniciar sesión en la app de escritorio es:\n\n\`${code}\`\n\n⏰ Este código expira en 5 minutos.\n⚠️ No compartas este código con nadie.`;
 
-    await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+    const sendRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -95,7 +95,29 @@ export async function POST(request: NextRequest) {
       }),
     });
 
-    console.log(`[DESKTOP AUTH] Código enviado a Telegram ID: ${telegramId}`);
+    // v4.2.0 (auditoría B4): verificar la respuesta del bot — antes se
+    // respondía success aunque el mensaje nunca llegara (p. ej. si el
+    // usuario nunca abrió chat con el bot, Telegram rechaza el envío)
+    let delivered = sendRes.ok;
+    if (delivered) {
+      try {
+        const sendBody = await sendRes.json();
+        delivered = sendBody?.ok === true;
+      } catch {
+        delivered = false;
+      }
+    }
+    if (!delivered) {
+      console.error('[DESKTOP AUTH] El bot no pudo entregar el código (¿iniciaste chat con el bot?)');
+      return NextResponse.json(
+        {
+          error: 'No se pudo enviar el código por Telegram. Abre primero un chat con el bot de PalomaGest (/start) e reintenta.',
+        },
+        { status: 502 }
+      );
+    }
+
+    console.log('[DESKTOP AUTH] Código enviado vía Telegram');
 
     return NextResponse.json({
       success: true,

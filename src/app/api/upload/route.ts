@@ -65,9 +65,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Subir a Cloudinary (el SDK acepta data URLs directamente)
+    // Subir a Cloudinary (el SDK acepta data URLs directamente).
+    // v4.2.0 (auditoría C1): carpeta POR USUARIO — permite verificar
+    // propiedad en el DELETE (antes: carpeta común 'palomagest' y
+    // cualquier usuario autenticado podía destruir imágenes ajenas).
     const result = await cloudinary.uploader.upload(image, {
-      folder: 'palomagest',
+      folder: `palomagest/${userId}`,
       resource_type: 'image',
     });
 
@@ -120,10 +123,16 @@ export async function DELETE(request: NextRequest) {
 
     const publicId = match[1];
 
-    // Solo permitir eliminar imágenes de la carpeta de la app
-    if (!publicId.startsWith('palomagest')) {
+    // v4.2.0 (auditoría C1 — CRÍTICO): solo se pueden eliminar imágenes
+    // PROPIAS (carpeta del usuario: palomagest/<userId>/…). Antes bastaba
+    // el prefijo 'palomagest' común → cualquier usuario autenticado que
+    // conociera una URL ajena (p. ej. fotos del mercado común) podía
+    // destruirla. Las imágenes legacy (carpeta plana 'palomagest/...')
+    // ya no son borrables por API: quedan huérfanas en Cloudinary (coste
+    // menor frente a la pérdida de integridad).
+    if (!publicId.startsWith(`palomagest/${userId}/`)) {
       return NextResponse.json(
-        { error: 'Solo se pueden eliminar imágenes de PalomaGest' },
+        { error: 'Solo puedes eliminar tus propias imágenes' },
         { status: 403 }
       );
     }

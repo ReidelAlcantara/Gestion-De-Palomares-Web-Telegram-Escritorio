@@ -109,22 +109,12 @@ export function checkUploadRateLimit(userId: string) {
   return checkRateLimit(`upload:${userId}`, 30, 10 * 60 * 1000);
 }
 
-// /auth/email/login: máximo 10 intentos por 15 minutos por IP+email
-// (Fase 0: evita fuerza bruta de contraseñas contra el login)
-export function checkEmailLoginRateLimit(ip: string, email: string) {
-  return checkRateLimit(`email-login:${ip}:${email}`, 10, 15 * 60 * 1000);
-}
-
-// /auth/email/register: máximo 5 registros por hora por IP
-// (Fase 0: evita creación masiva de cuentas basura)
-export function checkEmailRegisterRateLimit(ip: string) {
-  return checkRateLimit(`email-register:${ip}`, 5, 60 * 60 * 1000);
-}
-
-// /auth/google: máximo 10 intentos por 15 minutos por IP
-// (mismo presupuesto que email login: el ID token lo firma Google,
-// pero limitamos igual para no quemar la cuota de tokeninfo ni
-// permitir probing de credentials robados a otras apps)
+// /auth/google (+ /auth/google/callback): máximo 10 intentos por 15
+// minutos por IP (el ID token lo firma Google, pero limitamos igual
+// para no quemar la cuota de tokeninfo ni permitir probing de
+// credentials robados a otras apps).
+// v4.2.0: los límites de email login/register se retiraron junto con
+// las rutas de email (login ahora solo Telegram/Google).
 export function checkGoogleLoginRateLimit(ip: string) {
   return checkRateLimit(`google-login:${ip}`, 10, 15 * 60 * 1000);
 }

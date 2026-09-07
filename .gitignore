@@ -44,3 +44,6 @@ android/palomagest.properties
 # Cliente Prisma 7 generado (prisma generate en CI/build, no versionar)
 src/generated/
 .mobile-build-excluded
+
+# APKs compiladas (se publican como assets de release, no en el tree)
+*.apk

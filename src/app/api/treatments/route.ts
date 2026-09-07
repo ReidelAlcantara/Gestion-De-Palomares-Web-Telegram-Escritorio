@@ -41,6 +41,10 @@ export async function GET(request: NextRequest) {
 
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
+      // v4.2.0 (auditoría A2): sin este filtro, los tratamientos
+      // borrados offline (tumba del sync) reaparecían en la lista REST
+      // y volvían a colarse en el espejo (cacheRows) al abrir online
+      deletedAt: null,
     };
 
     // Filtrar por estado activo/completado

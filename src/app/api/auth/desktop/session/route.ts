@@ -12,32 +12,26 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { verifyJWT } from '@/lib/auth';
+import { extractUserId } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
-    // Extraer token del header
-    const authHeader = request.headers.get('Authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json(
-        { error: 'Token de autorización requerido' },
-        { status: 401 }
-      );
-    }
+    // v4.2.0 (auditoría M3): usar extractUserId — valida firma,
+    // expiración Y tokenVersion (revocación). Antes: verifyJWT crudo
+    // → un token revocado (cambio de contraseña / revoke-tokens)
+    // seguía restaurando sesión y devolviendo datos del perfil.
+    const userId = await extractUserId(request);
 
-    const token = authHeader.slice(7);
-    const payload = verifyJWT(token);
-
-    if (!payload || !payload.userId) {
+    if (!userId) {
       return NextResponse.json(
-        { error: 'Token inválido o expirado' },
+        { error: 'Token inválido, expirado o revocado' },
         { status: 401 }
       );
     }
 
     // Buscar usuario actualizado
     const user = await db.user.findUnique({
-      where: { id: payload.userId as string },
+      where: { id: userId },
     });
 
     if (!user) {

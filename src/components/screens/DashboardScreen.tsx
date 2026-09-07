@@ -187,11 +187,12 @@ export function DashboardScreen() {
         const statsRes = await apiFetch('/api/dashboard/stats');
         if (statsRes.ok) setStats(await statsRes.json());
 
-        // Mock Activity for richer UI feel (simulando logs de DB)
-        const [pigeonsRes, breedingsRes, treatmentsRes, capturesRes] = await Promise.all([
+        // Mock Activity for richer UI feel (simulando logs de DB).
+        // v4.2.0 (auditoría M5): eliminadas las 2 requests muertas
+        // (breedings/treatments se pedían y jamás se usaban — 2 llamadas
+        // desperdiciadas por cada visita al dashboard)
+        const [pigeonsRes, capturesRes] = await Promise.all([
           apiFetch('/api/pigeons?limit=5'),
-          apiFetch('/api/breedings?limit=3'),
-          apiFetch('/api/treatments?limit=3'),
           apiFetch('/api/captures?limit=3'),
         ]);
 

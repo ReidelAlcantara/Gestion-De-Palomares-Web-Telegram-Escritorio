@@ -984,7 +984,7 @@ export function LandingScreen() {
             <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="size-3" />
-                End-to-End Encrypted
+                Cifrado en Tránsito (TLS)
               </span>
               <span className="flex items-center gap-1.5">
                 <Globe className="size-3" />

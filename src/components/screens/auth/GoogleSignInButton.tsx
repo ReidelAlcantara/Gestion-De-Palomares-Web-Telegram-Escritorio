@@ -8,14 +8,29 @@
 // - Carga el script GSI (accounts.google.com/gsi/client) bajo demanda
 //   con next/script (afterInteractive) y renderiza el botón oficial
 //   en un contenedor propio (mismo tamaño/tema que el resto de botones).
-// - El callback recibe el ID token (credential) y lo POSTea a
-//   /api/auth/google, que verifica la firma server-side (tokeninfo)
-//   y devuelve el MISMO JWT de sesión que email/telegram → login().
+//
+// v4.2.0 — ux_mode 'redirect':
+//   El flujo anterior (popup + postMessage al opener) se quedaba
+//   COLGADO tras elegir la cuenta y aceptar el consentimiento en
+//   WebViews (APK Capacitor: window.opener no existe) y en navegadores
+//   con popups/cookies de terceros restringidas. Con redirect, Google
+//   navega la página completa a accounts.google.com y, al terminar,
+//   redirige de vuelta al login_uri (POST con el ID token) — el
+//   callback /api/auth/google/callback valida y devuelve la sesión
+//   en el fragment #palomagest-token=… que AuthProvider consume al
+//   arrancar. Sin popups: funciona en web, PWA, APK y WebViews.
+//   (Requisito de consola: ver docs/google-auth-setup.md — la URL del
+//   callback debe estar como Authorized redirect URI.)
+//
+//   El callback JS se conserva por compatibilidad (FedCM/popup en
+//   navegadores que lo soporten nativamente), pero el flujo principal
+//   ya no depende de él.
 //
 // Nota APK (Capacitor): el WebView sirve la app estática con origen
 // https://localhost — para que Google acepte el botón dentro de la
 // APK, "https://localhost" debe figurar como origen autorizado del
-// OAuth Client (ver docs/google-auth-setup.md, paso APK).
+// OAuth Client (ver docs/google-auth-setup.md, paso APK). El retorno
+// post-login al shell nativo se hace por deep link palomagest://auth.
 // Nota Telegram MiniApp: esta pantalla no se muestra (login por
 // initData automático), sin impacto.
 // ============================================
@@ -32,6 +47,16 @@ import { Loader2 } from 'lucide-react';
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
+// login_uri del modo redirect: el backend que recibe el POST de Google.
+// En la APK (origen https://localhost) y en web usamos la URL pública
+// horneada en build; si no está definida, el mismo origen de la página.
+function googleLoginUri(): string {
+  const base =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+  return `${base}/api/auth/google/callback`;
+}
+
 // Tipado mínimo del objeto global de Google Identity Services
 interface GoogleCredentialResponse {
   credential?: string;
@@ -44,6 +69,8 @@ interface GoogleAccounts {
         callback: (response: GoogleCredentialResponse) => void;
         auto_select?: boolean;
         cancel_on_tap_outside?: boolean;
+        ux_mode?: 'popup' | 'redirect';
+        login_uri?: string;
       }) => void;
       renderButton: (
         parent: HTMLElement,
@@ -123,6 +150,11 @@ export function GoogleSignInButton({ onError }: { onError?: (msg: string) => voi
       client_id: GOOGLE_CLIENT_ID,
       callback: handleCredential,
       cancel_on_tap_outside: true,
+      // v4.2.0: redirect en vez de popup — tras elegir cuenta y dar
+      // consentimiento, Google redirige la página al login_uri (POST).
+      // Elimina la clase entera de cuelgues por postMessage/opener.
+      ux_mode: 'redirect',
+      login_uri: googleLoginUri(),
     });
     // Botón oficial de Google, dimensionado como los botones del login
     // (tipo standard + tema filled_black para la estética oscura de la app)

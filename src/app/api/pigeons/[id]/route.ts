@@ -179,10 +179,31 @@ export async function PUT(
     // Construir objeto de actualización solo con campos proporcionados
     const updateData: Record<string, unknown> = {};
 
+    // v4.2.0 (auditoría M6): los padres referenciados deben ser propios
+    const changedParents = [body.motherId, body.fatherId].filter(Boolean);
+    if (changedParents.length > 0) {
+      const own = await db.pigeon.count({
+        where: { id: { in: changedParents as string[] }, userId },
+      });
+      if (own !== changedParents.length) {
+        return NextResponse.json(
+          { error: 'La madre o el padre no existen en tu palomar' },
+          { status: 400 }
+        );
+      }
+    }
+
     if (body.name !== undefined) updateData.name = body.name.trim();
     if (body.color !== undefined) updateData.color = body.color.trim();
     if (body.breed !== undefined) updateData.breed = body.breed?.trim() || null;
-    if (body.sex !== undefined) updateData.sex = body.sex;
+    if (body.sex !== undefined) {
+      // v4.2.0 (auditoría B12): validar enum (el POST ya lo hacía;
+      // sin esto un valor inválido producía error Prisma 500)
+      if (!['MALE', 'FEMALE', 'UNKNOWN'].includes(body.sex)) {
+        return NextResponse.json({ error: 'Sexo inválido (MALE, FEMALE o UNKNOWN)' }, { status: 400 });
+      }
+      updateData.sex = body.sex;
+    }
     if (body.role !== undefined) updateData.role = body.role.trim();
     if (body.photo !== undefined) updateData.photo = body.photo || null;
     if (body.observations !== undefined) updateData.observations = body.observations?.trim() || null;

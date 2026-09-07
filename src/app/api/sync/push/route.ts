@@ -49,6 +49,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
 import { cancelTreatmentPlans } from '@/lib/notifications';
 import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
@@ -760,7 +761,13 @@ async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
             sortOrder: nextSort,
           },
         });
-    return { clientOpId: op.clientOpId, status: 'applied', record: item };
+    // v4.2.0 (auditoría A1): el record viaja al espejo del cliente —
+    // normalizar listType a la clave corta del dominio cliente
+    return {
+      clientOpId: op.clientOpId,
+      status: 'applied',
+      record: { ...item, listType: catalogListTypeToShort(item.listType) },
+    };
   }
 
   if (op.action === 'delete') {

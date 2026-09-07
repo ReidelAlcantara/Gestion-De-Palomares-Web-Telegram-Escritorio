@@ -4,6 +4,67 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.2.0] — 2026-09-07
+### Login simplificado + fix del flujo Google + auditoría exhaustiva (correcciones)
+
+Elimina el registro/login por correo (básico y sin verificación de email): **solo Google y
+Telegram**. Las cuentas creadas antes con correo entran con Google usando el mismo correo
+(vinculación automática). La auditoría de las tres capas (67 rutas API, motor offline,
+UI/config) queda documentada en `docs/auditoria-v4.2.0.md`: 1 crítico + 9 altos + ~20
+medios/bajos corregidos, resto documentado.
+
+#### Google — nuevo flujo redirect (fix del cuelgue)
+- El botón GIS pasa de popup+postMessage a **ux_mode redirect**: tras elegir cuenta y dar
+  consentimiento, Google redirige la página completa al nuevo endpoint
+  `/api/auth/google/callback` (POST con credential + doble submit CSRF) — sin popups:
+  funciona en web, PWA, APK y WebViews (antes se colgaba en el consentimiento)
+- La sesión vuelve en el fragment de la URL (`#palomagest-token=…`, nunca query string);
+  AuthProvider la consume al arrancar y limpia la URL
+- APK: deep link interno `palomagest://auth` (intent-filter + `appUrlOpen`) devuelve la
+  sesión al shell nativo tras completar el flujo en el origen público
+- Requisito de consola (una vez): añadir `https://gestiondepalomares.cu/api/auth/google/callback`
+  como **Authorized redirect URI** (ver `docs/google-auth-setup.md`)
+
+#### Seguridad
+- CRÍTICO: `DELETE /api/upload` aislado por carpeta de usuario (`palomagest/<userId>/`) —
+  antes cualquier usuario podía destruir imágenes ajenas (las del mercado común, p. ej.)
+- `/api/auth/desktop/session` valida revocación (`tokenVersion`): tokens revocados ya no
+  restauran sesión
+- `/api/auth/telegram`: frescura del initData (24 h) + comparación timing-safe + rate limit
+- Webhook: firma timing-safe, licencia con PRNG criptográfico, **idempotencia de pagos
+  Stars** (migración `20260907120000_license_notes`), sin PII en logs
+- Ownership de referencias: padres de palomas, corredoras, publicaciones del mercado e
+  import (IDs de relación anulados)
+- Admin por correo en `license/approve` y `admin/stats` (isAdminUser)
+- Rate limit en `stars-payment`; canje de código atómico; `limit` sanitizado
+
+#### Offline (auditoría del motor)
+- CRÍTICO: el outbox YA NO se purga al expirar la sesión (401→anon→wipe): el trabajo
+  offline sobrevive al re-login (+test)
+- `syncMutate`: 401/429/5xx encolan (antes revertían y la acción se perdía); solo 4xx revierte
+- Catálogo (Fase C1): dominio de claves normalizado (el pull devolvía el enum de BD — el
+  espejo nunca matcheaba), dedupe de duplicados y deletes pendientes que no reviven (+tests)
+- Calendario de tratamientos en UTC (paridad exacta con el servidor en Cuba) (+tests TZ)
+- El pull conserva el enriquecimiento local de tratamientos (pacientes)
+- Tumbas respetadas en treatments/breedings (lista+detalle), dashboard, rankings
+- Notificaciones de cuentas sin Telegram: entrega in-app sin FAILED eterno
+
+#### UI
+- MiniApp de Telegram: `telegram-web-app.js` antes de hidratar (ready/expand/tema/drawer
+  desde el primer segundo — antes la detección de plataforma fallaba en carga fría)
+- Flags de onboarding por usuario + limpieza en logout (equipo compartido)
+- Dashboard sin 2 requests muertas; búsqueda con debounce; shortcuts PWA `?screen=`;
+  versión real en el login; claim "E2E Encrypted" corregido
+- `build-mobile.mjs`: restauración de carpetas en señales/excepciones (un build
+  interrumpido podía dejar el siguiente deploy web SIN rutas API)
+- AndroidManifest: `allowBackup=false` + deep link de retorno
+
+#### Tests
+- 182 automáticos (+24 de regresión: callback de Google, anon/outbox, 5xx, catálogo,
+  calendario TZ, flags por usuario)
+
+---
+
 ## [4.1.0] — 2026-09-07
 ### Modo Offline para los Contornos (Fases C1–C4)
 

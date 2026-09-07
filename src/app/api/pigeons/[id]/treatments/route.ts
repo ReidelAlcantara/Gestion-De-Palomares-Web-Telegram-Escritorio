@@ -35,10 +35,14 @@ export async function GET(
       );
     }
 
-    // Obtener tratamientos donde esta paloma está asociada
+    // Obtener tratamientos donde esta paloma está asociada.
+    // v4.2.0 (auditoría A2): excluir tratamientos con tumba del sync —
+    // el listado de todo-el-palomar ya filtraba (línea de abajo) y este
+    // primer query no: un tratamiento borrado reaparecía solo aquí.
     const treatmentPigeons = await db.treatmentPigeon.findMany({
       where: {
         pigeonId,
+        treatment: { deletedAt: null },
       },
       include: {
         treatment: true,

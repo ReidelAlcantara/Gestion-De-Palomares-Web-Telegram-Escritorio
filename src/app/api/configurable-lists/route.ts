@@ -29,15 +29,12 @@ import { ConfigurableListType } from '@/generated/prisma/client';
 // ============================================
 // Mapeo de nombres cortos a tipos internos de la BD
 // ============================================
-const LIST_TYPE_MAP: Record<string, string> = {
-  colors: 'PIGEON_COLORS',
-  breeds: 'PIGEON_BREEDS',
-  roles: 'CUSTOM_ROLES',
-  weather: 'WEATHER_CONDITIONS',
-  categories: 'ARTICLE_CATEGORIES',
-  diseases: 'DISEASES',
-  medications: 'MEDICATIONS',
-};
+// v4.2.0: usa el mapa compartido (auditoría M2 — faltaba 'frequencies',
+// aceptado por el sync push y sembrado por /api/seed pero rechazado
+// aquí con 400). Una sola fuente de verdad con el resto del sistema.
+import { CATALOG_LIST_TYPE_TO_ENUM } from '@/lib/catalog-lists';
+
+const LIST_TYPE_MAP: Record<string, string> = CATALOG_LIST_TYPE_TO_ENUM;
 
 export async function GET(request: NextRequest) {
   try {
@@ -241,12 +238,15 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Eliminar el item por userId + listType + value (clave única)
+    // Eliminar el item por userId + listType + value (clave única).
+    // FIX (auditoría M2): searchParams.get() YA decodifica la URL — el
+    // decodeURIComponent() extra rompía valores con '%' (500 por URIError)
+    // o con '+'/'%XX' literales (borraba un valor inexistente en silencio).
     await db.configurableList.deleteMany({
       where: {
         userId: user.id,
         listType: listType as ConfigurableListType,
-        value: decodeURIComponent(value),
+        value,
       },
     });
 

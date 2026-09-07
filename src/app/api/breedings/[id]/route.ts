@@ -48,7 +48,8 @@ export async function GET(
       },
     });
 
-    if (!breeding || (breeding.userId !== userId)) {
+    // v4.2.0 (auditoría A3): respetar las tumbas del sync en el detalle
+    if (!breeding || (breeding.userId !== userId) || breeding.deletedAt) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
@@ -166,10 +167,15 @@ export async function PUT(
       updateData.fosterFemaleId = body.fosterFemaleId || null;
     }
 
-    // Recalcular fecha esperada de eclosión si se actualizan las fechas de huevos
-    const newSecondEgg = body.secondEggDate !== undefined
-      ? (body.secondEggDate ? new Date(body.secondEggDate) : existing.secondEggDate)
-      : existing.secondEggDate;
+    // Recalcular fecha esperada de eclosión si se actualizan las fechas
+    // de huevos. v4.2.0 (auditoría B11): secondEggDate: null debe LIMPIAR
+    // la eclosión esperada (antes se recalculaba desde el valor previo
+    // y quedaba huérfano/stale — el camino sync ya lo hacía bien)
+    const newSecondEgg = body.secondEggDate === undefined
+      ? existing.secondEggDate
+      : body.secondEggDate
+        ? new Date(body.secondEggDate)
+        : null;
 
     if (newSecondEgg) {
       updateData.expectedHatchDate = new Date(newSecondEgg.getTime() + 17 * 24 * 60 * 60 * 1000);

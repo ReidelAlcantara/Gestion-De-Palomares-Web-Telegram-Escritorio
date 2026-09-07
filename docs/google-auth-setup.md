@@ -1,9 +1,11 @@
 # Autenticación con Google — Guía de Activación
 
-> **Estado**: infraestructura desplegada y **dormante**. Todo el código
-> (endpoint, botón, migración, CSP) está en producción, pero no se
-> muestra ni acepta Google hasta que se configuren las credenciales.
-> Este documento es el paso a paso para activarla.
+> **Estado**: ACTIVA. Credenciales configuradas y flujo en producción.
+> **v4.2.0**: el flujo usa **GIS `ux_mode: 'redirect'`** (antes popup +
+> postMessage, que se colgaba tras el consentimiento en WebViews/APK y
+> con popups bloqueados) y el login por email fue **ELIMINADO** (solo
+> quedan Google y Telegram). Este documento es el paso a paso para
+> configurar/verificar las credenciales.
 
 ## Qué ya está hecho (v3.9.x, sin bump de versión)
 
@@ -40,7 +42,13 @@
      - `https://gestiondepalomares.cu` (web/PWA — imprescindible)
      - `https://localhost` (la APK: el WebView de Capacitor sirve la app
        estática con este origen, ver nota APK abajo)
-   - No necesita redirect URIs (GIS con ID token no usa redirect).
+   - **Authorized redirect URIs** (v4.2.0 — REQUERIDAS por el modo
+     redirect, una sola vez):
+     - `https://gestiondepalomares.cu/api/auth/google/callback`
+     - (opcional, para pruebas con el deploy de Vercel)
+       `https://gestion-de-palomares-web-telegram-e.vercel.app/api/auth/google/callback`
+   - Sin estas redirect URIs Google rechaza el flujo con
+     `redirect_uri_mismatch` justo después de elegir la cuenta.
 5. Copia el **Client ID** (`xxxxx.apps.googleusercontent.com`).
    **El Client ID no es secreto** (viaja en el HTML); el client secret
    no se usa en este flujo.
@@ -85,11 +93,15 @@ Sin impacto: la MiniApp autentica por `initData` de Telegram y nunca
 muestra `WebLoginScreen`. (El popup de Google no funcionaría dentro
 del WebView de Telegram; por eso no se ofrece ahí.)
 
-## Cómo funciona (resumen técnico)
+## Cómo funciona (resumen técnico — v4.2.0, modo redirect)
 
-1. El usuario pulsa el botón oficial GIS → Google emite un **ID token**
-   (JWT firmado por Google, ~1 h de vida).
-2. El cliente lo POSTea a `/api/auth/google { credential }`.
+1. El usuario pulsa el botón oficial GIS → la página navega completa a
+   Google (cuenta + consentimiento, **sin popups**: funciona en web,
+   PWA, APK y WebViews — el flujo popup anterior se colgaba tras el
+   consentimiento porque dependía de `postMessage` al opener).
+2. Google redirige al `login_uri` (`/api/auth/google/callback`) con un
+   **POST form-urlencoded**: `credential` (ID token, JWT firmado por
+   Google) + `g_csrf_token` (cookie y body — doble submit).
 3. El servidor:
    - pide a `https://oauth2.googleapis.com/tokeninfo?id_token=…` que
      valide **firma y expiración** (verificación criptográfica
@@ -105,9 +117,19 @@ del WebView de Telegram; por eso no se ofrece ahí.)
        `EmailAccount` (`provider: "google"`, sin contraseña) en
        transacción;
    - emite el mismo JWT de sesión de 30 días
-     (`{ userId, email, tv }`) que usan email/Telegram → **todo el
-     resto de la app (apiFetch, offline-sync, revocación,
-     extractUserId) funciona sin cambios**.
+     (`{ userId, email, tv }`) que usa Telegram → **todo el resto de
+     la app (apiFetch, offline-sync, revocación, extractUserId)
+     funciona sin cambios**;
+   - redirige **303 a `/#palomagest-token=<JWT>`** (el token viaja en
+     el *fragment* de la URL: nunca llega al servidor ni a sus logs).
+4. La app arranca, AuthProvider consume el fragment, persiste el token
+   y limpia la URL. En la APK, el WebView aterriza en el origen público
+   sin puente Capacitor → la sesión se devuelve al shell nativo por
+   **deep link `palomagest://auth`** (intent-filter en AndroidManifest;
+   lo recibe `appUrlOpen` y AuthProvider lo persiste localmente).
+5. `/api/auth/google` (POST JSON `{credential}`) se conserva para el
+   callback JS de GIS (compatibilidad FedCM/popup) — mismo pipeline,
+   lógica compartida en `src/lib/google-auth-server.ts`.
 
 ## Decisiones de diseño
 

@@ -2,8 +2,16 @@
 // AUTH PROVIDER - PalomaGest
 // Proveedor de autenticación unificado multiplataforma.
 // - Telegram: usa initData del TelegramProvider (automática)
-// - Web/PWA: usa JWT token almacenado en localStorage
+// - Web/PWA/APK: usa JWT token almacenado en localStorage
 // - Browser: sin autenticación (modo desarrollo)
+//
+// v4.2.0 — bootstrap de sesión por hash (#palomagest-token=…):
+//   el login con Google en modo redirect vuelve del servidor con el
+//   JWT en el fragment de la URL. Aquí se consume al arrancar, se
+//   persiste y se limpia la URL antes de continuar con el flujo
+//   normal de validación de sesión. Si el WebView es el de la APK
+//   (sin puente Capacitor en el origen público), se devuelve la
+//   sesión al shell nativo por deep link palomagest://auth.
 // ============================================
 'use client';
 
@@ -11,6 +19,9 @@ import { apiFetch, clearWebSession, WEB_USER_KEY } from '@/lib/api';
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
 import { detectPlatform, type Platform } from '@/lib/platform';
 import { useTelegram } from './TelegramProvider';
+import { useAppStore } from '@/store/app-store';
+import { clearUserScopedGlobalCache } from '@/lib/sync/global-cache';
+import { clearOnboardingFlags } from '@/lib/flow';
 
 interface AuthUser {
   id: string;
@@ -45,9 +56,72 @@ const AuthContext = createContext<AuthContextType>({
 export const useAuth = () => useContext(AuthContext);
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
+const HASH_TOKEN_PARAM = 'palomagest-token';
+const HASH_ERROR_PARAM = 'palomagest-auth-error';
+export const GOOGLE_ERROR_KEY = 'palomagest-google-error';
 
 interface AuthProviderProps {
   children: ReactNode;
+}
+
+/**
+ * Consume el token/error de autenticación que el callback de Google
+ * (modo redirect) dejó en el fragment de la URL. Persiste el token,
+ * limpia el hash sin recargar y devuelve lo encontrado.
+ */
+function consumeAuthHash(): { token: string | null; error: string | null } {
+  if (typeof window === 'undefined') return { token: null, error: null };
+  const hash = window.location.hash;
+  if (!hash || (!hash.includes(HASH_TOKEN_PARAM) && !hash.includes(HASH_ERROR_PARAM))) {
+    return { token: null, error: null };
+  }
+  const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const token = params.get(HASH_TOKEN_PARAM);
+  const error = params.get(HASH_ERROR_PARAM);
+  if (token) {
+    try {
+      localStorage.setItem(WEB_TOKEN_KEY, token);
+    } catch {
+      /* localStorage bloqueado */
+    }
+  }
+  // El token nunca debe quedar en la barra de direcciones/historial
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  return { token, error };
+}
+
+/** Extrae un token de un hash/URL tipo #palomagest-token=… */
+function tokenFromUrlLike(url: string): string | null {
+  const m = (url || '').match(/[#&]palomagest-token=([^&]+)/);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Retorno al shell nativo de la APK: al completar el flujo Google en
+ * modo redirect, el WebView de la APK aterriza en la WEB (origen
+ * público) sin puente Capacitor. Lo detectamos por heurística (UA con
+ * "; wv" del WebView de Android y sin bridge) y disparamos el deep
+ * link palomagest://auth#palomagest-token=… que MainActivity
+ * (singleTask) recibe como appUrlOpen. Si nadie atiende el link
+ * (p. ej. WebView de terceros), la página permanece como sesión web
+ * normal: sin costo, sin bucles.
+ */
+function tryNativeReturn(token: string): void {
+  try {
+    // @ts-ignore - Capacitor inyecta el bridge solo en el origen local
+    const hasBridge = !!(window as any).Capacitor?.isNativePlatform?.();
+    if (hasBridge) return; // ya estamos en el shell nativo
+    const isAndroidWebView = /;\s*wv\b/.test(navigator.userAgent);
+    if (!isAndroidWebView) return; // navegador normal: sesión web
+    window.location.href = `palomagest://auth#${HASH_TOKEN_PARAM}=${encodeURIComponent(token)}`;
+  } catch {
+    /* heurística best-effort */
+  }
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
@@ -65,6 +139,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const logout = useCallback(() => {
+    // Limpiar cachés de usuario ANTES de borrar la identidad (los
+    // limpiadores la necesitan para saber qué borrar)
+    try {
+      clearUserScopedGlobalCache();
+    } catch {
+      /* best-effort */
+    }
+    clearOnboardingFlags();
     setToken(null);
     setUser(null);
     clearWebSession();
@@ -81,6 +163,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
 
       if (detectedPlatform === 'web') {
+        // v4.2.0: sesión entregada por el callback de Google (redirect)
+        const { token: hashToken, error: authError } = consumeAuthHash();
+        if (authError) {
+          try {
+            sessionStorage.setItem(GOOGLE_ERROR_KEY, authError);
+          } catch {
+            /* sin sessionStorage */
+          }
+        }
         const savedToken = localStorage.getItem(WEB_TOKEN_KEY);
         const savedUser = localStorage.getItem(WEB_USER_KEY);
 
@@ -92,6 +183,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
               const data = await res.json();
               setToken(savedToken);
               setUser(data.user);
+              if (hashToken) {
+                // Login completo vía Google-redirect: reflejar los flags
+                // del store igual que los handlers interactivos
+                const store = useAppStore.getState();
+                store.setRegistered(true);
+                store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
+                store.setUserData({
+                  username: data.user?.username ?? '',
+                  loftName: data.user?.loftName ?? null,
+                  loftPhoto: data.user?.loftPhoto ?? null,
+                  location: data.user?.location ?? null,
+                });
+                // APK: devolver la sesión al shell nativo por deep link
+                tryNativeReturn(savedToken);
+              }
             } else {
               logout();
             }
@@ -116,6 +222,67 @@ export function AuthProvider({ children }: AuthProviderProps) {
       initAuth();
     }
   }, [telegram.isReady, logout]);
+
+  // ============================================
+  // v4.2.0 — Deep link palomagest://auth#palomagest-token=…
+  // La APK recibe aquí la sesión que la web obtuvo tras el flujo
+  // Google redirect (el WebView nativo no puede recibirla por
+  // postMessage). Solo en el shell nativo (bridge presente).
+  // ============================================
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // @ts-ignore - Capacitor inyecta el bridge solo en el shell nativo
+    const hasBridge = !!(window as any).Capacitor?.isNativePlatform?.();
+    if (!hasBridge) return;
+
+    let disposed = false;
+    import('@capacitor/app')
+      .then(({ App }) => {
+        if (disposed) return;
+        App.addListener('appUrlOpen', ({ url }: { url: string }) => {
+          const deepToken = tokenFromUrlLike(url);
+          if (!deepToken) return;
+          try {
+            localStorage.setItem(WEB_TOKEN_KEY, deepToken);
+          } catch {
+            return;
+          }
+          // Validar la sesión contra el servidor y fijar el usuario
+          (async () => {
+            try {
+              const res = await apiFetch('/api/auth/desktop/session');
+              if (res.ok) {
+                const data = await res.json();
+                setToken(deepToken);
+                setUser(data.user);
+                const store = useAppStore.getState();
+                store.setRegistered(true);
+                store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
+                store.setUserData({
+                  username: data.user?.username ?? '',
+                  loftName: data.user?.loftName ?? null,
+                  loftPhoto: data.user?.loftPhoto ?? null,
+                  location: data.user?.location ?? null,
+                });
+              } else {
+                clearWebSession();
+                setToken(null);
+                setUser(null);
+              }
+            } catch {
+              /* offline: el token queda para el próximo arranque */
+            }
+          })();
+        });
+      })
+      .catch(() => {
+        /* @capacitor/app no disponible: sin deep link */
+      });
+
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   useEffect(() => {
     const handleUnauthorized = () => {

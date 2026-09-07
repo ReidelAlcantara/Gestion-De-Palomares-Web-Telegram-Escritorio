@@ -31,7 +31,10 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '50');
+    // v4.2.0 (auditoría B6): sanitizar limit — antes limit=abc → NaN →
+    // error Prisma 500; limit negativo idem
+    const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
+    const limit = Number.isInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
     const status = searchParams.get('status'); // PENDING, SENT, FAILED, CANCELLED
 
     const where: any = { userId: user.id };

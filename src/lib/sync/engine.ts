@@ -26,6 +26,7 @@ import { isOnline, onConnectivityChange } from '@/lib/platform';
 import { DexieStore, type LocalStore } from './local-db';
 import { setSyncStatus } from './store';
 import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
+import { catalogListTypeToShort } from '@/lib/catalog-lists';
 
 // Store inyectable (tests) — por defecto Dexie/IndexedDB
 let store: LocalStore = new DexieStore();
@@ -75,11 +76,33 @@ async function refreshPending(): Promise<void> {
 // ============================================
 // PULL: delta desde el cursor (tumbas incluidas)
 // ============================================
+/**
+ * v4.2.0 (auditoría A-2): el pull trae la FILA cruda del servidor —
+ * los tratamientos sin pacientes (el pull no incluye treatmentPigeons).
+ * Al reemplazar la fila completa se destruía el enriquecimiento local
+ * (pigeons/pigeonIds/pigeonCount cacheado del GET REST o del alta
+ * offline) → el detalle mostraba "0 pacientes" hasta el próximo GET.
+ * Solución: merge — las claves del server mandan; las claves solo
+ * locales (enriquecimiento) se conservan.
+ */
+async function mergedPut(entity: SyncEntity, rows: SyncRow[]): Promise<void> {
+  if (entity !== 'treatments') {
+    await store.put(entity, rows);
+    return;
+  }
+  const merged: SyncRow[] = [];
+  for (const r of rows) {
+    const prev = r.id ? await store.get(entity, r.id) : undefined;
+    merged.push(prev ? { ...prev, ...r } : r);
+  }
+  await store.put(entity, merged);
+}
+
 async function applyPullBatch(data: PullResponse): Promise<void> {
   for (const entity of SYNC_ENTITIES) {
     const rows = data.entities?.[entity] ?? [];
     const alive = rows.filter((r) => !r.deletedAt);
-    if (alive.length > 0) await store.put(entity, alive);
+    if (alive.length > 0) await mergedPut(entity, alive);
     for (const dead of rows) {
       if (dead.deletedAt && dead.id) await store.remove(entity, dead.id);
     }
@@ -91,11 +114,26 @@ async function applyPullBatch(data: PullResponse): Promise<void> {
   // cualquier dispositivo o vía REST), EXCEPTO los que tienen una op
   // create pendiente en el outbox (aún no aplicada — el server no los
   // conoce todavía).
-  const catalogRows = data.entities?.catalog;
-  if (catalogRows) {
+  const rawCatalog = data.entities?.catalog;
+  if (rawCatalog) {
+    const pendingOps = await store.outboxAll();
+    // v4.2.0 (auditoría M-3): un ítem con delete PENDIENTE en el outbox
+    // no debe "revivir" en el espejo si el pull (que corre antes del
+    // push) trae la lista completa con él todavía dentro
+    const pendingDeletes = pendingOps
+      .filter((o) => o.entity === 'catalog' && o.action === 'delete' && o.data)
+      .map((o) => ({
+        listType: String((o.data as Record<string, unknown>).listType ?? ''),
+        value: String((o.data as Record<string, unknown>).value ?? ''),
+      }));
+    const catalogRows = rawCatalog.filter((r) => {
+      const lt = catalogListTypeToShort(r.listType);
+      const v = String(r.value ?? '');
+      return !pendingDeletes.some((d) => d.listType === lt && d.value === v);
+    });
     const serverIds = new Set(catalogRows.map((r) => r.id));
     const pendingCreates = new Set(
-      (await store.outboxAll())
+      pendingOps
         .filter((o) => o.entity === 'catalog' && o.action === 'create' && o.id)
         .map((o) => o.id as string)
     );
@@ -125,9 +163,27 @@ async function applyServerRecord(entity: SyncEntity, record: unknown): Promise<v
   const row = record as SyncRow;
   if (entity === 'profile') {
     await store.put('profile', [{ ...row, id: PROFILE_LOCAL_ID }]);
-  } else {
-    await store.put(entity, [row]);
+    return;
   }
+  // v4.2.0 (auditoría M-2b): el server deduplica catálogo por
+  // (userId, listType, value) y devuelve la fila EXISTENTE (id ≠ id
+  // local del create) — sin esto el espejo acumularía dos filas para
+  // el mismo ítem. Se elimina la duplicada antes de adoptar la server.
+  if (entity === 'catalog' && row.id) {
+    try {
+      const rows = await store.list('catalog');
+      const dup = rows.find(
+        (r) =>
+          String(r.id) !== String(row.id) &&
+          String(r.value) === String(row.value) &&
+          catalogListTypeToShort(r.listType) === catalogListTypeToShort(row.listType)
+      );
+      if (dup) await store.remove('catalog', String(dup.id));
+    } catch {
+      /* espejo no disponible */
+    }
+  }
+  await mergedPut(entity, [row]);
 }
 
 async function pullAll(): Promise<void> {
@@ -254,6 +310,15 @@ export async function fullSync(): Promise<void> {
   try {
     // ¿Cambió la cuenta local? (login distinto / reset) → wipe + re-pull
     const userKey = resolveUserKey();
+    // v4.2.0 (auditoría C-1 — crítico): 'anon' NO es una cuenta nueva:
+    // es una sesión cerrada/expirada (el 401 borra localStorage ANTES
+    // de que el usuario reintente). Tratarlo como cuenta distinta
+    // purgaba el outbox con todo el trabajo offline acumulado (< 5 min
+    // de ventana). Con la sesión rota no hay nada que sincronizar: se
+    // salta el ciclo completo y el outbox sobrevive hasta el re-login.
+    if (userKey === 'anon') {
+      return;
+    }
     const storedUser = await store.metaGet<string>('userKey');
     if (storedUser !== undefined && storedUser !== userKey) {
       await store.wipe();
@@ -360,14 +425,21 @@ export async function syncMutate(
           }
           return { ok: true, queued: false, record: r.record as SyncRow | undefined };
         }
-        // conflict/error: revertir el optimismo local (el estado del
-        // servidor es la verdad; la próxima pantalla de datos lo refleja)
+        // conflict/error de VALIDACIÓN: revertir el optimismo local (el
+        // estado del servidor es la verdad; la próxima pantalla lo refleja)
         await revertLocal(entity, action, id, prevRow);
         return { ok: false, queued: false, error: r?.error ?? 'Operación rechazada' };
       }
-      // 400 del endpoint (validación de batch): revertir, no encolar
-      await revertLocal(entity, action, id, prevRow);
-      return { ok: false, queued: false, error: 'Error del servidor' };
+      // v4.2.0 (auditoría A-3): 401 (sesión), 429 (rate limit) y 5xx
+      // (cold start / reinicio del serverless) son fallos TRANSITORIOS:
+      // la op local se CONSERVA y se encola (reintento automático).
+      // Antes cualquier !res.ok revertía la mutación y la acción se
+      // perdía para siempre. Solo el 4xx de validación revierte.
+      if (res.status !== 401 && res.status !== 429 && res.status < 500) {
+        await revertLocal(entity, action, id, prevRow);
+        return { ok: false, queued: false, error: 'Error del servidor' };
+      }
+      /* transitorio → caer al outbox (abajo) sin revertir */
     } catch {
       // Red caída en el intento → caer al outbox (abajo), la op local queda
     }

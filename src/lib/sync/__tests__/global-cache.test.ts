@@ -43,6 +43,7 @@ class FakeStore implements LocalStore {
   async metaGet<T = unknown>(key: string): Promise<T | undefined> { return this.meta[key] as T | undefined; }
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }
   async globalGet(key: string) { return this.globalCache.get(key); }
+  async globalDelete(key: string) { this.globalCache?.delete?.(key); }
   async globalPut(row: GlobalCacheRow) { this.globalCache.set(row.key, row); }
 }
 

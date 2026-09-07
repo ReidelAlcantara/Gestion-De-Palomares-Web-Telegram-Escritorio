@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://palomagest.vercel.app';
@@ -28,6 +29,16 @@ const STARS_PRICE = 500;
 export async function POST(request: NextRequest) {
   try {
     const userId = await extractUserId(request);
+
+    // v4.2.0 (auditoría B2): rate limit — sin esto un usuario podía
+    // martillar createInvoiceLink contra la API de Telegram
+    const starsRate = checkRateLimit(`stars:${userId}`, 5, 15 * 60 * 1000);
+    if (!starsRate.allowed) {
+      return NextResponse.json(
+        { error: `Demasiadas solicitudes. Intenta en ${starsRate.retryAfter} segundos.` },
+        { status: 429, headers: { 'Retry-After': String(starsRate.retryAfter || 60) } }
+      );
+    }
 
     if (!userId) {
       return NextResponse.json(

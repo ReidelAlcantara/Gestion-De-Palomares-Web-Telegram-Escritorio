@@ -6,7 +6,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
+import { extractUserId, isAdminUser } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
@@ -27,9 +27,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // 3. Verificar permisos de administrador comparando telegramId
-    const adminTelegramId = process.env.ADMIN_TELEGRAM_ID;
-    if (!adminTelegramId || user.telegramId?.toString() !== adminTelegramId) {
+    // 3. Verificar permisos de administrador (v4.2.0, auditoría B1:
+    // isAdminUser acepta ADMIN_TELEGRAM_ID y ADMIN_EMAIL — antes un
+    // admin de correo no podía ver las estadísticas)
+    if (!(await isAdminUser(userId))) {
       return NextResponse.json({ error: 'Forbidden. Solo administrador.' }, { status: 403 });
     }
 

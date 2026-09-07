@@ -67,6 +67,13 @@ export async function POST(request: NextRequest) {
           const { id, createdAt, updatedAt, ...data } = p;
           // Asignar al usuario actual y limpiar IDs de relaciones
           data.userId = user.id;
+          // v4.2.0 (auditoría M6): anular referencias relacionales del
+          // backup — los IDs viejos apuntan a registros ajenos (o ya
+          // re-creados con otros IDs); un backup manipulado no puede
+          // crear referencias cross-usuario
+          data.motherId = null;
+          data.fatherId = null;
+          data.birthBreedingId = null;
           // Crear nuevo registro con ID generado automáticamente
           await db.pigeon.create({ data: data as never });
           importedCount++;
@@ -84,6 +91,11 @@ export async function POST(request: NextRequest) {
         try {
           const { id, createdAt, updatedAt, ...data } = b;
           data.userId = user.id;
+          // v4.2.0 (auditoría M6): ídem — anular referencias relacionales
+          data.maleId = null;
+          data.femaleId = null;
+          data.fosterMaleId = null;
+          data.fosterFemaleId = null;
           await db.breeding.create({ data: data as never });
           importedCount++;
         } catch {

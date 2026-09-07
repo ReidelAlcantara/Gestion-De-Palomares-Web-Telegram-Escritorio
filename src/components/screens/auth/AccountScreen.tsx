@@ -1,31 +1,27 @@
 // ============================================
-// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0)
+// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0 / v4.2.0)
 // Paso 1 del onboarding: PRIMERO se crea la cuenta, DESPUÉS se
-// configura el palomar. Tres vías de creación:
+// configura el palomar. Dos vías de creación:
 //
 //   1. Telegram (dentro de la MiniApp): cuenta automática vía initData
 //      → transición directa a "Configurar Palomar".
-//   2. Correo + contraseña (navegador, PWA, APK, Telegram).
-//   3. Continuar con Google (GIS, si hay client ID).
+//   2. Continuar con Google (GIS modo redirect, si hay client ID).
+//
+// v4.2.0: ELIMINADO el registro con correo+contraseña (básico y sin
+// verificación). En web, la cuenta se crea con Google; en Telegram,
+// automáticamente al abrir la MiniApp.
 //
 // El enlace "¿Ya tienes cuenta?" lleva a la pantalla de login web
 // (que además ofrece entrar con código de Telegram).
-//
-// Sustituye a la antigua RegisterScreen, que pedía datos del palomar
-// antes de existir la cuenta y moría con "Acceso denegado" fuera
-// de Telegram.
 // ============================================
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Mail, Lock, User, Plus, ChevronRight, Loader2, ShieldCheck,
-  Send, ArrowLeft, CheckCircle2,
+  Loader2, ShieldCheck,
+  Send, ArrowLeft, CheckCircle2, Plus,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useTelegram } from '@/components/providers/TelegramProvider';
@@ -45,9 +41,6 @@ const staggerItem = {
 };
 
 export function AccountScreen() {
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regUsername, setRegUsername] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [telegramDone, setTelegramDone] = useState(false);
@@ -77,6 +70,7 @@ export function AccountScreen() {
         });
         const data = await res.json();
         if (res.ok) {
+          login(data.token, data.user);
           setRegistered(true);
           setTipsCompleted(Boolean(data.user?.tipsCompleted));
           setUserData({
@@ -97,43 +91,7 @@ export function AccountScreen() {
         setSubmitting(false);
       }
     })();
-  }, [isReady, initData, telegramDone, telegramUser, navigate, setRegistered, setTipsCompleted, setUserData]);
-
-  // ============================================
-  // Registro con correo (funciona en todas las plataformas)
-  // ============================================
-  const handleEmailRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!regEmail.trim() || !regEmail.includes('@')) { setError('Email válido requerido'); return; }
-    if (!regPassword || regPassword.length < 6) { setError('La contraseña debe tener al menos 6 caracteres'); return; }
-    if (!regUsername.trim()) { setError('Nombre de usuario requerido'); return; }
-    setSubmitting(true);
-    setError(null);
-    try {
-      const res = await apiFetch('/api/auth/email/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: regEmail.trim(), password: regPassword, username: regUsername.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        login(data.token, data.user);
-        setRegistered(true);
-        setTipsCompleted(true);
-        setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: null, location: data.user.location });
-        haptic.success();
-        navigate('loft-setup'); // Cuenta creada → configurar el palomar
-      } else {
-        setError(data.error || 'Error al crear la cuenta');
-      }
-    } catch {
-      setError('Error de conexión crítica.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const isValid = regEmail.trim().includes('@') && regPassword.length >= 6 && regUsername.trim().length > 0;
+  }, [isReady, initData, telegramDone, telegramUser, login, navigate, setRegistered, setTipsCompleted, setUserData]);
 
   return (
     <motion.div
@@ -188,85 +146,26 @@ export function AccountScreen() {
             )}
           </motion.div>
         ) : (
-          <motion.form
+          <motion.div
             variants={staggerItem}
-            onSubmit={handleEmailRegister}
             className="w-full glass-card p-8 rounded-[3rem] space-y-5 shadow-2xl border-white/10"
           >
-            {/* Campos */}
-            <div className="space-y-5">
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Tu Identidad <span className="text-primary">*</span></Label>
-                <div className="relative group">
-                  <User className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                  <Input
-                    placeholder="Nombre de Usuario"
-                    required
-                    className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold"
-                    value={regUsername} onChange={e => setRegUsername(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Correo Electrónico <span className="text-primary">*</span></Label>
-                <div className="relative group">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                  <Input
-                    type="email"
-                    inputMode="email"
-                    placeholder="tucorreo@ejemplo.com"
-                    required
-                    className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold"
-                    value={regEmail} onChange={e => setRegEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Contraseña <span className="text-primary">*</span></Label>
-                <div className="relative group">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                  <Input
-                    type="password"
-                    placeholder="Mínimo 6 caracteres"
-                    required
-                    className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold"
-                    value={regPassword} onChange={e => setRegPassword(e.target.value)}
-                  />
-                </div>
-              </div>
+            {/* Google — vía principal de creación en web (modo redirect:
+                el botón decide post-login si falta configurar el palomar) */}
+            <div className="text-center space-y-1">
+              <h2 className="text-lg font-black uppercase tracking-tight">Con Google</h2>
+              <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
+                Un toque y tu identidad queda verificada. Sin contraseñas.
+              </p>
             </div>
+
+            <GoogleSignInButton onError={setError} />
 
             {error && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
                 {error}
               </motion.div>
             )}
-
-            <Button
-              type="submit"
-              disabled={!isValid || submitting}
-              className="w-full h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl shadow-primary/20 group"
-            >
-              {submitting ? <Loader2 className="size-5 animate-spin" /> : (
-                <div className="flex items-center justify-center gap-2">
-                  <span>Crear Cuenta</span>
-                  <ChevronRight className="size-5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              )}
-            </Button>
-
-            {/* Separador */}
-            <div className="flex items-center gap-3 pt-1">
-              <div className="flex-1 h-px bg-white/10" />
-              <span className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground opacity-40">o</span>
-              <div className="flex-1 h-px bg-white/10" />
-            </div>
-
-            {/* Google (feature dormante sin client ID) — el botón decide
-                post-login si falta configurar el palomar (postAuthScreen) */}
-            <GoogleSignInButton onError={setError} />
 
             {/* Info: cuenta vía Telegram */}
             <div className="flex items-start gap-3 p-3 rounded-2xl bg-primary/5 border border-primary/10">
@@ -275,7 +174,12 @@ export function AccountScreen() {
                 ¿Prefieres Telegram? Abre el bot de PalomaGest desde la app de Telegram y tu cuenta se crea sola al entrar.
               </p>
             </div>
-          </motion.form>
+
+            <div className="flex items-center justify-center gap-2 pt-1 text-muted-foreground/40">
+              <Plus className="size-3" />
+              <span className="text-[9px] font-black uppercase tracking-[0.3em]">30 días de prueba gratis</span>
+            </div>
+          </motion.div>
         )}
 
         {/* Ya tengo cuenta */}

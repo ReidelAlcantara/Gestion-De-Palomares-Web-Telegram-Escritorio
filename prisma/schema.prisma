@@ -525,6 +525,7 @@ model License {
   licenseKey        String      @unique                        // Clave de licencia única de 16 caracteres
   type              LicenseType @default(GIFT)                 // Tipo: STARS, MANUAL, GIFT
   deviceFingerprint String?                                   // Huella digital del dispositivo (hash SHA-256)
+  notes             String?                                    // v4.2.0: idempotencia de pagos Stars (stars_charge:<id>)
   isActive          Boolean     @default(true)                 // ¿La licencia está activa?
   expiresAt         DateTime                                   // Fecha de expiración de la licencia (nacimiento + 365 días)
   activatedAt       DateTime    @default(now())                // Fecha en que se activó la licencia

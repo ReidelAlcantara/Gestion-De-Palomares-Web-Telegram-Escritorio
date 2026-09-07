@@ -233,6 +233,22 @@ export async function POST(request: NextRequest) {
       roleEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
     }
 
+    // v4.2.0 (auditoría M6): los padres referenciados deben ser
+    // PROPIOS — sin esto se podían crear genealogías apuntando a
+    // palomas de otros usuarios (fuga de datos por los include)
+    const parentIds = [body.motherId, body.fatherId].filter(Boolean);
+    if (parentIds.length > 0) {
+      const own = await db.pigeon.count({
+        where: { id: { in: parentIds as string[] }, userId: user.id },
+      });
+      if (own !== parentIds.length) {
+        return NextResponse.json(
+          { error: 'La madre o el padre no existen en tu palomar' },
+          { status: 400 }
+        );
+      }
+    }
+
     // Crear la paloma en la base de datos
     const pigeon = await db.pigeon.create({
       data: {

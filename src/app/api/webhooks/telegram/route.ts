@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -17,13 +18,22 @@ export async function POST(request: NextRequest) {
     // un atacante podía enviar successful_payment falsos y
     // obtener licencias premium gratis.
     const signature = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-    if (!WEBHOOK_SECRET || signature !== WEBHOOK_SECRET) {
+    // v4.2.0 (auditoría B3): comparación timing-safe (=== filtraba la
+    // longitud por prefijo; el resto del código ya usaba safeEqual)
+    if (
+      !WEBHOOK_SECRET ||
+      !signature ||
+      signature.length !== WEBHOOK_SECRET.length ||
+      !timingSafeEqual(Buffer.from(signature), Buffer.from(WEBHOOK_SECRET))
+    ) {
       console.error('[TELEGRAM WEBHOOK] Firma inválida, faltante o secret no configurado');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const update = await request.json();
-    console.log('[TELEGRAM WEBHOOK] Update recibido:', JSON.stringify(update));
+    // v4.2.0 (auditoría B3): sin volcado completo del update (PII de
+    // Telegram en logs) — solo el tipo de update
+    console.log('[TELEGRAM WEBHOOK] Update recibido:', Object.keys(update).join(','));
 
     // 1. Manejar Pagos con Stars (Pre-Checkout)
     if (update.pre_checkout_query) {
@@ -73,12 +83,25 @@ export async function POST(request: NextRequest) {
       if (userId) {
         const user = await db.user.findUnique({ where: { id: userId } });
         if (user) {
-          await activateLicense(userId, 'STARS');
+          // v4.2.0 (auditoría B3c): idempotencia de pago — Telegram
+          // REINTENTA los webhooks; el charge id (id de cargo de Stars)
+          // es único por pago. Guardarlo en la licencia evita re-extender
+          // +1 año en cada reintento.
+          const chargeId = payment.telegram_payment_charge_id || '';
+          const alreadyProcessed = await db.license.findFirst({
+            where: { userId, notes: `stars_charge:${chargeId}` },
+            select: { id: true },
+          });
+          if (alreadyProcessed) {
+            console.log('[TELEGRAM WEBHOOK] Pago ya procesado (reintento):', chargeId);
+          } else {
+            await activateLicense(userId, 'STARS', chargeId || undefined);
 
-          // Notificar al usuario
-          await sendMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
+            // Notificar al usuario
+            await sendMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
+          }
         } else {
-          console.error(`[TELEGRAM WEBHOOK] Usuario del payload no encontrado: ${userId}`);
+          console.error('[TELEGRAM WEBHOOK] Usuario del payload no encontrado');
         }
       }
       return NextResponse.json({ ok: true });
@@ -118,8 +141,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Función auxiliar para activar la licencia
-async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT') {
+// Función auxiliar para activar la licencia.
+// v4.2.0: `chargeId` (idempotencia de pagos Stars) queda registrado en
+// `notes` — un reintento del webhook con el mismo cargo no re-extiende.
+async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT', chargeId?: string) {
   const expiresAt = new Date();
   expiresAt.setFullYear(expiresAt.getFullYear() + 1); // 1 año de duración
 
@@ -136,11 +161,15 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
         isActive: true,
         activatedAt: new Date(),
         expiresAt,
+        ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
       },
     });
   } else {
-    // Generar una clave aleatoria para completar el modelo si es necesario
-    const randomKey = Math.random().toString(36).substring(2, 18).toUpperCase();
+    // v4.2.0 (auditoría B3d): clave generada con PRNG criptográfico
+    // (antes Math.random() — predecible en teoría). Formato XXXX-XXXX-XXXX-XXXX.
+    const randomKey = Array.from({ length: 16 }, () =>
+      randomInt(0, 32).toString(32).padStart(1, '0')
+    ).join('').slice(0, 16).replace(/(.{4})(?=.)/g, '$1-').toUpperCase();
     await db.license.create({
       data: {
         userId,
@@ -149,6 +178,7 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
         isActive: true,
         activatedAt: new Date(),
         expiresAt,
+        ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
       },
     });
   }

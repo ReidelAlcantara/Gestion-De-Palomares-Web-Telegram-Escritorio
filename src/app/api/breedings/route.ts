@@ -50,6 +50,9 @@ export async function GET(request: NextRequest) {
     // Construir cláusula WHERE dinámica
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
+      // v4.2.0 (auditoría A3): ídem tratamientos — respetar las tumbas
+      // del sync (sin esto las reproducciones borradas reaparecían)
+      deletedAt: null,
     };
 
     if (state) {
@@ -285,7 +288,9 @@ export async function POST(request: NextRequest) {
 
       if (fosterFemaleId) {
         const ff = await db.pigeon.findUnique({ where: { id: fosterFemaleId } });
-        if (!ff) return NextResponse.json({ error: 'No se encontró la hembra corredora' }, { status: 400 });
+        // v4.2.0 (auditoría M6): ownership de la hembra corredora (el
+        // macho corredor ya se verificaba — la hembra no)
+        if (!ff || (ff.userId !== userId)) return NextResponse.json({ error: 'No se encontró la hembra corredora o no tienes permiso' }, { status: 404 });
         if (ff.status !== 'ACTIVE') return NextResponse.json({ error: 'La hembra corredora no está activa' }, { status: 400 });
 
         const ffActive = await db.breeding.findFirst({

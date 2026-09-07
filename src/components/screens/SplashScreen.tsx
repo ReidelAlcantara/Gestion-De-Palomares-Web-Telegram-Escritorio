@@ -36,6 +36,14 @@ export function SplashScreen() {
           navigate('register');
           return;
         }
+        // v4.2.0 (auditoría M6): los shortcuts de la PWA instalada
+        // (manifest.json) apuntan a ?screen=… — sin esto abrían la app
+        // en el flujo normal en vez del módulo prometido
+        const screenParam = urlParams.get('screen');
+        if (screenParam && isRegistered) {
+          navigate(screenParam as never);
+          return;
+        }
       }
 
       if (isRegistered) {
@@ -171,7 +179,7 @@ export function SplashScreen() {
              className="inline-flex items-center gap-2 mt-8 px-3 py-1.5 rounded-full glass-card-premium"
            >
               <ShieldCheck className="size-3 text-neon-cyan breathe" />
-              <span className="text-[8px] font-bold uppercase tracking-widest text-foreground/80">End-to-End Encrypted</span>
+              <span className="text-[8px] font-bold uppercase tracking-widest text-foreground/80">Sesiones Revocables · TLS</span>
            </motion.div>
         </div>
 

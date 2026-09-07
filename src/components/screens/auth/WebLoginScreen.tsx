@@ -1,27 +1,33 @@
 // ============================================
-// WEB LOGIN SCREEN - PalomaGest
-// Pantalla de inicio de sesión con 4 opciones:
+// WEB LOGIN SCREEN - PalomaGest (v4.2.0)
+// Pantalla de inicio de sesión con 2 opciones:
 // 1. Telegram ID + código 6 dígitos
-// 2. Email + password
-// 3. Continuar con Google (si NEXT_PUBLIC_GOOGLE_CLIENT_ID está
-//    configurado — feature dormante hasta activar credenciales)
-// 4. Registrarse con email (nueva cuenta)
+// 2. Continuar con Google (GIS en modo redirect —
+//    NEXT_PUBLIC_GOOGLE_CLIENT_ID requerido en build)
+//
+// v4.2.0: ELIMINADO el acceso por email+contraseña (registro básico
+// sin verificación). Solo Telegram y Google. Las cuentas creadas
+// antes con correo entran con Google usando el MISMO correo: el
+// flujo vincula la cuenta automáticamente y conserva los datos.
+// El error del callback de Google (si lo hubo) llega por
+// sessionStorage y se muestra aquí.
 // ============================================
 'use client';
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Mail, Lock, User, Plus } from 'lucide-react';
-import { useAuth } from '@/components/providers/AuthProvider';
+import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Plus } from 'lucide-react';
+import { useAuth, GOOGLE_ERROR_KEY } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
+import { APP_VERSION } from '@/lib/version';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
-type LoginMethod = 'select' | 'telegram' | 'email' | 'register';
+type LoginMethod = 'select' | 'telegram';
 type TelegramStep = 'telegram-id' | 'verify-code' | 'success';
 
 export function WebLoginScreen() {
@@ -33,16 +39,21 @@ export function WebLoginScreen() {
   const [code, setCode] = useState('');
   const [tgUsername, setTgUsername] = useState('');
 
-  // Email state
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-
-  // Register state
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regUsername, setRegUsername] = useState('');
-
-  const [error, setError] = useState('');
+  // v4.2.0: el error del callback de Google llega por sessionStorage —
+  // se consume en el initializer (una sola vez, sin effect/setState)
+  const [error, setError] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const googleError = sessionStorage.getItem(GOOGLE_ERROR_KEY);
+      if (googleError) {
+        sessionStorage.removeItem(GOOGLE_ERROR_KEY);
+        return googleError;
+      }
+    } catch {
+      /* sin sessionStorage */
+    }
+    return '';
+  });
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useAppStore((s) => s.navigate);
@@ -79,63 +90,16 @@ export function WebLoginScreen() {
       const data = await res.json();
       if (res.ok) {
         login(data.token, data.user);
-        setRegistered(true); setTipsCompleted(data.user.tipsCompleted || true);
+        setRegistered(true);
+        // FIX (auditoría B-1): `|| true` comía cualquier false — el flag
+        // debe reflejar el estado real del servidor
+        setTipsCompleted(Boolean(data.user.tipsCompleted));
         setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: data.user.loftPhoto, location: data.user.location });
         haptic.success();
         setTgStep('success');
         // v4.0.0: sin palomar configurado → paso 2 antes del dashboard
         setTimeout(() => navigate(postAuthScreen(data.user)), 1500);
       } else setError(data.error || 'Código inválido');
-    } catch { setError('Error de conexión'); }
-    finally { setIsLoading(false); }
-  };
-
-  // ============================================
-  // Email login handler
-  // ============================================
-  const handleEmailLogin = async () => {
-    if (!email.trim() || !password) { setError('Email y contraseña requeridos'); return; }
-    setIsLoading(true); setError('');
-    try {
-      const res = await apiFetch('/api/auth/email/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        login(data.token, data.user);
-        setRegistered(true); setTipsCompleted(true);
-        setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: null, location: data.user.location });
-        haptic.success();
-        // v4.0.0: login de cuenta existente; si nunca configuró
-        // palomar (loftName null y sin flag local) → paso 2
-        navigate(postAuthScreen(data.user));
-      } else setError(data.error || 'Error al iniciar sesión');
-    } catch { setError('Error de conexión'); }
-    finally { setIsLoading(false); }
-  };
-
-  // ============================================
-  // Email register handler
-  // ============================================
-  const handleEmailRegister = async () => {
-    if (!regEmail.trim() || !regEmail.includes('@')) { setError('Email válido requerido'); return; }
-    if (!regPassword || regPassword.length < 6) { setError('La contraseña debe tener al menos 6 caracteres'); return; }
-    if (!regUsername.trim()) { setError('Nombre de usuario requerido'); return; }
-    setIsLoading(true); setError('');
-    try {
-      const res = await apiFetch('/api/auth/email/register', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: regEmail.trim(), password: regPassword, username: regUsername.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        login(data.token, data.user);
-        setRegistered(true); setTipsCompleted(true);
-        setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: null, location: data.user.location });
-        haptic.success();
-        navigate('loft-setup'); // v4.0.0: cuenta creada → paso 2 (configurar palomar)
-      } else setError(data.error || 'Error al registrarse');
     } catch { setError('Error de conexión'); }
     finally { setIsLoading(false); }
   };
@@ -197,19 +161,6 @@ export function WebLoginScreen() {
                   </div>
                 </button>
 
-                {/* Botón Email login */}
-                <button onClick={() => { haptic.tick(); setMethod('email'); setError(''); }}
-                  className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-secondary/30 transition-all flex items-center gap-3 group"
-                >
-                  <div className="size-10 rounded-xl bg-secondary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <Mail className="size-5 text-secondary" />
-                  </div>
-                  <div className="text-left flex-1">
-                    <p className="text-sm font-black uppercase tracking-tight">Email</p>
-                    <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Ya tengo cuenta con email</p>
-                  </div>
-                </button>
-
                 {/* Continuar con Google (solo si las credenciales están
                     configuradas en build: de lo contrario null = oculto) */}
                 {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
@@ -223,8 +174,8 @@ export function WebLoginScreen() {
                   </>
                 )}
 
-                {/* Botón Registrarse */}
-                <button onClick={() => { haptic.tick(); setMethod('register'); setError(''); }}
+                {/* Crear cuenta → flujo Cuenta → Palomar (Google/Telegram) */}
+                <button onClick={() => { haptic.tick(); navigate('register'); setError(''); }}
                   className="w-full p-4 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white shadow-xl flex items-center gap-3 group"
                 >
                   <div className="size-10 rounded-xl bg-white/10 flex items-center justify-center group-hover:rotate-90 transition-transform duration-300">
@@ -232,9 +183,16 @@ export function WebLoginScreen() {
                   </div>
                   <div className="text-left flex-1">
                     <p className="text-sm font-black uppercase tracking-tight">Crear Cuenta</p>
-                    <p className="text-[9px] font-bold text-white/60 uppercase">Regístrate con email</p>
+                    <p className="text-[9px] font-bold text-white/60 uppercase">Con Google o Telegram</p>
                   </div>
                 </button>
+
+                {/* v4.2.0: nota para cuentas creadas antes con correo */}
+                <div className="p-3 rounded-2xl bg-primary/5 border border-primary/10">
+                  <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
+                    ¿Tu cuenta era de correo? Entra con <span className="text-primary">Google usando el mismo correo</span> — tu palomar se vincula automáticamente.
+                  </p>
+                </div>
 
                 {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
               </motion.div>
@@ -322,95 +280,6 @@ export function WebLoginScreen() {
                 </AnimatePresence>
               </motion.div>
             )}
-
-            {/* ============================================ */}
-            {/* EMAIL LOGIN */}
-            {/* ============================================ */}
-            {method === 'email' && (
-              <motion.div key="email" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="space-y-4">
-                <button onClick={() => { setMethod('select'); setError(''); }} className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1">
-                  <ArrowLeft className="size-3" /> Volver
-                </button>
-                <div className="text-center space-y-2">
-                  <h2 className="text-xl font-black uppercase tracking-tight">Iniciar Sesión</h2>
-                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Accede con tu email y contraseña</p>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Email</Label>
-                  <div className="relative group">
-                    <Mail className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input type="email" placeholder="tu@email.com" value={email}
-                      onChange={(e) => { setEmail(e.target.value); setError(''); }}
-                      onKeyDown={(e) => e.key === 'Enter' && handleEmailLogin()}
-                      className="w-full h-14 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold text-base focus:outline-none focus:ring-2 focus:ring-primary/20" autoFocus />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Contraseña</Label>
-                  <div className="relative group">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input type="password" placeholder="••••••••" value={password}
-                      onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                      onKeyDown={(e) => e.key === 'Enter' && handleEmailLogin()}
-                      className="w-full h-14 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold text-base focus:outline-none focus:ring-2 focus:ring-primary/20" />
-                  </div>
-                </div>
-                {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
-                <Button onClick={handleEmailLogin} disabled={isLoading} className="w-full h-14 rounded-2xl bg-gradient-to-r from-secondary to-primary text-white font-black uppercase tracking-[0.2em] shadow-xl">
-                  {isLoading ? <Loader2 className="size-5 animate-spin" /> : 'Iniciar Sesión'}
-                </Button>
-              </motion.div>
-            )}
-
-            {/* ============================================ */}
-            {/* REGISTRO CON EMAIL */}
-            {/* ============================================ */}
-            {method === 'register' && (
-              <motion.div key="register" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="space-y-4">
-                <button onClick={() => { setMethod('select'); setError(''); }} className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1">
-                  <ArrowLeft className="size-3" /> Volver
-                </button>
-                <div className="text-center space-y-2">
-                  <h2 className="text-xl font-black uppercase tracking-tight">Crear Cuenta</h2>
-                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Después configurarás tu palomar</p>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre de usuario</Label>
-                  <div className="relative group">
-                    <User className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input type="text" placeholder="Tu nombre" value={regUsername}
-                      onChange={(e) => { setRegUsername(e.target.value); setError(''); }}
-                      className="w-full h-12 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20" autoFocus />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Email</Label>
-                  <div className="relative group">
-                    <Mail className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input type="email" placeholder="tu@email.com" value={regEmail}
-                      onChange={(e) => { setRegEmail(e.target.value); setError(''); }}
-                      className="w-full h-12 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20" />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Contraseña (mín. 6 caracteres)</Label>
-                  <div className="relative group">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input type="password" placeholder="••••••••" value={regPassword}
-                      onChange={(e) => { setRegPassword(e.target.value); setError(''); }}
-                      onKeyDown={(e) => e.key === 'Enter' && handleEmailRegister()}
-                      className="w-full h-12 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20" />
-                  </div>
-                </div>
-                {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
-                <Button onClick={handleEmailRegister} disabled={isLoading} className="w-full h-14 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl">
-                  {isLoading ? <Loader2 className="size-5 animate-spin" /> : 'Crear Cuenta'}
-                </Button>
-                <p className="text-[8px] font-bold text-muted-foreground text-center uppercase tracking-widest opacity-40">
-                  Al registrarte aceptas los términos. 30 días de prueba gratis.
-                </p>
-              </motion.div>
-            )}
           </AnimatePresence>
         </motion.div>
 
@@ -420,7 +289,8 @@ export function WebLoginScreen() {
             <ShieldCheck className="size-3" />
             <span className="text-[8px] font-black uppercase tracking-[0.4em]">Ecosistema PalomaGest Prime</span>
           </div>
-          <p className="text-[7px] font-bold text-muted-foreground uppercase tracking-[0.2em]">v3.5.0 · Web + PWA · Architected in Cuba</p>
+          {/* FIX (auditoría M-1): versión hardcodeada v3.5.0 → APP_VERSION real */}
+          <p className="text-[7px] font-bold text-muted-foreground uppercase tracking-[0.2em]">v{APP_VERSION} · Web + PWA · Architected in Cuba</p>
         </motion.div>
       </div>
     </motion.div>

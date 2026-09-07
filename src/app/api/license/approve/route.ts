@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
+import { extractUserId, isAdminUser } from '@/lib/auth';
 
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -17,13 +17,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que el usuario es el administrador
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { telegramId: true },
-    });
-
-    if (!user || user.telegramId !== ADMIN_TELEGRAM_ID) {
+    // Verificar que el usuario es el administrador.
+    // v4.2.0 (auditoría B1): isAdminUser acepta ambas vías (ADMIN_TELEGRAM_ID
+    // y ADMIN_EMAIL) como el resto de la app — antes un admin de correo
+    // no podía aprobar licencias.
+    if (!(await isAdminUser(userId))) {
       return NextResponse.json(
         { error: 'No autorizado. Solo el administrador puede aprobar solicitudes.' },
         { status: 403 }

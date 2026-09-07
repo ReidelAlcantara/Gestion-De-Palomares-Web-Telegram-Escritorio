@@ -69,7 +69,9 @@ export function Header() {
         const res = await apiFetch('/api/notifications?limit=5');
         if (res.ok) {
           const data = await res.json();
-          setUnreadCount(data.length);
+          // v4.2.0 (auditoría B5): el punto rojo debe encenderse solo
+          // con notificaciones NO leídas (antes: cualquier notificación)
+          setUnreadCount(Array.isArray(data) ? data.filter((n: { status?: string }) => n?.status === 'PENDING').length : 0);
         }
       } catch (e) {
         console.error('Error fetching notifications count:', e);

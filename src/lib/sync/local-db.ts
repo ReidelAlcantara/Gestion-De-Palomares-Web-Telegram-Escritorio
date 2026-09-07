@@ -98,6 +98,7 @@ export interface LocalStore {
   // Caché global de solo-lectura con TTL (Fase C4)
   globalGet(key: string): Promise<GlobalCacheRow | undefined>;
   globalPut(row: GlobalCacheRow): Promise<void>;
+  globalDelete(key: string): Promise<void>;
 }
 
 /** Implementación Dexie de LocalStore. No-op segura si no hay BD. */
@@ -207,5 +208,11 @@ export class DexieStore implements LocalStore {
     const db = this.db();
     if (!db) return;
     await db.global_cache.put(row);
+  }
+
+  async globalDelete(key: string): Promise<void> {
+    const db = this.db();
+    if (!db) return;
+    await db.global_cache.delete(key);
   }
 }

@@ -11,7 +11,8 @@
 import { apiFetch } from '@/lib/api';
 import { isOnline } from '@/lib/platform';
 import { getSyncStore, syncMutate, type SyncMutateResult } from './engine';
-import { genId } from './types';
+import { CATALOG_ENUM_TO_LIST_TYPE } from '@/lib/catalog-lists';
+import { genId, type SyncRow } from './types';
 
 // Claves cortas (mismas que usa /api/configurable-lists?type=…)
 export type CatalogListType =
@@ -54,10 +55,26 @@ function writeCacheEntry(key: string, value: string[]): void {
 export async function getCatalogValues(listType: CatalogListType): Promise<string[]> {
   try {
     const rows = await getSyncStore().list('catalog');
+    // v4.2.0 (defensivo, auditoría A1): aceptar ambas escrituras del
+    // listType (clave corta —dominio del cliente— y enum crudo de BD
+    // por si una fila vieja del espejo aún lo trae sin normalizar)
+    const sameList = (r: SyncRow) => {
+      const raw = String(r.listType ?? '');
+      return raw === listType || CATALOG_ENUM_TO_LIST_TYPE[raw] === listType;
+    };
+    const seen = new Set<string>();
     return rows
-      .filter((r) => !r.deletedAt && String(r.listType) === listType)
+      .filter((r) => !r.deletedAt && sameList(r))
       .sort((a, b) => (Number(a.sortOrder ?? 0) || 0) - (Number(b.sortOrder ?? 0) || 0))
-      .map((r) => String(r.value));
+      .map((r) => String(r.value))
+      // v4.2.0 (auditoría M-2): dedupe por valor — el espejo puede
+      // contener temporalmente dos filas (id local + id server) para
+      // el mismo ítem tras un pull/push solapado
+      .filter((v) => {
+        if (seen.has(v)) return false;
+        seen.add(v);
+        return true;
+      });
   } catch {
     return [];
   }
@@ -115,7 +132,13 @@ export async function catalogDelete(listType: CatalogListType, value: string): P
   let id: string | undefined;
   try {
     const rows = await getSyncStore().list('catalog');
-    const row = rows.find((r) => String(r.listType) === listType && String(r.value) === value.trim());
+    // Defensivo (A1): matchear ambos dominios de listType
+    const row = rows.find(
+      (r) =>
+        (String(r.listType) === listType ||
+          CATALOG_ENUM_TO_LIST_TYPE[String(r.listType ?? '')] === listType) &&
+        String(r.value) === value.trim()
+    );
     if (row) id = String(row.id);
   } catch {
     /* sin espejo: op por (listType, value) igualmente */

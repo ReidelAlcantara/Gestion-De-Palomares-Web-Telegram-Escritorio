@@ -64,11 +64,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Marcar código como usado
-    await db.verificationCode.update({
-      where: { id: verificationCode.id },
+    // Marcar código como usado — v4.2.0 (auditoría B5): canje ATÓMICO
+    // (updateMany condicional). Antes: findFirst + update permitía que
+    // dos requests concurrentes con el mismo código canjearan dos veces.
+    const claimed = await db.verificationCode.updateMany({
+      where: { id: verificationCode.id, used: false },
       data: { used: true },
     });
+    if (claimed.count !== 1) {
+      return NextResponse.json(
+        { error: 'Código inválido o expirado. Solicita uno nuevo.' },
+        { status: 401 }
+      );
+    }
 
     // Buscar usuario
     const user = await db.user.findUnique({

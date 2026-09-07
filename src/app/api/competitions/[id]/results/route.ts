@@ -45,11 +45,44 @@ export async function POST(
       return NextResponse.json({ error: 'Se requiere un array de resultados' }, { status: 400 });
     }
 
-    // Eliminar resultados anteriores si existen
-    await db.competitionResult.deleteMany({ where: { competitionId: id } });
-
-    // Crear nuevos resultados + otorgar puntos
+    // Crear nuevos resultados + otorgar puntos.
+    // v4.2.0 (auditoría A5): todo dentro de UNA transacción que primero
+    // COMPENSA los puntos del envío anterior de resultados para esta
+    // misma competición — antes, re-subir resultados re-otorgaba
+    // 100/60/40 pts a los mismos usuarios tantas veces como se
+    // re-subiera (la economía de puntos, canjeable por licencia,
+    // quedaba inflada).
     const created = await db.$transaction(async (tx) => {
+      const previous = await tx.competitionResult.findMany({
+        where: { competitionId: id, points: { gt: 0 }, ownerId: { not: null } },
+      });
+      for (const prev of previous) {
+        if (!prev.ownerId) continue;
+        await tx.userPoints.updateMany({
+          where: { userId: prev.ownerId },
+          data: {
+            totalPoints: { decrement: prev.points },
+            pointsFromComps: { decrement: prev.points },
+          },
+        });
+        // Evitar saldos negativos si el usuario canjeó puntos mientras
+        // tanto (los puntos ya gastados no se "des-canje-an")
+        await tx.userPoints.updateMany({
+          where: { userId: prev.ownerId, totalPoints: { lt: 0 } },
+          data: { totalPoints: 0 },
+        });
+        await tx.pointTransaction.deleteMany({
+          where: {
+            userId: prev.ownerId,
+            reason: `competition_${prev.position === 1 ? '1st' : prev.position === 2 ? '2nd' : '3rd'}`,
+            description: `${prev.position}º lugar en "${competition.name}"`,
+          },
+        });
+      }
+
+      // Eliminar resultados anteriores
+      await tx.competitionResult.deleteMany({ where: { competitionId: id } });
+
       const resultsCreated: any[] = [];
 
       for (const r of results) {

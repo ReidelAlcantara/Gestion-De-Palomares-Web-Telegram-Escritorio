@@ -45,20 +45,23 @@ export async function GET(request: NextRequest) {
       recentTreatments,
       capturesThisMonth,
     ] = await Promise.all([
-      // Total de palomas (activas + inactivas)
+      // Total de palomas (activas + inactivas) — v4.2.0 (auditoría B7):
+      // respetar las tumbas del sync (antes los totales del Dashboard
+      // no cuadraban con Estadísticas tras bajas offline)
       db.pigeon.count({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
       }),
 
       // Palomas activas
       db.pigeon.count({
-        where: { userId: user.id, status: 'ACTIVE' },
+        where: { userId: user.id, status: 'ACTIVE', deletedAt: null },
       }),
 
       // Reproducciones activas (no completadas ni fallidas)
       db.breeding.count({
         where: {
           userId: user.id,
+          deletedAt: null,
           state: { in: ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN'] },
         },
       }),
@@ -67,6 +70,7 @@ export async function GET(request: NextRequest) {
       db.treatment.count({
         where: {
           userId: user.id,
+          deletedAt: null,
           createdAt: {
             gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
           },
@@ -77,6 +81,7 @@ export async function GET(request: NextRequest) {
       db.capture.count({
         where: {
           userId: user.id,
+          deletedAt: null,
           captureDate: {
             gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
           },

@@ -41,6 +41,24 @@ export async function writeGlobalCache(key: string, value: unknown): Promise<voi
   }
 }
 
+/**
+ * v4.2.0 (auditoría M-6): limpia las entradas de la caché global que
+ * pertenecen al USUARIO actual (convención de claves: `points:{userKey}`).
+ * El resto (competitions, rankings, market) son datos globales de solo
+ * lectura y se conservan. Se invoca en logout — invocarla ANTES de borrar
+ * la identidad de localStorage (resolveUserKey la necesita).
+ */
+export async function clearUserScopedGlobalCache(): Promise<void> {
+  try {
+    const { resolveUserKey } = await import('./engine');
+    const userKey = resolveUserKey();
+    if (userKey === 'anon' || userKey === 'ssr') return;
+    await getSyncStore().globalDelete(`points:${userKey}`);
+  } catch {
+    /* best-effort */
+  }
+}
+
 /** Formatea la antigüedad de la caché para el banner de la UI. */
 export function formatCacheAge(ageMs: number): string {
   const minutes = Math.floor(ageMs / (60 * 1000));

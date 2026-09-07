@@ -10,8 +10,9 @@
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac } from 'crypto';
+import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
+import { checkRateLimit, getClientIP } from '@/lib/rate-limit';
 
 // ============================================
 // Token del bot de Telegram (desde variables de entorno)
@@ -19,50 +20,30 @@ import { db } from '@/lib/db';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 
 // ============================================
-// Función para validar initData de Telegram manualmente
+// Función para validar initData de Telegram
 // ============================================
-function validateTelegramInitData(initData: string, botToken: string): any {
+// v4.2.0 (auditoría M4): se usa la MISMA validación oficial que
+// extractUserId (lib @telegram-apps/init-data-node, con chequeo de
+// frescura auth_date ≤ 24 h). Antes: HMAC manual SIN expiración (un
+// initData firmado capturado hacía meses autenticaba para siempre —
+// ventana de replay indefinida) y comparación de hash con !== (no
+// timing-safe).
+// ============================================
+interface TelegramInitUser {
+  id?: number;
+  username?: string;
+  firstName?: string;
+}
+
+function validateTelegramInitData(initData: string, botToken: string): { user: TelegramInitUser } | null {
   try {
-    // Parsear el initData (formato query string)
-    const params = new URLSearchParams(initData);
-
-    // Extraer el hash recibido
-    const receivedHash = params.get('hash');
-    if (!receivedHash) {
-      console.error('[AUTH] No se encontró hash en initData');
-      return null;
-    }
-
-    // Eliminar el hash de los parámetros para validar
-    params.delete('hash');
-
-    // Ordenar los parámetros alfabéticamente
-    const sortedParams = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b));
-
-    // Concatenar los parámetros en el formato key=value
-    const dataCheckString = sortedParams.map(([key, value]) => `${key}=${value}`).join('\n');
-
-    // Calcular el HMAC-SHA256 usando el bot token
-    const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
-    const computedHash = createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-
-    // Comparar hashes
-    if (computedHash !== receivedHash) {
-      console.error('[AUTH] Hash inválido');
-      return null;
-    }
-
-    // Parsear los datos del usuario
-    const userStr = params.get('user');
-    if (!userStr) {
-      console.error('[AUTH] No se encontró user en initData');
-      return null;
-    }
-
-    const user = JSON.parse(userStr);
-    return { user };
-  } catch (error) {
-    console.error('[AUTH] Error validando initData:', error);
+    const data = validate(initData, botToken, { expiresIn: 86400 }) as unknown as {
+      user?: TelegramInitUser;
+    };
+    if (!data?.user || typeof data.user.id !== 'number') return null;
+    return { user: data.user };
+  } catch {
+    // Firma inválida, expirada o malformada
     return null;
   }
 }
@@ -72,7 +53,16 @@ function validateTelegramInitData(initData: string, botToken: string): any {
 // ============================================
 export async function POST(request: NextRequest) {
   try {
-    console.log('[AUTH] Iniciando autenticación...');
+    // v4.2.0: rate limit por IP (el resto de rutas de auth lo tienen)
+    const clientIP = getClientIP(request);
+    const rateLimit = checkRateLimit(`tg-auth:${clientIP}`, 30, 15 * 60 * 1000);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos. Espera antes de reintentar.' },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfter || 60) } }
+      );
+    }
+
     const body = await request.json();
     const { initData, username, loftName, location } = body;
 
@@ -86,12 +76,9 @@ export async function POST(request: NextRequest) {
     // ============================================
     // Validar el initData con el token del bot
     // ============================================
-    console.log('[AUTH] Validando initData con token del bot...');
     const validatedData = validateTelegramInitData(initData, BOT_TOKEN);
-    console.log('[AUTH] Resultado de validación:', { validatedData, type: typeof validatedData });
 
     if (!validatedData) {
-      console.error('[AUTH] Error: validatedData es null/undefined después de validación');
       return NextResponse.json(
         { error: 'Datos de autenticación inválidos - validación retornó null' },
         { status: 401 }
@@ -99,7 +86,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!validatedData.user) {
-      console.error('[AUTH] Error: No se encontró usuario en validatedData. Estructura:', JSON.stringify(validatedData));
       return NextResponse.json(
         { error: 'No se encontraron datos de usuario en initData' },
         { status: 401 }
@@ -108,11 +94,7 @@ export async function POST(request: NextRequest) {
 
     // Extraer datos del usuario de Telegram
     const telegramUser = validatedData.user;
-    console.log('[AUTH] Usuario extraído:', telegramUser ? `ID: ${telegramUser.id}` : 'NO');
-    
     if (!telegramUser || !telegramUser.id) {
-      console.error('[AUTH] Error: No se encontraron datos de usuario válidos en validatedData');
-      console.error('[AUTH] validatedData:', validatedData);
       return NextResponse.json(
         { error: 'No se encontraron datos de usuario válidos en initData' },
         { status: 400 }
@@ -125,8 +107,6 @@ export async function POST(request: NextRequest) {
       telegramUser.firstName || 
       `Usuario_${telegramId.slice(-4)}`;
 
-    console.log('[AUTH] Creando/actualizando usuario en base de datos...', { telegramId, username: defaultUsername });
-    
     // Crear o actualizar el usuario en la base de datos
     const user = await db.user.upsert({
       where: { telegramId },
@@ -156,7 +136,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    console.log('[AUTH] Usuario creado/actualizado:', { id: user.id, telegramId: user.telegramId });
+    // Log mínimo sin PII (id interno únicamente)
 
     return NextResponse.json({
       success: true,

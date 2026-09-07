@@ -34,6 +34,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
 
 // Límite por lote y entidad: 500 registros (~un palomar completo por lote)
@@ -118,6 +119,11 @@ export async function GET(request: NextRequest) {
       treatments.length === BATCH_LIMIT ||
       transactions.length === BATCH_LIMIT;
 
+    // v4.2.0 (auditoría A1): el espejo del cliente filtra por CLAVE
+    // CORTA ('colors'…) — devolver el enum crudo de Prisma rompía
+    // getCatalogValues/catalogDelete (Fase C1 muerta tras el 1er pull).
+    const catalogShort = catalog.map((r) => ({ ...r, listType: catalogListTypeToShort(r.listType) }));
+
     return NextResponse.json({
       cursor,
       epoch: syncState.epoch,
@@ -128,7 +134,7 @@ export async function GET(request: NextRequest) {
         captures,
         treatments,
         transactions,
-        catalog, // v4.1.0 (Fase C1): lista completa
+        catalog: catalogShort, // v4.1.0 (Fase C1): lista completa (claves cortas)
         profile: profile ? [profile] : [], // v4.1.0 (Fase C1): registro único
       },
     });

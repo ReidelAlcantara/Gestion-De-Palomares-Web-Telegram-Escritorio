@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.1.0';
+export const APP_VERSION = '4.2.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,27 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.2.0',
+    date: '2026-09-07',
+    title: 'Login simplificado (Google + Telegram), fix del cuelgue de Google y auditoría completa',
+    changes: [
+      '🔐 Login simplificado: SOLO Google y Telegram — eliminado el registro por correo (básico y sin verificación de email)',
+      '🔁 FIX Google: el login ya no se cuelga tras el consentimiento — nuevo flujo de redirección completa (sin popups) que funciona igual en web, PWA y la APK',
+      '📱 La APK recupera la sesión tras el login con Google automáticamente (deep link interno) — antes quedabas atrapado en la versión web',
+      '🛡️ Auditoría exhaustiva de todas las capas: 1 crítico + 9 bugs de alto impacto corregidos (documentados en docs/auditoria-v4.2.0.md)',
+      '🗑️ FIX crítico: un usuario ya no puede borrar imágenes de otros usuarios (aislamiento por carpeta en Cloudinary)',
+      '📴 FIX crítico: el trabajo offline ya NO se pierde al expirar la sesión — la cola de sincronización sobrevive al re-login',
+      '📋 FIX catálogos offline: las listas (colores, razas, clima…) ahora se leen del espejo local correctamente tras el primer sync (bug de dominio de claves)',
+      '📅 FIX calendario offline: los días de tratamiento coinciden exactamente con el servidor en cualquier zona horaria (incluida Cuba)',
+      '👻 FIX tumbas: tratamientos y reproducciones borrados sin conexión ya NO reaparecen en las vistas online',
+      '🐣 FIX regla de negocio: máximo 3 pichones por reproducción también por la vía online (antes solo la offline la respetaba)',
+      '🏆 FIX puntos: re-subir resultados de una competición ya NO re-otorga los puntos de premio (y los rankings no cuentan capturas borradas)',
+      '🤖 MiniApp de Telegram: arranque corregido (script oficial cargado antes de hidratar — ya se expande, aplica tema y muestra el drawer desde el primer segundo)',
+      '💳 Pagos con Stars idempotentes: un reintento del webhook ya no extiende la licencia otro año',
+      '🧪 Suite ampliada a 182 tests automáticos (+24 de regresión de esta auditoría)',
+    ],
+  },
   {
     version: '4.1.0',
     date: '2026-09-07',

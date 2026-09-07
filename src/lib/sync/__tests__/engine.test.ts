@@ -63,6 +63,7 @@ class FakeStore implements LocalStore {
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }
   async globalGet(key: string) { return this.globalCache.get(key); }
   async globalPut(row: GlobalCacheRow) { this.globalCache.set(row.key, row); }
+  async globalDelete(key: string) { this.globalCache.delete(key); }
 }
 
 // ---- Módulo bajo test (con store inyectable) ----

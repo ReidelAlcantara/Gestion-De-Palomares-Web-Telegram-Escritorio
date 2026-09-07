@@ -8,7 +8,7 @@
 // ============================================
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -27,6 +27,7 @@ import { AndroidBackHandler } from './AndroidBackHandler';
 import { BottomNav } from './BottomNav';
 import { UpdateDialog } from './UpdateDialog';
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
+import { isOnboardingCompleted } from '@/lib/flow';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -140,7 +141,7 @@ export function AppShell() {
   const closeDrawer = useAppStore((s) => s.closeDrawer);
   const setLicenseStatus = useAppStore((s) => s.setLicenseStatus);
   const isPremium = useAppStore((s) => s.isPremium);
-  const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { platform, user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [isCheckingLicense, setIsCheckingLicense] = useState(true);
 
@@ -153,14 +154,12 @@ export function AppShell() {
   // Onboarding para recién registrados: estado DERIVADO (sin effect).
   // El flag de localStorage se lee una sola vez al montar (init perezoso)
   // y "dismissed" se activa por evento al completar el wizard.
-  const [onboardingCompleted] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return !!localStorage.getItem('palomagest-onboarding-completed');
-    } catch {
-      return false;
-    }
-  });
+  // v4.2.0: flag de onboarding POR USUARIO (equipo compartido / cambio
+  // de cuenta) — se relee cuando cambia la identidad autenticada
+  const onboardingCompleted = useMemo(
+    () => isOnboardingCompleted(user?.id),
+    [user?.id]
+  );
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const showOnboarding =
     isAuthenticated &&

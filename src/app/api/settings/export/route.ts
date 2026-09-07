@@ -9,6 +9,7 @@
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { APP_VERSION } from '@/lib/version';
 import { extractUserId } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
     const exportData = {
       // Metadatos de la exportación
       exportDate: new Date().toISOString(),
-      appVersion: '2.0.0',
+      appVersion: APP_VERSION, // v4.2.0 (auditoría B16): versión real de la app
       appName: 'PalomaGest',
       // Datos del usuario
       user: {

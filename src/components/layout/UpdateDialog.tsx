@@ -71,8 +71,11 @@ export function UpdateDialog() {
 
   // Comparar versiones: devuelve true si server > client
   function isNewerVersion(server: string, client: string): boolean {
-    const s = server.split('.').map(Number);
-    const c = client.split('.').map(Number);
+    // v4.2.0 (auditoría B7): tolerar el prefijo 'v' (la copia de
+    // apk-updater lo quita; si algún día llega "v4.2.0" al modo web,
+    // la comparación no debe romperse)
+    const s = server.replace(/^v/i, '').split('.').map(Number);
+    const c = client.replace(/^v/i, '').split('.').map(Number);
     for (let i = 0; i < Math.max(s.length, c.length); i++) {
       const sv = s[i] || 0;
       const cv = c[i] || 0;

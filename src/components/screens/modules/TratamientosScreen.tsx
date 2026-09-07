@@ -79,10 +79,16 @@ export function TratamientosScreen() {
   }, [search]);
 
   useEffect(() => {
-    // Microtask: difiere el setLoading(true) síncrono fuera del effect
-    queueMicrotask(() => {
-      void loadTreatments();
-    });
+    // Microtask: difiere el setLoading(true) síncrono fuera del effect.
+    // v4.2.0 (auditoría M-8): debounce de 350 ms — antes un GET por
+    // tecla en el buscador (y respuestas fuera de orden podían pintar
+    // resultados del query anterior).
+    const t = setTimeout(() => {
+      queueMicrotask(() => {
+        void loadTreatments();
+      });
+    }, 350);
+    return () => clearTimeout(t);
   }, [loadTreatments]);
 
   useEffect(() => {

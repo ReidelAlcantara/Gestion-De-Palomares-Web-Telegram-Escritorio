@@ -109,9 +109,15 @@ export default function RootLayout({
         <Toaster />
         <SonnerToaster />
         <Analytics />
+        {/* v4.2.0 (auditoría A1): beforeInteractive — el script oficial de
+            Telegram debe existir ANTES de hidratar para que
+            TelegramProvider/detectPlatform vean window.Telegram en la
+            carga fría de la MiniApp (antes: afterInteractive → snapshot
+            cacheado con platform 'browser', ready()/expand() nunca
+            ejecutados y drawer desactivado). Next lo inyecta en <head>. */}
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
-          strategy="afterInteractive"
+          strategy="beforeInteractive"
         />
       </body>
     </html>

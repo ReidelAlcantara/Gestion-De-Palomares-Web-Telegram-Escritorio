@@ -25,8 +25,8 @@ import { catalogCreate, type CatalogListType } from '@/lib/sync/catalog';
 import { SEED_BASE_LISTS } from '@/lib/seed-data';
 import { haptic } from '@/lib/haptics';
 import { toast } from 'sonner';
-
-const ONBOARDING_KEY = 'palomagest-onboarding-completed';
+import { markOnboardingCompleted } from '@/lib/flow';
+import { useAuth } from '@/components/providers/AuthProvider';
 
 type Step = 'welcome' | 'colors' | 'breeds' | 'seed' | 'done';
 
@@ -42,6 +42,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [step, setStep] = useState<Step>('welcome');
   const [loading, setLoading] = useState(false);
   const navigate = useAppStore((s) => s.navigate);
+  const { user } = useAuth();
   const [colors, setColors] = useState<string[]>(['Blanco', 'Negro', 'Rojo', 'Gris', 'Azul']);
   const [newColor, setNewColor] = useState('');
   const [breeds, setBreeds] = useState<string[]>(['Racer', 'Mensajero', 'Deportivo']);
@@ -61,8 +62,19 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       // un body incompatible: {listType} en vez de {type}).
       let queuedOffline = false;
       const track = (r: { queued: boolean }) => { if (r.queued) queuedOffline = true; };
-      for (const color of colors) track(await catalogCreate('colors', color));
-      for (const breed of breeds) track(await catalogCreate('breeds', breed));
+      // v4.2.0 (auditoría M-2a): deduplicar contra las listas BASE — los
+      // defaults del wizard ('Blanco', 'Negro', 'Racer'…) ya están en
+      // SEED_BASE_LISTS: sin esto el espejo acumulaba dos filas (ids
+      // distintos) por cada valor duplicado y los dropdowns mostraban
+      // repetidos hasta el primer pull
+      const seedValues = new Set<string>();
+      for (const items of Object.values(SEED_BASE_LISTS)) {
+        for (const item of items) seedValues.add(item.value);
+      }
+      const userColors = colors.filter((c) => !seedValues.has(c.trim()));
+      const userBreeds = breeds.filter((b) => !seedValues.has(b.trim()));
+      for (const color of userColors) track(await catalogCreate('colors', color));
+      for (const breed of userBreeds) track(await catalogCreate('breeds', breed));
 
       // Datos base (vademécum, climas, categorías, frecuencias): con red
       // → 1 request a /api/seed; sin red → las mismas listas encoladas
@@ -96,7 +108,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
 
   const handleFinish = () => {
     haptic.success();
-    if (typeof window !== 'undefined') localStorage.setItem(ONBOARDING_KEY, 'true');
+    markOnboardingCompleted(user?.id);
     onComplete(); navigate('dashboard');
   };
 
@@ -205,13 +217,4 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       </div>
     </div>
   );
-}
-
-export function useOnboardingCheck() {
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
-  if (typeof window !== 'undefined') {
-    const completed = localStorage.getItem(ONBOARDING_KEY);
-    if (!completed) setNeedsOnboarding(true);
-  }
-  return { needsOnboarding, setNeedsOnboarding };
 }

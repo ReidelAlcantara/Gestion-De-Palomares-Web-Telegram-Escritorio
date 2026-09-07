@@ -57,11 +57,28 @@ export async function POST(request: NextRequest) {
       periodLabel = `Ranking anual ${now.getFullYear() - 1}`;
     }
 
-    // Obtener top 3 por capturas en el período
+    // v4.2.0 (auditoría A5/B8): idempotencia — si este período ya fue
+    // premiado, rechazar en vez de re-premiar (cada llamada del admin
+    // re-otorgaba los puntos completos). La marca es la reason de las
+    // pointTransactions: "ranking_month_1st" / "ranking_year_1st".
+    const periodKey = `ranking_${period}_`;
+    const alreadyAwarded = await db.pointTransaction.findFirst({
+      where: { reason: { startsWith: periodKey } },
+      select: { id: true },
+    });
+    if (alreadyAwarded) {
+      return NextResponse.json(
+        { success: false, error: `El período ${period} ya fue premiado anteriormente` },
+        { status: 409 }
+      );
+    }
+
+    // Obtener top 3 por capturas en el período (sin tumbas del sync)
     const rankings = await db.capture.groupBy({
       by: ['userId'],
       where: {
         captureDate: { gte: startDate, lte: endDate },
+        deletedAt: null,
       },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },

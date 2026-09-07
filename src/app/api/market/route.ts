@@ -63,6 +63,15 @@ export async function POST(request: NextRequest) {
     if (!type) return NextResponse.json({ error: 'El tipo es obligatorio (PIGEON o ARTICLE)' }, { status: 400 });
     if (!title?.trim()) return NextResponse.json({ error: 'El título es obligatorio' }, { status: 400 });
     if (price === undefined || price < 0) return NextResponse.json({ error: 'El precio es obligatorio' }, { status: 400 });
+    // v4.2.0 (auditoría M6): solo se puede publicar una paloma PROPIA —
+    // sin esto cualquier usuario podía exponer la foto/nombre de la
+    // paloma de otro en el mercado común
+    if (pigeonId) {
+      const own = await db.pigeon.count({ where: { id: pigeonId, userId } });
+      if (own === 0) {
+        return NextResponse.json({ error: 'La paloma no existe en tu palomar' }, { status: 400 });
+      }
+    }
 
     const listing = await db.marketListing.create({
       data: {

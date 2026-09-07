@@ -53,52 +53,57 @@ export async function POST(request: NextRequest) {
     }
 
     // ============================================
-    // Eliminar datos en orden (respetando FK)
+    // Eliminar datos en orden (respetando FK).
+    // v4.2.0 (auditoría B15): todo en UNA transacción — un fallo
+    // intermedio dejaba un reset parcial (datos borrados, usuario vivo).
     // ============================================
+    await db.$transaction(async (tx) => {
     // 1. Historial de perfil (depende de palomas)
-    await db.pigeonProfileHistory.deleteMany({
+    await tx.pigeonProfileHistory.deleteMany({
       where: { pigeon: { userId: user.id } },
     });
 
     // 2. Planes de tratamiento y asociaciones
-    await db.treatmentPlan.deleteMany({
+    await tx.treatmentPlan.deleteMany({
       where: { treatment: { userId: user.id } },
     });
-    await db.treatmentPigeon.deleteMany({
+    await tx.treatmentPigeon.deleteMany({
       where: { treatment: { userId: user.id } },
     });
 
     // 3. Capturas, transacciones, notificaciones, licencias
     await Promise.all([
-      db.capture.deleteMany({ where: { userId: user.id } }),
-      db.transaction.deleteMany({ where: { userId: user.id } }),
-      db.notification.deleteMany({ where: { userId: user.id } }),
-      db.license.deleteMany({ where: { userId: user.id } }),
+      tx.capture.deleteMany({ where: { userId: user.id } }),
+      tx.transaction.deleteMany({ where: { userId: user.id } }),
+      tx.notification.deleteMany({ where: { userId: user.id } }),
+      tx.license.deleteMany({ where: { userId: user.id } }),
     ]);
 
     // 4. Reproducciones y tratamientos
     await Promise.all([
-      db.breeding.deleteMany({ where: { userId: user.id } }),
-      db.treatment.deleteMany({ where: { userId: user.id } }),
+      tx.breeding.deleteMany({ where: { userId: user.id } }),
+      tx.treatment.deleteMany({ where: { userId: user.id } }),
     ]);
 
     // 5. Palomas
-    await db.pigeon.deleteMany({ where: { userId: user.id } });
+    await tx.pigeon.deleteMany({ where: { userId: user.id } });
 
     // 6. Listas configurables y estadísticas mensuales
     await Promise.all([
-      db.configurableList.deleteMany({ where: { userId: user.id } }),
-      db.monthlyStatistics.deleteMany({ where: { userId: user.id } }),
+      tx.configurableList.deleteMany({ where: { userId: user.id } }),
+      tx.monthlyStatistics.deleteMany({ where: { userId: user.id } }),
     ]);
 
     // 7. Estado de sync offline y log de operaciones (v3.8.0, sin FK a users)
     await Promise.all([
-      db.syncState.deleteMany({ where: { userId: user.id } }),
-      db.syncOpLog.deleteMany({ where: { userId: user.id } }),
+      tx.syncState.deleteMany({ where: { userId: user.id } }),
+      tx.syncOpLog.deleteMany({ where: { userId: user.id } }),
     ]);
 
     // 8. Eliminar el usuario
-    await db.user.delete({ where: { id: user.id } });
+    await tx.user.delete({ where: { id: user.id } });
+
+    }); // fin de la transacción de reset
 
     return NextResponse.json({
       message: 'Todos los datos han sido eliminados exitosamente. La aplicación ha sido reiniciada a su estado inicial.',

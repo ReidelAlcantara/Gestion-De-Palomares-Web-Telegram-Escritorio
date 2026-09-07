@@ -49,6 +49,49 @@ function restoreAll() {
   }
 }
 
+// ============================================
+// v4.2.0 (auditoría A2): blindaje del restore.
+// (a) Señales: si el proceso muere por SIGINT/SIGTERM durante el
+//     build, las carpetas excluidas (src/app/api, __tests__) quedan
+//     movidas a .mobile-build-excluded/ — y el build WEB no falla sin
+//     ellas (rutas file-based) → deploy a Vercel SIN backend: outage
+//     silencioso. Ahora se restauran antes de salir.
+// (b) Guard de arranque: si un run anterior murió y dejó restos en
+//     .mobile-build-excluded/, se restauran ANTES de excluir nada.
+// ============================================
+function restoreStaleExcluded() {
+  const staging = path.join(root, '.mobile-build-excluded');
+  if (!existsSync(staging)) return;
+  const targets = {
+    api: path.join(root, 'src', 'app', 'api'),
+    __tests__: path.join(root, 'src', 'lib', '__tests__'),
+  };
+  for (const [name, target] of Object.entries(targets)) {
+    const staged = path.join(staging, name);
+    if (existsSync(staged) && !existsSync(target)) {
+      renameSync(staged, target);
+      console.warn(`[mobile-build] restaurados restos de una corrida previa: ${path.relative(root, target)} (guard)`);
+    }
+  }
+}
+
+// Guard de arranque: restos de una corrida interrumpida
+restoreStaleExcluded();
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    restoreAll();
+    restoreStaleExcluded();
+    process.exit(130);
+  });
+}
+process.on('uncaughtException', (err) => {
+  console.error('[mobile-build] Excepción no capturada:', err);
+  restoreAll();
+  restoreStaleExcluded();
+  process.exit(1);
+});
+
 try {
   // Mover fuera del tree durante el export estático. Destino:
   // .mobile-build-excluded/ (fuera del include de tsconfig, listado en

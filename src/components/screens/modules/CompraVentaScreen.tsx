@@ -104,7 +104,10 @@ export function CompraVentaScreen() {
         });
         if (res.ok) {
           const data = await res.json();
-          setMarketForm({ ...marketForm, imageUrl: data.url });
+          // v4.2.0 (auditoría M-7): updater funcional — el closure capturaba
+          // el marketForm del momento del click y borraba lo tecleado
+          // durante la subida
+          setMarketForm((prev) => ({ ...prev, imageUrl: data.url }));
           toast.success('Imagen subida');
         } else {
           toast.error('Error al subir imagen');

@@ -53,7 +53,9 @@ export async function GET(request: NextRequest) {
     // ============================================
     const userRankings = await db.capture.groupBy({
       by: ['userId'],
-      where: { captureDate: { gte: startDate } },
+      // v4.2.0 (auditoría B8): sin tumbas del sync — las capturas
+      // borradas no deben inflar el ranking global
+      where: { captureDate: { gte: startDate }, deletedAt: null },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
       take: 50,
@@ -87,7 +89,7 @@ export async function GET(request: NextRequest) {
     // ============================================
     const pigeonRankings = await db.capture.groupBy({
       by: ['capturerPigeonId'],
-      where: { captureDate: { gte: startDate } },
+      where: { captureDate: { gte: startDate }, deletedAt: null },
       _count: { id: true },
       orderBy: { _count: { id: 'desc' } },
       take: 50,

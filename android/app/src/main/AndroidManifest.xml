@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -17,6 +17,18 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- v4.2.0: deep link de retorno del login con Google (modo
+                 redirect). El WebView de la APK completa el flujo en el
+                 origen público y la web devuelve la sesión con
+                 palomagest://auth#palomagest-token=… — MainActivity
+                 (singleTask) lo recibe como appUrlOpen y AuthProvider
+                 persiste el token en el shell local. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="palomagest" android:host="auth" />
             </intent-filter>
         </activity>
 

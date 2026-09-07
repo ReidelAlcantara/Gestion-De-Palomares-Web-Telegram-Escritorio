@@ -41,7 +41,9 @@ export async function GET(
       },
     });
 
-    if (!treatment || (treatment.userId !== userId)) {
+    // v4.2.0 (auditoría A2): respetar las tumbas del sync también en
+    // el detalle (un id borrado offline debe dar 404, no "revivir")
+    if (!treatment || (treatment.userId !== userId) || treatment.deletedAt) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
 

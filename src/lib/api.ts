@@ -7,6 +7,7 @@
 // ============================================
 
 import { detectPlatform } from './platform';
+import { clearOnboardingFlags } from './flow';
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
@@ -54,6 +55,12 @@ export function clearWebSession(): void {
   localStorage.removeItem(WEB_USER_KEY);
   localStorage.removeItem(LEGACY_DESKTOP_TOKEN_KEY);
   localStorage.removeItem(LEGACY_DESKTOP_USER_KEY);
+  // v4.2.0 (auditoría B-1): la caché de catálogos de localStorage y los
+  // flags de onboarding son datos de la SESIÓN — tras un logout/cambio de
+  // cuenta no deben sobrevivir (el siguiente usuario vería el catálogo y
+  // los flags de onboarding del anterior).
+  localStorage.removeItem('palomagest-lists-cache');
+  clearOnboardingFlags();
 }
 
 export async function apiFetch(url: string, options: FetchOptions = {}) {

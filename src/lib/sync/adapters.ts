@@ -170,8 +170,13 @@ export function buildTreatmentCalendar(rows: SyncRow[], month: string, today: Da
   const [yearStr, monthStr] = month.split('-');
   const year = parseInt(yearStr, 10);
   const monthNum = parseInt(monthStr, 10);
-  const monthStart = new Date(year, monthNum - 1, 1);
-  const monthEnd = new Date(year, monthNum, 0, 23, 59, 59, 999);
+  // v4.2.0 (auditoría A-1): límites del mes en UTC — el servidor corre
+  // en UTC (Vercel) y calcula `new Date(y, m-1, 1)` como medianoche UTC;
+  // el cliente en TZ≠UTC lo calculaba como medianoche LOCAL → el mismo
+  // tratamiento mostraba días distintos (o desaparecía) offline.
+  // Paridad = mismos instantes absolutos, recorridos con getUTCDate.
+  const monthStart = new Date(Date.UTC(year, monthNum - 1, 1));
+  const monthEnd = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
 
   const treatments: CalendarTreatment[] = [];
   for (const t of rows) {
@@ -190,11 +195,13 @@ export function buildTreatmentCalendar(rows: SyncRow[], month: string, today: Da
     const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
     const isActive = today >= start && today <= end;
 
+    // Recorrido en UTC (los límites y las fechas de los tratamientos
+    // son instantes absolutos — el "día del mes" debe leerse en UTC)
     const days: number[] = [];
     const current = new Date(effectiveStart);
     while (current <= effectiveEnd) {
-      days.push(current.getDate());
-      current.setDate(current.getDate() + 1);
+      days.push(current.getUTCDate());
+      current.setUTCDate(current.getUTCDate() + 1);
     }
 
     const isAllLoft = bool(t.isAllLoft);
@@ -226,7 +233,7 @@ export function buildTreatmentCalendar(rows: SyncRow[], month: string, today: Da
   return {
     month,
     year,
-    totalDaysInMonth: monthEnd.getDate(),
+    totalDaysInMonth: monthEnd.getUTCDate(),
     treatments,
   };
 }

@@ -56,11 +56,30 @@ export async function GET(request: NextRequest) {
       processed: 0,
       sent: 0,
       failed: 0,
+      skipped: 0, // v4.2.0: cuentas sin canal de Telegram (email/Google)
     };
 
+    // v4.2.0 (auditoría M8): las cuentas creadas por email/Google llevan
+    // un telegramId SINTÉTICO ("email-…"/"google-…") — Telegram siempre
+    // rechaza el envío y la notificación quedaba FAILED para siempre.
+    // Para ellas la entrega ES el feed in-app: se marcan SENT (procesada,
+    // visible en el feed) sin intentar el canal externo.
+    const isSyntheticTelegramId = (id: unknown) =>
+      typeof id === 'string' && (id.startsWith('email-') || id.startsWith('google-'));
+
     for (const notification of pendingNotifications) {
+      if (isSyntheticTelegramId(notification.user?.telegramId)) {
+        await db.notification.update({
+          where: { id: notification.id },
+          data: { status: 'SENT', sentAt: new Date() },
+        });
+        results.processed++;
+        results.skipped++;
+        continue;
+      }
+
       results.processed++;
-      
+
       try {
         // Enviar notificación via Telegram Bot API
         const success = await sendTelegramNotification(

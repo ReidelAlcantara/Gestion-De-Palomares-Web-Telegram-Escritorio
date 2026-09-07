@@ -88,6 +88,10 @@ export function LoftSetupScreen() {
     }
     const localPreview = URL.createObjectURL(file);
     setLogoPreview(localPreview);
+    // v4.2.0 (auditoría B6): revocar el blob URL anterior (fuga menor
+    // de memoria por intento de subida)
+    const prev = logoPreview;
+    if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
     setUploadingLogo(true);
     setError(null);
     try {
@@ -158,7 +162,7 @@ export function LoftSetupScreen() {
         location: location.trim() || null,
       });
       setRegistered(true);
-      markLoftSetupDone();
+      markLoftSetupDone(user?.id);
       haptic.success();
       // 'configuracion' dispara el OnboardingWizard (colores/razas/datos)
       // si aún no se completó; su botón final lleva al dashboard.

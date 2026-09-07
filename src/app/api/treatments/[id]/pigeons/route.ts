@@ -146,6 +146,14 @@ export async function DELETE(
     if (!treatment || (treatment.userId !== userId)) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
     }
+    // v4.2.0 (paridad con la op sync remove_patient — auditoría M1):
+    // un tratamiento de todo-el-palomar no tiene pacientes que retirar
+    if (treatment.isAllLoft) {
+      return NextResponse.json(
+        { error: 'Los tratamientos de todo el palomar no tienen pacientes específicos' },
+        { status: 400 }
+      );
+    }
 
     // Verificar que la asociación existe
     const link = await db.treatmentPigeon.findUnique({
@@ -162,6 +170,15 @@ export async function DELETE(
       where: {
         treatmentId_pigeonId: { treatmentId, pigeonId },
       },
+    });
+
+    // v4.2.0 (paridad con la op sync remove_patient — auditoría M1):
+    // tocar updatedAt del tratamiento para que la baja viaje en el
+    // pull delta y se replique en los otros dispositivos. Sin esto,
+    // una baja hecha por REST nunca llegaba al espejo de nadie.
+    await db.treatment.update({
+      where: { id: treatmentId },
+      data: { updatedAt: new Date() },
     });
 
     // Registrar en historial

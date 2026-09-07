@@ -65,6 +65,21 @@ export async function POST(
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso' }, { status: 404 });
     }
 
+    // v4.2.0 (auditoría A4): límite de 3 pichones ACUMULADOS por
+    // reproducción — antes solo se validaba el lote actual y por REST
+    // se podían registrar infinitos (el camino offline ya lo validaba).
+    const existingChicks = await db.pigeon.count({
+      where: { birthBreedingId: breeding.id, deletedAt: null },
+    });
+    if (existingChicks + chicks.length > 3) {
+      return NextResponse.json(
+        {
+          error: `Máximo 3 pichones por reproducción (ya registrados: ${existingChicks})`,
+        },
+        { status: 400 }
+      );
+    }
+
     if (breeding.state === 'FAILED' || breeding.state === 'COMPLETED') {
       return NextResponse.json(
         { error: 'No se pueden registrar pichones en una reproducción completada o fallida' },
