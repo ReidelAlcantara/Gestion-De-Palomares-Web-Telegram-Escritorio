@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.0.0';
+export const APP_VERSION = '4.1.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.1.0',
+    date: '2026-09-07',
+    title: 'Modo Offline para los contornos: catálogos, calendario, competiciones y mercado (Fases C1–C4)',
+    changes: [
+      '🪶 Catálogos y perfil offline (Fase C1): colores, razas, clima, categorías y vademécum se consultan y editan SIN red — se sincronizan al reconectar (ops idempotentes, sin duplicados)',
+      '🧙 Onboarding 100% offline: una cuenta nueva sin datos móviles completa el asistente entero, incluidas las listas base del palomar (FIX: el wizard enviaba `listType` en vez de `type`)',
+      '📅 Calendario de tratamientos offline (Fase C2): el calendario mensual de dosis se calcula en el dispositivo (misma lógica que el servidor) y abre al instante sin conexión',
+      '🏥 Retirar paciente de un tratamiento (Fase C3): botón "Retirar paciente" en la ficha médica, con historial y réplica multi-dispositivo por sync delta',
+      '🏆 Competiciones y Mercado en lectura offline (Fase C4): rankings, publicaciones y puntos desde caché de 24 h con aviso "Datos de hace Xh" — las escrituras siguen validándose en el servidor',
+      '🪪 Editar el perfil del palomar (nombre, ubicación, logo) sin conexión, con aviso de guardado offline',
+      '🧪 Suite de tests ampliada a 158 comprobaciones automáticas (+22) — tsc y ESLint limpios',
+    ],
+  },
   {
     version: '4.0.0',
     date: '2026-09-06',
@@ -275,4 +289,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 // Versión anterior (para comparar en el dialog)
-export const PREVIOUS_VERSION = '3.10.0';
+export const PREVIOUS_VERSION = '4.0.0';
