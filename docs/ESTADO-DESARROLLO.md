@@ -114,6 +114,22 @@ cuerpo crudo con el app-secret + timestamp) para la factura sandbox `f0-sandbox-
 QvaPay → Mini-apps → vista previa del borrador `palomagest` (criterio de salida 0.6 del plan).
 La portada 16:9 (`cover`) es opcional para publicar; preparar una buena para F8.
 
+## 4-bis. F0 — verificación POST-DEPLOY (commit f8216d9, 2026-11-08)
+
+| Verificación | Resultado |
+|---|---|
+| CI GitHub (typecheck+tests+build+lint) | ✅ success |
+| Vercel deploy `dpl_DnjyNWUX2wufxYcpJTxcaDAWDRkr` | ✅ READY (con env QVAPAY_* en runtime) |
+| Webhook producción con firma VÁLIDA (fabricada con el app-secret) | ✅ **200 {ok:true}** |
+| Webhook producción con firma inválida / sin firma | ✅ 401 (fail-closed intacto) |
+| BD producción: licencias `qvapay_charge:*` tras la prueba | ✅ **0** (la prueba no activó nada — remote_id sin usuario, por diseño) |
+| BD producción: tabla `qvapay_link_codes` + columna `users.qvaPayUuid` + migración `20261108…` | ✅ presentes/aplicada |
+| Usuarios con `qvaPayUuid` vinculado | 0 (esperado; F3 los creará) |
+
+**Conclusión**: la cadena completa **QvaPay → factura sandbox → webhook firmado → validación
+HMAC → resolución de usuario → (sin activación para remote_id de prueba)** funciona en
+producción. El webhook queda ARMADO para activaciones reales cuando F3/F4 existan.
+
 ## 5. F1 — lo implementado (commit de este documento)
 
 | Archivo | Cambio |
