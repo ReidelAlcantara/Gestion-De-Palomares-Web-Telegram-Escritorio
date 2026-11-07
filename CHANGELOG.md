@@ -4,6 +4,26 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Documentación
+### Plan maestro QvaPay + README profesional
+
+- **`docs/plan-qvapay-miniapps.md` (nuevo)**: plan multidetallado para insertar PalomaGest en el
+  marketplace de mini-apps de QvaPay — mapeo completo del repo y de la infra (GitHub/Vercel/Neon
+  verificados), recopilación íntegra de las directrices oficiales de la plataforma (identidad,
+  cobros, SDK, pruebas, publicación), arquitectura objetivo (mini-app con auth solo QvaPay; web y
+  APK con QvaPay+Google; escritorio eliminado), cambios Prisma (`User.qvaPayUuid`,
+  `telegramId` nullable, `LicenseType.QVAPAY`), 10 fases de implementación con criterios de
+  aceptación, monetización Free 30 días / Pro 1 qUSD-año con equivalencias al cambio vigente
+  (~1.110–1.152 CUP/USD, P2P QvaPay 7-nov-2026), riesgos, cronograma y decisiones abiertas.
+- **`README.md` (nuevo)**: primer README del proyecto — descripción, módulos, diagrama de
+  arquitectura, stack, puesta en marcha, variables de entorno, scripts, despliegue (Vercel +
+  Neon `palomagest` + Cloudinary + GitHub Releases), estructura, convenciones y licencia.
+- **`.env.example`**: sección QvaPay (`QVAPAY_APP_ID`, `QVAPAY_APP_SECRET`, `QVAPAY_APP_UUID`,
+  `QVAPAY_MINIAPP_SLUG`, `QVAPAY_WEBHOOK_URL`, `ADMIN_QVAPAY_UUID`) con instrucciones.
+- Sin cambios de código: este commit es solo documentación y no afecta al build.
+
+---
+
 ## [4.2.0] — 2026-09-07
 ### Login simplificado + fix del flujo Google + auditoría exhaustiva (correcciones)
 

@@ -1,0 +1,198 @@
+<div align="center">
+
+# 🕊️ PalomaGest
+
+**Gestión integral de palomares** — palomas, cría, salud, capturas, finanzas y estadísticas.
+
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
+[![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
+[![Licencia](https://img.shields.io/badge/Licencia-Privada-red?style=flat-square)](LICENSE)
+
+**Web/PWA**: [gestiondepalomares.cu](https://gestiondepalomares.cu) · **APK Android**: auto-actualizable · **Mini-app QvaPay**: en preparación
+
+</div>
+
+---
+
+## 📖 Descripción
+
+PalomaGest es una aplicación móvil-first para colombicultores: registra cada paloma como un
+*documento de identidad* vivo (genealogía, roles, bajas, historial inmutable), gestiona la
+reproducción con reglas biológicas estrictas, el historial médico con vademécum, las capturas con
+modo 100 % offline, las finanzas del palomar y un mercado común multiusuario, además de
+estadísticas, competiciones y rankings con puntos canjeables.
+
+Construida como **SPA de una sola ruta** con navegación por estado (Zustand) y un **motor offline
+bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK Android
+(Capacitor) y como contenedor embebido (mini-apps).
+
+> 🚧 **Ruta estratégica actual (2026-Q4)**: inserción en el **marketplace de mini-apps de QvaPay**
+> con auth propia de la plataforma, QvaPay + Google en web y APK, retirada de la versión de
+> escritorio y monetización **Free 30 días / Pro 1 qUSD al año**.
+> Ver el plan completo: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
+
+## ✨ Módulos
+
+| # | Módulo | Qué hace |
+|---|---|---|
+| 1 | **Mi Palomar** | Fichas de palomas con genealogía, sexo/rol por edad, bajas (muerte/pérdida/venta) y recuperación, historial inmutable |
+| 2 | **Reproducción** | Máquina de estados del cruce (registro → huevos → incubación → pichones → completado/fallido), registro automático de pichones |
+| 3 | **Tratamientos** | Vademécum pre-cargado, planes con pacientes multi-selección, calendario, anti-duplicados |
+| 4 | **Capturas** | Registro offline de capturas agrupadas por palomo seductor, datos de clima |
+| 5 | **Competiciones** | Competiciones globales, rankings de capturas, puntos canjeables por licencia |
+| 6 | **Compra-Venta** | Transacciones del palomar con balance financiero + **mercado común** multiusuario |
+| 7 | **Estadísticas** | Recharts + snapshots mensuales automáticos |
+| 8 | **Configuración** | Perfil, listas configurables (colores/razas/clima/…), import/export JSON, panel de sync |
+| 9 | **Licencia** | Trial 30 días · activación por QvaPay (1 qUSD/año), manual o gift |
+
+## 🧱 Stack y arquitectura
+
+```
+┌───────────────────────── Clientes (mismo core SPA) ─────────────────────────┐
+│  Web / PWA (gestiondepalomares.cu)   ·   APK Android (Capacitor 8)          │
+│  Mini-app QvaPay (roadmap)           ·   [Telegram MiniApp — en retirada]   │
+└──────────────┬──────────────────────────────────────────────────────────────┘
+               │  JWT Bearer (30 días) · Authorization header
+┌──────────────▼──────────────────────────────────────────────────────────────┐
+│  Next.js 16 (App Router) · React 19 · Tailwind 4 · shadcn/ui · Zustand      │
+│  67 rutas API (/src/app/api/**) · guardián único extractUserId()            │
+│  Motor offline: Dexie (espejos + outbox FIFO) ⇄ /api/sync/{pull,push}       │
+└──────┬───────────────────────┬───────────────────────────┬──────────────────┘
+       │                       │                           │
+   Neon PostgreSQL         Cloudinary                 Webhooks firmados
+   (Prisma 7, adapter-pg)  (imágenes)                 (QvaPay / Telegram)
+```
+
+- **Autenticación**: JWT propio HMAC-SHA256 con `tokenVersion` (revocación) · login Google GIS
+  (redirect) · login QvaPay mini-app (init_data firmado, roadmap) · [código de escritorio — en
+  retirada].
+- **Seguridad**: CSP estricta, COOP/CORP, rate-limit global por IP + por endpoint, firmas en
+  tiempo constante, idempotencia de pagos.
+- **Calidad**: Vitest (unit) · Playwright (e2e smoke) · Sentry · Vercel Analytics · GitHub
+  Actions CI + backup diario de Neon.
+- **APK**: build estático (`MOBILE_BUILD=1`) + shell Capacitor con auto-actualización desde
+  GitHub Releases (`/api/release`).
+
+## 🚀 Puesta en marcha (desarrollo)
+
+```bash
+# 1. Dependencias
+npm install
+
+# 2. Variables de entorno
+cp .env.example .env.local   # y completar (ver tabla abajo)
+
+# 3. Base de datos (Neon PostgreSQL)
+npm run db:deploy            # prisma migrate deploy
+#   o bien, para desarrollo con migraciones nuevas:
+npm run db:migrate
+
+# 4. Servidor
+npm run dev                  # http://localhost:3000
+
+# 5. Tests
+npm test                     # unitarios (Vitest)
+npm run test:e2e             # e2e (Playwright, requiere app corriendo)
+```
+
+### Variables de entorno (resumen)
+
+| Variable | Uso | Requerida |
+|---|---|---|
+| `DATABASE_URL` | Neon PostgreSQL (pooler + `sslmode=require`) | ✅ |
+| `LICENSE_SECRET_SEED` | Semilla de firma JWT y licencias | ✅ |
+| `NEXT_PUBLIC_APP_URL` | URL pública (metadata, deep links) | ✅ |
+| `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Login con Google | ✅ |
+| `ADMIN_EMAIL` | Cuenta administradora | ✅ |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET` | Bot (notificaciones/códigos) — en retirada | ⚠️ |
+| `CLOUDINARY_*` | Subida de imágenes | ✅ |
+| `QVAPAY_APP_ID` / `QVAPAY_APP_SECRET` / `QVAPAY_APP_UUID` / `QVAPAY_MINIAPP_SLUG` | Mini-app y cobros QvaPay (roadmap F0–F4) | 🔜 |
+| `CRON_SECRET`, `SENTRY_DSN`, `GITHUB_RELEASE_REPO`… | Ver [`.env.example`](.env.example) | — |
+
+### Scripts principales
+
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` / `build` / `start` | Desarrollo / build web / producción |
+| `npm run vercel-build` | Build para Vercel (prisma generate + migrate deploy + next build) |
+| `npm run mobile:build` / `mobile:sync` / `mobile:open` | Build estático, sync y apertura de Android Studio (Capacitor) |
+| `npm run db:push` / `db:migrate` / `db:deploy` | Prisma push / migración dev / deploy |
+| `npm test` / `test:e2e` / `lint` | Vitest / Playwright / ESLint |
+
+## 📦 Despliegue e infraestructura
+
+| Pieza | Servicio | Notas |
+|---|---|---|
+| Hosting web/PWA | **Vercel** | Dominio propio `gestiondepalomares.cu` (+`www`) verificado; crons en `vercel.json` |
+| Base de datos | **Neon PostgreSQL** | Proyecto `palomagest` (us-east-1, PG 17); backup diario (Actions) |
+| Imágenes | **Cloudinary** | Aisladas por carpeta de usuario |
+| Distribución APK | **GitHub Releases** (repo `PalomaGest-APK`) | Auto-actualización in-app |
+| Mini-app QvaPay | **QvaPay** | Orígenes permitidos: `gestiondepalomares.cu` (roadmap) |
+| Monitoreo | Sentry + Vercel Analytics | DSN en env |
+
+Flujo: push a `main` → CI (lint + tests) → deploy Vercel (`vercel-build`) → migraciones
+aplicadas automáticamente. La APK se compila y firma manualmente (ver
+[`docs/release-v4.2.0-apk.md`](docs/release-v4.2.0-apk.md) y [`CAPACITOR-APK.md`](CAPACITOR-APK.md)).
+
+## 🗂️ Estructura del proyecto
+
+```
+src/
+├── app/                  # App Router: page.tsx (SPA) + api/** (67 rutas)
+│   └── api/              # auth (google/qvapay-telegram-desktop), license, sync,
+│                         # pigeons, breedings, treatments, captures, transactions,
+│                         # competitions, rankings, market, points, statistics,
+│                         # notifications, settings, upload, webhooks, admin…
+├── components/
+│   ├── screens/          # 27 pantallas (splash, landing, auth/, modules/)
+│   ├── pigeon|breeding|treatment|capture|transaction/   # componentes de módulo
+│   ├── layout/           # AppShell, Header, Drawer, BottomNav, CommandPalette…
+│   ├── providers/        # Theme, Auth, Telegram (retirada), Sync
+│   └── ui/               # shadcn/ui
+├── lib/                  # auth (JWT), api (apiFetch), platform, sync/ (motor offline),
+│                         # rate-limit, google-auth-server, apk-updater…
+├── store/                # Zustand (app-store: navegación y sesión)
+└── hooks/
+prisma/                   # schema.prisma + migraciones
+android/                  # Proyecto Capacitor (APK)
+scripts/                  # build-mobile, generate-icons…
+docs/                     # Auditorías, guías de release, plan QvaPay…
+tests/                    # e2e (Playwright)
+```
+
+## 📚 Documentación
+
+| Documento | Contenido |
+|---|---|
+| [`AGENTS-palomagest.md`](AGENTS-palomagest.md) | Biblia del producto: diseño, reglas de negocio, esquema, rutas API |
+| [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md) | **Plan maestro**: mini-app QvaPay, auth, monetización Free/Pro 1 qUSD |
+| [`CHANGELOG.md`](CHANGELOG.md) | Historial de versiones |
+| [`DEPLOY.md`](DEPLOY.md) / [`INSTRUCCIONES-INSTALACION.md`](INSTRUCCIONES-INSTALACION.md) | Despliegue e instalación |
+| [`CAPACITOR-APK.md`](CAPACITOR-APK.md) / `docs/release-*-apk.md` | Build y firma de la APK |
+| [`docs/auditoria-v4.2.0.md`](docs/auditoria-v4.2.0.md) | Auditoría de seguridad/calidad v4.2.0 |
+
+## 🤝 Contribución y convenciones
+
+- **Idioma**: todo el código, comentarios, UI y documentación en **español**; identificadores en
+  inglés.
+- **Commits**: Conventional Commits con alcance y descripción en español
+  (`feat(auth): …`, `fix(sync): …`, `docs: …`).
+- **Reglas de negocio** (reproducción, bajas, duplicados de tratamiento) son **absolutas**: ver
+  `AGENTS-palomagest.md` §7–§9 antes de tocar módulos.
+- Toda mutación de datos pasa por `syncMutate()` (offline-first). No llamar a la API REST
+  directamente desde UI nueva.
+- PRs a `main` con CI verde (lint + unit). Los cambios de esquema requieren migración Prisma
+  reversible y backup previo.
+
+## 👥 Autores
+
+- **Reidel Alcantara Castellano** — orquestador y propietario
+- **GLM 5.3** — desarrollador compañero (Z.ai)
+
+## ⚖️ Licencia
+
+**Privada** — © Reidel Alcantara Castellano. Todos los derechos reservados. El uso, copia o
+distribución del código requiere autorización expresa del autor.
