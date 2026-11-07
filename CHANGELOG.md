@@ -4,6 +4,65 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Fase 1 QvaPay: núcleo de servidor
+### Mini-app QvaPay — identidad firmada, webhook de pagos y modelo de datos
+
+Primera fase de código del plan `docs/plan-qvapay-miniapps.md` (aprobado 2026-11-08). Sin
+cambios de comportamiento para los usuarios actuales: Telegram/Google/escritorio siguen
+operativos hasta v5.0. El nuevo estado ejecución-fase-a-fase vive en
+`docs/ESTADO-DESARROLLO.md`.
+
+#### Modelo de datos (migración `20261108000000_qvapay_auth`)
+- `User.telegramId` pasa a **nullable**: las cuentas creadas vía mini-app QvaPay no tienen
+  identidad Telegram (las existentes lo conservan; Postgres admite múltiples NULL en UNIQUE).
+- Nuevos `User.qvaPayUuid` (único, identidad estable del scope profile) y
+  `User.qvaPayUsername` (display).
+- `LicenseType.QVAPAY` para licencias pagadas con factura QvaPay.
+- Nueva tabla `qvapay_link_codes` (flujo de vinculación web por código, Fase 5): código
+  único A-Z2-9, TTL 10 min, canje atómico (`consumedAt`) anti-replay, `userId` de auditoría.
+- Migración **validada en una rama efímera de Neon** copiada de producción (aplica limpia;
+  rama eliminada tras la verificación).
+
+#### Núcleo `src/lib/qvapay.ts` (nuevo, server-only)
+- `verifyQvaPayInitData`: implementación exacta de la doc oficial (data_check_string ordenado
+  alfabéticamente unido por `\n`; `secret_key = HMAC_SHA256("QvaPayMiniApp", app-secret)`;
+  comparación timing-safe) + anti-spoofing de `app_uuid` + frescura de `auth_date` (24 h) +
+  registro de `nonce` anti-replay. Fail-closed sin secretos.
+- `createQvaPayInvoice`: `POST /v2/create_invoice` con headers `app-id`/`app-secret`
+  (webhook y `expire_at` incluidos; responde `transaction_uuid`).
+- `isValidQvaPayWebhook`: HMAC-SHA256 del **cuerpo crudo** (header
+  `x-qvapay-signature: sha256=<hex>`) + ventana del `x-qvapay-timestamp` (5 min, fail-closed).
+- `generateQvaPayLinkCode`: 6 caracteres sin ambiguos con PRNG criptográfico.
+- Constantes de monetización: `PRO_LICENSE_PRICE_QUSD = 1.0`, `PRO_LICENSE_DAYS = 365`.
+
+#### Webhook `POST /api/webhooks/qvapay` (nuevo)
+- Firma validada sobre el cuerpo crudo (`request.text()`; re-serializar rompería el HMAC).
+  Sin `QVAPAY_APP_SECRET` configurado el endpoint responde 401 siempre (fail-closed).
+- Solo `status: "paid"` activa; importe validado contra 1.00 qUSD; `remote_id` resuelto a
+  usuario; **idempotencia global** por `notes = 'qvapay_charge:<transaction_uuid>'` (reintentos
+  de QvaPay a los 5/30 s no duplican); licencia `QVAPAY` +365 días con **herencia de
+  extensión** (si aún no vence: +365 desde `expiresAt`); `LicenseRequest` PENDING→APPROVED;
+  responde 2xx rápido como exige la plataforma.
+
+#### CSP (`next.config.ts`)
+- `script-src` += `https://www.qvapay.com` (sdk-sim.js del simulador de mini-apps).
+- `img-src` += `https://*.qvapay.com` (avatars del scope profile).
+- `frame-ancestors` += `https://www.qvapay.com` (iframe del simulador — sin esto, blank screen).
+
+#### Ajustes por el `telegramId` nullable
+- `ResolvedAccount.telegramId: string | null` (`google-auth-server.ts`).
+- Notificaciones (`process-pending`): cuentas sin canal Telegram (`null` — futuras QvaPay)
+  reciben entrega in-app (SENT directo), igual que las sintéticas `email-`/`google-`.
+
+#### Tests (+32; suite 214 ✅)
+- `qvapay.test.ts` (22): round-trip de firma, hash manipulado, app_uuid ajeno, secret ajeno,
+  auth_date caducado, replay de nonce, user inválido, fail-closed, webhook válido/inválido/
+  alterado/timestamp fuera de ventana, códigos de vinculación, precio ancla.
+- `webhook route.test.ts` (10): 401 sin firma sin tocar BD, activación completa, herencia de
+  extensión, reintento idempotente, FAILED ignorado, importe incorrecto no activa.
+
+---
+
 ## [Sin publicar] — Documentación
 ### Plan maestro QvaPay + README profesional
 

@@ -64,11 +64,17 @@ export async function GET(request: NextRequest) {
     // rechaza el envío y la notificación quedaba FAILED para siempre.
     // Para ellas la entrega ES el feed in-app: se marcan SENT (procesada,
     // visible en el feed) sin intentar el canal externo.
-    const isSyntheticTelegramId = (id: unknown) =>
-      typeof id === 'string' && (id.startsWith('email-') || id.startsWith('google-'));
+    //
+    // v5.0 (plan QvaPay §6): las cuentas creadas vía mini-app QvaPay
+    // tienen telegramId NULL — tampoco tienen canal Telegram y reciben
+    // la misma entrega in-app que las sintéticas.
+    const hasTelegramChannel = (id: unknown): id is string =>
+      typeof id === 'string' &&
+      !id.startsWith('email-') &&
+      !id.startsWith('google-');
 
     for (const notification of pendingNotifications) {
-      if (isSyntheticTelegramId(notification.user?.telegramId)) {
+      if (!hasTelegramChannel(notification.user?.telegramId)) {
         await db.notification.update({
           where: { id: notification.id },
           data: { status: 'SENT', sentAt: new Date() },

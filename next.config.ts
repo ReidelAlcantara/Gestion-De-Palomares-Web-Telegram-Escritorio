@@ -63,15 +63,22 @@ const nextConfig: NextConfig = {
   //    oficial inyectado en layout.tsx; sin él la MiniApp pierde
   //    expand/tema/initData nativo — corregido en Fase 3: la CSP
   //    de Fase 1 lo bloqueaba silenciosamente)
+  //    https://www.qvapay.com → sdk-sim.js del SIMULADOR de mini-apps
+  //    del panel de desarrollador QvaPay (Fase 1 del plan QvaPay:
+  //    imprescindible para iterar el contorno qvapay sin desplegar
+  //    la APK; en producción el puente window.QvaPay lo inyecta la
+  //    app anfitriona y no requiere script)
   //  - style 'unsafe-inline': estilos inline de Next/Tailwind
   //    (sin nonces no hay alternativa en este modo)
   //  - img: Cloudinary (fotos) + Vercel Blob + avatares de Telegram
+  //    + avatares de QvaPay (*.qvapay.com, scope profile — Fase 3)
   //  - connect: https://*.ingest.sentry.io → reportes del SDK de
   //    Sentry desde el navegador (sin esto, el DSN de cliente se
   //    hornea pero el navegador bloquea cada reporte)
-  //  - frame-ancestors: Telegram Web carga la MiniApp en iframe
-  //    (NÓtese que NO se envía X-Frame-Options: bloquearía la
-  //    MiniApp en Telegram Web; frame-ancestors es el mecanismo
+  //  - frame-ancestors: Telegram Web carga la MiniApp en iframe y
+  //    el SIMULADOR de QvaPay también (www.qvapay.com, Fase 1).
+  //    (NÓtese que NO se envía X-Frame-Options: bloquearía las
+  //    MiniApps en iframes; frame-ancestors es el mecanismo
   //    moderno y equivalente)
   //  - La APK no se ve afectada: sus assets se sirven localmente
   //    desde el WebView de Capacitor (androidScheme https://localhost)
@@ -96,16 +103,16 @@ const nextConfig: NextConfig = {
       // accounts.google.com: Google Identity Services (botón "Continuar
       // con Google" del login). Solo se usa si NEXT_PUBLIC_GOOGLE_CLIENT_ID
       // está configurado; listar el origen es inofensivo si no lo está.
-      "script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com",
+      "script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com https://www.qvapay.com",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org https://lh3.googleusercontent.com",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org https://lh3.googleusercontent.com https://*.qvapay.com",
       "font-src 'self' data:",
       "connect-src 'self' https://*.ingest.sentry.io https://accounts.google.com",
       "media-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
-      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com",
       // GIS renderiza su botón en un iframe de accounts.google.com
       "frame-src https://accounts.google.com",
     ].join('; ');

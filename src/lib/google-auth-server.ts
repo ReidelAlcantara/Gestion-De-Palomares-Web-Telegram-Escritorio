@@ -29,7 +29,10 @@ export interface ResolvedAccount {
   loftName: string | null;
   location: string | null;
   tipsCompleted: boolean;
-  telegramId: string;
+  // v5.0 (plan QvaPay §6): telegramId ahora es nullable en el modelo
+  // (cuentas QvaPay sin identidad Telegram); las cuentas Google lo
+  // conservan como tag sintético "google-{sub}".
+  telegramId: string | null;
   tokenVersion: number;
   email: string;
 }

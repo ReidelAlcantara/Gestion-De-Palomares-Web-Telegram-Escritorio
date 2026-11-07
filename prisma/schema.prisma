@@ -134,6 +134,9 @@ enum HistoryAction {
 
 enum LicenseType {
   STARS
+  // v5.0 (plan QvaPay §6): pagos por factura QvaPay (create_invoice +
+  // webhook firmado). Idempotencia: qvapay_charge:<transaction_uuid> en notes.
+  QVAPAY
   MANUAL
   GIFT
 }
@@ -152,7 +155,15 @@ enum LicenseStatus {
 // ============================================
 model User {
   id            String    @id @default(cuid())
-  telegramId    String    @unique                         // ID de Telegram del usuario (único por plataforma)
+  // v5.0 (plan QvaPay §6): nullable — las cuentas creadas vía mini-app
+  // QvaPay no tienen identidad Telegram. Las cuentas Telegram
+  // existentes lo conservan como dato histórico (ventana v5.0→v5.1).
+  telegramId    String?   @unique                         // ID de Telegram del usuario (único por plataforma; null si es cuenta QvaPay)
+  // v5.0 (plan QvaPay §6): identidad QvaPay del scope profile.
+  // uuid estable que QvaPay asigna al usuario (nunca cambia);
+  // username de QvaPay (@handle) para mostrarlo en la UI.
+  qvaPayUuid    String?   @unique                         // UUID del usuario QvaPay (login mini-app; lookup O(1))
+  qvaPayUsername String?                                  // @username de QvaPay (display)
   username      String                                     // Nombre del usuario (requerido)
   loftName      String?                                    // Nombre del palomar (opcional, configurable)
   loftPhoto     String?                                    // URL de la foto del palomar (almacenada en Vercel Blob)
@@ -876,6 +887,33 @@ model EmailAccount {
   @@index([email])
   @@index([provider])
   @@map("email_accounts")
+}
+
+// ============================================
+// QVAPAY LINK CODE (v5.0, plan QvaPay §6 — flujo C de §5.2)
+// Patrón de vinculación por código para iniciar sesión en
+// web/APK usando la identidad QvaPay ya verificada en la
+// mini-app (tipo WhatsApp Web / Netflix):
+//  1. Web pide POST /api/auth/qvapay-link/start → code (10 min)
+//  2. Usuario confirma en la mini-app (JWT requerido):
+//     POST /api/auth/qvapay-link/confirm → canje atómico
+//     (consumedAt + userId quedan registrados aquí)
+//  3. Web hace polling de status → recibe su JWT una sola vez
+// consumedAt es el candado anti-replay: el canje es un update
+// atómico WHERE consumedAt IS NULL AND expiresAt > now().
+// Sin FK a users: el código es efímero (10 min) y un borrado
+// de usuario no debe cascadas aquí; userId queda como auditoría.
+// ============================================
+model QvaPayLinkCode {
+  id         String    @id @default(cuid())
+  code       String    @unique                             // 6 caracteres A-Z2-9 (sin ambiguos)
+  userId     String?                                       // Usuario que confirmó el canje (auditoría/emisión del JWT)
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime                                      // +10 minutos
+  consumedAt DateTime?                                     // Canje atómico anti-replay (null = disponible)
+
+  @@index([expiresAt])   // Limpieza de códigos caducados
+  @@map("qvapay_link_codes")
 }
 
 // ============================================

@@ -1,0 +1,351 @@
+// ============================================
+// QVAPAY MINI-APP CORE (server-only) - PalomaGest v5.0
+// ============================================
+// Núcleo de la integración con QvaPay mini-apps (Fase 1 del plan
+// docs/plan-qvapay-miniapps.md). TODO el acceso a la plataforma queda
+// aislado en este módulo (riesgo R9 del plan: si QvaPay cambia su
+// API/SDK, solo se toca este archivo).
+//
+// Tres responsabilidades (directrices oficiales qvapay.com/docs/miniapps):
+//  1. verifyQvaPayInitData  — identidad: valida la firma HMAC del
+//     init_data que devuelve QvaPay.auth.requestLogin({scopes}).
+//     Implementación EXACTA de la doc oficial (§Identity):
+//       data_check_string = campos ordenados alfabéticamente
+//                           "clave=valor" unidos por "\n" (sin hash)
+//       secret_key        = HMAC_SHA256("QvaPayMiniApp", app-secret)
+//       hash              = hex(HMAC_SHA256(secret_key, data_check_string))
+//     + chequeo de app_uuid (anti-spoofing), frescura de auth_date y
+//       registro de nonce (anti-replay). Comparación timing-safe.
+//  2. createQvaPayInvoice   — cobros: factura vía
+//     POST https://api.qvapay.com/v2/create_invoice (headers app-id /
+//     app-secret). El producto SOLO se entrega con el webhook firmado,
+//     nunca por el frontend.
+//  3. isValidQvaPayWebhook  — webhook de pago: HMAC-SHA256 del cuerpo
+//     CRUDO con app-secret (header x-qvapay-signature: sha256=<hex>)
+//     + ventana del x-qvapay-timestamp (anti-replay). Idempotencia por
+//     transaction_uuid: tarea de la ruta /api/webhooks/qvapay.
+//
+// SECRETOS: QVAPAY_APP_SECRET se lee EN CADA LLAMADA (nunca se hornea
+// en el cliente ni se exporta fuera del servidor). Fail-closed: sin
+// secretos configurados, todo devuelve null/error.
+// ============================================
+import { createHmac, timingSafeEqual, randomInt } from 'crypto';
+
+// ============================================
+// Constantes de plataforma
+// ============================================
+
+const QVAPAY_API_BASE = 'https://api.qvapay.com';
+
+// Precio de la licencia Pro anual en qUSD (qUSD es 1:1 con USD por
+// diseño de la plataforma — plan §8.2). Debe coincidir con la UI y
+// con la validación del webhook.
+export const PRO_LICENSE_PRICE_QUSD = 1.0;
+
+// Duración de la licencia Pro activada por un pago QvaPay
+export const PRO_LICENSE_DAYS = 365;
+
+// Ventana máxima de frescura del auth_date del init_data (igual que
+// el validate() de Telegram: 24 h). El login ocurre al abrir la
+// mini-app, así que auth_date siempre es reciente; 24 h cubre sesiones
+// que validen al reanudar la app.
+export const INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60;
+
+// Ventana del timestamp del webhook (anti-replay): QvaPay reintenta a
+// los 5 y 30 s; 5 minutos de tolerancia cubre relojes desviados sin
+// abrir ventana de replay.
+export const WEBHOOK_MAX_AGE_SECONDS = 5 * 60;
+
+// Alfabeto de los códigos de vinculación web (flujo C §5.2):
+// sin caracteres ambiguos (0/O, 1/I/L) para lectura/dictado manual.
+const LINK_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const LINK_CODE_LENGTH = 6;
+export const LINK_CODE_TTL_MINUTES = 10;
+
+// ============================================
+// Lectura de secretos (en cada llamada: testeable y sin estado)
+// ============================================
+
+function getAppSecret(): string {
+  return process.env.QVAPAY_APP_SECRET || '';
+}
+
+function getAppId(): string {
+  return process.env.QVAPAY_APP_ID || '';
+}
+
+// app_uuid esperado dentro del init_data (anti-spoofing). Suele
+// coincidir con QVAPAY_APP_ID; QVAPAY_APP_UUID tiene prioridad si está.
+function getExpectedAppUuid(): string {
+  return process.env.QVAPAY_APP_UUID || process.env.QVAPAY_APP_ID || '';
+}
+
+// ============================================
+// Utilidades criptográficas compartidas
+// ============================================
+
+// Comparación timing-safe de dos hex strings (misma longitud).
+// Longitudes distintas → false SIN lanzar (timingSafeEqual lanza si
+// los buffers difieren en tamaño).
+function safeEqualHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+// ============================================
+// 1) IDENTIDAD: verificación del init_data (doc oficial §Identity)
+// ============================================
+
+export interface QvaPayInitUser {
+  uuid: string;
+  username?: string;
+  name?: string;
+  lastname?: string;
+  avatar?: string;
+  kyc?: boolean;
+  gold?: boolean;
+}
+
+export interface VerifiedQvaPayIdentity {
+  user: QvaPayInitUser;
+  authDate: number;
+  scopes: string[];
+  nonce: string;
+}
+
+// Registro de nonces vistos (anti-replay del init_data).
+// Map en memoria por instancia (Vercel serverless): un atacante con
+// el mismo init_data firmado NO puede reusarlo ni en la misma
+// instancia; entre instancias el auth_date (24 h) acota la ventana.
+const seenNonces = new Map<string, number>();
+const NONCE_TTL_MS = INIT_DATA_MAX_AGE_SECONDS * 1000;
+
+function pruneNonces(): void {
+  const now = Date.now();
+  if (seenNonces.size < 1000) return; // poda perezosa: solo si crece
+  for (const [nonce, seenAt] of seenNonces) {
+    if (now - seenAt > NONCE_TTL_MS) seenNonces.delete(nonce);
+  }
+}
+
+/**
+ * Verifica la firma del init_data de QvaPay y devuelve la identidad
+ * del usuario. Devuelve null si CUALQUIER chequeo falla (fail-closed):
+ * firma inválida, app_uuid ajeno, auth_date caducado, nonce repetido,
+ * user sin uuid o secretos sin configurar.
+ *
+ * Campos del init_data (query string firmada):
+ *   auth_date, nonce, app_uuid, mini_app, scopes, user (JSON), hash
+ */
+export function verifyQvaPayInitData(
+  initData: string,
+  opts: { maxAgeSeconds?: number } = {}
+): VerifiedQvaPayIdentity | null {
+  const appSecret = getAppSecret();
+  const expectedAppUuid = getExpectedAppUuid();
+  // Fail-closed: sin secretos no hay nada que verificar
+  if (!appSecret || !expectedAppUuid || !initData) return null;
+
+  try {
+    const params = new URLSearchParams(initData);
+    const hash = params.get('hash');
+    if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return null;
+    params.delete('hash');
+
+    // data_check_string: campos ordenados alfabéticamente "clave=valor"
+    // unidos por "\n" (algoritmo canónico de la doc oficial — igual
+    // que Telegram Login Widget)
+    const dataCheckString = [...params.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+
+    // secret_key = HMAC_SHA256("QvaPayMiniApp", app-secret) — bytes crudos
+    const secretKey = createHmac('sha256', 'QvaPayMiniApp').update(appSecret).digest();
+    const expected = createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+
+    if (!safeEqualHex(expected.toLowerCase(), hash.toLowerCase())) return null;
+
+    // ── Chequeos post-firma (la firma es válida; ahora la semántica) ──
+
+    // app_uuid: el init_data debe ser de ESTA mini-app (anti-spoofing:
+    // un init_data firmado válido de OTRA app no vale aquí)
+    const appUuid = params.get('app_uuid');
+    if (appUuid !== expectedAppUuid) return null;
+
+    // Frescura del auth_date (unix segundos)
+    const authDate = Number(params.get('auth_date'));
+    const maxAge = opts.maxAgeSeconds ?? INIT_DATA_MAX_AGE_SECONDS;
+    if (!Number.isFinite(authDate) || authDate <= 0) return null;
+    if (Math.floor(Date.now() / 1000) - authDate > maxAge) return null;
+
+    // Nonce anti-replay: un init_data ya usado no vuelve a valer
+    const nonce = params.get('nonce') || '';
+    if (!nonce) return null;
+    pruneNonces();
+    if (seenNonces.has(nonce)) return null;
+
+    // user: JSON con uuid (identidad estable de QvaPay)
+    const userRaw = params.get('user');
+    if (!userRaw) return null;
+    let user: QvaPayInitUser;
+    try {
+      user = JSON.parse(userRaw);
+    } catch {
+      return null;
+    }
+    if (!user || typeof user.uuid !== 'string' || !user.uuid) return null;
+
+    // scopes: tolerante al formato (JSON array o CSV)
+    const scopesRaw = params.get('scopes') || '';
+    let scopes: string[] = [];
+    try {
+      const parsed = JSON.parse(scopesRaw);
+      if (Array.isArray(parsed)) scopes = parsed.map(String);
+    } catch {
+      scopes = scopesRaw.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+
+    // Registrar el nonce SOLO tras pasar todos los chequeos
+    seenNonces.set(nonce, Date.now());
+
+    return { user, authDate, scopes, nonce };
+  } catch {
+    return null;
+  }
+}
+
+// Test/limpieza: reset del registro de nonces (solo para tests)
+export function __resetSeenNoncesForTests(): void {
+  seenNonces.clear();
+}
+
+// ============================================
+// 2) COBROS: creación de facturas (doc oficial §Payments)
+// ============================================
+
+export interface QvaPayInvoice {
+  transactionUuid: string;
+}
+
+export interface CreateInvoiceOptions {
+  /** Importe en qUSD (ej. 1.00). El webhook valida que el pago recibido coincida. */
+  amount: number;
+  /** Descripción visible para el usuario en QvaPay. */
+  description: string;
+  /** Identificador de nuestro lado (userId) — llega de vuelta en el webhook como remote_id. */
+  remoteId: string;
+  /** Horas de vida de la factura (default 24). */
+  expiresInH?: number;
+}
+
+/**
+ * Crea una factura QvaPay para la mini-app. Requiere autenticación de
+ * App (headers app-id / app-secret). Devuelve el transaction_uuid que
+ * el frontend pasa a QvaPay.payments.payInvoice(uuid).
+ *
+ * Lanza Error con mensaje descriptivo si la API rechaza o los
+ * secretos no están configurados.
+ */
+export async function createQvaPayInvoice(opts: CreateInvoiceOptions): Promise<QvaPayInvoice> {
+  const appId = getAppId();
+  const appSecret = getAppSecret();
+  if (!appId || !appSecret) {
+    throw new Error('QVAPAY_APP_ID / QVAPAY_APP_SECRET no configurados en el servidor');
+  }
+
+  const expiresInH = opts.expiresInH ?? 24;
+  const expireAt = new Date(Date.now() + expiresInH * 60 * 60 * 1000).toISOString();
+
+  const res = await fetch(`${QVAPAY_API_BASE}/v2/create_invoice`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'app-id': appId,
+      'app-secret': appSecret,
+    },
+    body: JSON.stringify({
+      amount: opts.amount,
+      description: opts.description,
+      remote_id: opts.remoteId,
+      webhook: `${process.env.NEXT_PUBLIC_APP_URL || ''}/api/webhooks/qvapay`,
+      expire_at: expireAt,
+    }),
+  });
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) {
+    throw new Error(
+      `QvaPay create_invoice falló (${res.status}): ${JSON.stringify(data).slice(0, 300)}`
+    );
+  }
+
+  // La doc oficial documenta solo transaction_uuid en la respuesta;
+  // se aceptan alias defensivos por si la API los añade (R9).
+  const transactionUuid: string | undefined =
+    data.transaction_uuid || data.uuid || data.id;
+  if (!transactionUuid || typeof transactionUuid !== 'string') {
+    throw new Error(`QvaPay create_invoice sin transaction_uuid: ${JSON.stringify(data).slice(0, 300)}`);
+  }
+
+  return { transactionUuid };
+}
+
+// ============================================
+// 3) WEBHOOK: verificación de firma (doc oficial §Payments)
+// ============================================
+
+/**
+ * Valida la firma del webhook de pago de QvaPay.
+ *  - x-qvapay-signature: "sha256=<hex>" = HMAC-SHA256 del CUERPO CRUDO
+ *    (el string recibido, sin re-serializar) con el app-secret.
+ *  - x-qvapay-timestamp: unix segundos; se exige frescura ≤ 5 min
+ *    (anti-replay de webhooks capturados y reenviados).
+ *
+ * Fail-closed: sin app-secret configurado, firma malformada, hex de
+ * longitud incorrecta o timestamp fuera de ventana → false.
+ */
+export function isValidQvaPayWebhook(
+  rawBody: string,
+  signatureHeader: string | null,
+  timestampHeader: string | null,
+  opts: { maxAgeSeconds?: number } = {}
+): boolean {
+  const appSecret = getAppSecret();
+  if (!appSecret || !rawBody || !signatureHeader) return false;
+
+  // Formato "sha256=<hex64>"
+  const match = /^sha256=([0-9a-f]{64})$/i.exec(signatureHeader.trim());
+  if (!match) return false;
+
+  // Ventana de timestamp (unix segundos). QvaPay siempre lo envía;
+  // si llegara ausente se rechaza (fail-closed anti-replay).
+  if (!timestampHeader) return false;
+  const ts = Number(timestampHeader);
+  if (!Number.isFinite(ts) || ts <= 0) return false;
+  const maxAge = opts.maxAgeSeconds ?? WEBHOOK_MAX_AGE_SECONDS;
+  if (Math.abs(Math.floor(Date.now() / 1000) - ts) > maxAge) return false;
+
+  const expected = createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex');
+  return safeEqualHex(expected.toLowerCase(), match[1].toLowerCase());
+}
+
+// ============================================
+// 4) CÓDIGOS DE VINCULACIÓN WEB (flujo C §5.2 — Fase 5)
+// ============================================
+
+/**
+ * Genera un código de vinculación de 6 caracteres (A-Z2-9 sin
+ * ambiguos) con PRNG criptográfico. El almacenamiento (QvaPayLinkCode),
+ * el canje atómico y el polling viven en las rutas de Fase 5.
+ */
+export function generateQvaPayLinkCode(): string {
+  let code = '';
+  for (let i = 0; i < LINK_CODE_LENGTH; i++) {
+    code += LINK_CODE_ALPHABET[randomInt(0, LINK_CODE_ALPHABET.length)];
+  }
+  return code;
+}

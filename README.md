@@ -169,6 +169,7 @@ tests/                    # e2e (Playwright)
 |---|---|
 | [`AGENTS-palomagest.md`](AGENTS-palomagest.md) | Biblia del producto: diseño, reglas de negocio, esquema, rutas API |
 | [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md) | **Plan maestro**: mini-app QvaPay, auth, monetización Free/Pro 1 qUSD |
+| [`docs/ESTADO-DESARROLLO.md`](docs/ESTADO-DESARROLLO.md) | **Estado de ejecución fase a fase** (F0–F9) y decisiones técnicas del plan QvaPay |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historial de versiones |
 | [`DEPLOY.md`](DEPLOY.md) / [`INSTRUCCIONES-INSTALACION.md`](INSTRUCCIONES-INSTALACION.md) | Despliegue e instalación |
 | [`CAPACITOR-APK.md`](CAPACITOR-APK.md) / `docs/release-*-apk.md` | Build y firma de la APK |
