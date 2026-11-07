@@ -150,6 +150,12 @@ producción. El webhook queda ARMADO para activaciones reales cuando F3/F4 exist
 **Verificación ejecutada**: `tsc --noEmit` ✅ · `vitest run` **234/234** ✅ (20 nuevos) · `eslint` ✅ ·
 `next build` completo ✅ (compile + TypeScript + 53 páginas, con `prisma generate` previo).
 
+**Despliegue (commit `4fbc193`, 2026-11-08)**: CI GitHub **verde** · Vercel deployment
+`dpl_E4PCW586F14ezmeyTkLbrEEp5dWi` **READY** · verificado EN VIVO: el HTML de producción
+incluye `sdk-sim.js` (beforeInteractive) y el script anti-flash `in-qvapay` · CSP con
+`https://www.qvapay.com` en `script-src` · `sdk-sim.js` accesible (200 · 7722 B) · webhook
+sigue fail-closed (401 sin firma).
+
 **Notas para F3+**:
 1. `sdk-sim.js` se carga para TODAS las plataformas (7.7 KB cacheado, recomendación oficial);
    si algún día molesta en Lighthouse, condicionarlo a iframe+referrer qvapay.com con un
