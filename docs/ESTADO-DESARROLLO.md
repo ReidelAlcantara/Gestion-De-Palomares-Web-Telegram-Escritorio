@@ -99,6 +99,14 @@ siguiendo la guía paso a paso de `docs/plan-qvapay-miniapps.md` §7-F0 (0.1–0
 `eslint` ✅ · `next build` compile webpack ✅ (el type-check in-build se omitió por RAM del
 sandbox; CI de GitHub lo ejecuta) · `prisma migrate deploy` contra copia de producción ✅.
 
+**Despliegue a producción (2026-11-08, commit `a3090c0`)**: CI de GitHub verde
+(typecheck+tests+build+lint) · Vercel deployment `dpl_9Ao58Y4SVfxMGT3c7y2GqbkVZZQt` READY
+· migración `20261108000000_qvapay_auth` aplicada a producción (logs del build: "All
+migrations have been successfully applied") · `https://gestiondepalomares.cu` responde 200
+con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
+`/api/webhooks/qvapay` en producción responde **401** sin firma y con firma falsa
+(fail-closed verificado en vivo).
+
 ## 6. Decisiones técnicas tomadas en F1 (memoria para F2+)
 
 1. **Idempotencia global** del webhook por `transaction_uuid` (no por usuario): el uuid de
@@ -150,4 +158,4 @@ sandbox; CI de GitHub lo ejecuta) · `prisma migrate deploy` contra copia de pro
 | Fecha | Sesión | Resultado |
 |---|---|---|
 | 2026-11-08 | 1 | Mapeo completo del repo + verificación de infra con tokens + investigación directrices QvaPay + plan maestro v1.0 + README + `.env.example` (commit `61ceaaa`) |
-| 2026-11-08 | 2 | F0 intentada (bloqueada en 2FA, §4) · **F1 completada** (núcleo, webhook, CSP, migración validada en Neon, 32 tests) + este documento de estado |
+| 2026-11-08 | 2 | F0 intentada (bloqueada en 2FA, §4) · **F1 completada y DESPLEGADA a producción** (núcleo, webhook, CSP, migración aplicada, 32 tests, CI verde, verificación en vivo del 401 fail-closed) + este documento de estado |
