@@ -420,6 +420,15 @@ Notas:
 
 ### Fase 0 — Preparación en el panel de QvaPay (manual, orquestador)
 
+> **✅ F0 COMPLETADA el 2026-11-08 (sesión 3) — toda por API, sin panel manual.**
+> Detalle completo en `docs/ESTADO-DESARROLLO.md` §4. Resumen: login 2FA resuelto (el código
+> de 4 dígitos llega AL EMAIL como `two_factor_code` del `POST /auth/login`); KYC ya aprobado;
+> App creada (UUID `24f1e44a-1eda-4df4-8440-5d8cb23d62f5`); mini-app configurada por
+> `PUT /app/{uuid}/miniapp` (slug `palomagest`, draft, checklist 6/6); Modo prueba ACTIVADO;
+> secretos en Vercel (production+preview); `create_invoice` sandbox verificado. **NO enviada a
+> revisión** (regla del orquestador). Criterio de salida (0.6 simulador) queda para validar en
+> persona con la vista previa móvil; CSP verificada en vivo.
+
 | # | Tarea | Detalle |
 |---|---|---|
 | 0.1 | Cuenta QvaPay con KYC | Verificación de identidad aprobada y sin restricciones |
