@@ -485,6 +485,52 @@ html.capacitor-native .bottomsheet-safe {
   padding-bottom: var(--app-safe-bottom, 0px);
 }
 
+/* ============================================
+   MINI-APP QVAPAY (F2) — contorno nativo
+   ============================================
+   La clase `in-qvapay` se añade a <html> cuando el puente
+   window.QvaPay está presente (script anti-flash en layout +
+   QvaPayProvider). Directriz oficial del SDK: la barra superior
+   es SIEMPRE la de QvaPay — no pintar otra debajo. Nuestro
+   Header sigue MONTADO (su NotificationDrawer viaja por portal
+   y las acciones del header nativo lo abren por evento), solo
+   su superficie deja de verse.
+
+   El webview de QvaPay es edge-to-edge en la zona de gestos
+   inferior de Android (el fondo lo tiñe ui.colors.set), así que
+   la barra inferior acoplada respeta safe-area igual que el APK.
+   Web / PWA / Telegram / APK quedan intactos.
+   ============================================ */
+
+/* Sin doble barra: ocultar la superficie de nuestro Header */
+html.in-qvapay .header-surface {
+  display: none;
+}
+
+/* Contenido bajo la barra de estado (cuando el header propio
+   no pintó su padding) */
+html.in-qvapay .app-container {
+  padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
+  padding-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+/* Barra inferior acoplada: cristal extendido bajo la zona de
+   gestos (igual que capacitor-native) */
+html.in-qvapay .bottomnav-surface {
+  padding-bottom: calc(var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem);
+}
+
+/* Pantallas sin header ya usan .safe-top; en QvaPay también
+   aplica para modales full-screen */
+html.in-qvapay .safe-top {
+  padding-top: calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + 0.25rem);
+}
+
+/* Bottom-sheets sobre la zona de gestos */
+html.in-qvapay .bottomsheet-safe {
+  padding-bottom: calc(var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem);
+}
+
 /* Clase utilitaria para efecto glassmorphism consistente */
 .glass-card {
   background: var(--glass-bg);

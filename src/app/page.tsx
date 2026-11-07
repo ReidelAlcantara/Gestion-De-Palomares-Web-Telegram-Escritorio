@@ -11,6 +11,7 @@
 
 import { AppShell } from '@/components/layout/AppShell';
 import { ThemeProvider } from 'next-themes';
+import { QvaPayProvider } from '@/components/providers/QvaPayProvider';
 
 export default function Home() {
   return (
@@ -25,7 +26,13 @@ export default function Home() {
       enableSystem
       disableTransitionOnChange={false}
     >
-      <AppShell />
+      {/* F2: contorno de la mini-app de QvaPay (tema nativo, header,
+          botón atrás, close al logout). Dentro del ThemeProvider porque
+          sincroniza el tema de QvaPay con next-themes; fuera de la
+          mini-app es un no-op total. */}
+      <QvaPayProvider>
+        <AppShell />
+      </QvaPayProvider>
     </ThemeProvider>
   );
 }

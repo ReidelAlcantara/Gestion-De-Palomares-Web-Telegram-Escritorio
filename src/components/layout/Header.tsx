@@ -59,7 +59,17 @@ export function Header() {
     };
     updateTime();
     const interval = setInterval(updateTime, 60000);
-    return () => clearInterval(interval);
+
+    // F2 (mini-app QvaPay): la acción "bell" del header nativo llega
+    // como evento. El componente sigue montado (solo su superficie
+    // está oculta por CSS) y el NotificationDrawer viaja por portal.
+    const handleOpenNotifications = () => setIsNotificationsOpen(true);
+    window.addEventListener('palomagest:open-notifications', handleOpenNotifications);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('palomagest:open-notifications', handleOpenNotifications);
+    };
   }, []);
 
   // Cargar contador de notificaciones

@@ -58,6 +58,18 @@ function isCapacitor(): boolean {
 }
 
 async function triggerHaptic(style: HapticStyle) {
+  // 0. Mini-app de QvaPay: hápticos NATIVOS del puente
+  //    (fire-and-forget: el puente devuelve promesa, no bloquea la UI)
+  if (typeof window !== 'undefined' && window.QvaPay?.ui?.haptic) {
+    try {
+      const { toQvaPayHapticStyle } = await import('./qvapay-client');
+      await window.QvaPay.ui.haptic(toQvaPayHapticStyle(style));
+      return;
+    } catch {
+      // Puente sin hápticos ahora (hoja abierta, etc.): fallback web
+    }
+  }
+
   // 1. Intentar Capacitor Haptics (APK nativa)
   if (isCapacitor()) {
     const haptics = await loadCapacitorHaptics();

@@ -2,12 +2,13 @@
 // DETECCIÓN DE PLATAFORMA - PalomaGest
 // Utilidad central para detectar en qué entorno
 // se ejecuta la aplicación:
+// - qvapay: mini-app dentro de la app de QvaPay (webview con puente window.QvaPay)
 // - telegram: dentro de Telegram WebApp (iframe)
 // - web: navegador web / PWA instalada (con autenticación JWT)
 // - browser: navegador en desarrollo (sin auth)
 // ============================================
 
-export type Platform = 'telegram' | 'web' | 'browser';
+export type Platform = 'qvapay' | 'telegram' | 'web' | 'browser';
 
 // ============================================
 // Detección de Capacitor (APK Android nativa)
@@ -19,6 +20,20 @@ function isCapacitorNative(): boolean {
   return !!(window as any).Capacitor?.isNativePlatform?.();
 }
 
+// ============================================
+// Detección del puente de QvaPay (mini-app)
+// La app de QvaPay inyecta window.QvaPay ANTES de que
+// cargue la página (docs SDK). En el simulador lo inyecta
+// sdk-sim.js (beforeInteractive en layout.tsx, así que
+// también existe antes de hidratar). La presencia del
+// objeto es la señal oficial y única fiable.
+// ============================================
+export function isQvaPayMiniApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  // @ts-ignore - el puente se inyecta en runtime
+  return typeof (window as any).QvaPay === 'object' && (window as any).QvaPay !== null;
+}
+
 export function detectPlatform(): Platform {
   if (typeof window === 'undefined') return 'browser';
 
@@ -26,6 +41,13 @@ export function detectPlatform(): Platform {
   // pero con assets locales y APIs remotas
   if (isCapacitorNative()) {
     return 'web';
+  }
+
+  // Detectar mini-app de QvaPay (antes que Telegram: el webview
+  // de QvaPay no puede estar dentro de Telegram ni viceversa;
+  // prioridad por orden de especificidad)
+  if (isQvaPayMiniApp()) {
+    return 'qvapay';
   }
 
   // Detectar Telegram WebApp
@@ -50,6 +72,7 @@ export function detectPlatform(): Platform {
 export const isTelegram = () => detectPlatform() === 'telegram';
 export const isWeb = () => detectPlatform() === 'web';
 export const isBrowser = () => detectPlatform() === 'browser';
+export const isQvaPay = () => detectPlatform() === 'qvapay';
 export const isPWA = () => {
   if (typeof window === 'undefined') return false;
   return (
@@ -63,6 +86,8 @@ export const isPWA = () => {
 // Determina si el shell debe usar el menú lateral (drawer):
 //   - APK nativa: SÍ conserva drawer (decisión de producto)
 //   - Telegram MiniApp: SÍ conserva drawer
+//   - QvaPay mini-app: SÍ conserva drawer (móvil puro, mismo
+//     contorno que APK/Telegram — plan §7-F2)
 //   - Web/PWA en navegador: NO — la navegación vive en la barra
 //     inferior flotante + hoja "Más" (reemplazo del drawer)
 // ============================================
@@ -72,15 +97,17 @@ export function isNativeApp(): boolean {
   return !!(window as any).Capacitor?.isNativePlatform?.();
 }
 
-/** ¿Debe mostrarse el drawer lateral? (APK + Telegram) */
+/** ¿Debe mostrarse el drawer lateral? (APK + Telegram + QvaPay) */
 export function drawerNavigationEnabled(): boolean {
   if (typeof window === 'undefined') return false;
-  return isNativeApp() || detectPlatform() === 'telegram';
+  return isNativeApp() || detectPlatform() === 'telegram' || isQvaPayMiniApp();
 }
 
 /** ¿Barra inferior flotante con hoja "Más"? (web/PWA sin drawer) */
 export function floatingBottomBarEnabled(): boolean {
   if (typeof window === 'undefined') return false;
+  // QvaPay usa la barra ACOPADA (mismo contorno que APK/Telegram)
+  if (isQvaPayMiniApp()) return false;
   return !isNativeApp() && detectPlatform() !== 'telegram';
 }
 

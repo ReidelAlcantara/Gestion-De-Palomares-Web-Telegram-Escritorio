@@ -119,6 +119,23 @@ export default function RootLayout({
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="beforeInteractive"
         />
+        {/* F2 (mini-app QvaPay): puente del SIMULADOR de QvaPay.
+            Oficialmente inofensivo en producción (docs SDK): dentro de
+            la app real no hace nada (la app ya inyectó window.QvaPay)
+            y en un navegador normal tampoco. Con beforeInteractive
+            existe ANTES de hidratar → detectPlatform()/AuthProvider
+            ven la mini-app en la carga fría (misma técnica que
+            Telegram). 7.7 KB, ya permitido por la CSP de F1. */}
+        <Script
+          src="https://www.qvapay.com/miniapps/sdk-sim.js"
+          strategy="beforeInteractive"
+        />
+        {/* F2: anti-flash — si el puente ya existe, ocultamos nuestra
+            barra ANTES del primer render (la clase también la gestiona
+            QvaPayProvider, pero su effect corre tras la hidratación). */}
+        <Script id="qvapay-noflash" strategy="beforeInteractive">
+          {`try{if(window.QvaPay)document.documentElement.classList.add('in-qvapay')}catch(e){}`}
+        </Script>
       </body>
     </html>
   );

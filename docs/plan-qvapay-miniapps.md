@@ -470,6 +470,15 @@ creando facturas → webhook llega y activa. (3) Simulador carga la web sin blan
 
 ### Fase 2 — Contorno de plataforma `qvapay` (frontend)
 
+> **✅ F2 COMPLETADA el 2026-11-08 (sesión 4).** Detalle en `docs/ESTADO-DESARROLLO.md` §4-ter.
+> Resumen: plataforma `qvapay` en detectPlatform · `src/lib/qvapay-client.ts` (tipos del puente,
+> subtítulos, regla atrás, espera `qvapay:ready`) · `QvaPayProvider` (ready, tema en caliente,
+> color #01084E, header con subtitle+2 acciones, botón atrás dinámico, idioma, logout→close) ·
+> `sdk-sim.js` beforeInteractive + anti-flash · CSS `.in-qvapay` (sin doble barra, safe-areas) ·
+> hápticos nativos vía puente · sesión JWT restaurable como web · landing saltado en la mini-app.
+> Verificación: tsc ✅ · vitest 234/234 (20 nuevos) ✅ · eslint ✅ · next build ✅.
+> Pendiente en persona: simulador del panel + vista previa móvil (criterios de salida abajo).
+
 - **`src/lib/platform.ts`**: `detectPlatform()` añade `'qvapay'` (orden: Capacitor →
   `window.QvaPay` → telegram → web/browser). `drawerNavigationEnabled()` incluye `qvapay`
   (la mini-app es móvil puro: drawer + bottom nav acoplada, como APK/Telegram hoy).

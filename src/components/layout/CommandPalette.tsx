@@ -97,7 +97,16 @@ export function CommandPalette() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    // F2 (mini-app QvaPay): la acción "search" de la barra superior
+    // nativa de QvaPay llega como evento (el header propio está oculto)
+    const handleOpenSearch = () => setIsOpen(true);
+    window.addEventListener('palomagest:open-search', handleOpenSearch);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('palomagest:open-search', handleOpenSearch);
+    };
   }, [isOpen]);
 
   // ============================================

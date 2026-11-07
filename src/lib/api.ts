@@ -68,8 +68,9 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   const capacitor = isCapacitor();
   const headers = new Headers(options.headers || {});
 
-  // En Capacitor (APK) o Web/PWA: incluir JWT si existe
-  if (platform === 'web' || capacitor) {
+  // En Capacitor (APK), Web/PWA o mini-app QvaPay: incluir JWT si existe.
+  // (qvapay usa el mismo Bearer que web — plan §7-F3; sin headers de Telegram)
+  if (platform === 'web' || platform === 'qvapay' || capacitor) {
     const token = readWebToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
@@ -97,7 +98,7 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     headers,
   });
 
-  if (response.status === 401 && (platform === 'web' || capacitor)) {
+  if (response.status === 401 && (platform === 'web' || platform === 'qvapay' || capacitor)) {
     clearWebSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));

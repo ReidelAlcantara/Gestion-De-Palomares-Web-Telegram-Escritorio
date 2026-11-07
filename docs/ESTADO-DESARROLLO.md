@@ -37,7 +37,7 @@
 |---|---|---|
 | **F0** | Panel QvaPay: KYC, crear App (app-id/app-secret), ficha mini-app (slug `palomagest`, orígenes permitidos, scopes `profile`), callback webhook, secretos en Vercel, simulador | ✅ **COMPLETADA** (2026-11-08 sesión 3, ver §4 — toda por API, mini-app en borrador 6/6, Modo prueba ON, SIN enviar a revisión) |
 | **F1** | Núcleo servidor: `src/lib/qvapay.ts`, `/api/webhooks/qvapay`, CSP, migración Prisma §6, tests | ✅ **COMPLETADA** (2026-11-08, ver §5) |
-| F2 | Contorno de plataforma `qvapay` (frontend: QvaPayProvider, tema, botón atrás, header) | ⬜ Pendiente |
+| F2 | Contorno de plataforma `qvapay` (frontend: QvaPayProvider, tema, botón atrás, header) | ✅ **COMPLETADA** (2026-11-08 sesión 4, ver §4-ter — pendiente validar en simulador/vista previa móvil) |
 | F3 | Auth mini-app: `POST /api/auth/qvapay`, AccountScreen solo QvaPay, vinculación de cuentas | ⬜ Pendiente |
 | F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ⬜ Pendiente |
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) | ⬜ Pendiente |
@@ -130,6 +130,41 @@ La portada 16:9 (`cover`) es opcional para publicar; preparar una buena para F8.
 HMAC → resolución de usuario → (sin activación para remote_id de prueba)** funciona en
 producción. El webhook queda ARMADO para activaciones reales cuando F3/F4 existan.
 
+## 4-ter. F2 — contorno de plataforma `qvapay` (frontend), implementado
+
+| Archivo | Cambio |
+|---|---|
+| `src/lib/platform.ts` | Plataforma `'qvapay'` nueva (orden: Capacitor → **QvaPay** → Telegram → web/browser). `isQvaPayMiniApp()` (presencia de `window.QvaPay`), `isQvaPay()`. `drawerNavigationEnabled()` incluye qvapay (drawer + bottom nav acoplada como APK/Telegram); `floatingBottomBarEnabled()` la excluye |
+| `src/lib/qvapay-client.ts` (nuevo) | Tipos del puente SDK v1 (`QvaPayBridge`, tema, header actions, errores por `code`) + `declare global Window.QvaPay`; `isQvaPayBridge()`, `waitForQvaPayBridge()` (evento `qvapay:ready` del simulador con timeout), `toQvaPayHapticStyle()` (mapeo tick→light), `screenSubtitle()` (mapa de subtítulos ≤48 chars para las 27 pantallas) y `hasRealBackTarget()` (regla atrás espejo de AndroidBackHandler: splash nunca destino) |
+| `src/components/providers/QvaPayProvider.tsx` (nuevo) | Contorno completo: espera del puente, `Q.ready()`, tema (`getTheme` → next-themes + `themeChanged` en caliente), color de marca `#01084E` (3.7.1+), clase `in-qvapay` + `header.set({subtitle, actions:[search, bell]})` + `headerAction` → eventos `palomagest:open-search/open-notifications`, botón atrás dinámico (`backButton.set({visible})` según historial/drawer + `backButton` → goBack | doble pulsación → `Q.close()`), aviso único de idioma no-español, `palomagest:auth-logout` → `Q.close()`. Fuera de la mini-app es un no-op total |
+| `src/app/page.tsx` | `QvaPayProvider` montado DENTRO del ThemeProvider (necesita `setTheme`) envolviendo AppShell |
+| `src/app/layout.tsx` | `sdk-sim.js` con `beforeInteractive` (7.7 KB, oficialmente inofensivo en producción — misma técnica que telegram-web-app.js; garantiza `window.QvaPay` antes de hidratar en el simulador) + inline script anti-flash (añade `in-qvapay` si el puente ya existe, antes del primer render) |
+| `src/app/globals.css` | Reglas `html.in-qvapay`: oculta `.header-surface` (sin doble barra, directriz), safe-areas top/bottom (webview edge-to-edge en zona de gestos), `.bottomnav-surface` y `.bottomsheet-safe` con padding extra |
+| `src/lib/haptics.ts` | `triggerHaptic` intenta PRIMERO `Q.ui.haptic` del puente (fire-and-forget) y cae a Capacitor/web si no — todos los éxitos de guardado existentes ya vibran en la mini-app sin tocar call-sites |
+| `src/lib/api.ts` | `apiFetch` usa Bearer también en `qvapay` (mismo JWT que web) + limpieza de sesión en 401 |
+| `src/components/providers/AuthProvider.tsx` | Restauración de sesión JWT en `qvapay` igual que web (localStorage del webview persiste; el token lo emitirá F3); `logout()` emite `palomagest:auth-logout` |
+| `src/components/screens/SplashScreen.tsx` | Dentro de la mini-app se salta el landing (usuario ya viene del catálogo) → directo a register/dashboard |
+| `src/components/layout/CommandPalette.tsx` + `Header.tsx` | Escuchan `palomagest:open-search` / `palomagest:open-notifications` (acciones del header nativo; el NotificationDrawer viaja por portal, el Header sigue montado aunque su superficie esté oculta) |
+| `src/lib/__tests__/qvapay-client.test.ts` (nuevo) | 20 tests: prioridades de detectPlatform (Capacitor>QvaPay>Telegram, sesión web no dispara), drawer sí/barra flotante no, `hasRealBackTarget` (splash transitoria), subtítulos ≤48 chars en las 27 pantallas, mapeo de hápticos (tick→light), `waitForQvaPayBridge` (inmediato/evento/timeout) |
+
+**Verificación ejecutada**: `tsc --noEmit` ✅ · `vitest run` **234/234** ✅ (20 nuevos) · `eslint` ✅ ·
+`next build` completo ✅ (compile + TypeScript + 53 páginas, con `prisma generate` previo).
+
+**Notas para F3+**:
+1. `sdk-sim.js` se carga para TODAS las plataformas (7.7 KB cacheado, recomendación oficial);
+   si algún día molesta en Lighthouse, condicionarlo a iframe+referrer qvapay.com con un
+   document.write síncrono.
+2. El botón izquierdo de QvaPay es X (cerrar) en la raíz y flecha cuando `hasRealBackTarget`
+   o el drawer está abierto — la lógica vive en el effect de navegación del provider.
+3. `useQvaPay()` expone `{ isQvaPay, language }` para F3 (AccountScreen) y F4 (payInvoice).
+4. La sesión de la mini-app NO es automática: F3 implementará `POST /api/auth/qvapay` con
+   `requestLogin({scopes:['profile']})` + `verifyQvaPayInitData` (ya listo en servidor desde F1).
+
+**Pendiente de validar en persona (orquestador)**: abrir el panel QvaPay → App PalomaGest →
+pestaña Simulador → URL `https://gestiondepalomares.cu/?src=qvapay` (o producción): debe
+ cargar sin blank, sin doble barra, con subtítulo por pantalla y atrás funcional. También la
+ vista previa en la app móvil (Mini-apps → borrador palomagest).
+
 ## 5. F1 — lo implementado (commit de este documento)
 
 | Archivo | Cambio |
@@ -211,9 +246,12 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-08 | 1 | Mapeo completo del repo + verificación de infra con tokens + investigación directrices QvaPay + plan maestro v1.0 + README + `.env.example` (commit `61ceaaa`) |
 | 2026-11-08 | 2 | F0 intentada (bloqueada en 2FA, §4) · **F1 completada y DESPLEGADA a producción** (núcleo, webhook, CSP, migración aplicada, 32 tests, CI verde, verificación en vivo del 401 fail-closed) + este documento de estado |
 | 2026-11-08 | 3 | **F0 COMPLETADA por API** (login 2FA resuelto con código email 6618 · KYC ✓ · App creada `24f1e44a` · mini-app `palomagest` en draft con checklist 6/6 · Modo prueba ON · secretos en Vercel · create_invoice sandbox OK · CSP/webhook verificados en vivo) · docs actualizadas · **NO enviada a revisión** |
+| 2026-11-08 | 4 | **F2 COMPLETADA**: plataforma `qvapay` + QvaPayProvider (tema/header/atrás/colores/hápticos/idioma/logout) + sdk-sim beforeInteractive + CSS `in-qvapay` + sesión JWT restaurable + 20 tests (234 total) · build ✅ · deploy verificado |
 
 ## 10. Próximo hito
 
-**F2 — contorno de plataforma `qvapay` (frontend)**: QvaPayProvider (detecta `window.QvaPay`
-y `?src=qvapay`), tema claro/oscuro, barra superior QvaPay (subtítulo + botón atrás), botón
-principal, `Q.ready()`. Ver plan §7-F2. Sin dependencias de F0/F1 pendientes.
+**F3 — auth mini-app QvaPay**: `POST /api/auth/qvapay` (verifyQvaPayInitData + upsert por
+`qvaPayUuid` + JWT 30 días), AccountScreen con un solo botón "Continuar con QvaPay"
+(`requestLogin({scopes:['profile']})`), manejo de errores por `code`, vinculación de cuentas
+si entra un usuario Google/Telegram. El contorno (F2) ya expone `useQvaPay()` y la sesión
+JWT se restaura igual que web. Ver plan §7-F3.

@@ -44,6 +44,13 @@ export function SplashScreen() {
           navigate(screenParam as never);
           return;
         }
+        // F2 (mini-app QvaPay): quien entra desde QvaPay ya conoce la
+        // app (viene del catálogo) — el landing es ruido. Directo al
+        // flujo de cuenta/login (plan §7-F2).
+        if (typeof (window as any).QvaPay === 'object' && (window as any).QvaPay) {
+          navigate(isRegistered ? 'dashboard' : 'register');
+          return;
+        }
       }
 
       if (isRegistered) {

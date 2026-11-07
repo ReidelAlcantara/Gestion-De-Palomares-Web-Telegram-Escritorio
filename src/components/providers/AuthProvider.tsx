@@ -150,6 +150,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setToken(null);
     setUser(null);
     clearWebSession();
+    // F2 (mini-app QvaPay): el provider escucha este evento y cierra
+    // la mini-app (Q.close()) para volver al catálogo de QvaPay.
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('palomagest:auth-logout'));
+    }
   }, []);
 
   useEffect(() => {
@@ -162,7 +167,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return;
       }
 
-      if (detectedPlatform === 'web') {
+      // Mini-app QvaPay y Web/PWA comparten la MISMA sesión JWT
+      // (localStorage del webview de QvaPay persiste entre aperturas;
+      // el token lo emite /api/auth/qvapay en F3, con el mismo formato
+      // que el de Google — plan §7-F3). Se restaura igual que en web.
+      if (detectedPlatform === 'web' || detectedPlatform === 'qvapay') {
         // v4.2.0: sesión entregada por el callback de Google (redirect)
         const { token: hashToken, error: authError } = consumeAuthHash();
         if (authError) {
