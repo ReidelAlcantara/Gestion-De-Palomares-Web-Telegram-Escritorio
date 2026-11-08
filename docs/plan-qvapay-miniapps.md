@@ -1,7 +1,9 @@
 # Plan Maestro — PalomaGest en QvaPay: mini-app, autenticación propia y monetización
 
 > **Documento de planificación técnica y de producto**
-> Versión del plan: 1.0 · Fecha: 2026-11-08 · Estado: Propuesta para aprobación del orquestador
+> Versión del plan: 1.1 · Fecha: 2026-11-09 · Estado: v1.0 aprobada por el orquestador;
+> v1.1 redefine F6 por decisión del orquestador: **la mini-app de Telegram SE MANTIENE**
+> (login Telegram o QvaPay a elección); solo el escritorio se elimina
 > Autores: Reidel Alcantara Castellano (orquestador) · GLM 5.3 (desarrollador compañero)
 > Base: repositorio v4.2.0 (commit `8fd4857`), desplegado en `https://gestiondepalomares.cu`
 
@@ -28,29 +30,31 @@
 ## 1. Resumen ejecutivo
 
 **Objetivo**: insertar PalomaGest en el **marketplace de mini-apps de QvaPay**, con autenticación
-exclusiva de QvaPay dentro de la mini-app, QvaPay + Google en web y APK, eliminación de la versión
-de escritorio, y monetización **Free 30 días / Pro 1 qUSD (≈ 1 USD) al año** con equivalencia en
+exclusiva de QvaPay dentro de la mini-app, QvaPay + Google en web y APK, elección de **Telegram o
+QvaPay** en la mini-app de Telegram (canal que SE MANTIENE), eliminación de la versión de
+escritorio, y monetización **Free 30 días / Pro 1 qUSD (≈ 1 USD) al año** con equivalencia en
 otras monedas según el cambio vigente.
 
 **Estrategia en una frase**: conservar la SPA actual (que ya es agnóstica del canal gracias a
 Zustand + motor offline Dexie) y añadir un cuarto "contorno de plataforma" — `qvapay` — junto a los
-existentes, reemplazando Telegram como identidad de pago por QvaPay y retirando los flujos de
-escritorio.
+existentes, añadiendo QvaPay como identidad y vía de pago en TODOS los canales (en Telegram
+convive con el login nativo; no lo reemplaza) y retirando los flujos de escritorio.
 
 **Cifras clave del diagnóstico**:
 
 | Aspecto | Estado actual | Implicación |
 |---|---|---|
 | Código | v4.2.0, 178 commits, 27 pantallas, 67 rutas API | Maduro; los cambios son quirúrgicos, no reescritura |
-| Auth | Telegram initData + Google GIS + código de escritorio | QvaPay entra como cuarto método y luego queda como único en la mini-app |
+| Auth | Telegram initData + Google GIS + código de escritorio | QvaPay entra como cuarto método: único en la mini-app QvaPay, opción junto a Google en web/APK y junto a Telegram en la mini-app de Telegram |
 | Modelo de datos | `User.telegramId` **requerido y único** | Migración Prisma imprescindible (Fase 1) |
 | Monetización | Telegram Stars 500 XTR/año + manual + gift + trial 30 días | El patrón webhook→licencia ya existe: se replica con `create_invoice` de QvaPay |
 | Infra | Vercel (dominio propio verificado) + Neon + Cloudinary + APK GitHub Releases | Sin cambios de infra; solo env vars y CSP nuevas |
-| Acoholamiento a Telegram | 54 archivos (bien centralizados en 6 puntos duros) | Retirada progresiva con ventana de migración de usuarios |
+| Acoplamiento a Telegram | 54 archivos (bien centralizados en 6 puntos duros) | **Se mantiene** (decisión 2026-11-09): convive con QvaPay; solo el acceso de escritorio por código se retira |
 
 **Resultado esperado**: mini-app publicada en el catálogo de QvaPay (con opción a *featured*),
-web y APK con login QvaPay + Google, escritorio eliminado, y un único flujo de pago anual de
-1 qUSD verificado por webhook firmado.
+web y APK con login QvaPay + Google, mini-app de Telegram viva con login Telegram o QvaPay,
+escritorio eliminado, y pago anual de 1 qUSD (QvaPay en todos los canales; Stars nativo en
+Telegram) verificado por webhook firmado.
 
 ---
 
@@ -137,8 +141,9 @@ Env vars de auth presentes en Vercel: `GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_CL
 **Deudas/riesgos detectados**:
 1. `User.telegramId` es requerido y único — TODAS las cuentas (incluidas las de Google) llevan un
    telegramId (sintético en las de Google). Migración obligatoria antes del auth QvaPay.
-2. Notificaciones push y códigos de login dependen del **Bot de Telegram**: al retirar Telegram
-   quedan solo notificaciones in-app (ya existe `NotificationDrawer` + badge).
+2. Notificaciones push y códigos de login dependen del **Bot de Telegram**: el bot SE CONSERVA
+   (decisión 2026-11-09 de mantener la mini-app de Telegram); los códigos de login de escritorio
+   sí se retiran en F6 (queda `NotificationDrawer` + badge como hoy).
 3. La navegación SPA **no usa `history`** (Zustand): el botón atrás automático de QvaPay no
    funcionará sin intervención → hay que tomar control con `QvaPay.ui.backButton` (§4.2 SDK).
 4. CSP actual solo permite `frame-ancestors` de telegram.org → añadir `www.qvapay.com` (contenedor
@@ -310,8 +315,8 @@ exige cumplir. Cada requisito se mapea a la fase del plan que lo cubre.
 | **Mini-app QvaPay** | Catálogo de mini-apps de la app QvaPay (Android/iOS) | **Solo QvaPay** (`requestLogin`) — ningún otro método, como exige la plataforma | `create_invoice` + `payInvoice` (1 qUSD) |
 | **Web** | `gestiondepalomares.cu` (PWA) | **QvaPay (vinculación por código)** + **Google** | Factura QvaPay con URL compartible (paga en qvapay.com o app) |
 | **APK Android** | GitHub Releases (auto-update) | **QvaPay (vinculación por código)** + **Google** | Ídem web |
+| **Mini-app Telegram** | Bot de Telegram (`t.me/…` enlace a la MiniApp) | **Telegram (initData) o QvaPay (vinculación por código)** — el usuario elige | Telegram Stars (nativo) + factura QvaPay con URL compartible |
 | ~~Escritorio~~ | — | **ELIMINADO** (request-code/verify-code por bot) | — |
-| ~~Telegram MiniApp~~ | — | **Retirada progresiva** (ventana de migración, §5.3) | Stars retirado al cerrar la ventana |
 
 ### 5.2 Flujos nuevos
 
@@ -338,9 +343,9 @@ LicenciaScreen → POST /api/license/qvapay-payment
 → la app refresca /api/license/status (polling ligero tras 'paid' + aviso)
 ```
 
-**C) Login QvaPay en web/APK (patrón de vinculación por código, sin contraseñas)**:
+**C) Login QvaPay en web/APK/mini-app de Telegram (patrón de vinculación por código, sin contraseñas)**:
 ```
-WebLoginScreen: botón "Entrar con QvaPay"
+WebLoginScreen (web/APK) o pantalla de elección (mini-app Telegram): botón "Entrar con QvaPay"
  → POST /api/auth/qvapay-link/start → { code: 'ABC123' } (10 min de vida)
  → la web muestra el código y hace polling GET /api/auth/qvapay-link/status?code=…
 Usuario (en su móvil): abre PalomaGest como mini-app en QvaPay → Configuración
@@ -352,23 +357,25 @@ La web recibe en el siguiente polling un JWT de 30 días → sesión iniciada
 legítima en la mini-app; el patrón de código (tipo WhatsApp Web / Netflix) evita pedir credenciales
 QvaPay a terceros (prohibido conceptualmente y riesgoso). Alternativa simplificada en §11-D3.
 
-### 5.3 Retiradas: escritorio y Telegram
+### 5.3 Retirada y permanencia: escritorio fuera, Telegram se queda
 
-- **Escritorio (inmediato, v5.0)**: eliminar `request-code`/`verify-code` + UI de código. Conservar
-  `/api/auth/desktop/session` (revalidación de JWT usada por web/APK) renombrado conceptualmente a
-  "sesión web". Las sesiones JWT emitidas siguen válidas.
-- **Telegram (progresivo, v5.0 → v5.1)**:
-  - **v5.0**: conviven QvaPay + Google + Telegram (login). Banner in-app a usuarios Telegram:
-    "Pronto cerraremos el acceso por Telegram: vincula Google o entra con QvaPay". Añadir en
-    Configuración "Vincular Google" para cuentas Telegram (ya existe la lógica de linking por email
-    en `google-auth-server.ts`; extenderla a sesión activa).
-  - **v5.1 (ventana de 3–4 semanas después)**: eliminar `TelegramProvider`, script
-    `telegram-web-app.js` de `layout.tsx`, `X-Telegram-Init-Data` de `api.ts`, validación initData
-    de `auth.ts`, rutas `/api/auth/telegram` y `webhooks/telegram`, `stars-payment`, CSP de
-    telegram.org. El bot deja de usarse (notificaciones pasan a in-app + email a quienes tengan
-    `EmailAccount`).
-  - **Datos**: `User.telegramId` se conserva (nullable) como dato histórico; las licencias Stars
-    activas se respetan hasta su expiración natural.
+> **Decisión del orquestador (2026-11-09)**: la mini-app de Telegram SE MANTIENE como canal de
+> primera clase. No hay ventana de migración ni eliminación en v5.1. QvaPay se añade como segunda
+> identidad disponible en ese canal, no como reemplazo.
+
+- **Escritorio (v5.0, F6)**: eliminar `request-code`/`verify-code` + UI de código (acceso
+  "Telegram ID + código" de `WebLoginScreen`). Conservar `/api/auth/desktop/session`
+  (revalidación de JWT usada por web/APK) renombrado conceptualmente a "sesión web". Las sesiones
+  JWT emitidas siguen válidas.
+- **Telegram (permanente)**:
+  - Login por elección del usuario: "Continuar con Telegram" (initData, que pasa de automático a
+    tap explícito) o "Entrar con QvaPay" (mismo patrón de código de §5.2-C, canjeado desde la
+    mini-app de QvaPay). Preferencia recordada para no preguntar en cada apertura.
+  - `TelegramProvider`, script `telegram-web-app.js`, rutas `/api/auth/telegram` y
+    `webhooks/telegram`, `stars-payment`, CSP de telegram.org y el bot **se conservan tal cual**.
+  - **Stars sigue siendo el pago nativo** del canal (las licencias STARS se siguen emitiendo);
+    la factura QvaPay con URL se ofrece como alternativa en `LicenciaScreen`.
+  - Notificaciones del bot y `User.telegramId`: sin cambios.
 
 ---
 
@@ -408,7 +415,7 @@ Notas:
 - `ADMIN_TELEGRAM_ID` deja de usarse; el admin pasa a `ADMIN_EMAIL` (ya presente en env) o
   `ADMIN_QVAPAY_UUID` (nueva env).
 - Las 67 rutas API no cambian de contrato: siguen recibiendo JWT Bearer (la fuente del JWT es lo
-  nuevo). Únicamente desaparece la rama initData de `extractUserId()` en v5.1.
+  nuevo). La rama initData de `extractUserId()` se conserva (Telegram sigue siendo canal activo).
 
 ---
 
@@ -458,7 +465,7 @@ para el iframe; se valida junto a F1).
   (== 1.00) y estado `paid` → `activateLicense(remote_id, +365 días)` + marcar `LicenseRequest`
   pendientes como APPROVED. Responder `2xx` inmediato. **Idempotente**.
 - **`next.config.ts`**: CSP — `frame-ancestors 'self' https://www.qvapay.com https://web.telegram.org
-  https://*.telegram.org` (telegram se retira en v5.1); `script-src` += `https://www.qvapay.com`
+  https://*.telegram.org` (Telegram se mantiene como canal, decisión 2026-11-09); `script-src` += `https://www.qvapay.com`
   (sdk-sim.js del simulador); `img-src` += `https://*.qvapay.com` (avatars).
 - **`.env.example`**: sección QvaPay (ya incluida en este commit).
 - Tests unitarios: firma init_data (vector de prueba construido con la misma rutina), webhook
@@ -547,7 +554,8 @@ JWT persiste 30 días; revocación (`revoke-tokens`) funciona igual.
   - `expire_at` corto y aviso "el enlace caduca en 24 h".
   - Estados visuales: trial activo (días restantes), trial expirado, Pro activo (fecha de
     renovación), error de pago (reintentar).
-- **Retiro de Stars** en v5.0 para usuarios nuevos; en v5.1 para todos (§5.3).
+- **Stars SE MANTIENE** como pago nativo de la mini-app de Telegram (decisión 2026-11-09, §5.3);
+  la factura QvaPay se ofrece allí como alternativa (URL compartible, mismo endpoint).
 - Los métodos **manual** (comprobante en `LicenseRequest.notes`, aprobación admin) y **gift**
   se conservan tal cual — son la red de seguridad para quien no tenga saldo QvaPay.
 - `activateLicense()` se reutiliza idéntica (hereda extensión desde `expiresAt` si aún no vence).
@@ -571,20 +579,42 @@ idempotencia verificada (reenvío del mismo webhook no duplica); factura de otra
 **Criterios**: web logueada por código desde el móvil en <1 min; código expirado/consumido
 rechazado; el polling no dispara rate limit global (300/60 s).
 
-### Fase 6 — Limpieza (escritorio fuera; Telegram según ventana)
+### Fase 6 — Limpieza: escritorio fuera + QvaPay como segunda identidad en Telegram
 
-- **v5.0**: eliminar rutas `auth/desktop/request-code` y `verify-code`; `WebLoginScreen` sin el
-  formulario de código; banner de migración a usuarios Telegram; "Vincular Google" en
-  Configuración para ellos.
-- **v5.1** (tras la ventana): eliminar `TelegramProvider`, script de `layout.tsx`, headers
+> **Redefinida por el orquestador el 2026-11-09 (plan v1.1)**: Telegram NO se elimina (no existe
+> la retirada v5.1). Quedan dos frentes: quitar el acceso de escritorio y añadir la elección de
+> identidad en la mini-app de Telegram.
+
+- **Escritorio fuera (v5.0)**:
+  - Eliminar rutas `auth/desktop/request-code` y `auth/desktop/verify-code` (y los comandos de
+    bot asociados a esos códigos). Conservar `auth/desktop/session` — revalidación de JWT usada
+    por web/APK — conceptualmente "sesión web".
+  - `WebLoginScreen`: quitar el acceso "Telegram ID + código de 6 dígitos" (quedan Google +
+    QvaPay, como exige la matriz §5.1).
+  - Aviso a APKs antiguas vía `/api/release` (R12): el auto-update ya empuja la nueva.
+- **Mini-app de Telegram: elección de identidad (nuevo)**:
+  - Pantalla de elección en plataforma `telegram`: «Continuar con Telegram» (initData existente;
+    el auto-login pasa a requerir este tap explícito) y «Entrar con QvaPay».
+  - «Entrar con QvaPay» reutiliza TAL CUAL el flujo de código de F5 (`qvapay-link/start` →
+    polling de `qvapay-link/status` → canje desde la mini-app de QvaPay en Configuración →
+    «Vincular sesión»). **Cero rutas de backend nuevas.**
+  - Recordar la elección (localStorage) para no preguntar en cada apertura; «Cerrar sesión»
+    vuelve a la pantalla de elección.
+  - `AccountScreen`/`AuthProvider`: el login initData de Telegram pasa de automático a
+    disparado por el botón (gate explícito); la sesión JWT QvaPay convive con la initData.
+  - Actualizar textos de `QvaPayWebLinkCard` ("web, APK o la mini-app de Telegram").
+- **Telegram se mantiene**: NO tocar `TelegramProvider`, script de `layout.tsx`, headers
   initData, `/api/auth/telegram`, `/api/webhooks/telegram`, `stars-payment`, `ADMIN_TELEGRAM_ID`,
-  CSP telegram.org, `tg.openInvoice`, comentarios/UI residuales (54 archivos tocados en total,
-  los 6 puntos duros primero). Notificaciones: quedan in-app (drawer + badge) + email opcional;
-  el cron `notifications-cron` pasa a solo-marcar estado (sin envío bot).
-- Documentar en `CHANGELOG.md` el breaking change y la guía de migración de usuario.
+  CSP telegram.org, `tg.openInvoice` ni el bot. Actualizar el comentario de `LicenciaScreen`
+  ("F6 lo retirará…" ya no aplica: Stars sigue vigente en el canal).
+- Documentar en `CHANGELOG.md` el breaking change (solo escritorio) y la nueva opción de login
+  con QvaPay en la mini-app de Telegram.
 
-**Criterios**: `rg -i "telegram" src/` solo devuelve comentarios históricos/CHANGELOG; e2e smoke
-verde; APK antigua con Google login sigue funcionando (no romper sesiones JWT existentes).
+**Criterios**: `rg -i "request-code|verify-code" src/` sin resultados; login Telegram end-to-end
+funciona (initData tras tap explícito); «Entrar con QvaPay» desde la mini-app de Telegram completa
+el vínculo por código en <1 min (mismo criterio que F5); Stars sigue operativa en `LicenciaScreen`
+(canal Telegram); e2e smoke verde; APK antigua con Google login sigue funcionando (no romper
+sesiones JWT existentes).
 
 ### Fase 7 — Pruebas integrales
 
@@ -613,7 +643,8 @@ verde; APK antigua con Google login sigue funcionando (no romper sesiones JWT ex
 - Monitorizar: pagos (webhook + panel QvaPay), conversión trial→Pro, errores Sentry, latencia.
 - Soporte: responder Conversación cuando QvaPay lo solicite (obligación del desarrollador).
 - Iteración: featured (si QvaPay destaca), i18n (`launchParams.language`), `mainButton` en pantallas
-  clave, `share()` en logros (competiciones), QvaPay GOLD (`scope kyc`) para descuentos futuros.
+  clave, `share()` en logros (competiciones), QvaPay GOLD (`scope kyc`) para descuentos futuros,
+  vinculación cruzada opcional de identidades (Google/QvaPay) desde Configuración.
 - Contabilidad: registrar cada cobro (transaction_uuid, fecha, importe) para el cierre fiscal.
 
 ---
@@ -652,6 +683,7 @@ verde; APK antigua con Google login sigue funcionando (no romper sesiones JWT ex
 | Mini-app QvaPay | `create_invoice` + `payInvoice` (saldo qUSD) | Webhook firmado |
 | Web | Misma factura; el usuario paga la **URL de la factura** en qvapay.com o en la app | Webhook firmado |
 | APK | Ídem web (abrir URL / QR) | Webhook firmado |
+| Mini-app Telegram | Telegram Stars (`stars-payment` + `tg.openInvoice`) y factura QvaPay (URL compartible) | Webhook Telegram (Stars) / webhook QvaPay firmado |
 | Manual | Comprobante → `LicenseRequest` → admin aprueba | Humana |
 | Gift | Clave de 16 caracteres | Huella de dispositivo |
 
@@ -686,7 +718,7 @@ base (el precio se puede ajustar por ficha/Conversación una vez publicada, con 
 | R3 | Simulador en blanco por CSP | Medio | Medio | F1: `frame-ancestors https://www.qvapay.com`; verificado con "No detectamos el puente" |
 | R4 | Webhook no llega (callback mal configurado) | Medio | Alto (no se activan licencias) | Modo prueba + verificación con túnel en local; log de recibos en Sentry |
 | R5 | Doble activación por webhook repetido | Bajo | Medio | Idempotencia `qvapay_charge:<uuid>` en `License.notes` (patrón Stars probado) |
-| R6 | Usuarios Telegram existentes pierden acceso al retirar el bot | Medio | Alto | Ventana de migración v5.0→v5.1 + "Vincular Google" + banner; telegramId se conserva |
+| R6 | Mantener dos mini-apps (Telegram + QvaPay) duplica superficie de soporte y CSP | Bajo | Medio | Contornos ya aislados por plataforma (`platform.ts`); ambos webhooks idempotentes y probados; Telegram NO se retira (decisión 2026-11-09) |
 | R7 | Rechazo en revisión (calidad/directrices) | Medio | Medio | Checklist §4.7 cumplido fase a fase; portada y ficha cuidadas; responder Conversación rápido |
 | R8 | KYC del desarrollador pendiente o con restricciones | Bajo | Alto (bloquea todo) | F0.1 primero; sin KYC no se publica |
 | R9 | QvaPay cambia la API/SDK (plataforma joven, v4.8.2) | Medio | Medio | Aislar todo el acceso en `src/lib/qvapay.ts` + tests contractuales; suscribirse a su canal de noticias |
@@ -706,11 +738,10 @@ base (el precio se puede ajustar por ficha/Conversación una vez publicada, con 
 | S3 | Auth QvaPay mini-app | F3 |
 | S3–S4 | Monetización (factura/pago/licencia) + Modo prueba | F4 |
 | S4 | Vinculación web/APK por código | F5 |
-| S5 | Limpieza v5.0 (escritorio fuera, banner Telegram) | F6 (parte 1) |
+| S5 | Limpieza v5.0: escritorio fuera + QvaPay como 2ª identidad en la mini-app de Telegram | F6 |
 | S5–S6 | Pruebas integrales + vista previa móvil | F7 |
 | S6 | Ficha + icono + portada → **envío a revisión** | F8 |
 | S7+ | Publicación, anuncio, soporte, métricas | F9 |
-| S10–S11 | Limpieza v5.1 (Telegram fuera) | F6 (parte 2) |
 
 *Estimación a dedicación compartida orquestador+GLM; los hitos de revisión de QvaPay no dependen
 de nosotros.*
@@ -722,11 +753,11 @@ de nosotros.*
 | ID | Decisión | Recomendación de GLM 5.3 |
 |---|---|---|
 | D1 | "CubaPay" = ¿marketplace de mini-apps de QvaPay (interpretación de §3)? ¿Y añadimos cobro manual en CUP vía Transfermóvil (CubaPay API) como cuarto método manual? | Confirmar interpretación QvaPay; el manual CUP ya cabe en `LicenseRequest` sin código nuevo |
-| D2 | Ventana de migración Telegram: ¿3–4 semanas (recomendado) o corte inmediato en v5.0? | Ventana: protege a los usuarios actuales y a las licencias Stars vigentes |
+| D2 | ~~Ventana de migración de Telegram~~ **RESUELTA (2026-11-09)**: Telegram se mantiene como canal permanente; no hay retirada ni ventana de migración | — |
 | D3 | Login QvaPay en web/APK: ¿patrón de código (§5.2-C) o solo Google en web/APK? | Código: cumple literalmente "qvapay y google en web y móvil APK" sin exponer credenciales |
 | D4 | ¿Google Play para la APK? Desarrolladores residentes en Cuba no pueden cobrar en Play (restricciones OFAC/embargo); hoy la APK se autodistribuye con auto-update | Mantener GitHub Releases + mini-app QvaPay como canales; reevaluar Play solo si cambia la situación o existe estructura en el extranjero |
 | D5 | Comisiones QvaPay sobre cobros de mini-apps: obtener tabla vigente del panel | Documentarla en §8.4 antes de lanzar |
-| D6 | ¿Renombrar el repo a `PalomaGest` (el nombre actual `…-Web-Telegram-Escritorio` quedará obsoleto)? GitHub redirige automáticamente | Renombrar tras v5.1; actualizar links del README y Actions |
+| D6 | ¿Renombrar el repo a `PalomaGest`? Con Telegram vigente, el nombre actual solo arrastra "Escritorio" (eliminado en F6); GitHub redirige automáticamente | Renombrar tras la publicación (F8) si se desea; actualizar links del README y Actions |
 | D7 | ¿Icono/portada nuevos para la ficha (identidad "mini-app") o reutilizar los actuales? | Reutilizar icono 1024; encargar portada 16:9 con foto real de palomar |
 
 ---
