@@ -917,6 +917,26 @@ model QvaPayLinkCode {
 }
 
 // ============================================
+// QVAPAY CHARGES (F5 — cierre de la deuda técnica de F4)
+// ============================================
+// Idempotencia REAL de cobros por tabla propia: cada transaction_uuid
+// de QvaPay se reclama UNA sola vez (unique constraint decide la
+// carrera entre webhook y consulta de estado). Cubre el caso límite
+// que licenses.notes no podía: dos facturas pagadas + reintento tardío
+// del webhook de la PRIMERA después de que la segunda sobrescribiera
+// notes (antes: extensión extra; ahora: el claim falla y no extiende).
+// Sin FK a users (auditoría): un borrado de cuenta no debe romper el
+// historial de cobros (contabilidad, §8.4 del plan).
+model QvaPayCharge {
+  id              String   @id @default(cuid())
+  transactionUuid String   @unique                            // Idempotencia: un uuid = una sola extensión
+  userId          String                                       // Quién pagó (auditoría/contabilidad)
+  createdAt       DateTime @default(now())
+
+  @@map("qvapay_charges")
+}
+
+// ============================================
 // MODELOS DE SINCRONIZACIÓN OFFLINE (v3.8.0)
 // ============================================
 

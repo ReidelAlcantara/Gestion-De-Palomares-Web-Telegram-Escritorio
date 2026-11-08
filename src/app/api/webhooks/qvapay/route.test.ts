@@ -20,6 +20,7 @@ const dbMock = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
   licenseRequest: { updateMany: vi.fn() },
+  qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
 }));
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
@@ -70,6 +71,11 @@ beforeEach(() => {
   process.env.QVAPAY_APP_SECRET = APP_SECRET;
   process.env.QVAPAY_APP_ID = '11111111-2222-3333-4444-555555555555';
   delete process.env.QVAPAY_APP_UUID;
+  // Defaults de qvapay_charges (F5): cargo desconocido y claim exitoso.
+  // clearAllMocks NO borra implementaciones persistentes — sin esto,
+  // el test de la deuda filtraría su findUnique a los siguientes.
+  dbMock.qvaPayCharge.findUnique.mockResolvedValue(null);
+  dbMock.qvaPayCharge.create.mockResolvedValue({});
 });
 
 // ============================================
@@ -189,6 +195,45 @@ describe('POST /api/webhooks/qvapay — idempotencia', () => {
     expect(dbMock.license.create).not.toHaveBeenCalled();
     expect(dbMock.license.update).not.toHaveBeenCalled();
     expect(dbMock.licenseRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('DEUDA F4 (cerrada en F5): reintento tardío con notes SOBREESCRITO por otra factura → el cargo ya está reclamado en qvapay_charges → 2xx SIN re-extender', async () => {
+    dbMock.user.findUnique.mockResolvedValue(USER_ROW);
+    // notes ya no referencia ESTE uuid: la SEGUNDA factura pagada lo
+    // sobrescribió (el caso límite documentado en F4)
+    dbMock.license.findFirst.mockResolvedValue(null);
+    // Pero el cargo constaba en qvapay_charges desde su primer procesado
+    dbMock.qvaPayCharge.findUnique.mockResolvedValue({ id: 'charge-viejo' });
+
+    const body = paidEvent();
+    const res = await POST(webhookRequest(body, signedHeaders(body)));
+
+    expect(res.status).toBe(200);
+    expect(dbMock.license.create).not.toHaveBeenCalled();
+    expect(dbMock.license.update).not.toHaveBeenCalled();
+    expect(dbMock.qvaPayCharge.create).not.toHaveBeenCalled();
+  });
+
+  it('carrera webhook↔status: el claim del INSERT falla (unique) → NO extiende y responde 2xx', async () => {
+    dbMock.user.findUnique.mockResolvedValue(USER_ROW);
+    const vigente = new Date(Date.now() + 50 * 24 * 60 * 60 * 1000);
+    // (1) idempotencia por notes → null (aún no visible);
+    // (2) licencia vigente del usuario (para devolver su expiración)
+    dbMock.license.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'lic-1', expiresAt: vigente });
+    // La otra vía reclamó el cargo justo entre el chequeo y el INSERT
+    dbMock.qvaPayCharge.create.mockRejectedValueOnce(
+      new Error('Unique constraint failed on the fields: (`transactionUuid`)')
+    );
+
+    const body = paidEvent();
+    const res = await POST(webhookRequest(body, signedHeaders(body)));
+
+    expect(res.status).toBe(200);
+    // El perdedor de la carrera NO toca la licencia
+    expect(dbMock.license.create).not.toHaveBeenCalled();
+    expect(dbMock.license.update).not.toHaveBeenCalled();
   });
 });
 

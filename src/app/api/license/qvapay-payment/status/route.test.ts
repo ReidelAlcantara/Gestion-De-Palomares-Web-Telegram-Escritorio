@@ -18,6 +18,7 @@ import { NextRequest } from 'next/server';
 const dbMock = vi.hoisted(() => ({
   license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
   licenseRequest: { updateMany: vi.fn() },
+  qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
 }));
 
 const authMock = vi.hoisted(() => ({
@@ -70,6 +71,8 @@ beforeEach(() => {
   dbMock.license.create.mockResolvedValue({});
   dbMock.license.update.mockResolvedValue({});
   dbMock.licenseRequest.updateMany.mockResolvedValue({ count: 0 });
+  dbMock.qvaPayCharge.findUnique.mockResolvedValue(null);
+  dbMock.qvaPayCharge.create.mockResolvedValue({});
   licenseByNotes = null;
   licenseByUser = null;
   raceWithWebhook = false;
@@ -254,6 +257,55 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
     expect((await res.json()).status).toBe('activated');
     expect(dbMock.license.create).not.toHaveBeenCalled();
     expect(dbMock.license.update).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================
+// Deuda técnica de F4, cerrada en F5 (tabla qvapay_charges)
+// ============================================
+describe('GET /api/license/qvapay-payment/status — idempotencia por qvapay_charges (F5)', () => {
+  it('DEUDA F4: cargo viejo con notes SOBREESCRITO por otra factura → la tabla lo ve → activated SIN re-extender', async () => {
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
+      status: 'paid', amount: 1, remoteId: USER_ID,
+    });
+    // notes ya no referencia ESTE uuid (la 2ª factura lo sobrescribió)
+    // PERO el cargo constaba en qvapay_charges desde su primer procesado
+    dbMock.qvaPayCharge.findUnique.mockResolvedValue({ id: 'charge-viejo' });
+
+    const res = await GET(statusRequest(TX_UUID));
+
+    expect((await res.json()).status).toBe('activated');
+    expect(dbMock.license.create).not.toHaveBeenCalled();
+    expect(dbMock.license.update).not.toHaveBeenCalled();
+    // El perdedor tampoco intenta reclamar de nuevo
+    expect(dbMock.qvaPayCharge.create).not.toHaveBeenCalled();
+  });
+
+  it('carrera con el webhook por el claim del INSERT (unique) → NO extiende, responde activated con la expiración vigente', async () => {
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
+      status: 'paid', amount: 1, remoteId: USER_ID,
+    });
+    // El webhook reclamó el cargo JUSTO entre el chequeo y nuestro INSERT
+    dbMock.qvaPayCharge.create.mockRejectedValueOnce(
+      new Error('Unique constraint failed on the fields: (`transactionUuid`)')
+    );
+    const vigente = new Date(Date.now() + 50 * 24 * 60 * 60 * 1000);
+    // (1) paso 1 por notes → null; (2) idempotencia por notes → null;
+    // (3) licencia vigente del usuario tras perder el claim (para
+    // devolver su expiración en la respuesta)
+    dbMock.license.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'lic-1', expiresAt: vigente });
+
+    const res = await GET(statusRequest(TX_UUID));
+
+    const data = await res.json();
+    expect(data.status).toBe('activated');
+    // El perdedor de la carrera NO toca la licencia
+    expect(dbMock.license.create).not.toHaveBeenCalled();
+    expect(dbMock.license.update).not.toHaveBeenCalled();
+    expect(new Date(data.expiresAt).getTime()).toBe(vigente.getTime());
   });
 });
 

@@ -1,5 +1,5 @@
 // ============================================
-// LICENCIA POR PAGO QVAPAY (server-only) - PalomaGest (Fase 4)
+// LICENCIA POR PAGO QVAPAY (server-only) - PalomaGest (Fase 4 + F5)
 // ============================================
 // Activación idempotente de la licencia Pro por un pago QvaPay,
 // compartida por las DOS vías de entrega del producto (doc oficial
@@ -10,14 +10,21 @@
 //      servidor-a-servidor de la factura con credenciales de App)
 //
 // El acceso a la API de QvaPay queda aislado en src/lib/qvapay.ts
-// (riesgo R9); este módulo solo toca la BD con el patrón idempotente
-// probado del webhook de Telegram Stars.
+// (riesgo R9); este módulo solo toca la BD.
+//
+// IDEMPOTENCIA (F5, dos capas):
+//   1. licenses.notes = 'qvapay_charge:<uuid>' (F4): fast-path de
+//      lectura para responder 2xx rápido a reintentos del webhook.
+//      DEBILIDAD conocida: la factura siguiente SOBRESCRIBE notes.
+//   2. Tabla qvapay_charges (F5, autoritativa): cada uuid se RECLAMA
+//      una sola vez (unique constraint decide la carrera). Cierra el
+//      caso límite de dos facturas + reintento tardío (deuda F4).
 // ============================================
 import { randomInt } from 'crypto';
 import { db } from '@/lib/db';
 import { PRO_LICENSE_DAYS } from '@/lib/qvapay';
 
-/** Clave de idempotencia global de un cargo QvaPay (License.notes). */
+/** Clave de idempotencia de un cargo QvaPay (License.notes). */
 export function qvaPayChargeNotes(transactionUuid: string): string {
   return `qvapay_charge:${transactionUuid}`;
 }
@@ -26,14 +33,49 @@ export function qvaPayChargeNotes(transactionUuid: string): string {
  * ¿Este cargo ya activó una licencia? Búsqueda GLOBAL por notes: el
  * transaction_uuid es único en QvaPay, así que el mismo pago llegando
  * dos veces (reintento del webhook + consulta de estado, o el cargo
- * referenciado desde otra cuenta) jamás activa doble.
+ * referenciado desde otra cuenta) jamás activa doble. Es el fast-path
+ * de lectura (F4); la garantía fuerte la da claimQvaPayCharge (F5).
  */
 export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<boolean> {
   const found = await db.license.findFirst({
     where: { notes: qvaPayChargeNotes(transactionUuid) },
     select: { id: true },
   });
-  return !!found;
+  if (found) return true;
+  // Cargos procesados con la tabla de F5 (notes pudo ser sobreescrito
+  // por una factura posterior — el caso límite de la deuda de F4)
+  const claimed = await db.qvaPayCharge.findUnique({
+    where: { transactionUuid },
+    select: { id: true },
+  });
+  return !!claimed;
+}
+
+/**
+ * Reclama el cargo ATÓMICAMENTE para su primera vía de entrega
+ * (webhook o consulta de estado). Un INSERT con unique constraint
+ * en transactionUuid: solo una de las carreras concurrentes gana;
+ * las demás reciben false y NO extienden la licencia.
+ *
+ * F5 — cierre de la deuda técnica de F4: aunque licenses.notes ya no
+ * referencie este uuid (sobreescrito por una factura posterior), el
+ * reclamo sigue fallando → el reintento tardío del webhook no puede
+ * re-extender un año extra.
+ */
+export async function claimQvaPayCharge(
+  transactionUuid: string,
+  userId: string
+): Promise<boolean> {
+  try {
+    await db.qvaPayCharge.create({ data: { transactionUuid, userId } });
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isUniqueViolation =
+      message.includes('Unique constraint') || message.includes('P2002');
+    if (isUniqueViolation) return false;
+    throw error;
+  }
 }
 
 /**
@@ -46,17 +88,28 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
  *    se suma DESDE expiresAt (renovación temprana sin perder días);
  *    si ya venció, desde hoy.
  *
+ * F5 — el reclamo (qvapay_charges) es lo PRIMERO que se hace: si el
+ * cargo ya fue reclamado (reintento, carrera con la otra vía, o notes
+ * sobreescrito por una factura posterior), NO se extiende y se
+ * devuelve la expiración VIGENTE (el pago ya surtió efecto antes).
+ *
  * Devuelve la fecha de vencimiento resultante (para responder a la
  * UI) o null si no se pudo leer.
- *
- * OJO: el chequeo de idempotencia NO está aquí dentro (las dos rutas
- * lo hacen ANTES con isQvaPayChargeProcessed para poder responder 2xx
- * rápido a QvaPay sin re-activar en reintentos).
  */
 export async function activateQvaPayLicense(
   userId: string,
   transactionUuid: string
 ): Promise<Date | null> {
+  // ── Reclamo atómico (F5): unique en qvapay_charges decide ──
+  const claimed = await claimQvaPayCharge(transactionUuid, userId);
+  if (!claimed) {
+    const current = await db.license.findFirst({
+      where: { userId },
+      select: { expiresAt: true },
+    });
+    return current?.expiresAt ?? null;
+  }
+
   const notes = qvaPayChargeNotes(transactionUuid);
 
   const existingLicense = await db.license.findFirst({ where: { userId } });
