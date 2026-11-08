@@ -18,13 +18,16 @@
 // responde 401 siempre (un atacante no puede forjar pagos).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
-import { randomInt } from 'crypto';
 import { db } from '@/lib/db';
 import {
   isValidQvaPayWebhook,
   PRO_LICENSE_PRICE_QUSD,
-  PRO_LICENSE_DAYS,
 } from '@/lib/qvapay';
+import {
+  isQvaPayChargeProcessed,
+  activateQvaPayLicense,
+  approvePendingManualRequests,
+} from '@/lib/qvapay-license-server';
 
 export async function POST(request: NextRequest) {
   try {
@@ -96,17 +99,16 @@ export async function POST(request: NextRequest) {
     // (el uuid de transacción es único en QvaPay: buscar por notes a
     //  nivel global impide la doble activación incluso si el mismo
     //  cargo llegara referenciado desde otra cuenta)
-    const alreadyProcessed = await db.license.findFirst({
-      where: { notes: `qvapay_charge:${transactionUuid}` },
-      select: { id: true },
-    });
-    if (alreadyProcessed) {
+    if (await isQvaPayChargeProcessed(transactionUuid)) {
       console.log('[QVAPAY WEBHOOK] Pago ya procesado (reintento):', transactionUuid);
       return NextResponse.json({ ok: true });
     }
 
     // ── 6. Activación de la licencia Pro (1 año) ──
+    // (misma lógica compartida con /api/license/qvapay-payment/status:
+    // idempotencia por notes + herencia de extensión — ver lib)
     await activateQvaPayLicense(user.id, transactionUuid);
+    await approvePendingManualRequests(user.id);
 
     console.log('[QVAPAY WEBHOOK] Licencia activada para', user.id);
     return NextResponse.json({ ok: true });
@@ -115,70 +117,4 @@ export async function POST(request: NextRequest) {
     // 500: QvaPay reintenta a los 5 y 30 s (p.ej. cuelgue puntual de BD)
     return NextResponse.json({ error: 'Webhook Error' }, { status: 500 });
   }
-}
-
-// ============================================
-// Activación de licencia por pago QvaPay.
-// Espejo del activateLicense del webhook de Telegram (patrón Stars
-// probado en producción) con las mejoras del plan (§7-F4):
-//  - type: 'QVAPAY'
-//  - notes: 'qvapay_charge:<transaction_uuid>' (idempotencia)
-//  - herencia de extensión: si la licencia aún no vence, el año nuevo
-//    se suma DESDE expiresAt (renovación temprana sin perder días);
-//    si ya venció, desde hoy (igual que Stars).
-// ============================================
-async function activateQvaPayLicense(userId: string, transactionUuid: string): Promise<void> {
-  const notes = `qvapay_charge:${transactionUuid}`;
-
-  const existingLicense = await db.license.findFirst({ where: { userId } });
-
-  if (existingLicense) {
-    const base =
-      existingLicense.expiresAt > new Date() ? existingLicense.expiresAt : new Date();
-    const expiresAt = new Date(base);
-    expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
-
-    await db.license.update({
-      where: { id: existingLicense.id },
-      data: {
-        type: 'QVAPAY',
-        isActive: true,
-        activatedAt: new Date(),
-        expiresAt,
-        notes,
-      },
-    });
-  } else {
-    // Clave generada con PRNG criptográfico (mismo formato que Stars:
-    // XXXX-XXXX-XXXX-XXXX)
-    const randomKey = Array.from({ length: 16 }, () =>
-      randomInt(0, 32).toString(32).padStart(1, '0')
-    )
-      .join('')
-      .slice(0, 16)
-      .replace(/(.{4})(?=.)/g, '$1-')
-      .toUpperCase();
-
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
-
-    await db.license.create({
-      data: {
-        userId,
-        licenseKey: randomKey,
-        type: 'QVAPAY',
-        isActive: true,
-        activatedAt: new Date(),
-        expiresAt,
-        notes,
-      },
-    });
-  }
-
-  // Marcar solicitudes manuales pendientes como aprobadas (el pago
-  // online supersede la solicitud manual si el usuario hizo ambas)
-  await db.licenseRequest.updateMany({
-    where: { userId, status: 'PENDING' },
-    data: { status: 'APPROVED' },
-  });
 }

@@ -347,7 +347,92 @@ export function isValidQvaPayWebhook(
 }
 
 // ============================================
-// 4) CÓDIGOS DE VINCULACIÓN WEB (flujo C §5.2 — Fase 5)
+// 4) COBROS F4: URL de pago y consulta de facturas
+// ============================================
+
+// URL pública donde se paga una factura de la App. Formato oficial
+// descubierto en el código del botón embebido de QvaPay
+// (www.qvapay.com/embed/v1/button.js → pathFor(invoice) = '/pay/<uuid>'):
+// el usuario la abre en el navegador, inicia sesión en QvaPay si hace
+// falta y paga la factura allí (flujo web/APK del plan §7-F4 — la doc
+// de create_invoice no documenta la URL, pero el botón oficial la usa).
+const QVAPAY_PAY_URL_BASE = 'https://www.qvapay.com/pay/';
+
+/** UUID de transacción QvaPay (formato canónico 8-4-4-4-12 hex). */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidQvaPayUuid(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
+/** URL pública de pago de una factura (pestaña nueva en web/APK). */
+export function qvapayInvoicePaymentUrl(transactionUuid: string): string {
+  return `${QVAPAY_PAY_URL_BASE}${transactionUuid}`;
+}
+
+export interface QvaPayTransactionStatus {
+  /** Estado en QvaPay: 'paid' | 'pending' | 'cancelled' (u otro futuro). */
+  status: string;
+  /** Importe de la factura (qUSD). */
+  amount: number;
+  /** remote_id con el que se creó (nuestro userId) — null si no viene. */
+  remoteId: string | null;
+}
+
+/**
+ * Consulta el estado de una factura de ESTA App en QvaPay:
+ * POST /v2/transactions/:uuid con credenciales de App (doc
+ * /docs/merchants/transaction-detail; verificado en vivo el 2026-11-08
+ * contra una factura sandbox de F0: responde
+ * { message, transaction: { uuid, amount, status, remote_id, … } }).
+ *
+ * La doc de mini-apps (§Cobros) permite entregar el producto cuando
+ * "tu servidor consulte la factura con /v2/transactions/:uuid": esta
+ * función es esa vía. La usa /api/license/qvapay-payment/status como
+ * respaldo del webhook (que sigue siendo la vía principal).
+ *
+ * Fail-closed: null si faltan credenciales, el uuid no es válido,
+ * la API responde error o el cuerpo no tiene el formato esperado.
+ */
+export async function fetchQvaPayTransactionStatus(
+  transactionUuid: string
+): Promise<QvaPayTransactionStatus | null> {
+  const appId = getAppId();
+  const appSecret = getAppSecret();
+  if (!appId || !appSecret || !isValidQvaPayUuid(transactionUuid)) return null;
+
+  try {
+    const res = await fetch(`${QVAPAY_API_BASE}/v2/transactions/${transactionUuid}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'app-id': appId,
+        'app-secret': appSecret,
+      },
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) return null;
+
+    // Respuesta: { message, transaction: {...} }. Tolerante a variantes
+    // defensivas (data plano — patrón de otros endpoints de QvaPay).
+    const tx = data.transaction || data.data || data;
+    const status = typeof tx.status === 'string' ? tx.status.toLowerCase() : '';
+    if (!status) return null;
+    const amount = Number(tx.amount);
+    if (!Number.isFinite(amount)) return null;
+    return {
+      status,
+      amount,
+      remoteId: typeof tx.remote_id === 'string' ? tx.remote_id : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ============================================
+// 5) CÓDIGOS DE VINCULACIÓN WEB (flujo C §5.2 — Fase 5)
 // ============================================
 
 /**

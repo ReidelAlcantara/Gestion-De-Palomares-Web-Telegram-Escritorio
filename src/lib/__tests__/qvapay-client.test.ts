@@ -22,6 +22,7 @@ import {
   waitForQvaPayBridge,
   isQvaPayBridge,
   qvapayLoginErrorMessage,
+  qvapayPaymentErrorMessage,
 } from '@/lib/qvapay-client';
 import type { Screen } from '@/store/app-store';
 
@@ -242,5 +243,36 @@ describe('waitForQvaPayBridge', () => {
     vi.advanceTimersByTime(150);
     await expect(p).resolves.toBe(false);
     vi.useRealTimers();
+  });
+});
+
+// ============================================
+// qvapayPaymentErrorMessage (F4: errores de payInvoice)
+// ============================================
+describe('qvapayPaymentErrorMessage', () => {
+  it('USER_CANCELLED → null (cerrar la hoja de pago no es un error)', () => {
+    expect(qvapayPaymentErrorMessage({ code: 'USER_CANCELLED', message: 'x' })).toBeNull();
+  });
+
+  it('NOT_ALLOWED → mensaje de KYC accionable', () => {
+    const msg = qvapayPaymentErrorMessage({ code: 'NOT_ALLOWED', message: 'x' });
+    expect(msg).toContain('KYC');
+  });
+
+  it('BUSY → ventana de pago ya abierta', () => {
+    const msg = qvapayPaymentErrorMessage({ code: 'BUSY', message: 'x' });
+    expect(msg).toContain('ventana');
+  });
+
+  it('NETWORK → sin conexión', () => {
+    const msg = qvapayPaymentErrorMessage({ code: 'NETWORK', message: 'x' });
+    expect(msg).toContain('internet');
+  });
+
+  it('FAILED / INVOICE_APP_MISMATCH / error sin code → reintento genérico', () => {
+    expect(qvapayPaymentErrorMessage({ code: 'FAILED', message: 'x' })).toContain('pago no se completó');
+    expect(qvapayPaymentErrorMessage({ code: 'INVOICE_APP_MISMATCH', message: 'x' })).toContain('factura');
+    expect(qvapayPaymentErrorMessage(new Error('cualquier cosa'))).toContain('pago no se completó');
+    expect(qvapayPaymentErrorMessage(null)).toContain('pago no se completó');
   });
 });

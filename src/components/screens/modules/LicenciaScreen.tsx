@@ -4,7 +4,7 @@
 // ============================================
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Key,
@@ -24,6 +24,8 @@ import {
   Sparkles,
   Crown,
   Lock,
+  Wallet,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,15 +34,26 @@ import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
-import { isTelegram } from '@/lib/platform';
+import { isTelegram, isQvaPay } from '@/lib/platform';
+import { haptic } from '@/lib/haptics';
+import { qvapayPaymentErrorMessage } from '@/lib/qvapay-client';
 
 export function LicenciaScreen() {
   const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
   
-  const [method, setMethod] = useState<'stars' | 'manual' | 'gift' | null>(null);
+  const [method, setMethod] = useState<'qvapay' | 'stars' | 'manual' | 'gift' | null>(null);
   const [giftKey, setGiftKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(true);
+
+  // --- Pago QvaPay (F4) ---
+  // qpInvoice: factura en curso { uuid, url }; qpWaiting: esperando
+  // confirmación (mini-app tras payInvoice / web tras abrir qvapay.com)
+  const [qpInvoice, setQpInvoice] = useState<{ uuid: string; url: string } | null>(null);
+  const [qpWaiting, setQpWaiting] = useState(false);
+  const qpPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const qpFocusRef = useRef<(() => void) | null>(null);
+  const qpInFlight = useRef(false);
 
   // --- Sync Status ---
   useEffect(() => {
@@ -61,6 +74,134 @@ export function LicenciaScreen() {
     };
     fetchStatus();
   }, [setLicenseStatus]);
+
+  // --- Pago QvaPay (F4): handlers + polling de confirmación ---
+  // La licencia SOLO la activa el servidor (webhook firmado o
+  // consulta a QvaPay en /status); esta UI solo refleja el estado.
+
+  const stopQpPolling = () => {
+    if (qpPollRef.current) {
+      clearInterval(qpPollRef.current);
+      qpPollRef.current = null;
+    }
+    if (qpFocusRef.current) {
+      window.removeEventListener('focus', qpFocusRef.current);
+      qpFocusRef.current = null;
+    }
+  };
+
+  const applyQvaPayActivation = (expiresAt: string | null) => {
+    haptic.success();
+    toast.success('¡Licencia Pro activada! 🎉');
+    setLicenseStatus(true, new Date().toISOString(), expiresAt, false);
+    stopQpPolling();
+    setMethod(null);
+    setQpInvoice(null);
+    setQpWaiting(false);
+  };
+
+  const checkQvaPayStatus = async (uuid: string) => {
+    if (qpInFlight.current) return; // no solapar comprobaciones
+    qpInFlight.current = true;
+    try {
+      const res = await apiFetch(`/api/license/qvapay-payment/status?uuid=${encodeURIComponent(uuid)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status === 'activated') {
+          applyQvaPayActivation(data.expiresAt || null);
+          return;
+        }
+        if (data.status === 'cancelled' || data.status === 'rejected') {
+          haptic.error();
+          toast.error('El pago no se completó. Inténtalo de nuevo.');
+          stopQpPolling();
+          setQpInvoice(null);
+          setQpWaiting(false);
+        }
+        // 'pending' | 'unknown': seguir esperando el siguiente tick
+      }
+    } catch {
+      // red caída: el siguiente tick reintenta
+    } finally {
+      qpInFlight.current = false;
+    }
+  };
+
+  const startQpPolling = (uuid: string) => {
+    stopQpPolling();
+    const tick = () => { void checkQvaPayStatus(uuid); };
+    qpPollRef.current = setInterval(tick, 4000);
+    // Al volver a esta pestaña/ventana (terminó de pagar en QvaPay),
+    // comprobar inmediatamente en vez de esperar al siguiente tick
+    const onFocus = () => { void checkQvaPayStatus(uuid); };
+    window.addEventListener('focus', onFocus);
+    qpFocusRef.current = onFocus;
+    tick(); // primera comprobación ya (el webhook puede haber llegado)
+  };
+
+  // Limpiar interval y listener al desmontar la pantalla
+  useEffect(() => {
+    return () => {
+      if (qpPollRef.current) clearInterval(qpPollRef.current);
+      if (qpFocusRef.current) window.removeEventListener('focus', qpFocusRef.current);
+    };
+  }, []);
+
+  const handleQvaPayPayment = async () => {
+    setLoading(true);
+    try {
+      const res = await apiFetch('/api/license/qvapay-payment', { method: 'POST' });
+      const data = await res.json();
+
+      if (!res.ok || !data.transactionUuid) {
+        toast.error(data.error || 'No se pudo iniciar el pago.');
+        return;
+      }
+
+      const { transactionUuid, paymentUrl } = data as { transactionUuid: string; paymentUrl: string };
+      setQpInvoice({ uuid: transactionUuid, url: paymentUrl });
+      setQpWaiting(true);
+
+      const Q = typeof window !== 'undefined' ? window.QvaPay : undefined;
+      if (isQvaPay() && Q?.payments) {
+        // MINI-APP: hoja de pago nativa (doc /docs/miniapps/payments).
+        // payInvoice resuelve {status:'paid'} o rechaza con un code.
+        try {
+          const result = await Q.payments.payInvoice(transactionUuid);
+          if (result.status === 'paid') {
+            haptic.success();
+            toast.success('¡Gracias! Confirmando tu pago…');
+          }
+          // Tanto si resolvió 'paid' como cualquier otro caso: el
+          // servidor manda — polling hasta que la licencia aparezca
+          startQpPolling(transactionUuid);
+        } catch (err) {
+          const msg = qvapayPaymentErrorMessage(err);
+          if (msg) {
+            haptic.error();
+            toast.error(msg);
+          }
+          // USER_CANCELLED (msg null): silencio — volver a intentar
+          setQpWaiting(false);
+          setQpInvoice(null);
+        }
+      } else {
+        // WEB / APK / TELEGRAM: pagar en qvapay.com (pestaña nueva) y
+        // vigilar aquí el estado (webhook → BD → /status)
+        const win = window.open(paymentUrl, '_blank', 'noopener');
+        if (!win) {
+          toast.info('Tu navegador bloqueó la ventana. Abre el pago desde el enlace de abajo.');
+        } else {
+          toast.info('Completa el pago en la ventana de QvaPay. Al volver, comprobamos aquí.');
+        }
+        startQpPolling(transactionUuid);
+      }
+    } catch {
+      toast.error('Error de conexión. Verifica tu Internet.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // --- Handlers ---
   const handleStarsPayment = async () => {
@@ -172,6 +313,16 @@ export function LicenciaScreen() {
     return new Date(dateStr).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
   };
 
+  // Métodos de activación (F4): QvaPay primero en todas las plataformas.
+  // Stars no se ofrece dentro de la mini-app QvaPay (requiere Telegram;
+  // F6 lo retirará del todo para usuarios nuevos).
+  const paymentMethods = [
+    { id: 'stars', label: 'Estrellas Telegram', desc: 'Activación instantánea mediante micro-pagos.', icon: Star, color: 'text-amber-500', bg: 'bg-amber-500/10', hideInQvaPay: true },
+    { id: 'qvapay', label: 'QvaPay', desc: '1 qUSD al año · pago instantáneo con tu saldo.', icon: Wallet, color: 'text-[#5547d8]', bg: 'bg-[#5547d8]/10' },
+    { id: 'manual', label: 'Solicitud Directa', desc: 'Transferencia bancaria o efectivo (Admin).', icon: Send, color: 'text-primary', bg: 'bg-primary/10' },
+    { id: 'gift', label: 'Clave de Regalo', desc: 'Canjea un código de 16 caracteres.', icon: Gift, color: 'text-violet-500', bg: 'bg-violet-500/10' },
+  ].filter((m) => !(m.hideInQvaPay && isQvaPay()));
+
   if (checkingStatus) {
     return (
       <div className="fixed inset-0 bg-background flex flex-col items-center justify-center gap-4">
@@ -270,11 +421,7 @@ export function LicenciaScreen() {
            <div className="space-y-4">
               <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground opacity-50 ml-2">Métodos de Activación</h3>
               <div className="grid grid-cols-1 gap-2.5">
-                 {[
-                   { id: 'stars', label: 'Estrellas Telegram', desc: 'Activación instantánea mediante micro-pagos.', icon: Star, color: 'text-amber-500', bg: 'bg-amber-500/10' },
-                   { id: 'manual', label: 'Solicitud Directa', desc: 'Transferencia bancaria o efectivo (Admin).', icon: Send, color: 'text-primary', bg: 'bg-primary/10' },
-                   { id: 'gift', label: 'Clave de Regalo', desc: 'Canjea un código de 16 caracteres.', icon: Gift, color: 'text-violet-500', bg: 'bg-violet-500/10' }
-                 ].map(m => (
+                 {paymentMethods.map(m => (
                    <motion.button
                      key={m.id}
                      whileTap={{ scale: 0.98 }}
@@ -304,6 +451,80 @@ export function LicenciaScreen() {
                 initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
                 className="glass-card p-6 rounded-[2rem] border-primary/20 space-y-5"
               >
+                 {method === 'qvapay' && (
+                    <div className="text-center space-y-5">
+                       <div className="size-12 mx-auto rounded-2xl bg-[#5547d8]/10 flex items-center justify-center">
+                          <Wallet className="size-6 text-[#5547d8]" />
+                       </div>
+                       <div className="space-y-1">
+                          <h4 className="text-lg font-black uppercase">PalomaGest Pro 1 Año</h4>
+                          <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50">Pago con saldo QvaPay</p>
+                       </div>
+                       <div className="p-4 rounded-2xl bg-[#5547d8]/5 border border-[#5547d8]/10">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-[#5547d8] mb-1">Precio</p>
+                          <p className="text-3xl font-black tracking-tight">1 qUSD</p>
+                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ 1 USD · 1 año de acceso Pro · el enlace de pago caduca en 24 h</p>
+                       </div>
+
+                       {!qpWaiting ? (
+                          <Button
+                            onClick={handleQvaPayPayment}
+                            disabled={loading}
+                            className="w-full h-14 rounded-2xl bg-[#5547d8] text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-[#5547d8]/10"
+                          >
+                             {loading ? (
+                                <Loader2 className="size-4 animate-spin" />
+                             ) : (
+                                <>
+                                   <Wallet className="size-4 mr-2" />
+                                   Pagar 1 qUSD con QvaPay
+                                </>
+                             )}
+                          </Button>
+                       ) : (
+                          <div className="space-y-3">
+                             <div className="flex items-center justify-center gap-3 p-4 rounded-2xl bg-primary/5 border border-primary/10">
+                                <Loader2 className="size-5 animate-spin text-primary" />
+                                <p className="text-[10px] font-black uppercase tracking-widest text-primary">
+                                   {isQvaPay() ? 'Confirmando tu pago…' : 'Esperando tu pago en QvaPay…'}
+                                </p>
+                             </div>
+                             {!isQvaPay() && qpInvoice && (
+                                <a
+                                  href={qpInvoice.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center justify-center gap-2 p-3 rounded-2xl bg-[#5547d8]/10 border border-[#5547d8]/20 text-[10px] font-black uppercase tracking-widest text-[#5547d8]"
+                                >
+                                   <ExternalLink className="size-3.5" />
+                                   Abrir el pago de nuevo
+                                </a>
+                             )}
+                             <Button
+                               variant="outline"
+                               onClick={() => qpInvoice && void checkQvaPayStatus(qpInvoice.uuid)}
+                               className="w-full h-12 rounded-2xl font-black uppercase tracking-widest text-[10px]"
+                             >
+                                Ya pagué — Comprobar ahora
+                             </Button>
+                             <Button
+                               variant="ghost"
+                               onClick={() => { stopQpPolling(); setQpInvoice(null); setQpWaiting(false); }}
+                               className="w-full text-[10px] font-black uppercase opacity-30 hover:opacity-100"
+                             >
+                                Dejar de esperar
+                             </Button>
+                          </div>
+                       )}
+
+                       <p className="text-[9px] font-bold text-muted-foreground opacity-50 leading-relaxed">
+                          {isQvaPay()
+                            ? 'Si ya pagaste y tarda un poco, no te preocupes: la licencia se activa sola en cuanto QvaPay confirma el pago.'
+                            : 'Se abre qvapay.com para completar el pago con tu saldo. Al volver aquí, comprobamos el estado automáticamente.'}
+                       </p>
+                    </div>
+                 )}
+
                  {method === 'stars' && (
                     <div className="text-center space-y-5">
                        <Sparkles className="size-10 text-amber-500 mx-auto animate-pulse" />

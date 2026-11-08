@@ -21,6 +21,9 @@ import {
   __resetSeenNoncesForTests,
   PRO_LICENSE_PRICE_QUSD,
   LINK_CODE_LENGTH,
+  isValidQvaPayUuid,
+  qvapayInvoicePaymentUrl,
+  fetchQvaPayTransactionStatus,
 } from '@/lib/qvapay';
 
 // ============================================
@@ -286,5 +289,126 @@ describe('generateQvaPayLinkCode', () => {
 describe('constantes de monetización', () => {
   it('el precio Pro es 1 qUSD (ancla del plan §8.2)', () => {
     expect(PRO_LICENSE_PRICE_QUSD).toBe(1.0);
+  });
+});
+
+// ============================================
+// F4: URL de pago y validación de uuid
+// ============================================
+describe('qvapayInvoicePaymentUrl', () => {
+  it('construye la URL oficial de pago (formato del botón embebido)', () => {
+    const uuid = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    expect(qvapayInvoicePaymentUrl(uuid)).toBe(
+      `https://www.qvapay.com/pay/${uuid}`
+    );
+  });
+});
+
+describe('isValidQvaPayUuid', () => {
+  it('acepta el uuid canónico 8-4-4-4-12 hex', () => {
+    expect(isValidQvaPayUuid('7c9e6679-7425-40de-944b-e07fc1f90ae7')).toBe(true);
+  });
+
+  it('acepta mayúsculas', () => {
+    expect(isValidQvaPayUuid('7C9E6679-7425-40DE-944B-E07FC1F90AE7')).toBe(true);
+  });
+
+  it('rechaza uuid corto, con caracteres no hex y vacío', () => {
+    expect(isValidQvaPayUuid('7c9e6679-7425')).toBe(false);
+    expect(isValidQvaPayUuid('zzzzzzzz-7425-40de-944b-e07fc1f90ae7')).toBe(false);
+    expect(isValidQvaPayUuid('')).toBe(false);
+    expect(isValidQvaPayUuid('../../api/webhooks/qvapay')).toBe(false);
+  });
+});
+
+// ============================================
+// F4: consulta de factura (POST /v2/transactions/:uuid)
+// ============================================
+describe('fetchQvaPayTransactionStatus', () => {
+  const UUID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+  beforeEach(() => {
+    process.env.QVAPAY_APP_ID = '11111111-2222-3333-4444-555555555555';
+    process.env.QVAPAY_APP_SECRET = 'test-app-secret-tx';
+  });
+
+  function txResponse(transaction: Record<string, unknown>, status = 200) {
+    return new Response(JSON.stringify({ message: 'APP Transaction', transaction }), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  it('normaliza una factura pagada (amount como string)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      txResponse({ uuid: UUID, amount: '1', status: 'paid', remote_id: 'user-1' })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const tx = await fetchQvaPayTransactionStatus(UUID);
+
+    expect(tx).toEqual({ status: 'paid', amount: 1, remoteId: 'user-1' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.qvapay.com/v2/transactions/${UUID}`);
+    expect(init.method).toBe('POST');
+    expect(init.headers['app-id']).toBe('11111111-2222-3333-4444-555555555555');
+    expect(init.headers['app-secret']).toBe('test-app-secret-tx');
+  });
+
+  it('normaliza pending y cancelled, y el amount numérico', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      txResponse({ uuid: UUID, amount: 1.0, status: 'pending', remote_id: 'user-1' })
+    ));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toEqual({
+      status: 'pending', amount: 1, remoteId: 'user-1',
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      txResponse({ uuid: UUID, amount: 25.0, status: 'cancelled', remote_id: null })
+    ));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toEqual({
+      status: 'cancelled', amount: 25, remoteId: null,
+    });
+  });
+
+  it('devuelve null con HTTP de error (404 factura ajena)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(txResponse({}, 404)));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+  });
+
+  it('devuelve null si el cuerpo no es JSON válido', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response('<html>error</html>', { status: 200 })
+    ));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+  });
+
+  it('devuelve null si falta status o amount en la transacción', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(txResponse({ uuid: UUID, amount: '1' })));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(txResponse({ uuid: UUID, status: 'paid' })));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+  });
+
+  it('devuelve null si fetch lanza (red caída) — fail-closed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+  });
+
+  it('sin credenciales configuradas no llama a la API', async () => {
+    delete process.env.QVAPAY_APP_ID;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchQvaPayTransactionStatus(UUID)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('con uuid inválido no llama a la API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchQvaPayTransactionStatus('no-un-uuid')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -251,3 +251,39 @@ export function qvapayLoginErrorMessage(err: unknown): string | null {
       return 'No se pudo completar el acceso con QvaPay. Inténtalo de nuevo.';
   }
 }
+
+// ---------- Pago mini-app (F4, plan §7-F4) ----------
+
+/**
+ * Mensaje en español para un error del puente durante
+ * Q.payments.payInvoice. Devuelve null cuando NO hay que mostrar nada
+ * (USER_CANCELLED: cerró la hoja de pago — no es un error).
+ *
+ * Codes de la doc oficial §Cobros: BUSY (otra hoja abierta),
+ * USER_CANCELLED, NOT_ALLOWED (sin KYC — la app le enseña cómo
+ * verificarse), FAILED (motivo concreto solo visible para el usuario:
+ * saldo, límite, caducidad…), NETWORK. El motivo exacto no llega a la
+ * mini-app a propósito (puede incluir datos de la cuenta).
+ */
+export function qvapayPaymentErrorMessage(err: unknown): string | null {
+  const code = (err as QvaPayBridgeError | null)?.code;
+  switch (code) {
+    case 'USER_CANCELLED':
+      return null; // silencio: cerrar la hoja de pago no es un error
+    case 'NOT_ALLOWED':
+      return 'QvaPay necesita tu identidad verificada (KYC) para pagar. Complétala desde tu cuenta de QvaPay e inténtalo de nuevo.';
+    case 'BUSY':
+      return 'Ya tienes una ventana de pago abierta en QvaPay. Termínala o ciérrala e inténtalo de nuevo.';
+    case 'INVOICE_APP_MISMATCH':
+      return 'La factura no corresponde a esta mini-app. Vuelve a intentarlo.';
+    case 'NETWORK':
+      return 'Sin conexión con QvaPay. Revisa tu internet e inténtalo de nuevo.';
+    case 'INVALID_PARAMS':
+    case 'UNKNOWN_METHOD':
+    case 'FAILED':
+    default:
+      // FAILED: la app de QvaPay ya le mostró al usuario el motivo
+      // concreto (saldo insuficiente, límite, factura caducada…)
+      return 'El pago no se completó. Inténtalo de nuevo.';
+  }
+}
