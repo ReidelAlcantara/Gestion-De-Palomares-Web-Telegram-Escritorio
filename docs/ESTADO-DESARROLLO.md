@@ -39,7 +39,7 @@
 | **F1** | Núcleo servidor: `src/lib/qvapay.ts`, `/api/webhooks/qvapay`, CSP, migración Prisma §6, tests | ✅ **COMPLETADA** (2026-11-08, ver §5) |
 | F2 | Contorno de plataforma `qvapay` (frontend: QvaPayProvider, tema, botón atrás, header) | ✅ **COMPLETADA** (2026-11-08 sesión 4, ver §4-ter — pendiente validar en simulador/vista previa móvil) |
 | F3 | Auth mini-app: `POST /api/auth/qvapay`, AccountScreen solo QvaPay, vinculación de cuentas | ✅ **COMPLETADA** (2026-11-08 sesión 5, ver §4-quater — ruta viva en producción; pendiente login end-to-end en simulador/vista previa móvil) |
-| F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ⬜ Pendiente |
+| F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ✅ **COMPLETADA** (2026-11-08 sesión 6, ver §4-quinter — flujo pago→licencia verificado end-to-end en producción sandbox, 17/17 checks) |
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) | ⬜ Pendiente |
 | F6 | Limpieza v5.0 (escritorio fuera + banner Telegram) y v5.1 (Telegram fuera) | ⬜ Pendiente |
 | F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ⬜ Pendiente |
@@ -214,6 +214,40 @@ de identidad → sesión iniciada → onboarding (Configurar Palomar) → JWT pe
 (30 días) → "Cerrar sesión" cierra la mini-app. Con la cuenta del dueño: primera vez → panel
 "Nueva en PalomaGest".
 
+## 4-quinter. F4 — monetización QvaPay (Pro 1 qUSD/año), implementada (commits `10a400c` + `7384311`)
+
+| Archivo | Cambio |
+|---|---|
+| `src/lib/qvapay.ts` | **F4-A URL de pago**: `qvapayInvoicePaymentUrl(uuid)` → `https://www.qvapay.com/pay/<uuid>` (formato descubierto leyendo el código del botón oficial `embed/v1/button.js` — resuelve la duda §6.4: `create_invoice` no devuelve URL, pero es determinista). `isValidQvaPayUuid` (8-4-4-4-12 hex). **F4-B consulta de factura**: `fetchQvaPayTransactionStatus(uuid)` → `POST /v2/transactions/:uuid` con credenciales de App (endpoint verificado EN VIVO contra factura sandbox de F0; `GET /transaction/:uuid` NO sirve para facturas de App — 404). **F4-C throttle**: `fetchQvaPayTransactionStatusThrottled` (caché 10 s por uuid en memoria, respeta el rate limit de QvaPay de 5 req/20 s por App en endpoints de cobro) |
+| `src/lib/qvapay-license-server.ts` (nuevo) | Activación de licencia EXTRAÍDA del webhook para compartirse: `qvaPayChargeNotes`, `isQvaPayChargeProcessed` (idempotencia global por notes), `activateQvaPayLicense` (herencia de extensión +365 d, ahora devuelve expiresAt) y `approvePendingManualRequests`. El webhook y el endpoint de status usan exactamente la misma lógica |
+| `src/app/api/license/qvapay-payment/route.ts` (nuevo) | POST: auth → rate limit 5/15 min por usuario → modo dormante 503 sin credenciales → 404 usuario → `createQvaPayInvoice({amount: 1.00, description 'PalomaGest Pro — 1 año', remoteId: userId, expiresInH: 24})` → `{transactionUuid, paymentUrl, amount, currency, licenseDays, expiresInH}` · error de QvaPay → 502 |
+| `src/app/api/license/qvapay-payment/status/route.ts` (nuevo) | GET `?uuid=`: auth → uuid válido → rate limit 90/5 min → **(1)** BD local (webhook ya activó) → `activated` · **(2)** respaldo: consulta throttled a QvaPay (vía de entrega expresamente permitida por la doc §Cobros) → `paid` + importe 1.00 + `remote_id`=usuario → activación con la MISMA idempotencia · importe/titular ajeno → `rejected` · `pending`/`cancelled`/`unknown` reflejados |
+| `src/app/api/webhooks/qvapay/route.ts` | Refactorizado a la lib compartida — SIN cambio de comportamiento (mismos tests) |
+| `src/components/screens/modules/LicenciaScreen.tsx` | Método **QvaPay** (primero en todas las plataformas; Stars se oculta dentro de la mini-app — requiere Telegram, F6 lo retira del todo). Panel: precio 1 qUSD ≈ 1 USD · aviso caducidad 24 h. **Mini-app**: `Q.payments.payInvoice(uuid)` → háptico success + toast + polling. **Web/APK/Telegram**: `window.open(paymentUrl)` (+ enlace "abrir de nuevo" si el popup se bloquea) + polling de /status cada 4 s + comprobación inmediata al volver el foco + botón "Ya pagué". Estados de espera/error con reintento. Cleanup de interval/listener al desmontar |
+| `src/lib/qvapay-client.ts` | `qvapayPaymentErrorMessage(err)`: mapa de codes de payInvoice → español (USER_CANCELLED silencio, NOT_ALLOWED KYC accionable, BUSY ventana abierta, INVOICE_APP_MISMATCH, NETWORK, FAILED genérico — la app de QvaPay ya le mostró el motivo al usuario) |
+| Tests | **38 nuevos (290 total)**: URL/uuid/consulta/throttle (con fetch mockeado), ruta de pago (401/404/429/503/502/happy + parámetros exactos de la factura), ruta de status (401/400, activated por BD, activación por consulta con +365 d, herencia (+365 sobre previa), anti-fraude 9.99/remote_id ajeno → rejected sin tocar BD, carrera con webhook, throttle) y mensajes de pago |
+
+**Verificación ejecutada**: `tsc --noEmit` ✅ · `vitest run` **290/290** ✅ · `eslint` ✅ · `next build --webpack` ✅ (con type-check de rutas — ver lección abajo).
+
+**Despliegue (2026-11-08, commit `7384311`)**: CI GitHub **verde** · Vercel deployment `dpl_54F6c9xasheVpBrva25ZptBQFAXz` **READY**.
+
+**Verificación EN VIVO en producción (sandbox, 17/17 checks — script `scripts/f4-verify-production.mjs`)**:
+1. Rutas protegidas: POST/GET sin auth → **401** · webhook sin firma → **401** (fail-closed intacto).
+2. **Vía webhook**: factura creada (paymentUrl formato oficial) → webhook firmado (HMAC del cuerpo crudo, técnica F1) → **200 {ok:true}** → licencia QVAPAY en BD **+365 d exactos** → reintento idéntico → **2xx sin duplicar** → GET /status → `activated` (vía BD local).
+3. **Vía consulta** (respaldo): 2ª factura SIN webhook → GET /status consulta QvaPay (paid) → **activa** → 2ª consulta idempotente → **herencia de extensión verificada**: la licencia pasó de 2027-11-08 a **2028-11-07** (365+365).
+4. **Anti-fraude**: uuid inválido → **400** · webhook con importe 9.99 (firma válida) → **ignorado sin activar** · firma de otro secret → **401**.
+5. **Limpieza**: licencias y usuario sintético borrados; BD íntegra (0 licencias QVAPAY, 0 usuarios de prueba, 0 cargos residuales).
+
+**Decisiones técnicas de F4 (memoria)**:
+1. **`POST /v2/transactions/:uuid`** es el endpoint de consulta de facturas de App (doc merchants; probado en vivo). `GET /transaction/:uuid` responde 404 para facturas de App aunque lleves credenciales — NO usar.
+2. **Facturas sandbox se crean ya `paid`** (`test:true`) sin disparar webhook: perfecto para pruebas de la vía consulta; la vía webhook se prueba fabricando la firma (como F1) o desde el simulador del panel.
+3. **URL de pago**: `https://www.qvapay.com/pay/<uuid>` — la abre el botón oficial `embed/v1/button.js` (postMessage `qvapay:paid`); nosotros usamos `window.open` + polling propio porque la comprobación SERVIDOR es más fiable que los eventos del navegador (doc: "nunca una prueba de pago").
+4. **Throttle de consultas 10 s por uuid**: el polling del cliente (4 s) golpea solo nuestra BD; la API de QvaPay ve máx. 6 consultas/min por factura.
+5. **Caso límite conocido (igual que Stars, aceptado)**: si un usuario paga DOS facturas y el reintento del webhook de la PRIMERA llega DESPUÉS de que la segunda haya sobrescrito `notes`, la primera re-extendería un año extra (pérdida máx. 1 qUSD, ventana de ~35 s entre reintentos de QvaPay). Fix futuro limpio: tabla `qvapay_charges` (uuid procesado → licencia) en la migración de F5; documentado aquí como deuda técnica intencional.
+6. **Lección de build**: `npx next build` (turbopack) NO valida los exports de route.ts; el build de Vercel usa `--webpack` y SÍ (TS2344 "OmitWithTag… never" por exportar `__reset…ForTests` desde una ruta). Los resets de test van en `src/lib/*`, nunca en `src/app/**/route.ts`. Verificar localmente con `next build --webpack`.
+
+**Pendiente de validar en persona (orquestador)**: en el simulador (panel → Simulador) o vista previa móvil: Licencia → método QvaPay → "Pagar 1 qUSD" → hoja de pago nativa → pagar (factura de prueba) → toast "¡Gracias!" → licencia Pro activa (badge Premium, fecha de renovación +1 año). En web (navegador normal, sesión iniciada): pestaña qvapay.com/pay/… → volver → estado actualizado solo.
+
 ## 5. F1 — lo implementado (commit de este documento)
 
 | Archivo | Cambio |
@@ -251,9 +285,10 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 3. **`QvaPayLinkCode.userId`** añadido al modelo del plan (el plan no lo tenía): necesario
    para que `/api/auth/qvapay-link/status` sepa de QUIÉN emitir el JWT tras el canje. Sin FK
    a `users` (código efímero de 10 min; userId es auditoría).
-4. **`create_invoice` solo devuelve `transaction_uuid`** (verificado en la doc oficial): el
-   flujo web de F4 necesita `invoice_url` → investigar `GET /v2/transactions/:uuid` u otra vía
-   cuando llegue F4 (nota en plan §5.2-B).
+4. **`create_invoice` solo devuelve `transaction_uuid`** (verificado en la doc oficial):
+   RESUELTO EN F4 — la URL de pago es determinista (`https://www.qvapay.com/pay/<uuid>`,
+   formato del botón oficial `embed/v1/button.js`) y la consulta de factura es
+   `POST /v2/transactions/:uuid` con credenciales de App (verificado en vivo). Ver §4-quinter.
 5. **Amount llega como string** (`"1.00"`) en el webhook: se parsea con `Number()` y compara
    con tolerancia 0.001.
 6. **Timestamp del webhook es obligatorio** en nuestra validación (fail-closed anti-replay)
@@ -280,8 +315,9 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 ## 8. Cómo continuar (checklist para un chat nuevo)
 
 1. Clonar el repo y leer: `docs/ESTADO-DESARROLLO.md` (este archivo) + `docs/plan-qvapay-miniapps.md`.
-2. Estado de fases: §3 de este documento. Próximo hito lógico: **F4** (monetización 1 qUSD/año,
-   ver §10) — F0-F3 completadas. Pendiente en persona: validar F2/F3 en simulador y móvil.
+2. Estado de fases: §3 de este documento. Próximo hito lógico: **F5** (vinculación web/APK
+   por código, ver §10) — F0-F4 completadas. Pendiente en persona: validar F2/F3/F4 en
+   simulador y móvil (checklists §4-ter, §4-quater, §4-quinter).
 3. Convenciones: commits en español con co-autoría; tests con vitest (mock de BD con
    `vi.hoisted`); el acceso a QvaPay SIEMPRE por `src/lib/qvapay.ts`.
 4. Producción: push a `main` despliega en Vercel y aplica `prisma migrate deploy`
@@ -296,17 +332,20 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-08 | 2 | F0 intentada (bloqueada en 2FA, §4) · **F1 completada y DESPLEGADA a producción** (núcleo, webhook, CSP, migración aplicada, 32 tests, CI verde, verificación en vivo del 401 fail-closed) + este documento de estado |
 | 2026-11-08 | 3 | **F0 COMPLETADA por API** (login 2FA resuelto con código email 6618 · KYC ✓ · App creada `24f1e44a` · mini-app `palomagest` en draft con checklist 6/6 · Modo prueba ON · secretos en Vercel · create_invoice sandbox OK · CSP/webhook verificados en vivo) · docs actualizadas · **NO enviada a revisión** |
 | 2026-11-08 | 4 | **F2 COMPLETADA**: plataforma `qvapay` + QvaPayProvider (tema/header/atrás/colores/hápticos/idioma/logout) + sdk-sim beforeInteractive + CSS `in-qvapay` + sesión JWT restaurable + 20 tests (234 total) · build ✅ · deploy verificado |
+| 2026-11-08 | 6 | **F4 COMPLETADA**: `POST /api/license/qvapay-payment` (factura 1 qUSD + paymentUrl `qvapay.com/pay/<uuid>`) · `/status` con confirmación por BD o consulta `POST /v2/transactions/:uuid` (throttle 10 s, anti-fraude importe/titular) · activación extraída a `qvapay-license-server.ts` (webhook + status comparten lógica) · LicenciaScreen: payInvoice en mini-app, pestaña+polling+foco en web/APK · 38 tests (290 total) · CI verde · deploy `dpl_54F6c9x` READY · **verificación end-to-end en producción sandbox 17/17** (webhook→licencia 365 d, idempotencia, herencia 365+365, 9.99 ignorado, BD limpia) |
 | 2026-11-08 | 5 | **F3 COMPLETADA**: `POST /api/auth/qvapay` (sondeo unlinked → create, registerNonce:false en sondeo) · `resolveQvaPayAccount` (login/refresco/creación telegramId:null/race-safe) · `QvaPayLoginCard` (un botón, panel cuenta nueva) · AccountScreen/WebLoginScreen solo QvaPay en la mini-app · rate limit · 18 tests (252 total) · CI verde · deploy `dpl_DKVqbdsh` READY · ruta verificada en vivo (400/401) |
 
 ## 10. Próximo hito
 
-**F4 — Monetización QvaPay (Pro 1 qUSD/año)**: `POST /api/license/qvapay-payment`
-(autenticado + rate limit → `createQvaPayInvoice` amount 1.00, remote_id=userId, 24 h) →
-`{transaction_uuid}`; LicenciaScreen mini-app → `Q.payments.payInvoice(uuid)` → háptico+toast
-y polling de `/api/license/status` (el webhook —ya en producción desde F1— es el que activa);
-web/APK → `invoice_url` (investigar cómo obtenerla: `create_invoice` solo devuelve
-`transaction_uuid`, ver §6.4) · estados visuales del trial · retiro de Stars para usuarios
-nuevos (v5.0). Ver plan §7-F4.
+**F5 — Vinculación web/APK por código** (plan §7-F5): rutas `POST /api/auth/qvapay-link/start`
+(código 6 chars, 10 min, rate limit) · `GET /api/auth/qvapay-link/status?code=` (polling;
+`{status:'linked', token, user}` UNA vez) · `POST /api/auth/qvapay-link/confirm` (JWT requerido;
+canje atómico de `QvaPayLinkCode` — tabla ya migrada en F1). Frontend: botón «Entrar con
+QvaPay» en WebLoginScreen (código + instrucciones) y sección «Vincular sesión web» en
+ConfiguracionScreen (solo plataforma qvapay). Bonus de la migración de F5: tabla
+`qvapay_charges` para cerrar la deuda de idempotencia de F4 (§4-quinter, decisión 5).
+Ver plan §7-F5.
 
-Pendientes en persona del orquestador (no bloquean F4): validar F2 (simulador: sin doble
-barra, atrás, tema) y F3 (login end-to-end real) — checklist §4-ter y §4-quater.
+Pendientes en persona del orquestador (no bloquean F5): validar F2 (simulador: sin doble
+barra, atrás, tema), F3 (login end-to-end real) y F4 (pago de prueba en simulador/web) —
+checklists §4-ter, §4-quater y §4-quinter.
