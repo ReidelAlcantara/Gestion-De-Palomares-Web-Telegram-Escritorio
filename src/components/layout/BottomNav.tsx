@@ -305,23 +305,24 @@ export function BottomNav() {
                 </div>
 
                 {/* Pie: versión + cerrar sesión (web/PWA no tiene drawer
-                    donde hacerlo; esta es su única puerta de salida) */}
+                    donde hacerlo; esta es su única puerta de salida).
+                    F6: también en la mini-app de Telegram — cerrar sesión
+                    limpia la elección de identidad y devuelve a la
+                    pantalla de elección (Telegram o QvaPay). */}
                 <div className="mt-6 pt-4 border-t border-white/10 space-y-3">
-                  {platform !== 'telegram' && (
-                    <button
-                      onClick={() => {
-                        haptic.medium();
-                        logout();
-                        setMoreOpen(false);
-                        toast.success('Sesión cerrada');
-                        navigate('landing');
-                      }}
-                      className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
-                    >
-                      <LogOut className="size-4" />
-                      Cerrar Sesión
-                    </button>
-                  )}
+                  <button
+                    onClick={() => {
+                      haptic.medium();
+                      logout();
+                      setMoreOpen(false);
+                      toast.success('Sesión cerrada');
+                      navigate(platform === 'telegram' ? 'desktop-login' : 'landing');
+                    }}
+                    className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
+                  >
+                    <LogOut className="size-4" />
+                    Cerrar Sesión
+                  </button>
                   <p className="text-center text-[8px] font-black text-muted-foreground/40 uppercase tracking-[0.2em]">
                     v{APP_VERSION} Aurora · Reidell Alcantara · Architected in Cuba
                   </p>

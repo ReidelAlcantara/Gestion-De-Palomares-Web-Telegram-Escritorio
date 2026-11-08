@@ -1,11 +1,12 @@
 // ============================================
-// QVAPAY WEB LINK CARD - Vinculación web/APK (F5)
+// QVAPAY WEB LINK CARD - Vinculación de sesión (F5 + F6)
 // ============================================
 // Sección de Configuración visible SOLO dentro de la mini-app de
 // QvaPay (plataforma 'qvapay'): el usuario introduce aquí el código
-// de 6 caracteres que le muestra el navegador o la APK, y su sesión
-// (identidad QvaPay ya verificada en F3) lo canjea de forma atómica.
-// El navegador recibe en su polling un JWT de 30 días → sesión
+// de 6 caracteres que le muestra el navegador, la APK o la mini-app
+// de Telegram (F6), y su sesión (identidad QvaPay ya verificada en
+// F3) lo canjea de forma atómica.
+// El otro extremo recibe en su polling un JWT de 30 días → sesión
 // iniciada sin pedir credenciales QvaPay fuera del contenedor.
 //
 // Se monta al inicio del tab "Sistema" de ConfiguracionScreen.
@@ -25,8 +26,9 @@ export function QvaPayWebLinkCard() {
   const [linking, setLinking] = useState(false);
   const [linked, setLinked] = useState(false);
 
-  // Fuera de la mini-app no existe este flujo: la web/APK son el
-  // OTRO extremo (muestran el código en WebLoginScreen).
+  // Fuera de la mini-app no existe este flujo: la web, la APK y la
+  // mini-app de Telegram son el OTRO extremo (muestran el código en
+  // su pantalla de acceso).
   if (!isQvaPay) return null;
 
   const handleConfirm = async () => {
@@ -47,7 +49,7 @@ export function QvaPayWebLinkCard() {
         setLinked(true);
         setCode('');
         haptic.success();
-        toast.success('¡Listo! Vuelve a tu navegador: la sesión empezará sola.');
+        toast.success('¡Listo! Vuelve a la otra pantalla: la sesión empezará sola.');
       } else {
         haptic.error();
         toast.error(data.error || 'No se pudo vincular el código');
@@ -66,9 +68,9 @@ export function QvaPayWebLinkCard() {
           <Wallet className="size-5" />
         </div>
         <div className="flex-1">
-          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Vincular Sesión Web</h3>
+          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Vincular Sesión</h3>
           <p className="text-[9px] font-bold text-muted-foreground opacity-70">
-            Entra a PalomaGest también en tu PC o APK
+            Entra a PalomaGest también en tu PC, APK o Telegram
           </p>
         </div>
         {linked && (
@@ -79,9 +81,9 @@ export function QvaPayWebLinkCard() {
       </div>
 
       <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
-        En la pantalla de acceso de <span className="text-foreground">gestiondepalomares.cu</span> (o
-        la APK) toca «Entrar con QvaPay»: aparecerá un código. Escríbelo aquí para abrir tu sesión
-        en ese dispositivo. El código vive 10 minutos y solo sirve una vez.
+        En la pantalla de acceso de <span className="text-foreground">gestiondepalomares.cu</span>, la
+        APK o la mini-app de Telegram toca «Entrar con QvaPay»: aparecerá un código. Escríbelo aquí
+        para abrir tu sesión en ese dispositivo. El código vive 10 minutos y solo sirve una vez.
       </p>
 
       <div className="flex gap-2">

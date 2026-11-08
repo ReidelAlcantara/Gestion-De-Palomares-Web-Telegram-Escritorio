@@ -35,8 +35,12 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAppStore, type Screen } from '@/store/app-store';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { LogOut } from 'lucide-react';
+import { haptic } from '@/lib/haptics';
 
 // ============================================
 // Definición de los módulos del drawer
@@ -74,6 +78,7 @@ export function Drawer() {
   const navigate = useAppStore((s) => s.navigate);
   const userData = useAppStore((s) => s.userData);
   const isPremium = useAppStore((s) => s.isPremium);
+  const { logout, platform } = useAuth();
 
   // Manejar la selección de un módulo del drawer
   const handleModuleClick = (moduleId: Screen) => {
@@ -237,6 +242,27 @@ export function Drawer() {
         </ScrollArea>
 
         <Separator className="opacity-10" />
+
+        {/* F6: cerrar sesión también en las plataformas con drawer
+            (APK / mini-app Telegram / mini-app QvaPay — antes solo existía
+            en la hoja "Más" de la web). En Telegram limpia la elección de
+            identidad y devuelve a la pantalla de elección (Telegram o
+            QvaPay); en la mini-app QvaPay el provider cierra al catálogo. */}
+        <div className="px-6 pt-4">
+          <button
+            onClick={() => {
+              haptic.medium();
+              logout();
+              closeDrawer();
+              toast.success('Sesión cerrada');
+              navigate(platform === 'telegram' ? 'desktop-login' : 'landing');
+            }}
+            className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
+          >
+            <LogOut className="size-4" />
+            Cerrar Sesión
+          </button>
+        </div>
 
         {/* Pie del drawer: versión y crédito */}
         <div className="p-6 text-center">

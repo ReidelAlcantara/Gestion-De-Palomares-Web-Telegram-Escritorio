@@ -1,8 +1,9 @@
 // ============================================
 // AUTH PROVIDER - PalomaGest
 // Proveedor de autenticación unificado multiplataforma.
-// - Telegram: usa initData del TelegramProvider (automática)
-// - Web/PWA/APK: usa JWT token almacenado en localStorage
+// - Telegram: initData del TelegramProvider (automática) O sesión
+//   JWT QvaPay a elección del usuario (F6, plan v1.1 §7-F6)
+// - Web/PWA/APK/mini-app QvaPay: usa JWT token almacenado en localStorage
 // - Browser: sin autenticación (modo desarrollo)
 //
 // v4.2.0 — bootstrap de sesión por hash (#palomagest-token=…):
@@ -22,6 +23,13 @@ import { useTelegram } from './TelegramProvider';
 import { useAppStore } from '@/store/app-store';
 import { clearUserScopedGlobalCache } from '@/lib/sync/global-cache';
 import { clearOnboardingFlags } from '@/lib/flow';
+import {
+  getTelegramIdentityChoice,
+  setTelegramIdentityChoice,
+  clearTelegramIdentityChoice,
+  isTelegramAuthenticated,
+} from '@/lib/telegram-identity';
+import { useTelegramIdentityChoice } from '@/components/hooks/useTelegramIdentity';
 
 export interface AuthUser {
   id: string;
@@ -153,9 +161,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setToken(null);
     setUser(null);
     clearWebSession();
-    // F2 (mini-app QvaPay): el provider escucha este evento y cierra
-    // la mini-app (Q.close()) para volver al catálogo de QvaPay.
+    // F6 (mini-app de Telegram): cerrar sesión marca la elección como
+    // 'logged-out' — la initData del webview SIGUE presente, pero no
+    // cuenta como sesión: la próxima entrada pasa por la pantalla de
+    // elección de identidad (Telegram o QvaPay). En el resto de
+    // plataformas la clave simplemente no se usa (se limpia por higiene).
     if (typeof window !== 'undefined') {
+      if (detectPlatform() === 'telegram') {
+        setTelegramIdentityChoice('logged-out');
+      } else {
+        clearTelegramIdentityChoice();
+      }
+      // F2 (mini-app QvaPay): el provider escucha este evento y cierra
+      // la mini-app (Q.close()) para volver al catálogo de QvaPay.
       window.dispatchEvent(new CustomEvent('palomagest:auth-logout'));
     }
   }, []);
@@ -166,6 +184,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setPlatform(detectedPlatform);
 
       if (detectedPlatform === 'telegram') {
+        // F6 (plan v1.1 §7-F6): el usuario del canal Telegram pudo elegir
+        // QvaPay como identidad. Con esa elección, la sesión es el MISMO
+        // JWT de 30 días que usa la web (obtenido con el código de F5 y
+        // canjeado desde la mini-app de QvaPay) — se restaura igual.
+        // Sin elección (usuarios existentes), initData sigue mandando.
+        if (getTelegramIdentityChoice() === 'qvapay') {
+          const savedToken = localStorage.getItem(WEB_TOKEN_KEY);
+          const savedUser = localStorage.getItem(WEB_USER_KEY);
+          if (savedToken && savedUser) {
+            try {
+              const res = await apiFetch('/api/auth/desktop/session');
+              if (res.ok) {
+                const data = await res.json();
+                setToken(savedToken);
+                setUser(data.user);
+              } else {
+                // JWT inválido/revocado: volver a la pantalla de elección
+                logout();
+              }
+            } catch {
+              // Sin red: usar la copia local (offline-first del canal)
+              try {
+                const parsedUser = JSON.parse(savedUser);
+                setToken(savedToken);
+                setUser(parsedUser);
+              } catch {
+                logout();
+              }
+            }
+          }
+        }
         setIsLoading(false);
         return;
       }
@@ -236,6 +285,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [telegram.isReady, logout]);
 
   // ============================================
+  // F6: espejo reactivo de la elección de identidad de Telegram —
+  // useSyncExternalStore sobre localStorage + TELEGRAM_IDENTITY_EVENT:
+  // los taps de la pantalla de elección re-evalúan la sesión al vuelo
+  // (p. ej. «Continuar con Telegram» autentica con initData al instante).
+  const telegramIdentityChoice = useTelegramIdentityChoice();
+
   // v4.2.0 — Deep link palomagest://auth#palomagest-token=…
   // La APK recibe aquí la sesión que la web obtuvo tras el flujo
   // Google redirect (el WebView nativo no puede recibirla por
@@ -304,8 +359,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.removeEventListener('palomagest-unauthorized', handleUnauthorized);
   }, [logout]);
 
+  // F6: en Telegram, la fuente de sesión depende de la elección:
+  // 'qvapay' → JWT · 'logged-out' → ninguna · sin elección → initData
+  // (comportamiento histórico; los usuarios existentes no se desloguean).
   const isAuthenticated = platform === 'telegram'
-    ? !!telegram.user
+    ? isTelegramAuthenticated({
+        choice: telegramIdentityChoice,
+        hasTelegramUser: !!telegram.user,
+        hasToken: !!token,
+      })
     : !!token;
 
   return (

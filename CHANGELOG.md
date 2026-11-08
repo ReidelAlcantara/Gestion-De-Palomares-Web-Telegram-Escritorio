@@ -4,6 +4,54 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Fase 6: escritorio fuera + QvaPay como identidad en Telegram
+### Breaking change: acceso de escritorio eliminado · la mini-app de Telegram SE MANTIENE
+
+Fase 6 del plan `docs/plan-qvapay-miniapps.md` (v1.1, redefinida por decisión del orquestador
+del 2026-11-09: **Telegram NO se elimina** — no hay ventana de migración ni retirada v5.1).
+
+#### ⚠️ Breaking change: versión de escritorio eliminada
+- **Eliminadas** las rutas `POST /api/auth/desktop/request-code` y `POST /api/auth/verify-code`
+  (login por «Telegram ID + código de 6 dígitos» enviado por el bot). El formulario
+  correspondiente se retira de la pantalla de acceso web.
+- La pantalla de acceso de **web/PWA/APK** queda con **QvaPay (código de vinculación) y
+  Google**, como exige la matriz del plan (§5.1).
+- `/api/auth/desktop/session` **se conserva** (revalidación de las sesiones JWT de web/APK y,
+  desde esta fase, también de la identidad QvaPay en Telegram). Las sesiones JWT emitidas
+  siguen válidas; las APKs antiguas se actualizan solas vía auto-update.
+- **Migración `20261109000000_drop_verification_codes`**: la tabla `verification_codes` (códigos
+  efímeros de 5 min del flujo retirado) se elimina de la base de datos. No afecta sesiones ni
+  licencias.
+- Guía de migración para usuarios de escritorio: entra desde `gestiondepalomares.cu` con
+  **QvaPay** (código que canjeas en la app) o **Google** con el mismo correo de tu cuenta.
+
+#### Mini-app de Telegram: elección de identidad (el canal se mantiene)
+- Nueva pantalla de elección **«Continuar con Telegram» / «Entrar con QvaPay»** en el canal:
+  el auto-login silencioso por initData pasa a requerir el tap explícito; QvaPay entra como
+  **segunda identidad**, no como reemplazo.
+- «Entrar con QvaPay» reutiliza el flujo de código de F5 (`qvapay-link/start|status`), canjeado
+  desde la mini-app de QvaPay en Configuración → «Vincular sesión». **Cero rutas nuevas.**
+- La elección se recuerda (localStorage) para no preguntar en cada apertura; «Cerrar sesión»
+  (ahora disponible también en el drawer de APK/Telegram/QvaPay) vuelve a la pantalla de
+  elección.
+- **Usuarios existentes de Telegram: sin fricción** — sin elección guardada, la initData sigue
+  autenticando como siempre (nadie se desloguea con este deploy).
+- `apiFetch`: en Telegram con identidad QvaPay envía `Authorization: Bearer` (la initData NO se
+  envía); con identidad Telegram mantiene `X-Telegram-Init-Data`. Un 401 de la sesión QvaPay
+  se maneja igual que en web (limpieza + pantalla de acceso).
+- Telegram Stars **sigue vigente** como pago nativo del canal; la factura QvaPay (1 qUSD/año)
+  se ofrece como alternativa. El bot, el webhook, la CSP y el `TelegramProvider` quedan intactos.
+- «Vincular sesión» (Configuración, mini-app QvaPay): textos ampliados — el código puede
+  pedirlo la web, la APK o la mini-app de Telegram.
+
+#### Tests
+- `telegram-identity.test.ts` (13): round-trip de la elección, valores inválidos → null,
+  anuncio por CustomEvent y matriz completa de `isTelegramAuthenticated` (incl. sesión
+  cerrada con initData presente, y elección QvaPay donde la initData NO autentica).
+- `rate-limit.test.ts`: retirados los casos de request-code/verify-code junto con sus helpers.
+
+---
+
 ## [Sin publicar] — Fase 1 QvaPay: núcleo de servidor
 ### Mini-app QvaPay — identidad firmada, webhook de pagos y modelo de datos
 

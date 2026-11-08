@@ -1,7 +1,7 @@
 // ============================================
 // RATE LIMITING - PalomaGest
 // Rate limiting simple en memoria para proteger
-// endpoints sensibles (/auth/setup, /auth/desktop/request-code).
+// endpoints sensibles (/auth/setup, /auth/qvapay*).
 //
 // En Vercel serverless Functions, este limitador es por
 // instancia. Para producción a alta escala, considera usar
@@ -83,18 +83,6 @@ export function checkRateLimit(
 // (suficiente para desarrollo, evita abuso en producción)
 export function checkAuthSetupRateLimit(ip: string) {
   return checkRateLimit(`auth-setup:${ip}`, 5, 60 * 60 * 1000);
-}
-
-// /auth/desktop/request-code: máximo 3 códigos por 10 minutos por telegramId
-// (evita spam de códigos al mismo usuario)
-export function checkRequestCodeRateLimit(telegramId: string) {
-  return checkRateLimit(`request-code:${telegramId}`, 3, 10 * 60 * 1000);
-}
-
-// /auth/desktop/verify-code: máximo 8 intentos por 10 minutos por telegramId
-// (evita fuerza bruta del código de 6 dígitos; el código expira en 5 min)
-export function checkVerifyCodeRateLimit(telegramId: string) {
-  return checkRateLimit(`verify-code:${telegramId}`, 8, 10 * 60 * 1000);
 }
 
 // /license/validate: máximo 10 intentos por 15 minutos por userId

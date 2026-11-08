@@ -65,8 +65,9 @@ import { useTheme } from 'next-themes';
 import { APP_VERSION } from '@/lib/version';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
-// F5: sección "Vincular sesión web" — solo visible dentro de la
-// mini-app de QvaPay (el componente devuelve null en otras plataformas)
+// F5+F6: sección "Vincular sesión" — solo visible dentro de la
+// mini-app de QvaPay (el componente devuelve null en otras plataformas).
+// El código lo puede pedir la web, la APK o la mini-app de Telegram.
 import { QvaPayWebLinkCard } from './QvaPayWebLinkCard';
 import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';

@@ -314,8 +314,9 @@ export function LicenciaScreen() {
   };
 
   // Métodos de activación (F4): QvaPay primero en todas las plataformas.
-  // Stars no se ofrece dentro de la mini-app QvaPay (requiere Telegram;
-  // F6 lo retirará del todo para usuarios nuevos).
+  // Stars no se ofrece dentro de la mini-app QvaPay (requiere Telegram);
+  // en la mini-app de Telegram SIGUE vigente como pago nativo del canal
+  // (F6, plan v1.1: el canal se mantiene; QvaPay convive, no reemplaza).
   const paymentMethods = [
     { id: 'stars', label: 'Estrellas Telegram', desc: 'Activación instantánea mediante micro-pagos.', icon: Star, color: 'text-amber-500', bg: 'bg-amber-500/10', hideInQvaPay: true },
     { id: 'qvapay', label: 'QvaPay', desc: '1 qUSD al año · pago instantáneo con tu saldo.', icon: Wallet, color: 'text-[#5547d8]', bg: 'bg-[#5547d8]/10' },

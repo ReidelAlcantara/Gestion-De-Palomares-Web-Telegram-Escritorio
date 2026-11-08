@@ -1,13 +1,16 @@
 // ============================================
 // API UTILS - PalomaGest
 // Wrapper alrededor de fetch para manejar:
-// - Headers de autenticación automáticos (JWT para Web/PWA/Capacitor)
-// - Headers de Telegram (initData)
+// - Headers de autenticación automáticos (JWT para Web/PWA/Capacitor/
+//   mini-app QvaPay y Telegram con identidad QvaPay — F6)
+// - Headers de Telegram (initData) cuando la identidad del canal es
+//   la de Telegram (comportamiento histórico)
 // - Detección de Capacitor (APK) para usar URL absoluta de Vercel
 // ============================================
 
 import { detectPlatform } from './platform';
 import { clearOnboardingFlags } from './flow';
+import { getTelegramIdentityChoice, telegramIdentityUsesJwt } from './telegram-identity';
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
@@ -78,9 +81,21 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   }
 
   if (platform === 'telegram') {
-    const initData = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : null;
-    if (initData) {
-      headers.set('X-Telegram-Init-Data', initData);
+    // F6 (plan v1.1 §7-F6): con identidad QvaPay elegida, la sesión del
+    // canal es el JWT de 30 días (Bearer, igual que la web) y la initData
+    // NO se envía — el usuario autentica con la cuenta que vinculó por
+    // código, no con la de Telegram. Sin elección o con «telegram»,
+    // initData como siempre (comportamiento histórico del canal).
+    if (telegramIdentityUsesJwt(getTelegramIdentityChoice())) {
+      const token = readWebToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    } else {
+      const initData = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : null;
+      if (initData) {
+        headers.set('X-Telegram-Init-Data', initData);
+      }
     }
   }
 
@@ -98,7 +113,12 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     headers,
   });
 
-  if (response.status === 401 && (platform === 'web' || platform === 'qvapay' || capacitor)) {
+  // 401 = sesión JWT muerta (revocada/expirada): limpiar y avisar.
+  // Aplica a web/qvapay/APK y, desde F6, también al canal Telegram
+  // cuando su identidad es la de QvaPay (la initData no produce 401s
+  // de este tipo: se valida fresca en cada request).
+  const telegramJwtSession = platform === 'telegram' && telegramIdentityUsesJwt(getTelegramIdentityChoice());
+  if (response.status === 401 && (platform === 'web' || platform === 'qvapay' || capacitor || telegramJwtSession)) {
     clearWebSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));

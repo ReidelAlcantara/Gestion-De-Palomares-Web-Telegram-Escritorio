@@ -1,50 +1,61 @@
 // ============================================
-// WEB LOGIN SCREEN - PalomaGest (v5.0)
-// Pantalla de inicio de sesión con 3 opciones:
-// 1. Telegram ID + código 6 dígitos (retirada progresiva, F6)
-// 2. Continuar con Google (GIS en modo redirect —
-//    NEXT_PUBLIC_GOOGLE_CLIENT_ID requerido en build)
-// 3. Entrar con QvaPay (F5): código de vinculación que se canjea
-//    desde la mini-app de QvaPay (patrón WhatsApp Web). El mismo
-//    flujo sirve para web, PWA y APK (el WebView abre el origin
-//    público; el código evita depender de deep links).
+// WEB LOGIN SCREEN - PalomaGest (v5.0 / F6)
+// ============================================
+// Pantalla de inicio de sesión:
+//
+// - Web / PWA / APK: «Entrar con QvaPay» (código de vinculación
+//   canjeado desde la mini-app de QvaPay — F5, patrón WhatsApp Web)
+//   + «Continuar con Google» (GIS en modo redirect; requiere
+//   NEXT_PUBLIC_GOOGLE_CLIENT_ID en build) + crear cuenta.
+//
+// - Mini-app de Telegram (F6, plan v1.1 §7-F6): elección de identidad
+//   «Continuar con Telegram» / «Entrar con QvaPay». Telegram NO se
+//   elimina: es un canal permanente (decisión del orquestador
+//   2026-11-09) y QvaPay entra como segunda identidad. El botón
+//   Telegram delega a AccountScreen (auto-auth por initData tras el
+//   tap explícito); el botón QvaPay arranca aquí mismo el flujo de
+//   código (se auto-inicia si la identidad QvaPay ya estaba elegida
+//   y falta la sesión).
+//
+// - Mini-app QvaPay (F3): SOLO la tarjeta QvaPay (directriz oficial:
+//   ningún otro método de login dentro del contenedor).
 //
 // v4.2.0: ELIMINADO el acceso por email+contraseña (registro básico
-// sin verificación). Solo Telegram y Google. Las cuentas creadas
-// antes con correo entran con Google usando el MISMO correo: el
-// flujo vincula la cuenta automáticamente y conserva los datos.
+// sin verificación). Las cuentas creadas antes con correo entran con
+// Google usando el MISMO correo: el flujo vincula la cuenta
+// automáticamente y conserva los datos.
+// F6: ELIMINADO el acceso de escritorio «Telegram ID + código de 6
+// dígitos» junto con sus rutas API de códigos (la sesión web/apk NO
+// cambia: sigue siendo el JWT de 30 días).
 // El error del callback de Google (si lo hubo) llega por
 // sessionStorage y se muestra aquí.
 // ============================================
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Plus, Wallet, Smartphone, Clock, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle2, ShieldCheck, Plus, Wallet, Smartphone, Clock, RefreshCw } from 'lucide-react';
 import { useAuth, GOOGLE_ERROR_KEY } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
-import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
 import { APP_VERSION } from '@/lib/version';
 import { useQvaPay } from '@/components/providers/QvaPayProvider';
+import {
+  getTelegramIdentityChoice,
+  setTelegramIdentityChoice,
+} from '@/lib/telegram-identity';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { QvaPayLoginCard } from './QvaPayLoginCard';
+import { TelegramIdentityChoice } from './TelegramIdentityChoice';
 
-type LoginMethod = 'select' | 'telegram' | 'qvapay';
-type TelegramStep = 'telegram-id' | 'verify-code' | 'success';
+type LoginMethod = 'select' | 'qvapay';
 type QvaPayLinkStep = 'waiting' | 'linked' | 'expired';
 
 export function WebLoginScreen() {
   const [method, setMethod] = useState<LoginMethod>('select');
-
-  // Telegram state
-  const [tgStep, setTgStep] = useState<TelegramStep>('telegram-id');
-  const [telegramId, setTelegramId] = useState('');
-  const [code, setCode] = useState('');
-  const [tgUsername, setTgUsername] = useState('');
 
   // QvaPay link state (F5): código + expiración + paso del flujo
   const [qpCode, setQpCode] = useState<string | null>(null);
@@ -68,16 +79,20 @@ export function WebLoginScreen() {
     return '';
   });
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, platform } = useAuth();
   const { isQvaPay } = useQvaPay();
   const navigate = useAppStore((s) => s.navigate);
   const setRegistered = useAppStore((s) => s.setRegistered);
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
   const setUserData = useAppStore((s) => s.setUserData);
 
+  // F6: la mini-app de Telegram elige identidad aquí (el canal se
+  // mantiene; QvaPay es la segunda identidad, no el reemplazo).
+  const isTelegramChannel = platform === 'telegram';
+
   // ============================================
-  // Sesión común (Telegram verify-code / QvaPay link): aplica el
-  // JWT de 30 días y salta al onboarding o dashboard según la cuenta.
+  // Sesión común (QvaPay link): aplica el JWT de 30 días y salta al
+  // onboarding o dashboard según la cuenta.
   // ============================================
   const applyWebSession = (token: string, user: {
     username?: string | null;
@@ -99,42 +114,6 @@ export function WebLoginScreen() {
     });
     haptic.success();
     navigate(postAuthScreen(user as Parameters<typeof postAuthScreen>[0]));
-  };
-
-  // ============================================
-  // Telegram login handlers
-  // ============================================
-  const handleRequestCode = async () => {
-    if (!telegramId.trim()) { setError('Ingresa tu ID de Telegram'); return; }
-    setIsLoading(true); setError('');
-    try {
-      const res = await apiFetch('/api/auth/desktop/request-code', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegramId: telegramId.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) { setTgUsername(data.username || ''); setTgStep('verify-code'); }
-      else setError(data.error || 'Error al enviar el código');
-    } catch { setError('Error de conexión'); }
-    finally { setIsLoading(false); }
-  };
-
-  const handleVerifyCode = async () => {
-    if (!code.trim() || code.length !== 6) { setError('Ingresa el código de 6 dígitos'); return; }
-    setIsLoading(true); setError('');
-    try {
-      const res = await apiFetch('/api/auth/desktop/verify-code', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegramId: telegramId.trim(), code: code.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setTgStep('success');
-        // v4.0.0: sin palomar configurado → paso 2 antes del dashboard
-        setTimeout(() => applyWebSession(data.token, data.user), 1500);
-      } else setError(data.error || 'Código inválido');
-    } catch { setError('Error de conexión'); }
-    finally { setIsLoading(false); }
   };
 
   // ============================================
@@ -162,13 +141,16 @@ export function WebLoginScreen() {
   };
 
   /** Cancela la espera: qpCode=null desmonta el polling y vuelve a
-   *  la selección de método. */
+   *  la selección de método (en Telegram, a la pantalla de elección). */
   const cancelQvaPayLink = () => {
     setQpCode(null);
     setQpExpiresAt(null);
     setQpStep('waiting');
     setError('');
     setMethod('select');
+    // F6: volver desde el flujo QvaPay en Telegram deja la elección
+    // en suspenso ('logged-out'): la pantalla de elección decide.
+    if (isTelegramChannel) setTelegramIdentityChoice('logged-out');
   };
 
   // Cuenta atrás visual del código (mm:ss). Se detiene al cambiar de
@@ -225,6 +207,40 @@ export function WebLoginScreen() {
     };
   }, [qpCode]);
 
+  // ============================================
+  // F6: auto-inicio del vínculo QvaPay en la mini-app de Telegram
+  // cuando la identidad QvaPay ya estaba elegida y falta la sesión
+  // (redirect de AppShell o llegada desde la pantalla de elección).
+  // El guard por método evita el doble arranque cuando el usuario
+  // acaba de tocar el botón (que llama a startQvaPayLink él mismo).
+  // setTimeout(0): el arranque pide código (setState) — fuera del
+  // cuerpo síncrono del effect, como pide react-hooks.
+  // ============================================
+  const autoStartRef = useRef(false);
+  useEffect(() => {
+    if (autoStartRef.current || !isTelegramChannel) return;
+    if (method !== 'select') return;
+    if (getTelegramIdentityChoice() !== 'qvapay') return;
+    autoStartRef.current = true;
+    const timer = setTimeout(() => startQvaPayLink(), 0);
+    return () => clearTimeout(timer);
+  }, [isTelegramChannel, method]);
+
+  // ============================================
+  // Handlers de la elección de identidad (F6, canal Telegram)
+  // ============================================
+  const handleTelegramIdentity = () => {
+    // La elección se recuerda; AccountScreen auto-autentica con
+    // initData (ya sin auto-login silencioso) y sigue el onboarding.
+    setTelegramIdentityChoice('telegram');
+    navigate('register');
+  };
+
+  const handleQvaPayIdentity = () => {
+    setTelegramIdentityChoice('qvapay');
+    startQvaPayLink();
+  };
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
@@ -276,36 +292,35 @@ export function WebLoginScreen() {
                   </p>
                 </div>
 
-                {/* Botón Telegram */}
-                <button onClick={() => { haptic.tick(); setMethod('telegram'); setError(''); }}
-                  className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-primary/30 transition-all flex items-center gap-3 group"
-                >
-                  <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <Send className="size-5 text-primary" />
-                  </div>
-                  <div className="text-left flex-1">
-                    <p className="text-sm font-black uppercase tracking-tight">Telegram</p>
-                    <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">ID + código de verificación</p>
-                  </div>
-                </button>
+                {/* F6 — Mini-app de Telegram: elección de identidad
+                    (Telegram o QvaPay; el canal se mantiene) */}
+                {isTelegramChannel && (
+                  <TelegramIdentityChoice
+                    onTelegram={handleTelegramIdentity}
+                    onQvaPay={handleQvaPayIdentity}
+                    disabled={isLoading}
+                  />
+                )}
 
                 {/* Entrar con QvaPay (F5): vinculación por código canjeada
                     en la mini-app — mismo flujo en web, PWA y APK */}
-                <button onClick={() => { haptic.tick(); startQvaPayLink(); }} disabled={isLoading}
-                  className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-primary/30 transition-all flex items-center gap-3 group disabled:opacity-50"
-                >
-                  <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    {isLoading ? <Loader2 className="size-5 text-primary animate-spin" /> : <Wallet className="size-5 text-primary" />}
-                  </div>
-                  <div className="text-left flex-1">
-                    <p className="text-sm font-black uppercase tracking-tight">Entrar con QvaPay</p>
-                    <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Código que canjeas en la app QvaPay</p>
-                  </div>
-                </button>
+                {!isTelegramChannel && (
+                  <button onClick={() => { haptic.tick(); startQvaPayLink(); }} disabled={isLoading}
+                    className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-primary/30 transition-all flex items-center gap-3 group disabled:opacity-50"
+                  >
+                    <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                      {isLoading ? <Loader2 className="size-5 text-primary animate-spin" /> : <Wallet className="size-5 text-primary" />}
+                    </div>
+                    <div className="text-left flex-1">
+                      <p className="text-sm font-black uppercase tracking-tight">Entrar con QvaPay</p>
+                      <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Código que canjeas en la app QvaPay</p>
+                    </div>
+                  </button>
+                )}
 
                 {/* Continuar con Google (solo si las credenciales están
                     configuradas en build: de lo contrario null = oculto) */}
-                {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
+                {!isTelegramChannel && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
                   <>
                     <div className="flex items-center gap-3 py-1">
                       <div className="h-px flex-1 bg-border/50" />
@@ -316,7 +331,7 @@ export function WebLoginScreen() {
                   </>
                 )}
 
-                {/* Crear cuenta → flujo Cuenta → Palomar (Google/Telegram) */}
+                {/* Crear cuenta → flujo Cuenta → Palomar (Google) */}
                 <button onClick={() => { haptic.tick(); navigate('register'); setError(''); }}
                   className="w-full p-4 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white shadow-xl flex items-center gap-3 group"
                 >
@@ -325,101 +340,28 @@ export function WebLoginScreen() {
                   </div>
                   <div className="text-left flex-1">
                     <p className="text-sm font-black uppercase tracking-tight">Crear Cuenta</p>
-                    <p className="text-[9px] font-bold text-white/60 uppercase">Con Google o Telegram</p>
+                    <p className="text-[9px] font-bold text-white/60 uppercase">Con Google o QvaPay</p>
                   </div>
                 </button>
 
                 {/* v4.2.0: nota para cuentas creadas antes con correo */}
-                <div className="p-3 rounded-2xl bg-primary/5 border border-primary/10">
-                  <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
-                    ¿Tu cuenta era de correo? Entra con <span className="text-primary">Google usando el mismo correo</span> — tu palomar se vincula automáticamente.
-                  </p>
-                </div>
+                {!isTelegramChannel && (
+                  <div className="p-3 rounded-2xl bg-primary/5 border border-primary/10">
+                    <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
+                      ¿Tu cuenta era de correo? Entra con <span className="text-primary">Google usando el mismo correo</span> — tu palomar se vincula automáticamente.
+                    </p>
+                  </div>
+                )}
+
+                {isTelegramChannel && (
+                  <div className="p-3 rounded-2xl bg-primary/5 border border-primary/10">
+                    <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
+                      ¿Primera vez? Al continuar se crea tu cuenta sola, con 30 días de prueba gratis.
+                    </p>
+                  </div>
+                )}
 
                 {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
-              </motion.div>
-            )}
-
-            {/* ============================================ */}
-            {/* TELEGRAM LOGIN */}
-            {/* ============================================ */}
-            {method === 'telegram' && (
-              <motion.div key="telegram" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="space-y-6">
-                <button onClick={() => { setMethod('select'); setError(''); setTgStep('telegram-id'); }} className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1">
-                  <ArrowLeft className="size-3" /> Volver
-                </button>
-
-                <AnimatePresence mode="wait">
-                  {tgStep === 'telegram-id' && (
-                    <motion.div key="tg-id" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4">
-                      <div className="text-center space-y-2">
-                        <h2 className="text-xl font-black uppercase tracking-tight">Telegram ID</h2>
-                        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Ingresa tu ID para recibir el código</p>
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">ID de Telegram</Label>
-                        <div className="relative group">
-                          <Globe className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                          <input type="text" inputMode="numeric" placeholder="Ej: 123456789" value={telegramId}
-                            onChange={(e) => { setTelegramId(e.target.value.replace(/\D/g, '')); setError(''); }}
-                            onKeyDown={(e) => e.key === 'Enter' && handleRequestCode()}
-                            className="w-full h-14 pl-12 pr-4 rounded-2xl bg-background/50 border-none shadow-sm font-bold text-base focus:outline-none focus:ring-2 focus:ring-primary/20" autoFocus />
-                        </div>
-                      </div>
-                      <div className="p-3 rounded-2xl bg-primary/5 border border-primary/10">
-                        <p className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest leading-relaxed">
-                          💡 Envía <code className="bg-primary/10 px-1 rounded text-primary">/start</code> al bot <code className="bg-primary/10 px-1 rounded text-primary">@userinfobot</code> para obtener tu ID.
-                        </p>
-                      </div>
-                      {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
-                      <Button onClick={handleRequestCode} disabled={isLoading || !telegramId.trim()} className="w-full h-14 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl">
-                        {isLoading ? <Loader2 className="size-5 animate-spin" /> : <div className="flex items-center justify-center gap-2"><span>Generar Código</span><Send className="size-4" /></div>}
-                      </Button>
-                    </motion.div>
-                  )}
-
-                  {tgStep === 'verify-code' && (
-                    <motion.div key="verify" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4">
-                      <div className="text-center space-y-2">
-                        <h2 className="text-xl font-black uppercase tracking-tight">Verificación</h2>
-                        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">
-                          {tgUsername ? `¡Hola ${tgUsername}! ` : ''}Revisa tu Telegram y escribe el código.
-                        </p>
-                      </div>
-                      <input type="text" inputMode="numeric" placeholder="000000" maxLength={6} value={code}
-                        onChange={(e) => { setCode(e.target.value.replace(/\D/g, '')); setError(''); }}
-                        onKeyDown={(e) => e.key === 'Enter' && handleVerifyCode()}
-                        className="w-full h-16 px-4 rounded-2xl bg-background/50 border-none shadow-sm text-center text-3xl font-black tracking-[0.3em] text-primary focus:outline-none focus:ring-2 focus:ring-primary/20" autoFocus />
-                      {error && <p className="text-[10px] font-bold text-destructive text-center uppercase tracking-widest">{error}</p>}
-                      <Button onClick={handleVerifyCode} disabled={isLoading || code.length !== 6} className="w-full h-14 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl">
-                        {isLoading ? <Loader2 className="size-5 animate-spin" /> : <div className="flex items-center justify-center gap-2"><span>Vincular Cuenta</span><KeyRound className="size-4" /></div>}
-                      </Button>
-                      <div className="flex items-center justify-between px-2">
-                        <button onClick={() => { setTgStep('telegram-id'); setCode(''); setError(''); }} className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1">
-                          <ArrowLeft className="size-3" /> Volver
-                        </button>
-                        <button onClick={() => { setCode(''); setError(''); handleRequestCode(); }} disabled={isLoading} className="text-[9px] font-black uppercase tracking-widest text-primary hover:opacity-70">Reenviar</button>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {tgStep === 'success' && (
-                    <motion.div key="success" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-6 py-8">
-                      <div className="relative">
-                        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-                          className="size-24 rounded-[2.5rem] bg-emerald-500/10 flex items-center justify-center text-emerald-500 shadow-inner">
-                          <CheckCircle2 className="size-12" />
-                        </motion.div>
-                        <div className="absolute inset-0 rounded-[2.5rem] bg-emerald-500 animate-ping opacity-10" />
-                      </div>
-                      <div className="text-center space-y-2">
-                        <h2 className="text-2xl font-black uppercase tracking-tight italic">¡Vinculado!</h2>
-                        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Sincronizando palomar...</p>
-                      </div>
-                      <div className="win11-spinner" />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             )}
 
@@ -470,7 +412,7 @@ export function WebLoginScreen() {
                       <div className="flex items-start gap-3">
                         <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 text-[10px] font-black">2</div>
                         <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
-                          Ve a <span className="text-foreground">Configuración → Sistema → Vincular sesión web</span>.
+                          Ve a <span className="text-foreground">Configuración → Sistema → Vincular sesión</span>.
                         </p>
                       </div>
                       <div className="flex items-start gap-3">

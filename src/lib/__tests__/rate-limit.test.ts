@@ -3,18 +3,16 @@
 // Cubre:
 // - checkRateLimit(): comportamiento del limitador genérico
 // - checkAuthSetupRateLimit(): límite de 5/hora por IP
-// - checkRequestCodeRateLimit(): límite de 3/10min por telegramId
-// - checkVerifyCodeRateLimit(): límite de 8/10min por telegramId (anti fuerza bruta)
 // - checkLicenseValidateRateLimit(): límite de 10/15min por userId
 // - checkUploadRateLimit(): límite de 30/10min por userId
 // - getClientIP(): extracción de IP de headers
+// (F6: los límites de los códigos de escritorio se retiraron junto
+//  con las rutas que los usaban)
 // ============================================
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   checkRateLimit,
   checkAuthSetupRateLimit,
-  checkRequestCodeRateLimit,
-  checkVerifyCodeRateLimit,
   checkLicenseValidateRateLimit,
   checkUploadRateLimit,
   getClientIP,
@@ -81,65 +79,6 @@ describe('checkAuthSetupRateLimit', () => {
     }
     const blocked = checkAuthSetupRateLimit('10.0.0.1');
     const allowed = checkAuthSetupRateLimit('10.0.0.2');
-
-    expect(blocked.allowed).toBe(false);
-    expect(allowed.allowed).toBe(true);
-  });
-});
-
-describe('checkRequestCodeRateLimit', () => {
-  it('debe permitir hasta 3 códigos por telegramId', () => {
-    for (let i = 0; i < 3; i++) {
-      const result = checkRequestCodeRateLimit('123456789');
-      expect(result.allowed).toBe(true);
-    }
-  });
-
-  it('debe bloquear la 4ª request', () => {
-    const telegramId = '987654321';
-    for (let i = 0; i < 3; i++) {
-      checkRequestCodeRateLimit(telegramId);
-    }
-    const result = checkRequestCodeRateLimit(telegramId);
-    expect(result.allowed).toBe(false);
-  });
-
-  it('debe aislar por telegramId', () => {
-    for (let i = 0; i < 3; i++) {
-      checkRequestCodeRateLimit('111111111');
-    }
-    const blocked = checkRequestCodeRateLimit('111111111');
-    const allowed = checkRequestCodeRateLimit('222222222');
-
-    expect(blocked.allowed).toBe(false);
-    expect(allowed.allowed).toBe(true);
-  });
-});
-
-describe('checkVerifyCodeRateLimit', () => {
-  it('debe permitir hasta 8 intentos por telegramId', () => {
-    for (let i = 0; i < 8; i++) {
-      const result = checkVerifyCodeRateLimit('555000111');
-      expect(result.allowed).toBe(true);
-    }
-  });
-
-  it('debe bloquear el 9º intento (anti fuerza bruta)', () => {
-    const telegramId = '555000222';
-    for (let i = 0; i < 8; i++) {
-      checkVerifyCodeRateLimit(telegramId);
-    }
-    const result = checkVerifyCodeRateLimit(telegramId);
-    expect(result.allowed).toBe(false);
-    expect(result.retryAfter).toBeGreaterThan(0);
-  });
-
-  it('debe aislar por telegramId', () => {
-    for (let i = 0; i < 8; i++) {
-      checkVerifyCodeRateLimit('555000333');
-    }
-    const blocked = checkVerifyCodeRateLimit('555000333');
-    const allowed = checkVerifyCodeRateLimit('555000444');
 
     expect(blocked.allowed).toBe(false);
     expect(allowed.allowed).toBe(true);

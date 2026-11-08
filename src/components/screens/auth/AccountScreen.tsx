@@ -1,10 +1,12 @@
 // ============================================
 // ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0 / v4.2.0 / v5.0)
 // Paso 1 del onboarding: PRIMERO se crea la cuenta, DESPUÉS se
-// configura el palomar. Tres vías de creación:
+// configura el palomar. Vías de creación:
 //
-//   1. Telegram (dentro de la MiniApp): cuenta automática vía initData
-//      → transición directa a "Configurar Palomar".
+//   1. Telegram (dentro de la MiniApp): initData tras el tap
+//      explícito «Continuar con Telegram» (F6: el auto-login
+//      silencioso pasa a elección del usuario — el canal se
+//      MANTIENE y ofrece también QvaPay como identidad).
 //   2. Continuar con Google (GIS modo redirect, si hay client ID).
 //   3. QvaPay (mini-app, F3): UN solo botón "Continuar con QvaPay"
 //      (directriz oficial: sin formularios ni contraseñas dentro del
@@ -12,10 +14,10 @@
 //
 // v4.2.0: ELIMINADO el registro con correo+contraseña (básico y sin
 // verificación). En web, la cuenta se crea con Google; en Telegram,
-// automáticamente al abrir la MiniApp.
+// al elegir «Continuar con Telegram» (F6) o desde la pantalla de
+// acceso con QvaPay.
 //
-// El enlace "¿Ya tienes cuenta?" lleva a la pantalla de login web
-// (que además ofrece entrar con código de Telegram).
+// El enlace "¿Ya tienes cuenta?" lleva a la pantalla de login web.
 // ============================================
 'use client';
 
@@ -32,8 +34,14 @@ import { useQvaPay } from '@/components/providers/QvaPayProvider';
 import { apiFetch } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
+import {
+  setTelegramIdentityChoice,
+  clearTelegramIdentityChoice,
+} from '@/lib/telegram-identity';
+import { useTelegramIdentityChoice } from '@/components/hooks/useTelegramIdentity';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { QvaPayLoginCard } from './QvaPayLoginCard';
+import { TelegramIdentityChoice } from './TelegramIdentityChoice';
 
 const staggerContainer = {
   hidden: { opacity: 0 },
@@ -50,6 +58,12 @@ export function AccountScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [telegramDone, setTelegramDone] = useState(false);
 
+  // F6: elección de identidad del canal Telegram ('telegram' autentica
+  // aquí con initData; 'qvapay'/'logged-out'/null muestran la elección —
+  // el auto-login silencioso se retiró: el usuario decide con quién
+  // entra). Reactiva: los taps escriben localStorage + evento.
+  const identityChoice = useTelegramIdentityChoice();
+
   const { login } = useAuth();
   const { user: telegramUser, initData, isReady } = useTelegram();
   const { isQvaPay } = useQvaPay();
@@ -58,12 +72,14 @@ export function AccountScreen() {
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
   const setUserData = useAppStore((s) => s.setUserData);
 
-  // En Telegram: el usuario YA está autenticado por initData; crear/verificar
-  // la cuenta contra el backend y saltar a "Configurar Palomar" (o dashboard
-  // si ya tenía palomar). Se ejecuta una sola vez (ref).
+  // En Telegram (F6): SOLO tras el tap explícito «Continuar con
+  // Telegram» (choice='telegram') se verifica la cuenta contra el
+  // backend y se salta a "Configurar Palomar" (o dashboard si ya
+  // tenía palomar). Se ejecuta una sola vez (ref).
   const autoAuthRef = useRef(false);
   useEffect(() => {
     if (!isReady || !initData || autoAuthRef.current || telegramDone) return;
+    if (identityChoice !== 'telegram') return;
     autoAuthRef.current = true;
     (async () => {
       setSubmitting(true);
@@ -97,7 +113,7 @@ export function AccountScreen() {
         setSubmitting(false);
       }
     })();
-  }, [isReady, initData, telegramDone, telegramUser, login, navigate, setRegistered, setTipsCompleted, setUserData]);
+  }, [isReady, initData, telegramDone, identityChoice, telegramUser, login, navigate, setRegistered, setTipsCompleted, setUserData]);
 
   return (
     <motion.div
@@ -135,6 +151,7 @@ export function AccountScreen() {
             <QvaPayLoginCard />
           </motion.div>
         ) : isReady && initData ? (
+          identityChoice === 'telegram' || telegramDone ? (
           <motion.div variants={staggerItem} className="w-full glass-card p-8 rounded-[3rem] text-center space-y-5 shadow-2xl border-white/10">
             <div className="inline-flex items-center justify-center size-16 rounded-2xl bg-primary/10 text-primary">
               <Send className="size-7" />
@@ -146,7 +163,7 @@ export function AccountScreen() {
               <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
                 {telegramDone
                   ? 'Tu cuenta existe. Continuando…'
-                  : 'Detectamos la app dentro de Telegram; crearemos tu cuenta automáticamente.'}
+                  : 'Creando/verificando tu cuenta de Telegram…'}
               </p>
             </div>
             {submitting && <Loader2 className="size-6 animate-spin mx-auto text-primary" />}
@@ -155,7 +172,37 @@ export function AccountScreen() {
                 {error}
               </div>
             )}
+            {/* Error de verificación: dejar volver a la elección */}
+            {error && !submitting && !telegramDone && (
+              <button onClick={() => { clearTelegramIdentityChoice(); setError(null); autoAuthRef.current = false; }}
+                className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1 mx-auto">
+                <ArrowLeft className="size-3" /> Volver a elegir
+              </button>
+            )}
           </motion.div>
+          ) : (
+          /* F6: elección de identidad en la mini-app de Telegram —
+             «Continuar con Telegram» dispara el auto-auth de arriba;
+             «Entrar con QvaPay» lleva al flujo de código de F5 en la
+             pantalla de acceso (el canal se mantiene; decisión del
+             orquestador 2026-11-09). */
+          <motion.div variants={staggerItem} className="w-full glass-card p-8 rounded-[3rem] space-y-5 shadow-2xl border-white/10">
+            <TelegramIdentityChoice
+              onTelegram={() => {
+                setTelegramIdentityChoice('telegram');
+              }}
+              onQvaPay={() => {
+                setTelegramIdentityChoice('qvapay');
+                navigate('desktop-login');
+              }}
+            />
+            {error && (
+              <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
+                {error}
+              </div>
+            )}
+          </motion.div>
+          )
         ) : (
           <motion.div
             variants={staggerItem}
@@ -182,7 +229,7 @@ export function AccountScreen() {
             <div className="flex items-start gap-3 p-3 rounded-2xl bg-primary/5 border border-primary/10">
               <Send className="size-4 text-primary shrink-0 mt-0.5" />
               <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
-                ¿Prefieres Telegram? Abre el bot de PalomaGest desde la app de Telegram y tu cuenta se crea sola al entrar.
+                ¿Prefieres Telegram? Abre el bot de PalomaGest desde la app de Telegram y elige «Continuar con Telegram» al entrar.
               </p>
             </div>
 

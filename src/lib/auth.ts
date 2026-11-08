@@ -5,7 +5,7 @@
 // en API routes (soporta initData + JWT).
 // ============================================
 
-import { createHmac, timingSafeEqual, randomInt } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
 
@@ -209,15 +209,6 @@ export async function extractUserId(request: Request): Promise<string | null> {
     console.error('[AUTH] Error extracting userId:', error);
     return null;
   }
-}
-
-// ============================================
-// Generar código de verificación de 6 dígitos
-// (crypto.randomInt: criptográficamente seguro,
-//  antes se usaba Math.random que es predecible)
-// ============================================
-export function generateVerificationCode(): string {
-  return randomInt(100000, 1000000).toString();
 }
 
 // ============================================

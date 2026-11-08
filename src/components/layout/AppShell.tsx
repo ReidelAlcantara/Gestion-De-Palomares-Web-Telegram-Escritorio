@@ -28,6 +28,7 @@ import { BottomNav } from './BottomNav';
 import { UpdateDialog } from './UpdateDialog';
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { isOnboardingCompleted } from '@/lib/flow';
+import { getTelegramIdentityChoice } from '@/lib/telegram-identity';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
@@ -191,6 +192,25 @@ export function AppShell() {
     // (el punto de entrada desde el landing "Empezar Gratis").
     if (platform === 'web' && !isAuthenticated) {
       if (currentScreen !== 'desktop-login' && currentScreen !== 'register') {
+        navigate('desktop-login');
+      }
+    }
+
+    // F6 (plan v1.1 §7-F6): en la mini-app de Telegram, sin sesión viva:
+    // - identidad QvaPay elegida sin JWT (expiró/revocado) → directo al
+    //   flujo de re-vinculación por código (se auto-inicia)
+    // - sesión cerrada a propósito ('logged-out') → pantalla de elección
+    //   de identidad (Telegram o QvaPay)
+    // Sin elección guardada NO se redirige: es el comportamiento
+    // histórico del canal (initData autentica al usuario existente).
+    if (platform === 'telegram' && !isAuthenticated) {
+      const choice = getTelegramIdentityChoice();
+      if (
+        (choice === 'qvapay' || choice === 'logged-out') &&
+        currentScreen !== 'desktop-login' &&
+        currentScreen !== 'register' &&
+        currentScreen !== 'landing'
+      ) {
         navigate('desktop-login');
       }
     }
