@@ -40,7 +40,7 @@
 | F2 | Contorno de plataforma `qvapay` (frontend: QvaPayProvider, tema, botón atrás, header) | ✅ **COMPLETADA** (2026-11-08 sesión 4, ver §4-ter — pendiente validar en simulador/vista previa móvil) |
 | F3 | Auth mini-app: `POST /api/auth/qvapay`, AccountScreen solo QvaPay, vinculación de cuentas | ✅ **COMPLETADA** (2026-11-08 sesión 5, ver §4-quater — ruta viva en producción; pendiente login end-to-end en simulador/vista previa móvil) |
 | F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ✅ **COMPLETADA** (2026-11-08 sesión 6, ver §4-quinter — flujo pago→licencia verificado end-to-end en producción sandbox, 17/17 checks) |
-| F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) | ⬜ Pendiente |
+| F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) + tabla `qvapay_charges` (deuda F4) | ✅ **COMPLETADA** (2026-11-08 sesión 7, ver §4-sexto — flujo completo verificado end-to-end en producción, deuda de idempotencia de F4 cerrada y probada en vivo) |
 | F6 | Limpieza v5.0 (escritorio fuera + banner Telegram) y v5.1 (Telegram fuera) | ⬜ Pendiente |
 | F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ⬜ Pendiente |
 | F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | ⬜ Pendiente (orquestador NO envía hasta validar todo) |
@@ -248,6 +248,42 @@ de identidad → sesión iniciada → onboarding (Configurar Palomar) → JWT pe
 
 **Pendiente de validar en persona (orquestador)**: en el simulador (panel → Simulador) o vista previa móvil: Licencia → método QvaPay → "Pagar 1 qUSD" → hoja de pago nativa → pagar (factura de prueba) → toast "¡Gracias!" → licencia Pro activa (badge Premium, fecha de renovación +1 año). En web (navegador normal, sesión iniciada): pestaña qvapay.com/pay/… → volver → estado actualizado solo.
 
+## 4-sexto. F5 — vinculación web/APK por código + cierre de la deuda F4, implementada y verificada (commits `f9f9e20` + `3125676`)
+
+**Patrón tipo WhatsApp Web** (plan §5.2-C): el navegador/APK muestra un código de 6 caracteres (10 min de vida) y el usuario lo canjea desde la mini-app, donde su identidad QvaPay ya fue verificada con init_data firmado (F3). La web nunca pide credenciales QvaPay fuera del contenedor oficial.
+
+| Archivo | Cambio |
+|---|---|
+| `src/lib/qvapay-link-server.ts` (nuevo) | Generación crypto-random (`randomInt`) de 6 chars sin ambiguos (A-Z sin I/O + 2-9 sin 0/1 → 31^6 ≈ 887 M combos) · `normalizeLinkCode` (trim/mayúsculas/sin espacios ni guiones; la FORMA se valida contra el mismo alfabeto: una errata con I/O/0/1 se reporta como formato inválido) · `createLinkCode` (limpieza oportunista de caducados >1 h con el índice de F1; retry ante colisión de unique) · `consumeLinkCode` (canje ATÓMICO: un solo `updateMany` con `WHERE consumedAt IS NULL AND expiresAt > now` decide la carrera) |
+| `POST /api/auth/qvapay-link/start` (nuevo) | Sin auth (el dispositivo aún no tiene sesión). Rate limit **5/10 min por IP**. Responde `{code, expiresAt, ttlSeconds:600}` |
+| `GET /api/auth/qvapay-link/status?code=` (nuevo) | Polling del dispositivo sin auth. Estados: `pending`(+expiresAt) / `expired` / `invalid` (desconocido, ya entregado o limpiado — sin enumerar) / **`linked`** con `{token, user}`. La respuesta completa se entrega **UNA sola vez**: la fila se borra al responder (un reintento de red perdido obliga a generar otro código — raro, aceptado) |
+| `POST /api/auth/qvapay-link/confirm` (nuevo) | **JWT requerido** (`extractUserId`) + rate limit **10/10 min por usuario** (fuerza bruta inaccesible). Canje atómico; respuesta 400 con el MISMO mensaje genérico para consumido/expirado/desconocido (anti-enumeración). Lo llama la mini-app |
+| `src/lib/rate-limit.ts` | 3 limitadores nuevos: start 5/10 min/IP · status 240/10 min/IP (el polling de 3.5 s son ~171 llamadas en la vida de un código — MUY por debajo del global 300/60 s del proxy: **criterio F5 cumplido**) · confirm 10/10 min/usuario |
+| `WebLoginScreen.tsx` | Botón «Entrar con QvaPay» (entre Telegram y Google) + vista dedicada: código grande `select-all`, cuenta atrás mm:ss con barra de vida, instrucciones en 3 pasos, **reenvío** y **cancelación** (para el polling al salir). Al recibir `linked` aplica la sesión y navega (`applyWebSession` compartido con Telegram). Mismo flujo en web/PWA/**APK** (el WebView abre el origin público; el código evita deep links) |
+| `QvaPayWebLinkCard.tsx` (nuevo) + `ConfiguracionScreen.tsx` | Sección «Vincular sesión web» al inicio del tab **Sistema**, visible SOLO en plataforma `qvapay` (el componente devuelve `null` fuera de la mini-app): input de 6 chars (auto-mayúsculas) + confirmación con toast |
+| **Deuda F4 cerrada**: `prisma/schema.prisma` + migración `20261108120000_qvapay_charges` | Tabla `qvapay_charges` (unique en `transactionUuid`, userId de auditoría, sin FK a users para no romper historial de cobros al borrar cuentas). Validada en rama efímera de Neon copiada de producción (7ª migración, aplica limpia; rama borrada) |
+| `src/lib/qvapay-license-server.ts` | `claimQvaPayCharge` (reclamo atómico por INSERT con unique) es lo PRIMERO que hace `activateQvaPayLicense`: el perdedor de la carrera webhook↔status NO extiende y recibe la expiración vigente. `isQvaPayChargeProcessed` mira también la tabla (notes pudo ser sobreescrito por una factura posterior) |
+| Tests | **40 nuevos (330 total)**: lib (formato/normalización/entropía) · start (código válido/TTL/persistencia/429) · status (pending/expired/invalid/linked con JWT verificable de 30 d/entrega única/429) · confirm (401 sin JWT/normalización/canje/canjes repetidos → mismo mensaje/carrera/429) · **deuda F4** (reintento tardío con notes sobreescrito → no extiende; carrera por el claim → no extiende) en webhook y status |
+
+**Verificación ejecutada**: `tsc --noEmit` ✅ · `vitest run` **330/330** ✅ · `eslint` ✅ · `next build --webpack` ✅ · migración validada en rama efímera de Neon ✅.
+
+**Despliegue (2026-11-08)**: CI GitHub **verde** en ambos commits · Vercel `dpl_7uki644Mi8TcvNVrxYU37b4e8Mjj` y `dpl_7vDuLQuM3uzPohfe5xxqdmPmi7ed` **READY** · `prisma migrate status` contra producción: **schema up to date (7 migraciones)**.
+
+**Verificación EN VIVO en producción**:
+1. **Rutas (10/10 checks)**: start → código válido con TTL 600 s · status pending/normalización minúsculas/invalid sin enumerar/400 sin code · confirm 401 sin JWT y con token basura (auth ANTES que validación) · proxy cubre las rutas nuevas (X-RateLimit-Policy 300/60s).
+2. **Flujo completo E2E (login firmado del orquestador → código → canje → entrega)**: mini-app login con init_data firmado → JWT 30 d · start → código · status pending · confirm con JWT → 200 · **re-canje → 400** (atomicidad) · status → `linked` + token del MISMO usuario ({userId, tv}, exp 30 d) · **segundo polling → invalid** (entrega única). TODO OK en <2 s (criterio «<1 min» de sobra).
+3. **Smoke de `qvapay_charges` (9/9)**: factura sandbox #1 → activa (+365 d → 2027-11-08, INSERT en la tabla nueva OK) · re-consulta idempotente · factura #2 + webhook firmado → herencia (+365 → 2028-11-07) · **reintento TARDÍO del webhook de la #1 con notes ya sobreescrito → 2xx SIN re-extender (2028-11-07 sin cambios — LA DEUDA DE F4, CERRADA)** · limpieza (1 licencia + 2 cargos borrados).
+
+**Cuenta del orquestador creada en producción**: el E2E usó la identidad QvaPay real de Reidel (`c715a5d7-…`, @reidel) con el flujo legítimo de la mini-app («Crear mi cuenta con QvaPay»): usuario «Reidel Alcantara», `telegramId` null, `qvaPayUuid` vinculado. Es la primera cuenta QvaPay de la app y la candidata natural para `ADMIN_QVAPAY_UUID` (pendiente de decisión del orquestador, §11-D).
+
+**Decisiones técnicas de F5 (memoria)**:
+1. **La entrega del token es UNA sola vez** (DELETE de la fila al responder `linked`): si el response se pierde en tránsito, el usuario reinicia con un código nuevo. Alternativa descartada: columna `deliveredAt` (migración extra por un caso raro).
+2. **`/confirm` acepta cualquier JWT válido**, no solo sesiones nacidas en la mini-app: el JWT no lleva origen y exigirlo (claim `via`) rompería sesiones existentes por una ganancia de seguridad nula — el que confirma necesita VER el código (secreto de 31^6 en pantalla del dispositivo); el canje por otra cuenta es el comportamiento estándar del patrón (quien introduce el código, inicia SU sesión allí).
+3. **Códigos sin columna IP**: el rate limit por IP frena el flood; los códigos viejos mueren solos a los 10 min y la limpieza oportunista (>1 h) evita crecimiento de la tabla.
+4. **Polling 3.5 s**: ~171 llamadas en la vida máxima de un código, lejos del global 300/60 s — incluso con CGNAT de ETECSA (varios usuarios por IP) el margen es amplio.
+
+**Pendiente de validar en persona (orquestador)**: en el simulador (panel → Simulador, entry `/?src=qvapay`): Configuración → Sistema → «Vincular sesión web» con el código que muestra gestiondepalomares.cu en una pestaña aparte → sesión iniciada en la web. Y en la APK: mismo botón «Entrar con QvaPay».
+
 ## 5. F1 — lo implementado (commit de este documento)
 
 | Archivo | Cambio |
@@ -315,9 +351,9 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 ## 8. Cómo continuar (checklist para un chat nuevo)
 
 1. Clonar el repo y leer: `docs/ESTADO-DESARROLLO.md` (este archivo) + `docs/plan-qvapay-miniapps.md`.
-2. Estado de fases: §3 de este documento. Próximo hito lógico: **F5** (vinculación web/APK
-   por código, ver §10) — F0-F4 completadas. Pendiente en persona: validar F2/F3/F4 en
-   simulador y móvil (checklists §4-ter, §4-quater, §4-quinter).
+2. Estado de fases: §3 de este documento. Próximo hito lógico: **F6** (limpieza v5.0:
+   escritorio fuera + banner Telegram, ver §10) — F0-F5 completadas. Pendiente en persona:
+   validar F2-F5 en simulador y móvil (checklists §4-ter, §4-quater, §4-quinter, §4-sexto).
 3. Convenciones: commits en español con co-autoría; tests con vitest (mock de BD con
    `vi.hoisted`); el acceso a QvaPay SIEMPRE por `src/lib/qvapay.ts`.
 4. Producción: push a `main` despliega en Vercel y aplica `prisma migrate deploy`
@@ -334,18 +370,21 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-08 | 4 | **F2 COMPLETADA**: plataforma `qvapay` + QvaPayProvider (tema/header/atrás/colores/hápticos/idioma/logout) + sdk-sim beforeInteractive + CSS `in-qvapay` + sesión JWT restaurable + 20 tests (234 total) · build ✅ · deploy verificado |
 | 2026-11-08 | 6 | **F4 COMPLETADA**: `POST /api/license/qvapay-payment` (factura 1 qUSD + paymentUrl `qvapay.com/pay/<uuid>`) · `/status` con confirmación por BD o consulta `POST /v2/transactions/:uuid` (throttle 10 s, anti-fraude importe/titular) · activación extraída a `qvapay-license-server.ts` (webhook + status comparten lógica) · LicenciaScreen: payInvoice en mini-app, pestaña+polling+foco en web/APK · 38 tests (290 total) · CI verde · deploy `dpl_54F6c9x` READY · **verificación end-to-end en producción sandbox 17/17** (webhook→licencia 365 d, idempotencia, herencia 365+365, 9.99 ignorado, BD limpia) |
 | 2026-11-08 | 5 | **F3 COMPLETADA**: `POST /api/auth/qvapay` (sondeo unlinked → create, registerNonce:false en sondeo) · `resolveQvaPayAccount` (login/refresco/creación telegramId:null/race-safe) · `QvaPayLoginCard` (un botón, panel cuenta nueva) · AccountScreen/WebLoginScreen solo QvaPay en la mini-app · rate limit · 18 tests (252 total) · CI verde · deploy `dpl_DKVqbdsh` READY · ruta verificada en vivo (400/401) |
+| 2026-11-08 | 7 | **F5 COMPLETADA**: vinculación web/APK por código (patrón WhatsApp Web) — `qvapay-link/start|status|confirm` (códigos 6 chars sin ambiguos, canje atómico, entrega del JWT UNA vez, rate limits específicos) · WebLoginScreen «Entrar con QvaPay» (temporizador/reenvío/cancelación) · ConfiguracionScreen «Vincular sesión web» (solo mini-app) · **deuda F4 cerrada**: tabla `qvapay_charges` (migración 7 validada en rama efímera de Neon, `claimQvaPayCharge` atómico) · 40 tests (330 total) · CI verde en `f9f9e20`+`3125676` · deploys READY · **E2E en producción: rutas 10/10, flujo completo OK, deuda F4 probada en vivo (reintento tardío no extiende)** · cuenta del orquestador (@reidel) creada con el flujo legítimo de la mini-app |
 
 ## 10. Próximo hito
 
-**F5 — Vinculación web/APK por código** (plan §7-F5): rutas `POST /api/auth/qvapay-link/start`
-(código 6 chars, 10 min, rate limit) · `GET /api/auth/qvapay-link/status?code=` (polling;
-`{status:'linked', token, user}` UNA vez) · `POST /api/auth/qvapay-link/confirm` (JWT requerido;
-canje atómico de `QvaPayLinkCode` — tabla ya migrada en F1). Frontend: botón «Entrar con
-QvaPay» en WebLoginScreen (código + instrucciones) y sección «Vincular sesión web» en
-ConfiguracionScreen (solo plataforma qvapay). Bonus de la migración de F5: tabla
-`qvapay_charges` para cerrar la deuda de idempotencia de F4 (§4-quinter, decisión 5).
-Ver plan §7-F5.
+**F6 — Limpieza (plan §7-F6)**: **v5.0** eliminar rutas `auth/desktop/request-code` y
+`verify-code` + formulario de código en WebLoginScreen + banner de migración a usuarios
+Telegram («Pronto cerraremos el acceso por Telegram: vincula Google o entra con QvaPay»)
++ «Vincular Google» en Configuración para cuentas Telegram (extender la lógica de linking
+por email de `google-auth-server.ts` a sesión activa). **v5.1** (tras la ventana de 3-4
+semanas): eliminar `TelegramProvider`, script de layout, headers initData, rutas
+`/api/auth/telegram` y `webhooks/telegram`, `stars-payment`, `ADMIN_TELEGRAM_ID`, CSP de
+telegram.org (~54 archivos). Documentar el breaking change en `CHANGELOG.md`.
+Criterios: `rg -i "telegram" src/` solo comentarios históricos; e2e smoke verde; APK
+antigua con Google login sigue funcionando.
 
-Pendientes en persona del orquestador (no bloquean F5): validar F2 (simulador: sin doble
-barra, atrás, tema), F3 (login end-to-end real) y F4 (pago de prueba en simulador/web) —
-checklists §4-ter, §4-quater y §4-quinter.
+Pendientes en persona del orquestador (no bloquean F6): validar F2 (simulador), F3 (login
+real), F4 (pago de prueba) y **F5 (código de vinculación web↔mini-app)** en simulador/móvil
+— checklists §4-ter, §4-quater, §4-quinter y §4-sexto.
