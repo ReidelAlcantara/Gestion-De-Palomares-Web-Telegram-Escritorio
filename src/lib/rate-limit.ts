@@ -129,6 +129,35 @@ export function checkQvaPayLoginRateLimit(ip: string) {
 }
 
 // ============================================
+// Vinculación web/APK por código (F5, plan §7-F5)
+// ============================================
+
+// /auth/qvapay-link/start: 5 códigos por 10 minutos por IP. Generar
+// un código no expone nada (solo quien CONFIRMA con sesión válida lo
+// consume), pero frenamos el flood a la tabla qvapay_link_codes.
+// El "Reenviar código" de la UI cabe de sobra en este presupuesto.
+export function checkQvaPayLinkStartRateLimit(ip: string) {
+  return checkRateLimit(`qvapay-link-start:${ip}`, 5, 10 * 60 * 1000);
+}
+
+// /auth/qvapay-link/status: polling ligero del navegador — 240 por
+// 10 minutos por IP. Con el intervalo de 3.5 s de la UI son ~171
+// llamadas en los 10 min de vida del código, MUY por debajo del
+// rate limit global del proxy (300/60 s): el flujo completo no lo
+// dispara (criterio de aceptación de F5).
+export function checkQvaPayLinkStatusRateLimit(ip: string) {
+  return checkRateLimit(`qvapay-link-status:${ip}`, 240, 10 * 60 * 1000);
+}
+
+// /auth/qvapay-link/confirm: 10 intentos por 10 minutos por usuario
+// autenticado. El código tiene 31^6 ≈ 887 M combinaciones: con este
+// tope la fuerza bruta es inaccesible incluso para una cuenta
+// legítima que intente adivinar códigos ajenos.
+export function checkQvaPayLinkConfirmRateLimit(userId: string) {
+  return checkRateLimit(`qvapay-link-confirm:${userId}`, 10, 10 * 60 * 1000);
+}
+
+// ============================================
 // Extrae la IP del cliente de una request de Next.js
 // Considera el header X-Forwarded-For.
 //

@@ -65,6 +65,9 @@ import { useTheme } from 'next-themes';
 import { APP_VERSION } from '@/lib/version';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
+// F5: sección "Vincular sesión web" — solo visible dentro de la
+// mini-app de QvaPay (el componente devuelve null en otras plataformas)
+import { QvaPayWebLinkCard } from './QvaPayWebLinkCard';
 import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
@@ -632,6 +635,9 @@ export function ConfiguracionScreen() {
 
             {activeTab === 'system' && (
               <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+                 {/* F5: canjear códigos de vinculación web/APK (solo mini-app) */}
+                 <QvaPayWebLinkCard />
+
                  <div className="grid grid-cols-2 gap-3">
                     <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2" onClick={handleExport}>
                        <CloudDownload className="size-6 text-primary" />

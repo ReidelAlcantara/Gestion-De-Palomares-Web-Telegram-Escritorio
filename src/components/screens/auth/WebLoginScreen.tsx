@@ -1,9 +1,13 @@
 // ============================================
-// WEB LOGIN SCREEN - PalomaGest (v4.2.0)
-// Pantalla de inicio de sesión con 2 opciones:
-// 1. Telegram ID + código 6 dígitos
+// WEB LOGIN SCREEN - PalomaGest (v5.0)
+// Pantalla de inicio de sesión con 3 opciones:
+// 1. Telegram ID + código 6 dígitos (retirada progresiva, F6)
 // 2. Continuar con Google (GIS en modo redirect —
 //    NEXT_PUBLIC_GOOGLE_CLIENT_ID requerido en build)
+// 3. Entrar con QvaPay (F5): código de vinculación que se canjea
+//    desde la mini-app de QvaPay (patrón WhatsApp Web). El mismo
+//    flujo sirve para web, PWA y APK (el WebView abre el origin
+//    público; el código evita depender de deep links).
 //
 // v4.2.0: ELIMINADO el acceso por email+contraseña (registro básico
 // sin verificación). Solo Telegram y Google. Las cuentas creadas
@@ -14,9 +18,9 @@
 // ============================================
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Plus } from 'lucide-react';
+import { Send, KeyRound, ArrowLeft, Globe, Loader2, CheckCircle2, ShieldCheck, Plus, Wallet, Smartphone, Clock, RefreshCw } from 'lucide-react';
 import { useAuth, GOOGLE_ERROR_KEY } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
@@ -29,8 +33,9 @@ import { useQvaPay } from '@/components/providers/QvaPayProvider';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { QvaPayLoginCard } from './QvaPayLoginCard';
 
-type LoginMethod = 'select' | 'telegram';
+type LoginMethod = 'select' | 'telegram' | 'qvapay';
 type TelegramStep = 'telegram-id' | 'verify-code' | 'success';
+type QvaPayLinkStep = 'waiting' | 'linked' | 'expired';
 
 export function WebLoginScreen() {
   const [method, setMethod] = useState<LoginMethod>('select');
@@ -40,6 +45,12 @@ export function WebLoginScreen() {
   const [telegramId, setTelegramId] = useState('');
   const [code, setCode] = useState('');
   const [tgUsername, setTgUsername] = useState('');
+
+  // QvaPay link state (F5): código + expiración + paso del flujo
+  const [qpCode, setQpCode] = useState<string | null>(null);
+  const [qpExpiresAt, setQpExpiresAt] = useState<number | null>(null);
+  const [qpStep, setQpStep] = useState<QvaPayLinkStep>('waiting');
+  const [qpSecondsLeft, setQpSecondsLeft] = useState(0);
 
   // v4.2.0: el error del callback de Google llega por sessionStorage —
   // se consume en el initializer (una sola vez, sin effect/setState)
@@ -63,6 +74,32 @@ export function WebLoginScreen() {
   const setRegistered = useAppStore((s) => s.setRegistered);
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
   const setUserData = useAppStore((s) => s.setUserData);
+
+  // ============================================
+  // Sesión común (Telegram verify-code / QvaPay link): aplica el
+  // JWT de 30 días y salta al onboarding o dashboard según la cuenta.
+  // ============================================
+  const applyWebSession = (token: string, user: {
+    username?: string | null;
+    loftName?: string | null;
+    loftPhoto?: string | null;
+    location?: string | null;
+    tipsCompleted?: boolean;
+  }) => {
+    login(token, user as Parameters<typeof login>[1]);
+    setRegistered(true);
+    // FIX (auditoría B-1): `|| true` comía cualquier false — el flag
+    // debe reflejar el estado real del servidor
+    setTipsCompleted(Boolean(user.tipsCompleted));
+    setUserData({
+      username: user.username ?? '',
+      loftName: user.loftName ?? null,
+      loftPhoto: user.loftPhoto ?? null,
+      location: user.location ?? null,
+    });
+    haptic.success();
+    navigate(postAuthScreen(user as Parameters<typeof postAuthScreen>[0]));
+  };
 
   // ============================================
   // Telegram login handlers
@@ -92,20 +129,101 @@ export function WebLoginScreen() {
       });
       const data = await res.json();
       if (res.ok) {
-        login(data.token, data.user);
-        setRegistered(true);
-        // FIX (auditoría B-1): `|| true` comía cualquier false — el flag
-        // debe reflejar el estado real del servidor
-        setTipsCompleted(Boolean(data.user.tipsCompleted));
-        setUserData({ username: data.user.username, loftName: data.user.loftName, loftPhoto: data.user.loftPhoto, location: data.user.location });
-        haptic.success();
         setTgStep('success');
         // v4.0.0: sin palomar configurado → paso 2 antes del dashboard
-        setTimeout(() => navigate(postAuthScreen(data.user)), 1500);
+        setTimeout(() => applyWebSession(data.token, data.user), 1500);
       } else setError(data.error || 'Código inválido');
     } catch { setError('Error de conexión'); }
     finally { setIsLoading(false); }
   };
+
+  // ============================================
+  // QvaPay link handlers (F5 — plan §7-F5)
+  // ============================================
+
+  /** Pide un código nuevo al servidor y pasa a la vista de espera. */
+  const startQvaPayLink = async () => {
+    setIsLoading(true); setError('');
+    try {
+      const res = await apiFetch('/api/auth/qvapay-link/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setQpCode(data.code);
+        setQpExpiresAt(new Date(data.expiresAt).getTime());
+        setQpStep('waiting');
+        setMethod('qvapay');
+        haptic.tick();
+      } else setError(data.error || 'No se pudo generar el código');
+    } catch { setError('Error de conexión'); }
+    finally { setIsLoading(false); }
+  };
+
+  /** Cancela la espera: qpCode=null desmonta el polling y vuelve a
+   *  la selección de método. */
+  const cancelQvaPayLink = () => {
+    setQpCode(null);
+    setQpExpiresAt(null);
+    setQpStep('waiting');
+    setError('');
+    setMethod('select');
+  };
+
+  // Cuenta atrás visual del código (mm:ss). Se detiene al cambiar de
+  // código (reenvío) o al salir de la vista.
+  useEffect(() => {
+    if (!qpExpiresAt) return;
+    const tick = () => {
+      const left = Math.max(0, Math.floor((qpExpiresAt - Date.now()) / 1000));
+      setQpSecondsLeft(left);
+      if (left === 0) setQpStep((step) => (step === 'waiting' ? 'expired' : step));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [qpExpiresAt]);
+
+  // Polling ligero: GET /status cada 3.5 s mientras el código esté
+  // vivo. ~171 llamadas en los 10 min de vida — lejos del límite
+  // global (300/60 s): el flujo completo no lo dispara (criterio F5).
+  useEffect(() => {
+    if (!qpCode) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const res = await apiFetch(`/api/auth/qvapay-link/status?code=${qpCode}`);
+        if (stopped) return;
+        if (res.ok) {
+          const data = await res.json();
+          if (data.status === 'linked' && data.token && data.user) {
+            setQpStep('linked');
+            // Breve confirmación visual; luego la sesión se aplica y
+            // el shell anima la transición al dashboard/onboarding
+            setTimeout(() => applyWebSession(data.token, data.user), 600);
+            return;
+          }
+          if (data.status === 'expired' || data.status === 'invalid') {
+            setQpStep((step) => (step === 'waiting' ? 'expired' : step));
+            return;
+          }
+        }
+      } catch {
+        /* red intermitente: el siguiente tick reintenta */
+      }
+      if (!stopped) timer = setTimeout(poll, 3500);
+    };
+
+    poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [qpCode]);
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -168,6 +286,20 @@ export function WebLoginScreen() {
                   <div className="text-left flex-1">
                     <p className="text-sm font-black uppercase tracking-tight">Telegram</p>
                     <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">ID + código de verificación</p>
+                  </div>
+                </button>
+
+                {/* Entrar con QvaPay (F5): vinculación por código canjeada
+                    en la mini-app — mismo flujo en web, PWA y APK */}
+                <button onClick={() => { haptic.tick(); startQvaPayLink(); }} disabled={isLoading}
+                  className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-primary/30 transition-all flex items-center gap-3 group disabled:opacity-50"
+                >
+                  <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                    {isLoading ? <Loader2 className="size-5 text-primary animate-spin" /> : <Wallet className="size-5 text-primary" />}
+                  </div>
+                  <div className="text-left flex-1">
+                    <p className="text-sm font-black uppercase tracking-tight">Entrar con QvaPay</p>
+                    <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Código que canjeas en la app QvaPay</p>
                   </div>
                 </button>
 
@@ -288,6 +420,112 @@ export function WebLoginScreen() {
                     </motion.div>
                   )}
                 </AnimatePresence>
+              </motion.div>
+            )}
+
+            {/* ============================================ */}
+            {/* QVAPAY LINK — CÓDIGO DE VINCULACIÓN (F5) */}
+            {/* ============================================ */}
+            {method === 'qvapay' && (
+              <motion.div key="qvapay" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="space-y-6">
+                <button onClick={cancelQvaPayLink} className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1">
+                  <ArrowLeft className="size-3" /> Volver
+                </button>
+
+                {qpStep === 'waiting' && (
+                  <motion.div key="qp-waiting" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-5">
+                    <div className="text-center space-y-2">
+                      <h2 className="text-xl font-black uppercase tracking-tight">Entrar con QvaPay</h2>
+                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 leading-relaxed">
+                        Abre PalomaGest en la app de QvaPay y canjea este código.
+                      </p>
+                    </div>
+
+                    {/* Código grande + cuenta atrás */}
+                    <div className="relative p-6 rounded-3xl bg-primary/5 border border-primary/20 text-center overflow-hidden">
+                      <p className="text-4xl font-black tracking-[0.25em] text-primary select-all" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {qpCode}
+                      </p>
+                      <div className="flex items-center justify-center gap-1.5 mt-3">
+                        <Loader2 className="size-3 text-primary animate-spin" />
+                        <p className="text-[9px] font-black uppercase tracking-widest text-primary">
+                          Esperando confirmación · {String(Math.floor(qpSecondsLeft / 60)).padStart(2, '0')}:{String(qpSecondsLeft % 60).padStart(2, '0')}
+                        </p>
+                      </div>
+                      {/* Barra de vida del código */}
+                      <div className="h-1 rounded-full bg-primary/10 overflow-hidden mt-4">
+                        <div className="h-full bg-gradient-to-r from-primary to-secondary transition-all duration-1000 ease-linear"
+                          style={{ width: `${Math.max(0, Math.min(100, (qpSecondsLeft / 600) * 100))}%` }} />
+                      </div>
+                    </div>
+
+                    {/* Instrucciones (móvil en la otra mano) */}
+                    <div className="space-y-3 p-4 rounded-2xl bg-muted/10 border border-white/5">
+                      <div className="flex items-start gap-3">
+                        <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 text-[10px] font-black">1</div>
+                        <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
+                          En tu teléfono, abre la app de <span className="text-primary font-black">QvaPay</span> y entra a la mini-app <span className="text-foreground">PalomaGest</span>.
+                        </p>
+                      </div>
+                      <div className="flex items-start gap-3">
+                        <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 text-[10px] font-black">2</div>
+                        <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
+                          Ve a <span className="text-foreground">Configuración → Sistema → Vincular sesión web</span>.
+                        </p>
+                      </div>
+                      <div className="flex items-start gap-3">
+                        <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 text-[10px] font-black">3</div>
+                        <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
+                          Escribe el código de arriba. Al confirmar, esta pantalla entrará sola.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between px-2">
+                      <p className="text-[8px] font-black uppercase tracking-[0.3em] text-muted-foreground/40 flex items-center gap-1">
+                        <Smartphone className="size-3" /> No compartas el código
+                      </p>
+                      <button onClick={() => { setQpCode(null); startQvaPayLink(); }} disabled={isLoading}
+                        className="text-[9px] font-black uppercase tracking-widest text-primary hover:opacity-70 disabled:opacity-50">
+                        Reenviar código
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+
+                {qpStep === 'expired' && (
+                  <motion.div key="qp-expired" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-5 text-center">
+                    <div className="size-20 rounded-[2rem] bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto">
+                      <Clock className="size-9" />
+                    </div>
+                    <div className="space-y-2">
+                      <h2 className="text-xl font-black uppercase tracking-tight">Código Expirado</h2>
+                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 leading-relaxed">
+                        Pasaron los 10 minutos. Genera uno nuevo y canjéalo en la mini-app.
+                      </p>
+                    </div>
+                    <Button onClick={() => { setQpCode(null); startQvaPayLink(); }} disabled={isLoading} className="w-full h-14 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-[0.2em] shadow-xl">
+                      {isLoading ? <Loader2 className="size-5 animate-spin" /> : <div className="flex items-center justify-center gap-2"><span>Generar Otro Código</span><RefreshCw className="size-4" /></div>}
+                    </Button>
+                  </motion.div>
+                )}
+
+                {qpStep === 'linked' && (
+                  <motion.div key="qp-linked" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-6 py-8">
+                    <div className="relative">
+                      <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+                        className="size-24 rounded-[2.5rem] bg-emerald-500/10 flex items-center justify-center text-emerald-500 shadow-inner">
+                        <CheckCircle2 className="size-12" />
+                      </motion.div>
+                      <div className="absolute inset-0 rounded-[2.5rem] bg-emerald-500 animate-ping opacity-10" />
+                    </div>
+                    <div className="text-center space-y-2">
+                      <h2 className="text-2xl font-black uppercase tracking-tight italic">¡Conectado!</h2>
+                      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40">Abriendo tu palomar...</p>
+                    </div>
+                    <div className="win11-spinner" />
+                  </motion.div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
