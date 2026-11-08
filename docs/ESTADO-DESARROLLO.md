@@ -38,7 +38,7 @@
 | **F0** | Panel QvaPay: KYC, crear App (app-id/app-secret), ficha mini-app (slug `palomagest`, orígenes permitidos, scopes `profile`), callback webhook, secretos en Vercel, simulador | ✅ **COMPLETADA** (2026-11-08 sesión 3, ver §4 — toda por API, mini-app en borrador 6/6, Modo prueba ON, SIN enviar a revisión) |
 | **F1** | Núcleo servidor: `src/lib/qvapay.ts`, `/api/webhooks/qvapay`, CSP, migración Prisma §6, tests | ✅ **COMPLETADA** (2026-11-08, ver §5) |
 | F2 | Contorno de plataforma `qvapay` (frontend: QvaPayProvider, tema, botón atrás, header) | ✅ **COMPLETADA** (2026-11-08 sesión 4, ver §4-ter — pendiente validar en simulador/vista previa móvil) |
-| F3 | Auth mini-app: `POST /api/auth/qvapay`, AccountScreen solo QvaPay, vinculación de cuentas | ⬜ Pendiente |
+| F3 | Auth mini-app: `POST /api/auth/qvapay`, AccountScreen solo QvaPay, vinculación de cuentas | ✅ **COMPLETADA** (2026-11-08 sesión 5, ver §4-quater — ruta viva en producción; pendiente login end-to-end en simulador/vista previa móvil) |
 | F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ⬜ Pendiente |
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) | ⬜ Pendiente |
 | F6 | Limpieza v5.0 (escritorio fuera + banner Telegram) y v5.1 (Telegram fuera) | ⬜ Pendiente |
@@ -171,6 +171,49 @@ pestaña Simulador → URL `https://gestiondepalomares.cu/?src=qvapay` (o produc
  cargar sin blank, sin doble barra, con subtítulo por pantalla y atrás funcional. También la
  vista previa en la app móvil (Mini-apps → borrador palomagest).
 
+## 4-quater. F3 — autenticación QvaPay de la mini-app, implementada (commit `ddf15a3`)
+
+| Archivo | Cambio |
+|---|---|
+| `src/lib/qvapay.ts` | `verifyQvaPayInitData` acepta `registerNonce:false` — el SONDEO no quema el nonce (el mismo init_data sirve para la llamada definitiva `create:true`; el chequeo anti-replay se mantiene: un nonce YA quemado tampoco vale para sondear) |
+| `src/lib/qvapay-auth-server.ts` (nuevo) | `resolveQvaPayAccount(identity, {create})`: (a) `qvaPayUuid` vinculado → login directo + refresco de `qvaPayUsername` si el @handle cambió (tolerante a fallos); (b) sin cuenta y sin create → null (`unlinked`, nada se materializa); (c) con create → creación `telegramId:null` (plan §6), username = name+lastname del profile (fallback @handle), `tipsCompleted:false` (como Telegram: verá los tips), race-safety: unique violation → re-lectura devuelve la cuenta ganadora. SIN merge automático por semejanza (anti-secuestro) |
+| `src/app/api/auth/qvapay/route.ts` (nuevo) | POST `{initData, create?}`: dormante 503 sin secretos · 400 sin initData / create no-boolean · 401 firma/app_uuid/auth_date/nonce · 429 rate limit · sondeo `unlinked` (devuelve @handle, sin token) · sesión `{token, user, isNewAccount}` con JWT 30 d revocable (`{userId, tv}` — mismo `createJWT` que Google). El nonce se quema SOLO en create:true |
+| `src/lib/rate-limit.ts` | `checkQvaPayLoginRateLimit(ip)`: 10/15 min (mismo presupuesto que Google; el flujo normal son 1-2 llamadas) |
+| `src/components/screens/auth/QvaPayLoginCard.tsx` (nuevo) | Tarjeta reutilizable: UN botón "Continuar con QvaPay" (gesto del usuario → `Q.auth.requestLogin({scopes:['profile']})` → sondeo → sesión/onboarding con háptico y toast de bienvenida). Estado `unlinked` → panel "Nueva en PalomaGest": [Crear mi cuenta] (create:true) + ruta honesta para usuarios Google/Telegram ("vincula desde la web — próximamente / soporte"; sin merge por semejanza) + Volver. Errores por `code` vía `qvapayLoginErrorMessage` (USER_CANCELLED silencioso) |
+| `src/components/screens/auth/AccountScreen.tsx` | Rama `isQvaPay` (prioritaria): SOLO la tarjeta QvaPay — sin Google, sin Telegram, sin enlace a login web (directriz oficial). En web/telegram el comportamiento previo queda intacto |
+| `src/components/screens/auth/WebLoginScreen.tsx` | Rama `isQvaPay`: si alguien aterriza en login dentro del contenedor, SOLO la tarjeta QvaPay (ningún otro método de login en la mini-app). El formulario Telegram+código queda para web pura |
+| `src/components/providers/AuthProvider.tsx` | `AuthUser` exportado y `telegramId: string \| null` (cuentas nacidas en QvaPay). La restauración de sesión ya funcionaba desde F2 |
+| `src/lib/qvapay-client.ts` | `qvapayLoginErrorMessage(err)`: mapa de codes del puente → español (USER_CANCELLED→null silencio, NOT_ALLOWED/NETWORK/BUSY accionables, resto genérico de reintento) |
+| Tests (`qvapay.test.ts`, `qvapay-auth.test.ts` nuevo, `qvapay-client.test.ts`) | 18 nuevos (252 total): registerNonce (sondeo repetible, nonce quemado rechazado también en sondeo), ruta completa con BD en memoria (dormante 503, 400s, 401 firma/app_uuid/caducado, login directo + JWT 30 d + tv, refresco de @handle, unlinked sin crear Y sin quemar nonce, creación con telegramId null + username del profile, carrera create→re-lectura, 11º intento → 429), mensajes de error |
+
+**Verificación ejecutada**: `tsc --noEmit` ✅ · `vitest run` **252/252** ✅ (18 nuevos) · `eslint` ✅ ·
+`next build` completo ✅ (con `prisma generate` previo y envs dummy como CI).
+
+**Despliegue (commit `ddf15a3`, 2026-11-08)**: CI GitHub **verde** · Vercel deployment
+`dpl_DKVqbdshgRG76CCoRyU7siia4T2H` **READY** · verificado EN VIVO:
+`POST /api/auth/qvapay` sin body → **400** `{"error":"initData de QvaPay requerido"}` (los
+secretos QVAPAY_* están activos: el modo dormante 503 NO se dispara) · con initData de firma
+inválida → **401** `{"error":"Datos de autenticación de QvaPay inválidos o expirados"}`
+(fail-closed en producción).
+
+**Decisiones técnicas de F3 (memoria)**:
+1. **Sondeo en dos pasos** (`{initData}` → `unlinked` → `{initData, create:true}`): permite
+   preguntar "¿crear cuenta nueva?" ANTES de materializar nada. Requirió `registerNonce:false`
+   en el sondeo (si no, el nonce moría en la primera llamada y el init_data quedaba inútil).
+2. **Sin merge por semejanza**: la identidad QvaPay no comparte identificador verificable con
+   cuentas Google/Telegram — la vinculación explícita llega en F5 (código desde la web con
+   sesión iniciada). El panel de "cuenta nueva" lo explica al usuario para que no duplique.
+3. **JWT sin email**: payload `{userId, tv}` (QvaPay no da email con scope profile);
+   `extractUserId` solo necesita `userId` + `tv`.
+4. **`tipsCompleted:false`** en cuentas QvaPay nuevas (criterio Telegram: los tips se ven una
+   vez; Google usa true porque su flujo no pasa por el splash de tips).
+
+**Pendiente de validar en persona (orquestador)**: en el simulador (panel → Simulador) o vista
+previa móvil (Mini-apps → palomagest borrador): botón "Continuar con QvaPay" → diálogo nativo
+de identidad → sesión iniciada → onboarding (Configurar Palomar) → JWT persiste al reabrir
+(30 días) → "Cerrar sesión" cierra la mini-app. Con la cuenta del dueño: primera vez → panel
+"Nueva en PalomaGest".
+
 ## 5. F1 — lo implementado (commit de este documento)
 
 | Archivo | Cambio |
@@ -237,8 +280,8 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 ## 8. Cómo continuar (checklist para un chat nuevo)
 
 1. Clonar el repo y leer: `docs/ESTADO-DESARROLLO.md` (este archivo) + `docs/plan-qvapay-miniapps.md`.
-2. Estado de fases: §3 de este documento. Próximo hito lógico: **F2** (contorno frontend
-   `qvapay`) o desbloquear **F0** si el orquestador ya facilita el código 2FA o creó la App.
+2. Estado de fases: §3 de este documento. Próximo hito lógico: **F4** (monetización 1 qUSD/año,
+   ver §10) — F0-F3 completadas. Pendiente en persona: validar F2/F3 en simulador y móvil.
 3. Convenciones: commits en español con co-autoría; tests con vitest (mock de BD con
    `vi.hoisted`); el acceso a QvaPay SIEMPRE por `src/lib/qvapay.ts`.
 4. Producción: push a `main` despliega en Vercel y aplica `prisma migrate deploy`
@@ -253,11 +296,17 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-08 | 2 | F0 intentada (bloqueada en 2FA, §4) · **F1 completada y DESPLEGADA a producción** (núcleo, webhook, CSP, migración aplicada, 32 tests, CI verde, verificación en vivo del 401 fail-closed) + este documento de estado |
 | 2026-11-08 | 3 | **F0 COMPLETADA por API** (login 2FA resuelto con código email 6618 · KYC ✓ · App creada `24f1e44a` · mini-app `palomagest` en draft con checklist 6/6 · Modo prueba ON · secretos en Vercel · create_invoice sandbox OK · CSP/webhook verificados en vivo) · docs actualizadas · **NO enviada a revisión** |
 | 2026-11-08 | 4 | **F2 COMPLETADA**: plataforma `qvapay` + QvaPayProvider (tema/header/atrás/colores/hápticos/idioma/logout) + sdk-sim beforeInteractive + CSS `in-qvapay` + sesión JWT restaurable + 20 tests (234 total) · build ✅ · deploy verificado |
+| 2026-11-08 | 5 | **F3 COMPLETADA**: `POST /api/auth/qvapay` (sondeo unlinked → create, registerNonce:false en sondeo) · `resolveQvaPayAccount` (login/refresco/creación telegramId:null/race-safe) · `QvaPayLoginCard` (un botón, panel cuenta nueva) · AccountScreen/WebLoginScreen solo QvaPay en la mini-app · rate limit · 18 tests (252 total) · CI verde · deploy `dpl_DKVqbdsh` READY · ruta verificada en vivo (400/401) |
 
 ## 10. Próximo hito
 
-**F3 — auth mini-app QvaPay**: `POST /api/auth/qvapay` (verifyQvaPayInitData + upsert por
-`qvaPayUuid` + JWT 30 días), AccountScreen con un solo botón "Continuar con QvaPay"
-(`requestLogin({scopes:['profile']})`), manejo de errores por `code`, vinculación de cuentas
-si entra un usuario Google/Telegram. El contorno (F2) ya expone `useQvaPay()` y la sesión
-JWT se restaura igual que web. Ver plan §7-F3.
+**F4 — Monetización QvaPay (Pro 1 qUSD/año)**: `POST /api/license/qvapay-payment`
+(autenticado + rate limit → `createQvaPayInvoice` amount 1.00, remote_id=userId, 24 h) →
+`{transaction_uuid}`; LicenciaScreen mini-app → `Q.payments.payInvoice(uuid)` → háptico+toast
+y polling de `/api/license/status` (el webhook —ya en producción desde F1— es el que activa);
+web/APK → `invoice_url` (investigar cómo obtenerla: `create_invoice` solo devuelve
+`transaction_uuid`, ver §6.4) · estados visuales del trial · retiro de Stars para usuarios
+nuevos (v5.0). Ver plan §7-F4.
+
+Pendientes en persona del orquestador (no bloquean F4): validar F2 (simulador: sin doble
+barra, atrás, tema) y F3 (login end-to-end real) — checklist §4-ter y §4-quater.
