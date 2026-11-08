@@ -168,6 +168,29 @@ describe('verifyQvaPayInitData', () => {
     params.set('hash', 'zzzz-no-es-hex');
     expect(verifyQvaPayInitData(params.toString())).toBeNull();
   });
+
+  // ---------- F3: modo sondeo (registerNonce:false) ----------
+
+  it('registerNonce:false NO quema el nonce: el mismo init_data verifica repetidamente', () => {
+    const { initData } = buildSignedInitData(validFields());
+    // El sondeo puede llamarse varias veces (reintentos de red, etc.)
+    expect(verifyQvaPayInitData(initData, { registerNonce: false })).not.toBeNull();
+    expect(verifyQvaPayInitData(initData, { registerNonce: false })).not.toBeNull();
+    // ...y la llamada definitiva (registro activado) con el MISMO
+    // init_data sigue siendo válida (F3: sondeo → confirmación)
+    expect(verifyQvaPayInitData(initData)).not.toBeNull();
+    // A partir de ahí, replay rechazado como siempre
+    expect(verifyQvaPayInitData(initData)).toBeNull();
+  });
+
+  it('registerNonce:false sigue rechazando un nonce YA quemado', () => {
+    const fields = validFields(); // mismo nonce
+    const { initData } = buildSignedInitData(fields);
+    // Llamada definitiva: quema el nonce
+    expect(verifyQvaPayInitData(initData)).not.toBeNull();
+    // El sondeo tampoco puede usar un nonce quemado
+    expect(verifyQvaPayInitData(initData, { registerNonce: false })).toBeNull();
+  });
 });
 
 // ============================================

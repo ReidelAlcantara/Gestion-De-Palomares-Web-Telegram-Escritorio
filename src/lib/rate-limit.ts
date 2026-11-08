@@ -119,6 +119,15 @@ export function checkGoogleLoginRateLimit(ip: string) {
   return checkRateLimit(`google-login:${ip}`, 10, 15 * 60 * 1000);
 }
 
+// /auth/qvapay (mini-app, F3): mismo presupuesto que Google — 10
+// intentos por 15 minutos por IP. La firma la valida QvaPay (HMAC
+// del init_data), pero limitamos igual el sondeo repetido: el
+// verify es CPU-bound y no hay razón para ráfagas desde un cliente.
+// El flujo normal son 1-2 llamadas por login (sondeo + definitiva).
+export function checkQvaPayLoginRateLimit(ip: string) {
+  return checkRateLimit(`qvapay-login:${ip}`, 10, 15 * 60 * 1000);
+}
+
 // ============================================
 // Extrae la IP del cliente de una request de Next.js
 // Considera el header X-Forwarded-For.

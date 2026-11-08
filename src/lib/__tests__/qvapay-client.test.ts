@@ -1,11 +1,12 @@
 // ============================================
-// TESTS: Contorno de plataforma QvaPay (F2)
+// TESTS: Contorno de plataforma QvaPay (F2) + login (F3)
 // - detectPlatform con el puente window.QvaPay (prioridades)
 // - drawerNavigationEnabled / floatingBottomBarEnabled para qvapay
 // - hasRealBackTarget (regla del botón atrás de la mini-app)
 // - screenSubtitle (subtítulos del header nativo, ≤48 chars)
 // - toQvaPayHapticStyle (mapeo de hápticos)
 // - waitForQvaPayBridge (evento qvapay:ready del simulador)
+// - qvapayLoginErrorMessage (mapa de códigos de error del login)
 // ============================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -20,6 +21,7 @@ import {
   toQvaPayHapticStyle,
   waitForQvaPayBridge,
   isQvaPayBridge,
+  qvapayLoginErrorMessage,
 } from '@/lib/qvapay-client';
 import type { Screen } from '@/store/app-store';
 
@@ -185,6 +187,32 @@ describe('toQvaPayHapticStyle', () => {
 
   it("tick no existe en QvaPay → el más sutil disponible (light)", () => {
     expect(toQvaPayHapticStyle('tick')).toBe('light');
+  });
+});
+
+// ============================================
+// Mensajes de error del login (F3)
+// ============================================
+describe('qvapayLoginErrorMessage', () => {
+  it('USER_CANCELLED → null (cancelar el diálogo no es un error)', () => {
+    expect(qvapayLoginErrorMessage({ code: 'USER_CANCELLED', message: 'x' })).toBeNull();
+  });
+
+  it('NOT_ALLOWED y NETWORK → mensajes accionables en español', () => {
+    const notAllowed = qvapayLoginErrorMessage({ code: 'NOT_ALLOWED', message: 'x' });
+    expect(notAllowed).toContain('QvaPay');
+    const network = qvapayLoginErrorMessage({ code: 'NETWORK', message: 'x' });
+    expect(network).toContain('conexión');
+  });
+
+  it('BUSY / FAILED / codes desconocidos → mensaje genérico de reintento', () => {
+    for (const code of ['BUSY', 'FAILED', 'UNKNOWN_METHOD', 'INVOICE_APP_MISMATCH']) {
+      const msg = qvapayLoginErrorMessage({ code, message: 'x' } as never);
+      expect(msg!.toLowerCase()).toContain('inténtalo');
+    }
+    // Error que no es del puente (fetch roto, etc.)
+    expect(qvapayLoginErrorMessage(new Error('boom'))!.toLowerCase()).toContain('inténtalo');
+    expect(qvapayLoginErrorMessage(null)!.toLowerCase()).toContain('inténtalo');
   });
 });
 

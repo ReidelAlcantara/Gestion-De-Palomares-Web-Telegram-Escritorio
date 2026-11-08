@@ -1,11 +1,14 @@
 // ============================================
-// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0 / v4.2.0)
+// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0 / v4.2.0 / v5.0)
 // Paso 1 del onboarding: PRIMERO se crea la cuenta, DESPUÉS se
-// configura el palomar. Dos vías de creación:
+// configura el palomar. Tres vías de creación:
 //
 //   1. Telegram (dentro de la MiniApp): cuenta automática vía initData
 //      → transición directa a "Configurar Palomar".
 //   2. Continuar con Google (GIS modo redirect, si hay client ID).
+//   3. QvaPay (mini-app, F3): UN solo botón "Continuar con QvaPay"
+//      (directriz oficial: sin formularios ni contraseñas dentro del
+//      contenedor — ningún otro método de login se ofrece ahí).
 //
 // v4.2.0: ELIMINADO el registro con correo+contraseña (básico y sin
 // verificación). En web, la cuenta se crea con Google; en Telegram,
@@ -25,10 +28,12 @@ import {
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useTelegram } from '@/components/providers/TelegramProvider';
+import { useQvaPay } from '@/components/providers/QvaPayProvider';
 import { apiFetch } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { QvaPayLoginCard } from './QvaPayLoginCard';
 
 const staggerContainer = {
   hidden: { opacity: 0 },
@@ -47,6 +52,7 @@ export function AccountScreen() {
 
   const { login } = useAuth();
   const { user: telegramUser, initData, isReady } = useTelegram();
+  const { isQvaPay } = useQvaPay();
   const navigate = useAppStore((s) => s.navigate);
   const setRegistered = useAppStore((s) => s.setRegistered);
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
@@ -122,8 +128,13 @@ export function AccountScreen() {
           </p>
         </motion.div>
 
-        {/* Telegram: verificación automática en curso */}
-        {isReady && initData ? (
+        {/* Mini-app QvaPay (F3): UN solo botón — directriz oficial de
+            la plataforma (sin formularios, sin otros métodos de login) */}
+        {isQvaPay ? (
+          <motion.div variants={staggerItem} className="w-full">
+            <QvaPayLoginCard />
+          </motion.div>
+        ) : isReady && initData ? (
           <motion.div variants={staggerItem} className="w-full glass-card p-8 rounded-[3rem] text-center space-y-5 shadow-2xl border-white/10">
             <div className="inline-flex items-center justify-center size-16 rounded-2xl bg-primary/10 text-primary">
               <Send className="size-7" />
@@ -182,15 +193,18 @@ export function AccountScreen() {
           </motion.div>
         )}
 
-        {/* Ya tengo cuenta */}
-        <motion.button
-          variants={staggerItem}
-          onClick={() => navigate('desktop-login')}
-          className="mt-6 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-colors"
-        >
-          <ArrowLeft className="size-3.5" />
-          ¿Ya tienes cuenta? Inicia sesión
-        </motion.button>
+        {/* Ya tengo cuenta (oculto en la mini-app: el login es el mismo
+            botón de QvaPay — no hay pantalla de login distinta) */}
+        {!isQvaPay && (
+          <motion.button
+            variants={staggerItem}
+            onClick={() => navigate('desktop-login')}
+            className="mt-6 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-colors"
+          >
+            <ArrowLeft className="size-3.5" />
+            ¿Ya tienes cuenta? Inicia sesión
+          </motion.button>
+        )}
 
         {/* Pasos del flujo */}
         <motion.div variants={staggerItem} className="mt-8 flex items-center gap-2 opacity-40">

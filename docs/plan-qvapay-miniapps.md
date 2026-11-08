@@ -505,6 +505,17 @@ tema cambia en caliente, sin console errors del puente; Lighthouse móvil sin re
 
 ### Fase 3 — Autenticación QvaPay (mini-app)
 
+> **✅ F3 COMPLETADA el 2026-11-08 (sesión 5).** Resumen: ruta `POST /api/auth/qvapay`
+> (sondeo `unlinked` vs `create:true` — dos pasos para preguntar antes de crear cuenta) ·
+> `verifyQvaPayInitData` con `registerNonce:false` en el sondeo (el mismo init_data sirve
+> para la confirmación) · `resolveQvaPayAccount` (login + refresco de @handle, creación con
+> `telegramId:null`, race-safety por unique) · `QvaPayLoginCard` (un solo botón "Continuar
+> con QvaPay", panel "cuenta nueva" con ruta honesta para usuarios Google/Telegram — sin
+> merge por semejanza) · AccountScreen y WebLoginScreen ofrecen SOLO QvaPay en la
+> mini-app (directriz) · rate limit 10/15 min por IP · JWT 30 d revocable idéntico al de
+> Google. Verificación: tsc ✅ · vitest 252/252 (18 nuevos) ✅ · eslint ✅ · next build ✅.
+> Pendiente en persona: login end-to-end en simulador/vista previa móvil (criterios abajo).
+
 - **`POST /api/auth/qvapay`** (nuevo): recibe `{ initData }` → `verifyQvaPayInitData` → upsert
   `User` por `qvaPayUuid` (crear con username = `user.username` de QvaPay, avatar opcional) →
   emitir JWT 30 días (mismo `createJWT` de Google) → devolver `{ token, user }`.

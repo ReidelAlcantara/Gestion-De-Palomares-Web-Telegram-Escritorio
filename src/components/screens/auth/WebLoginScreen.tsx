@@ -25,7 +25,9 @@ import { Button } from '@/components/ui/button';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
 import { APP_VERSION } from '@/lib/version';
+import { useQvaPay } from '@/components/providers/QvaPayProvider';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { QvaPayLoginCard } from './QvaPayLoginCard';
 
 type LoginMethod = 'select' | 'telegram';
 type TelegramStep = 'telegram-id' | 'verify-code' | 'success';
@@ -56,6 +58,7 @@ export function WebLoginScreen() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuth();
+  const { isQvaPay } = useQvaPay();
   const navigate = useAppStore((s) => s.navigate);
   const setRegistered = useAppStore((s) => s.setRegistered);
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
@@ -131,7 +134,14 @@ export function WebLoginScreen() {
           </div>
         </motion.div>
 
-        {/* Card de login */}
+        {/* Mini-app QvaPay (F3): la mini-app NO ofrece otros métodos
+            de login (directriz oficial). Si alguien aterriza aquí
+            dentro del contenedor, se muestra solo la tarjeta QvaPay. */}
+        {isQvaPay ? (
+          <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} className="w-full">
+            <QvaPayLoginCard />
+          </motion.div>
+        ) : (
         <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }}
           className="w-full glass-card p-8 rounded-[3rem] shadow-2xl"
         >
@@ -282,6 +292,7 @@ export function WebLoginScreen() {
             )}
           </AnimatePresence>
         </motion.div>
+        )}
 
         {/* Footer */}
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 0.3 }} transition={{ delay: 0.5 }} className="text-center mt-10 space-y-2">

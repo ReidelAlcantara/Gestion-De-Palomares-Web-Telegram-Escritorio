@@ -222,3 +222,32 @@ export function hasRealBackTarget(navigationHistory: readonly string[]): boolean
   const prev = navigationHistory[navigationHistory.length - 2];
   return prev !== 'splash';
 }
+
+// ---------- Login mini-app (F3, plan §7-F3) ----------
+
+/**
+ * Mensaje en español para un error del puente durante requestLogin.
+ * Devuelve null cuando NO hay que mostrar nada (USER_CANCELLED:
+ * el usuario cerró el diálogo nativo — no es un error).
+ * Mapa de codes oficial: /docs/miniapps/sdk (errores por código,
+ * message llega en el idioma del usuario — fijamos español).
+ */
+export function qvapayLoginErrorMessage(err: unknown): string | null {
+  const code = (err as QvaPayBridgeError | null)?.code;
+  switch (code) {
+    case 'USER_CANCELLED':
+      return null; // silencio: cancelar no es un error
+    case 'NOT_ALLOWED':
+      return 'QvaPay no autorizó el acceso a tu perfil. Revisa tu cuenta e inténtalo de nuevo.';
+    case 'NETWORK':
+      return 'Sin conexión con QvaPay. Revisa tu internet e inténtalo de nuevo.';
+    case 'BUSY':
+      return 'QvaPay está ocupado en este momento. Espera unos segundos e inténtalo de nuevo.';
+    case 'INVALID_PARAMS':
+    case 'UNKNOWN_METHOD':
+    case 'FAILED':
+    case 'INVOICE_APP_MISMATCH':
+    default:
+      return 'No se pudo completar el acceso con QvaPay. Inténtalo de nuevo.';
+  }
+}

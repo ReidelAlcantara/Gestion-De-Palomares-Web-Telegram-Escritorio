@@ -138,10 +138,17 @@ function pruneNonces(): void {
  *
  * Campos del init_data (query string firmada):
  *   auth_date, nonce, app_uuid, mini_app, scopes, user (JSON), hash
+ *
+ * opts.registerNonce (F3): por defecto true (registro anti-replay).
+ * La ruta /api/auth/qvapay usa false en el SONDEO inicial (¿existe ya
+ * la cuenta?) para que el MISMO init_data pueda reenviarse en la
+ * llamada definitiva (create:true) que sí quema el nonce. Sin esta
+ * opción, el sondeo invalidaría el init_data y el usuario tendría que
+ * repetir el requestLogin nativo.
  */
 export function verifyQvaPayInitData(
   initData: string,
-  opts: { maxAgeSeconds?: number } = {}
+  opts: { maxAgeSeconds?: number; registerNonce?: boolean } = {}
 ): VerifiedQvaPayIdentity | null {
   const appSecret = getAppSecret();
   const expectedAppUuid = getExpectedAppUuid();
@@ -181,7 +188,10 @@ export function verifyQvaPayInitData(
     if (!Number.isFinite(authDate) || authDate <= 0) return null;
     if (Math.floor(Date.now() / 1000) - authDate > maxAge) return null;
 
-    // Nonce anti-replay: un init_data ya usado no vuelve a valer
+    // Nonce anti-replay: un init_data ya usado no vuelve a valer.
+    // (F3) En modo sondeo —registerNonce:false— el chequeo se mantiene
+    // (un nonce ya quemado tampoco vale para sondear) pero no se
+    // registra: la llamada definitiva reutiliza este mismo init_data.
     const nonce = params.get('nonce') || '';
     if (!nonce) return null;
     pruneNonces();
@@ -208,8 +218,11 @@ export function verifyQvaPayInitData(
       scopes = scopesRaw.split(',').map((s) => s.trim()).filter(Boolean);
     }
 
-    // Registrar el nonce SOLO tras pasar todos los chequeos
-    seenNonces.set(nonce, Date.now());
+    // Registrar el nonce SOLO tras pasar todos los chequeos (y solo
+    // cuando la llamada es definitiva — registro burns the nonce)
+    if (opts.registerNonce !== false) {
+      seenNonces.set(nonce, Date.now());
+    }
 
     return { user, authDate, scopes, nonce };
   } catch {

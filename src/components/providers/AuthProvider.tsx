@@ -23,9 +23,12 @@ import { useAppStore } from '@/store/app-store';
 import { clearUserScopedGlobalCache } from '@/lib/sync/global-cache';
 import { clearOnboardingFlags } from '@/lib/flow';
 
-interface AuthUser {
+export interface AuthUser {
   id: string;
-  telegramId: string;
+  // v5.0 (plan QvaPay §6): null en cuentas nacidas en la mini-app
+  // QvaPay; las Google conservan el tag "google-{sub}" y las
+  // Telegram su ID real.
+  telegramId: string | null;
   username: string;
   loftName: string | null;
   loftPhoto: string | null;
