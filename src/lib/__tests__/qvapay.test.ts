@@ -24,6 +24,8 @@ import {
   isValidQvaPayUuid,
   qvapayInvoicePaymentUrl,
   fetchQvaPayTransactionStatus,
+  fetchQvaPayTransactionStatusThrottled,
+  __resetTxQueryCacheForTests,
 } from '@/lib/qvapay';
 
 // ============================================
@@ -410,5 +412,62 @@ describe('fetchQvaPayTransactionStatus', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect(await fetchQvaPayTransactionStatus('no-un-uuid')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================
+// F4: throttle de la consulta (polling de /status)
+// ============================================
+describe('fetchQvaPayTransactionStatusThrottled', () => {
+  const UUID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const OTRO_UUID = '00000000-1111-2222-3333-444444444444';
+
+  beforeEach(() => {
+    process.env.QVAPAY_APP_ID = '11111111-2222-3333-4444-555555555555';
+    process.env.QVAPAY_APP_SECRET = 'test-app-secret-tx';
+    __resetTxQueryCacheForTests();
+  });
+
+  function pendingTx() {
+    return new Response(
+      JSON.stringify({
+        message: 'APP Transaction',
+        transaction: { uuid: UUID, amount: '1', status: 'pending', remote_id: 'u' },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+
+  it('dos consultas inmediatas del mismo uuid → UNA sola llamada a la API', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(pendingTx());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const a = await fetchQvaPayTransactionStatusThrottled(UUID);
+    const b = await fetchQvaPayTransactionStatusThrottled(UUID);
+
+    expect(a).toEqual({ status: 'pending', amount: 1, remoteId: 'u' });
+    expect(b).toEqual(a);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('uuid distinto no comparte la caché del throttle', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(pendingTx());
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchQvaPayTransactionStatusThrottled(UUID);
+    await fetchQvaPayTransactionStatusThrottled(OTRO_UUID);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('un resultado null también se cachea (no martilla la API en errores)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('<html>error</html>', { status: 200 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchQvaPayTransactionStatusThrottled(UUID)).toBeNull();
+    expect(await fetchQvaPayTransactionStatusThrottled(UUID)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

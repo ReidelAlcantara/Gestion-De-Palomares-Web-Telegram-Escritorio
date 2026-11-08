@@ -38,9 +38,8 @@ import { extractUserId } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
 import {
   isValidQvaPayUuid,
-  fetchQvaPayTransactionStatus,
+  fetchQvaPayTransactionStatusThrottled,
   PRO_LICENSE_PRICE_QUSD,
-  type QvaPayTransactionStatus,
 } from '@/lib/qvapay';
 import {
   qvaPayChargeNotes,
@@ -55,34 +54,6 @@ import {
 // corta a un cliente desbocado.
 const RATE_MAX = 90;
 const RATE_WINDOW_MS = 5 * 60 * 1000;
-
-// ── Throttle de la consulta a QvaPay por factura ──
-// Map en memoria por instancia (Vercel serverless): amortigua el
-// polling de un mismo uuid. Resultado en caché 10 s.
-const TX_QUERY_TTL_MS = 10_000;
-const txQueryCache = new Map<string, { at: number; result: QvaPayTransactionStatus | null }>();
-
-function pruneTxQueryCache(): void {
-  if (txQueryCache.size < 500) return; // poda perezosa
-  const now = Date.now();
-  for (const [uuid, entry] of txQueryCache) {
-    if (now - entry.at > TX_QUERY_TTL_MS) txQueryCache.delete(uuid);
-  }
-}
-
-/** Solo para tests: reset del throttle de consultas. */
-export function __resetQvaPayStatusCacheForTests(): void {
-  txQueryCache.clear();
-}
-
-async function queryTxThrottled(uuid: string): Promise<QvaPayTransactionStatus | null> {
-  pruneTxQueryCache();
-  const cached = txQueryCache.get(uuid);
-  if (cached && Date.now() - cached.at <= TX_QUERY_TTL_MS) return cached.result;
-  const result = await fetchQvaPayTransactionStatus(uuid);
-  txQueryCache.set(uuid, { at: Date.now(), result });
-  return result;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -130,8 +101,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'rejected' });
     }
 
-    // ── 2) Respaldo: consultar la factura en QvaPay ──
-    const tx = await queryTxThrottled(uuid);
+    // ── 2) Respaldo: consultar la factura en QvaPay (throttled) ──
+    const tx = await fetchQvaPayTransactionStatusThrottled(uuid);
     if (!tx) {
       // Error de red/credenciales o factura inexistente: el cliente
       // sigue pollando (el webhook puede llegar igual)

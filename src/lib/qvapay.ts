@@ -431,6 +431,42 @@ export async function fetchQvaPayTransactionStatus(
   }
 }
 
+// ── Throttle/caché de la consulta (para el polling de /status) ──
+// El endpoint de estado la usa para no golpear la API de QvaPay más
+// de 1 vez cada 10 s por factura: el rate limit de QvaPay para
+// endpoints de cobro es de 5 requests / 20 s por App (doc §Introducción)
+// y el polling del cliente (~4 s) solo debe castigar nuestra BD.
+// Map en memoria por instancia (Vercel serverless), igual que el
+// registro de nonces.
+const TX_QUERY_TTL_MS = 10_000;
+const txQueryCache = new Map<string, { at: number; result: QvaPayTransactionStatus | null }>();
+
+/** Solo para tests: reset del throttle de consultas. */
+export function __resetTxQueryCacheForTests(): void {
+  txQueryCache.clear();
+}
+
+/**
+ * fetchQvaPayTransactionStatus con throttle por uuid: dentro de la
+ * ventana de 10 s devuelve el resultado en caché sin llamar a la API.
+ */
+export async function fetchQvaPayTransactionStatusThrottled(
+  transactionUuid: string
+): Promise<QvaPayTransactionStatus | null> {
+  // poda perezosa
+  if (txQueryCache.size >= 500) {
+    const now = Date.now();
+    for (const [uuid, entry] of txQueryCache) {
+      if (now - entry.at > TX_QUERY_TTL_MS) txQueryCache.delete(uuid);
+    }
+  }
+  const cached = txQueryCache.get(transactionUuid);
+  if (cached && Date.now() - cached.at <= TX_QUERY_TTL_MS) return cached.result;
+  const result = await fetchQvaPayTransactionStatus(transactionUuid);
+  txQueryCache.set(transactionUuid, { at: Date.now(), result });
+  return result;
+}
+
 // ============================================
 // 5) CÓDIGOS DE VINCULACIÓN WEB (flujo C §5.2 — Fase 5)
 // ============================================

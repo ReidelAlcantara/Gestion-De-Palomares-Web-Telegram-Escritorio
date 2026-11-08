@@ -25,17 +25,20 @@ const authMock = vi.hoisted(() => ({
 }));
 
 const qvapayMock = vi.hoisted(() => ({
-  fetchQvaPayTransactionStatus: vi.fn(),
+  fetchQvaPayTransactionStatusThrottled: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('@/lib/auth', () => ({ extractUserId: authMock.extractUserId }));
 vi.mock('@/lib/qvapay', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/qvapay')>();
-  return { ...actual, fetchQvaPayTransactionStatus: qvapayMock.fetchQvaPayTransactionStatus };
+  return {
+    ...actual,
+    fetchQvaPayTransactionStatusThrottled: qvapayMock.fetchQvaPayTransactionStatusThrottled,
+  };
 });
 
-import { GET, __resetQvaPayStatusCacheForTests } from '@/app/api/license/qvapay-payment/status/route';
+import { GET } from '@/app/api/license/qvapay-payment/status/route';
 
 const USER_ID = 'user-cuid-f4';
 const OTHER_USER_ID = 'user-cuid-ajeno';
@@ -63,7 +66,6 @@ function statusRequest(uuid?: string): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  __resetQvaPayStatusCacheForTests();
   authMock.extractUserId.mockResolvedValue(USER_ID);
   dbMock.license.create.mockResolvedValue({});
   dbMock.license.update.mockResolvedValue({});
@@ -94,7 +96,7 @@ describe('GET /api/license/qvapay-payment/status — entrada', () => {
     const res = await GET(statusRequest(TX_UUID));
 
     expect(res.status).toBe(401);
-    expect(qvapayMock.fetchQvaPayTransactionStatus).not.toHaveBeenCalled();
+    expect(qvapayMock.fetchQvaPayTransactionStatusThrottled).not.toHaveBeenCalled();
   });
 
   it('responde 400 con uuid ausente o inválido', async () => {
@@ -119,7 +121,7 @@ describe('GET /api/license/qvapay-payment/status — ya activada por webhook', (
     expect(data.status).toBe('activated');
     expect(data.isPremium).toBe(true);
     expect(data.expiresAt).toBe(expiresAt.toISOString());
-    expect(qvapayMock.fetchQvaPayTransactionStatus).not.toHaveBeenCalled();
+    expect(qvapayMock.fetchQvaPayTransactionStatusThrottled).not.toHaveBeenCalled();
     expect(dbMock.license.create).not.toHaveBeenCalled();
   });
 
@@ -138,7 +140,7 @@ describe('GET /api/license/qvapay-payment/status — ya activada por webhook', (
 // ============================================
 describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   it('pending → pending (factura sin pagar)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'pending', amount: 1, remoteId: USER_ID,
     });
 
@@ -149,7 +151,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('cancelled → cancelled', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'cancelled', amount: 1, remoteId: USER_ID,
     });
 
@@ -159,7 +161,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('error de consulta (null) → unknown (el cliente sigue pollando)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue(null);
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue(null);
 
     const res = await GET(statusRequest(TX_UUID));
 
@@ -168,7 +170,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('paid + 1.00 qUSD + remote_id=usuario → ACTIVA la licencia (365 días)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 1, remoteId: USER_ID,
     });
 
@@ -198,7 +200,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('paid + 1.00 + licencia previa NO vencida → hereda la extensión (+365 desde expiresAt)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 1, remoteId: USER_ID,
     });
     const previa = new Date(Date.now() + 100 * 86400000); // vence en 100 días
@@ -218,7 +220,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('paid pero importe 9.99 → rejected SIN activar (anti-fraude)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 9.99, remoteId: USER_ID,
     });
 
@@ -230,7 +232,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('paid pero remote_id ajeno → rejected SIN activar (factura de otro)', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 1, remoteId: OTHER_USER_ID,
     });
 
@@ -242,7 +244,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   });
 
   it('paid válido pero cargo ya procesado (carrera con webhook) → activated sin re-activar', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 1, remoteId: USER_ID,
     });
     raceWithWebhook = true; // el webhook activa entre el paso 1 y la idempotencia
@@ -256,28 +258,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
 });
 
 // ============================================
-// Throttle de la consulta a QvaPay
+// (Los tests del throttle de la consulta viven en
+// src/lib/__tests__/qvapay.test.ts — fetchQvaPayTransactionStatusThrottled
+// con el módulo real.)
 // ============================================
-describe('GET /api/license/qvapay-payment/status — throttle', () => {
-  it('dos consultas inmediatas del mismo uuid → UNA sola llamada a QvaPay', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
-      status: 'pending', amount: 1, remoteId: USER_ID,
-    });
-
-    await GET(statusRequest(TX_UUID));
-    await GET(statusRequest(TX_UUID));
-
-    expect(qvapayMock.fetchQvaPayTransactionStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it('uuid distinto no comparte la caché del throttle', async () => {
-    qvapayMock.fetchQvaPayTransactionStatus.mockResolvedValue({
-      status: 'pending', amount: 1, remoteId: USER_ID,
-    });
-
-    await GET(statusRequest(TX_UUID));
-    await GET(statusRequest('00000000-1111-2222-3333-444444444444'));
-
-    expect(qvapayMock.fetchQvaPayTransactionStatus).toHaveBeenCalledTimes(2);
-  });
-});
