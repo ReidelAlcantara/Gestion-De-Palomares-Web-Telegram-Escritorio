@@ -111,7 +111,15 @@ const nextConfig: NextConfig = {
       "media-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      // accounts.google.com en form-action: el script de GIS (Google
+      // Identity Services, ux_mode 'redirect') navega a Google mediante
+      // un <form method="post" action="https://accounts.google.com/gsi/…">
+      // creado y enviado por JS. Sin este origen en form-action el
+      // navegador BLOQUEA el submit ("Refused to send form data") y el
+      // botón "Continuar con Google" no hace nada. Verificado contra el
+      // client de GIS (createElement("form") + submit()) y la spec CSP
+      // (form-action gobierna los targets de envío de formularios).
+      "form-action 'self' https://accounts.google.com",
       "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com",
       // GIS renderiza su botón en un iframe de accounts.google.com
       "frame-src https://accounts.google.com",

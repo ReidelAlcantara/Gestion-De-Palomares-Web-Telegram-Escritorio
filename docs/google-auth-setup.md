@@ -17,7 +17,7 @@
 | Resolución de cuenta | googleId → login · email existente → linking · email nuevo → creación | Con race-safety |
 | Botón UI | `src/components/screens/auth/GoogleSignInButton.tsx` | Oculto sin `NEXT_PUBLIC_GOOGLE_CLIENT_ID` |
 | Guard | login email rechaza cuentas solo-Google con mensaje claro | — |
-| CSP | `accounts.google.com` en script/frame/connect + `lh3.googleusercontent.com` en img | `next.config.ts` |
+| CSP | `accounts.google.com` en script/frame/connect/**form-action** + `lh3.googleusercontent.com` en img | `next.config.ts` |
 | Rate limit | 10 intentos / 15 min / IP (`checkGoogleLoginRateLimit`) | — |
 | Tests | `src/lib/__tests__/google-auth.test.ts` (verificación + linking/creación) | — |
 
@@ -99,6 +99,12 @@ del WebView de Telegram; por eso no se ofrece ahí.)
    Google (cuenta + consentimiento, **sin popups**: funciona en web,
    PWA, APK y WebViews — el flujo popup anterior se colgaba tras el
    consentimiento porque dependía de `postMessage` al opener).
+   > **Requisito CSP (v4.2.1+)**: el script de GIS hace la navegación a
+   > Google con un `<form method="post">` creado por JS y apuntando a
+   > `https://accounts.google.com/gsi/…`. El CSP debe listar ese origen
+   > en `form-action` o el navegador bloquea el submit con
+   > *"Refused to send form data"* y el botón no hace nada. Faltaba en
+   > ≤ v4.2.0 y era la causa del login Google roto en web.
 2. Google redirige al `login_uri` (`/api/auth/google/callback`) con un
    **POST form-urlencoded**: `credential` (ID token, JWT firmado por
    Google) + `g_csrf_token` (cookie y body — doble submit).
