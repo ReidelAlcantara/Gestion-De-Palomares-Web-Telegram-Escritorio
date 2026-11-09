@@ -418,9 +418,20 @@ export function LicenciaScreen() {
         </motion.div>
 
         {/* Action Methods Loop */}
-        {!isPremium && !hasPendingRequest && (
+        {/* v4.2.1: los métodos también se muestran DURANTE el trial —
+            antes solo con !isPremium, así que un usuario en periodo de
+            prueba (y el revisor de QvaPay, cuya cuenta nueva nace con
+            trial activo) no podía ver ni probar el pago hasta el día
+            31. Pagar durante el trial activa los 365 días desde el
+            momento del pago (webhook F4). */}
+        {(!isPremium || isTrial) && !hasPendingRequest && (
            <div className="space-y-4">
               <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground opacity-50 ml-2">Métodos de Activación</h3>
+              {isTrial && (
+                <p className="text-[9px] font-bold text-muted-foreground opacity-60 ml-2 -mt-2">
+                  ¿No quieres esperar al fin de tu prueba? Activa Pro ahora: 365 días desde el pago.
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-2.5">
                  {paymentMethods.map(m => (
                    <motion.button

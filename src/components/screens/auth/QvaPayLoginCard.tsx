@@ -172,6 +172,14 @@ export function QvaPayLoginCard() {
             ? `Tu identidad${qpHandle ? ` (@${qpHandle})` : ''} aún no tiene cuenta aquí. Elige cómo continuar.`
             : 'Un toque y tu identidad queda verificada. Sin formularios ni contraseñas.'}
         </p>
+        {/* Directriz de calidad QvaPay (§4.6): pedir solo los datos
+            necesarios y explicar para qué se usan. Scope profile =
+            usuario, nombre y avatar de la cuenta QvaPay; nada más. */}
+        <p className="text-[9px] font-bold text-muted-foreground/70 leading-relaxed">
+          Solo usamos tu usuario y nombre de QvaPay para crear tu cuenta
+          y firmarte la sesión. No pedimos saldo, pagos ni datos
+          adicionales.
+        </p>
       </div>
 
       {step === 'unlinked' || step === 'creating' ? (

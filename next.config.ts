@@ -35,6 +35,11 @@ const mobileConfig: NextConfig = {
 };
 
 const nextConfig: NextConfig = {
+  // Dev: sin el indicador flotante de Next (ensucia las capturas del
+  // harness del simulador y las pruebas visuales locales). No afecta
+  // a producción.
+  devIndicators: false,
+
   images: {
     remotePatterns: [
       {
@@ -111,6 +116,14 @@ const nextConfig: NextConfig = {
       "media-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
+      // Harness local del simulador de QvaPay (scripts/sim del repo +
+      // sdk-sim real): en DESARROLLO se permite que un origen localhost
+      // embeba la app para reproducir el simulador sin desplegar (el
+      // sdk-sim oficial acepta localhost como origen simulador). En
+      // producción el header queda exactamente igual que antes.
+      ...(process.env.NODE_ENV === 'development'
+        ? ["frame-ancestors 'self' http://localhost:3311 http://127.0.0.1:3311 https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]
+        : ["frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]),
       // accounts.google.com en form-action: el script de GIS (Google
       // Identity Services, ux_mode 'redirect') navega a Google mediante
       // un <form method="post" action="https://accounts.google.com/gsi/…">
@@ -120,7 +133,6 @@ const nextConfig: NextConfig = {
       // client de GIS (createElement("form") + submit()) y la spec CSP
       // (form-action gobierna los targets de envío de formularios).
       "form-action 'self' https://accounts.google.com",
-      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com",
       // GIS renderiza su botón en un iframe de accounts.google.com
       "frame-src https://accounts.google.com",
     ].join('; ');
