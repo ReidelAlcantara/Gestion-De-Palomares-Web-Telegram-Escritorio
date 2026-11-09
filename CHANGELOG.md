@@ -4,6 +4,49 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Fase 7: pruebas integrales
+### Corregido: primer login con Google (redirect) en un dispositivo nuevo · E2E de flujos en CI
+
+Fase 7 del plan `docs/plan-qvapay-miniapps.md` (§7-F7). Todo lo automatizable quedó en verde
+(unit **337/337**, E2E de flujos **13/13**, auditoría de seguridad sin hallazgos abiertos)
+y con red de seguridad permanente en CI.
+
+#### 🐛 Corregido: retorno del login con Google sin sesión previa (v4.2.0)
+- **Síntoma**: al volver del login de Google (modo redirect) en un navegador **sin sesión
+  previa** — primer uso en un dispositivo nuevo o navegador limpio — el usuario caía de
+  vuelta en el landing **sin sesión**, aunque traía un JWT válido.
+- **Causa**: `AuthProvider` detectaba la plataforma **antes** de consumir el hash
+  `#palomagest-token=…`; sin sesión guardada la plataforma resultaba `browser` y la rama
+  `web` (única que consumía el hash) nunca se ejecutaba. Además, la restauración exigía una
+  copia local del usuario que no existe en la primera sesión.
+- **Fix**: el hash se consume antes de detectar la plataforma; el retorno sin copia local
+  valida el JWT contra `/api/auth/desktop/session` y **persiste** el usuario; si no hay red,
+  el JWT **se conserva** para el próximo arranque (antes se descartaba el login recién hecho).
+- Cubierto por 3 tests E2E (retorno válido, token muerto, recarga normal).
+
+#### E2E de flujos (nuevo — `tests/e2e/flows/`, 13 tests)
+- Flujos completos contra un servidor Next **local** con **todas** las APIs mockeadas desde
+  el navegador (herméticos: sin BD real ni orígenes externos): login Google (interactivo GIS
+  y redirect), vinculación por código QvaPay (start → polling → linked; expirado; reenvío),
+  puerta de licencia (trial expirado / activo / 401 revocado), pago simulado en Modo prueba
+  → Pro activo (y pago cancelado → reintento) y regresión offline (Dexie + sesión local).
+- CI: nuevo job **`e2e-flows`** en cada push/PR; el humo diario contra producción pasa a
+  `--project=smoke` (config Playwright dividida en `smoke`/`flows`).
+
+#### Auditoría de seguridad (`docs/F7-auditoria-seguridad.md`)
+- Secretos solo en servidor (`app-secret` jamás en cliente), comparaciones timing-safe,
+  inventario de rate limits, idempotencia de pagos (`qvapay_charge:`/`stars_charge:`),
+  JWT con revocación, webhook QvaPay fail-closed con ventana ≤ 5 min, `init_data` con
+  nonce anti-replay. **0 hallazgos abiertos**; 1 observación aceptada (`'unsafe-inline'`
+  en `script-src`, compromiso del framework).
+
+#### En persona (orquestador)
+- `docs/F7-checklist-simulador-movil.md`: simulador oficial QvaPay, móvil real Android y
+  mini-app de Telegram (elección de identidad F6, Stars). Pendiente de firma; requisito
+  para la salida a revisión (F8).
+
+---
+
 ## [Sin publicar] — Fase 6: escritorio fuera + QvaPay como identidad en Telegram
 ### Breaking change: acceso de escritorio eliminado · la mini-app de Telegram SE MANTIENE
 

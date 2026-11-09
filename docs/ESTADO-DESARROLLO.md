@@ -403,6 +403,13 @@ firmable (`docs/F7-checklist-simulador-movil.md`).
 **Verificación local**: tsc ✅ · vitest **337/337** ✅ · eslint ✅ · e2e flows **13/13** ✅
 (dos corridas completas estables, ~1.4 min cada una) · YAML del CI validado.
 
+**Verificación en producción** (commit `124f4ca`, 2026-11-09): CI verde en GitHub — job
+`quality` (typecheck+tests+build+lint) ✅ y job **`e2e-flows` 13/13** ✅ en su estreno
+(servidor local + Chromium en el runner; humo de producción queda solo en el diario) ·
+deploy Vercel **READY** para `124f4ca` · humo de producción contra el deploy nuevo:
+**20/20** ✅ (SPA, bundle, rutas públicas, 401s, headers, rate-limit) · CHANGELOG con la
+entrada de F7 (fix del retorno Google-redirect documentado).
+
 **Pendiente en persona (orquestador)**: firmar `docs/F7-checklist-simulador-movil.md`
 (simulador + Android + bot de Telegram). No bloquea el merge pero sí la salida a revisión (F8).
 
