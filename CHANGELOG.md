@@ -4,6 +4,50 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Fase 8: ficha de publicación + revisión UI real (web y simulador)
+### Corregido: login con Google bloqueado por CSP · pago invisible durante el trial · portada 16:9
+
+#### 🐛 Corregido: CSP `form-action` bloqueaba el arranque del login con Google
+- **Síntoma**: en web, el botón «Continuar con Google» podía quedarse sin hacer nada.
+- **Causa**: el cliente de GIS (Google Identity Services) navega a Google, en parte de sus
+  rutas, mediante un `<form method="post">` creado por JS hacia `accounts.google.com/gsi/*`;
+  el CSP tenía `form-action 'self'` y el navegador bloqueaba ese envío
+  (*"Refused to send form data"*). La navegación principal (GET) nunca fue bloqueada —
+  por eso los E2E con GIS stubbeado no lo detectaron.
+- **Fix**: `form-action 'self' https://accounts.google.com`. Verificado en vivo contra el
+  script real de GIS y la cadena completa (botón → Google → redirect_uri registrado →
+  callback 303 → consumo del hash en carga fría → sesión).
+
+#### 🐛 Corregido: métodos de pago invisibles durante el trial (LicenciaScreen)
+- La sección «Métodos de Activación» solo se renderizaba con `!isPremium`; durante los 30
+  días de prueba (`isPremium: true` por diseño) **ni el usuario ni el revisor de QvaPay**
+  (cuya cuenta nueva nace con trial activo) podían ver ni probar el pago. Ahora se muestra
+  también con trial activo, con nota «Activa Pro ahora: 365 días desde el pago».
+
+#### ✨ Mini-app: explicación de datos en el login (directriz de calidad §4.6)
+- `QvaPayLoginCard` ahora explica qué se usa y para qué: «Solo usamos tu usuario y nombre
+  de QvaPay para crear tu cuenta y firmarte la sesión. No pedimos saldo, pagos ni datos
+  adicionales».
+
+#### 🖼️ Portada 16:9 para la ficha de publicación (F8)
+- `public/images/qvapay-cover.jpg` (1344×756, JPG 119 KB): palomas y palomar al atardecer,
+  velo oscuro inferior para texto superpuesto, sin texto ni marcas (verificado con
+  revisión de visión). Servida en `https://gestiondepalomares.cu/images/qvapay-cover.jpg`.
+
+#### 🔍 Revisión UI real (web + mini-app) sin solapamientos
+- Web producción (móvil 390px y escritorio 1280px): landing, diálogo de novedades, login,
+  pantalla de código QvaPay — **0 solapamientos** de elementos interactivos.
+- Mini-app: **harness local del simulador** (`scripts/sim` del entorno de trabajo, no del
+  repo) con el **sdk-sim.js real** de qvapay.com y el protocolo completo del contenedor
+  (hello/tema/backButton/eventos/RPC). Pase del checklist F7-A: carga ✓, login solo QvaPay ✓,
+  cuenta nueva → onboarding ✓, dashboard sin doble barra ✓, tema en caliente ✓, atrás por
+  evento ✓, `payInvoice` → Pro activado ✓, «Vincular Sesión» en Configuración→Sistema ✓,
+  logout → `close()` ✓. Cero botones superpuestos.
+- Dev: `devIndicators: false` y `frame-ancestors` + `localhost:3311` en desarrollo (solo
+  dev) para poder embeber la app en el simulador local.
+
+---
+
 ## [Sin publicar] — Fase 7: pruebas integrales
 ### Corregido: primer login con Google (redirect) en un dispositivo nuevo · E2E de flujos en CI
 
