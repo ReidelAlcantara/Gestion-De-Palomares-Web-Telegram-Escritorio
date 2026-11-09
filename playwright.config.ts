@@ -1,18 +1,28 @@
 // ============================================
 // CONFIGURACIÓN PLAYWRIGHT - E2E PalomaGest
 // ============================================
-// E2E de humo + regresión de seguridad contra la URL
-// configurada (producción por defecto; local en desarrollo):
+// DOS proyectos independientes:
 //
-//   BASE_URL=https://gestiondepalomares.cu npm run test:e2e
-//   BASE_URL=http://localhost:3000 npm run test:e2e
+//  1. `smoke` — humo + regresión de seguridad HTTP contra la URL
+//     pública (producción por defecto). Es el monitoreo diario
+//     del CI (06:30 UTC) y la verificación post-deploy:
 //
-// Solo Chromium: el objetivo es validar despliegue y
-// comportamiento HTTP, no compatibilidad cross-browser.
+//       BASE_URL=https://gestiondepalomares.cu npx playwright test --project=smoke
+//
+//  2. `flows` (F7) — flujos completos de la app (login Google,
+//     código QvaPay, puerta de licencia, pago, offline) contra un
+//     servidor Next LOCAL con todas las APIs /api/* mockeadas desde
+//     el navegador (tests/e2e/flows). Requiere `npm run dev`:
+//
+//       npm run test:e2e:flows
+//
+// Solo Chromium: el objetivo es validar despliegue, comportamiento
+// HTTP y flujos funcionales, no compatibilidad cross-browser.
 // ============================================
 import { defineConfig } from '@playwright/test';
 
 const baseURL = process.env.BASE_URL ?? 'https://gestiondepalomares.cu';
+const flowsBaseURL = process.env.FLOWS_BASE_URL ?? 'http://localhost:3000';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -21,7 +31,6 @@ export default defineConfig({
   workers: 1, // secuencial: no queremos parecernos a un ataque
   reporter: [['list']],
   use: {
-    baseURL,
     // Timeout de red corto: detectar regresiones de latencia
     actionTimeout: 10_000,
     navigationTimeout: 15_000,
@@ -31,11 +40,31 @@ export default defineConfig({
     },
   },
   projects: [
+    // ============================================
+    // 1. HUMO — contra producción (monitoreo diario del CI)
+    // ============================================
     {
-      name: 'chromium',
+      name: 'smoke',
+      testMatch: /smoke\.spec\.ts/,
       use: {
+        baseURL,
         browserName: 'chromium',
         viewport: { width: 1280, height: 720 },
+      },
+    },
+    // ============================================
+    // 2. FLUJOS (F7) — contra servidor local con mocks.
+    //    navigationTimeout ampliado: la primera compilación
+    //    en caliente de `next dev` puede tardar.
+    // ============================================
+    {
+      name: 'flows',
+      testMatch: /.*\.flows\.spec\.ts/,
+      use: {
+        baseURL: flowsBaseURL,
+        browserName: 'chromium',
+        viewport: { width: 480, height: 900 }, // móvil: la app es mobile-first
+        navigationTimeout: 60_000,
       },
     },
   ],

@@ -43,7 +43,7 @@
 | F4 | Monetización: `/api/license/qvapay-payment`, LicenciaScreen (payInvoice / invoice_url), Modo prueba | ✅ **COMPLETADA** (2026-11-08 sesión 6, ver §4-quinter — flujo pago→licencia verificado end-to-end en producción sandbox, 17/17 checks) |
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) + tabla `qvapay_charges` (deuda F4) | ✅ **COMPLETADA** (2026-11-08 sesión 7, ver §4-sexto — flujo completo verificado end-to-end en producción, deuda de idempotencia de F4 cerrada y probada en vivo) |
 | F6 | Limpieza v5.0: escritorio fuera + «Entrar con QvaPay» como 2ª identidad en la mini-app de Telegram (Telegram NO se elimina; Stars sigue) — redefinida 2026-11-09, plan v1.1 §7-F6 | ✅ **COMPLETADA** (2026-11-09 sesión 9, ver §4-septimo — pendiente validar en persona en el bot de Telegram y simulador QvaPay) |
-| F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ⬜ Pendiente |
+| F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ✅ **COMPLETADA** (2026-11-09 sesión 10, ver §4-octavo — parte automatizada 100% verde: unit 337/337 + **E2E de flujos 13/13 en CI** + auditoría de seguridad sin hallazgos abiertos + fix de bug real de v4.2.0; pendiente en persona el checklist §F7 simulador/móvil que firma el orquestador) |
 | F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | ⬜ Pendiente (orquestador NO envía hasta validar todo) |
 | F9 | Post-lanzamiento (métricas, soporte Conversación, contabilidad) | ⬜ Pendiente |
 
@@ -347,6 +347,64 @@ standalone con `tsc --noEmit`; CI de GitHub corre el build completo). Criterio
 explícito; «Entrar con QvaPay» desde la mini-app de Telegram completo en <1 min (canjear el
 código desde la mini-app QvaPay en Configuración → Vincular sesión); Stars operativa en
 LicenciaScreen dentro de Telegram; APK antigua con Google login sigue funcionando.
+
+## 4-octavo. F7 — pruebas integrales, implementada (sesión 10)
+
+**Alcance ejecutado** (plan §7-F7). Todo lo automatizable quedó en verde y con red de
+seguridad permanente en CI; lo que exige dispositivos/cuentas reales quedó como checklist
+firmable (`docs/F7-checklist-simulador-movil.md`).
+
+1. **Unit (Vitest)**: `verifyQvaPayInitData`, `isValidQvaPayWebhook`, licencia QVAPAY,
+   link-codes y elección de identidad de Telegram ya estaban cubiertos (337/337 desde F6) —
+   reverificados en esta fase sin regresiones.
+2. **E2E de flujos (Playwright, NUEVO — `tests/e2e/flows/`)**: 13 tests contra un servidor
+   `next dev` LOCAL con **todas** las APIs `/api/*` mockeadas desde el navegador
+   (`page.route` + red de seguridad de aborto → el servidor nunca toca la BD):
+   - *login Google web*: camino interactivo GIS (stub del script de accounts.google.com con
+     el contrato exacto initialize/renderButton/callback → POST `/api/auth/google` → JWT →
+     «Configurar Palar» para cuenta nueva) y camino **redirect** (`#palomagest-token=` →
+     validación `/api/auth/desktop/session` → dashboard + Bearer en llamadas posteriores;
+     token muerto → login; recarga normal → dashboard).
+   - *código QvaPay (F5)*: start → código visible → polling `status` → `linked` → sesión
+     aplicada; expirado → «Código Expirado» → «Generar Otro Código»; reenvío y cancelación.
+   - *trial expirado → pantalla licencia*: puerta forzada («Acceso Limitado» + 4 métodos),
+     trial activo NO fuerza, JWT revocado (401) limpia sesión y vuelve al login.
+   - *pago simulado (Modo prueba) → Pro activo*: factura → pestaña de qvapay.com (popup
+     interceptado a nivel de contexto) → `status` `pending→activated` → toast «¡Licencia Pro
+     activada!» + «Nivel Premium» + métodos desmontados + `isPremium` persistido; pago
+     cancelado → reintento posible.
+   - *regresión offline*: BD Dexie `palomagest-sync` creada al montar; recarga con todas las
+     APIs caídas → sesión desde copia local (fallback del AuthProvider) + dashboard con datos
+     persistidos + premium conservado.
+3. **Bug real encontrado y corregido por los E2E** (v4.2.0, `AuthProvider`): el retorno del
+   Google-redirect en un navegador **sin sesión previa** caía en `platform 'browser'` porque
+   `detectPlatform()` corría ANTES de consumir `#palomagest-token=` (y además la rama web
+   exigía `palomagest-web-user`, inexistente en la primera sesión del dispositivo) → el
+   usuario volvía de Google SIN sesión al landing. Fix: el hash se consume antes de detectar
+   plataforma; el retorno sin copia local valida contra `/session`, persiste el usuario y,
+   sin red, CONSERVA el JWT (antes hacía logout y lo tiraba). Cubierto por 3 tests E2E.
+4. **CI**: nuevo job **`e2e-flows`** en cada push/PR (dev server local + Chromium +
+   `npm run test:e2e:flows` vía `scripts/run-e2e-flows.sh`, que espera al puerto y limpia el
+   servidor). El job diario de producción pasa a `--project=smoke` explícito (config
+   Playwright dividida en proyectos `smoke`/`flows`; `flows` se niega a correr fuera de
+   localhost). `package.json`: `test:e2e:flows`.
+5. **Auditoría de seguridad** (`docs/F7-auditoria-seguridad.md`): secretos solo en servidor
+   (rg sin `QVAPAY_APP_SECRET`/app-secret en clientes; `qvapay.ts` sin importadores de
+   cliente), timing-safe en las 3 comparaciones de firma, inventario de rate limits (14
+   rutas + proxy global), idempotencia (`qvapay_charge:`/`stars_charge:` + `qvapay_charges`
+   atómica), JWT con revocación `tv`, webhook fail-closed con ventana de 5 min, init_data
+   con nonce. 1 observación aceptada (`'unsafe-inline'` en script-src, compromiso del
+   framework) y 0 hallazgos abiertos.
+6. **Simulador + móvil real (en persona)**: `docs/F7-checklist-simulador-movil.md` —
+   checklist firmable con las directrices de calidad §4.6 del plan (simulador: barra, atrás,
+   tema, login solo QvaPay, pago de prueba; móvil real: carga, logins reales, auto-update,
+   offline, PWA; Telegram F6: elección de identidad, Stars). **Pendiente del orquestador**.
+
+**Verificación local**: tsc ✅ · vitest **337/337** ✅ · eslint ✅ · e2e flows **13/13** ✅
+(dos corridas completas estables, ~1.4 min cada una) · YAML del CI validado.
+
+**Pendiente en persona (orquestador)**: firmar `docs/F7-checklist-simulador-movil.md`
+(simulador + Android + bot de Telegram). No bloquea el merge pero sí la salida a revisión (F8).
 
 ## 5. F1 — lo implementado (commit de este documento)
 

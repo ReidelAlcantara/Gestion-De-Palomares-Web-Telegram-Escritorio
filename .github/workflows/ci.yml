@@ -7,6 +7,12 @@
 #   3. build (bloqueante): compilación de producción con envs dummy
 #   4. lint (bloqueante): ESLint sin errores ni advertencias
 #
+# Job `e2e-flows` (F7 — pruebas integrales) en cada push/PR:
+#   Playwright contra un servidor Next LOCAL con todas las APIs
+#   mockeadas desde el navegador (tests/e2e/flows): login Google,
+#   código QvaPay, puerta de licencia, pago → Pro, offline.
+#   No toca producción ni la BD real.
+#
 # Job `e2e` (Fase 2) — SOLO diario (06:30 UTC) y manual:
 #   Playwright contra PRODUCCIÓN: humo + regresión de seguridad
 #   (401s, headers, rutas públicas, rate-limit).
@@ -69,6 +75,48 @@ jobs:
         run: npm run build
 
   # ============================================
+  # E2E FLOWS (F7): flujos completos contra servidor local
+  # con mocks de navegador. Corre en push/PR: valida el código
+  # NUEVO (a diferencia del job de producción, que valida el
+  # despliegue ya hecho).
+  # ============================================
+  e2e-flows:
+    name: E2E de flujos (local + mocks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Generar cliente Prisma
+        run: npx prisma generate
+
+      - name: Instalar Chromium para Playwright
+        run: npx playwright install chromium --with-deps
+
+      - name: "E2E: login Google, código QvaPay, licencia, pago, offline"
+        run: npm run test:e2e:flows
+
+      - name: Subir evidencia de fallos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-flujos
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ============================================
   # E2E (Fase 2): monitoreo continuo de producción
   # Solo en schedule y manual — ver cabecera del workflow
   # ============================================
@@ -97,7 +145,7 @@ jobs:
       - name: "E2E: humo y regresión de seguridad contra producción"
         env:
           BASE_URL: https://gestiondepalomares.cu
-        run: npm run test:e2e
+        run: npx playwright test --project=smoke
 
       - name: Subir evidencia de fallos
         if: failure()

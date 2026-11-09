@@ -180,6 +180,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     const initAuth = async () => {
+      // F7 (2026-11-09, hallazgo E2E "login Google redirect en navegador
+      // limpio"): consumir el hash de retorno de Google ANTES de detectar
+      // la plataforma. consumeAuthHash() guarda el JWT en localStorage, y
+      // detectPlatform() cuenta la sesión del localStorage para decidir
+      // 'web' vs 'browser'. Antes, en un navegador SIN sesión previa el
+      // hash se consumía dentro de la rama 'web'… que nunca se ejecutaba
+      // (plataforma 'browser'), así que el usuario volvía del pago/Google
+      // al landing SIN sesión aunque traía un JWT válido en el fragment.
+      const { token: hashToken, error: authError } = consumeAuthHash();
+      if (authError) {
+        try {
+          sessionStorage.setItem(GOOGLE_ERROR_KEY, authError);
+        } catch {
+          /* sin sessionStorage */
+        }
+      }
+
       const detectedPlatform = detectPlatform();
       setPlatform(detectedPlatform);
 
@@ -224,19 +241,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // el token lo emite /api/auth/qvapay en F3, con el mismo formato
       // que el de Google — plan §7-F3). Se restaura igual que en web.
       if (detectedPlatform === 'web' || detectedPlatform === 'qvapay') {
-        // v4.2.0: sesión entregada por el callback de Google (redirect)
-        const { token: hashToken, error: authError } = consumeAuthHash();
-        if (authError) {
-          try {
-            sessionStorage.setItem(GOOGLE_ERROR_KEY, authError);
-          } catch {
-            /* sin sessionStorage */
-          }
-        }
+        // v4.2.0: sesión entregada por el callback de Google (redirect);
+        // F7: ya consumida arriba (antes de detectar plataforma).
         const savedToken = localStorage.getItem(WEB_TOKEN_KEY);
         const savedUser = localStorage.getItem(WEB_USER_KEY);
 
-        if (savedToken && savedUser) {
+        // F7: un retorno de Google-redirect puede llegar SIN usuario
+        // guardado (primera sesión del dispositivo): el JWT del hash se
+        // valida igual contra el servidor y el usuario que responde se
+        // persiste como copia local. Antes se exigía savedUser y el
+        // login recién estrenado se descartaba silenciosamente.
+        if (savedToken && (savedUser || hashToken)) {
           try {
             const res = await apiFetch('/api/auth/desktop/session');
 
@@ -244,6 +259,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
               const data = await res.json();
               setToken(savedToken);
               setUser(data.user);
+              if (!savedUser) {
+                // Copia local del usuario recién autenticado (fallback
+                // offline de arranques futuros, igual que login())
+                try {
+                  localStorage.setItem(WEB_USER_KEY, JSON.stringify(data.user));
+                } catch {
+                  /* localStorage bloqueado */
+                }
+              }
               if (hashToken) {
                 // Login completo vía Google-redirect: reflejar los flags
                 // del store igual que los handlers interactivos
@@ -263,11 +287,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
               logout();
             }
           } catch {
-            try {
-              const parsedUser = JSON.parse(savedUser);
-              setToken(savedToken);
-              setUser(parsedUser);
-            } catch {
+            // Sin red: usar la copia local (fallback offline).
+            // F7: si venimos del hash de Google sin copia previa, NO se
+            // hace logout — el JWT recién obtenido se conserva para que
+            // el próximo arranque con red lo valide (hacer logout aquí
+            // tiraría el login que el usuario acaba de completar).
+            if (savedUser) {
+              try {
+                const parsedUser = JSON.parse(savedUser);
+                setToken(savedToken);
+                setUser(parsedUser);
+              } catch {
+                logout();
+              }
+            } else if (!hashToken) {
               logout();
             }
           }
