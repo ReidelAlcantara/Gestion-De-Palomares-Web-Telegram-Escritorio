@@ -30,6 +30,9 @@ import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { isOnboardingCompleted } from '@/lib/flow';
 import { getTelegramIdentityChoice } from '@/lib/telegram-identity';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
+// P0-W2 (auditoría 2026-11-10): boundary por pantalla — un error de
+// render ya no tumba la app entera (antes: pantalla en blanco total)
+import { ScreenErrorBoundary } from '@/components/layout/ScreenErrorBoundary';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
 import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
 import { PigeonProfileScreen } from '@/components/pigeon/PigeonProfileScreen';
@@ -346,8 +349,18 @@ export function AppShell() {
             duration: 0.25,
           }}
         >
-          {/* Renderizar el componente de la pantalla actual */}
-          <CurrentScreenComponent />
+          {/* P0-W2: el error de una pantalla queda contenido aquí —
+              header, drawer y navegación siguen vivos */}
+          <ScreenErrorBoundary screen={currentScreen} onNavigateDashboard={() => navigate('dashboard')}>
+            {/* P0-W1: defensa extra — si el estado interno llegara a una
+                pantalla sin componente, se muestra el dashboard en vez de
+                romper el render (undefined como componente = crash) */}
+            {CurrentScreenComponent ? (
+              <CurrentScreenComponent />
+            ) : (
+              <DashboardScreen />
+            )}
+          </ScreenErrorBoundary>
         </motion.div>
       </AnimatePresence>
     </div>

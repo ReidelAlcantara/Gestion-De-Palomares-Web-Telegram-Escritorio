@@ -7,7 +7,7 @@
 import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck } from 'lucide-react';
-import { useAppStore } from '@/store/app-store';
+import { useAppStore, isValidScreen } from '@/store/app-store';
 
 export function SplashScreen() {
   const tipsCompleted = useAppStore((s) => s.tipsCompleted);
@@ -38,10 +38,13 @@ export function SplashScreen() {
         }
         // v4.2.0 (auditoría M6): los shortcuts de la PWA instalada
         // (manifest.json) apuntan a ?screen=… — sin esto abrían la app
-        // en el flujo normal en vez del módulo prometido
+        // en el flujo normal en vez del módulo prometido.
+        // P0-W1 (auditoría 2026-11-10): el parámetro se valida contra
+        // la lista blanca de pantallas — ?screen=cualquier-cosa ya no
+        // rompe el render (antes: pantalla en blanco garantizada).
         const screenParam = urlParams.get('screen');
-        if (screenParam && isRegistered) {
-          navigate(screenParam as never);
+        if (screenParam && isRegistered && isValidScreen(screenParam)) {
+          navigate(screenParam);
           return;
         }
         // F2 (mini-app QvaPay): quien entra desde QvaPay ya conoce la

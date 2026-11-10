@@ -45,6 +45,49 @@ export type Screen =
   | 'admin';
 
 // ============================================
+// P0-W1 (auditoría 2026-11-10): lista blanca de pantallas.
+// El deep-link ?screen= (shortcuts de la PWA en manifest.json,
+// enlaces externos) se valida contra esta lista: antes el valor
+// cruzaba un cast `as never` hacia navigate() y una pantalla
+// inexistente dejaba la app en blanco (screenComponents[valor]
+// === undefined). Ahora: valor no reconocido → flujo normal.
+// ============================================
+export const VALID_SCREENS: readonly Screen[] = [
+  'splash',
+  'landing',
+  'tips',
+  'register',
+  'loft-setup',
+  'desktop-login',
+  'dashboard',
+  'mi-palomar',
+  'mi-palomar-add',
+  'mi-palomar-profile',
+  'reproduccion',
+  'reproduccion-add',
+  'reproduccion-detail',
+  'tratamientos',
+  'tratamientos-add',
+  'tratamientos-detail',
+  'capturas',
+  'capturas-add',
+  'capturas-detail',
+  'capturas-edit',
+  'competiciones',
+  'compra-venta',
+  'compra-venta-add',
+  'estadisticas',
+  'configuracion',
+  'licencia',
+  'admin',
+];
+
+/** ¿Es `value` una pantalla real? (type guard, ver P0-W1) */
+export function isValidScreen(value: string): value is Screen {
+  return (VALID_SCREENS as readonly string[]).includes(value);
+}
+
+// ============================================
 // Datos del usuario almacenados localmente
 // Estos datos se muestran en el drawer y en el dashboard
 // ============================================
