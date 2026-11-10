@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador QvaPay — Harness local PalomaGest</title>
+<!--
+  ============================================
+  HARNESS LOCAL DEL SIMULADOR DE QVAPAY
+  ============================================
+  Réplica fiel del contenedor del simulador oficial
+  (https://www.qvapay.com/docs/miniapps/testing) para probar la
+  mini-app SIN desplegar y sin entrar al panel.
+
+  - La mini-app (next dev en :3000) se embebe en un iframe; su propio
+    sdk-sim.js (https://www.qvapay.com/miniapps/sdk-sim.js) hace de
+    puente window.QvaPay y le habla a esta página por postMessage.
+  - Esta página implementa el LADO DEL CONTENEDOR: saludo hello con
+    tema/launch, ready/close, auth.requestLogin (hoja de permisos con
+    init_data firmada por HMAC — la verifica /api/auth/qvapay del dev
+    server con QVAPAY_APP_SECRET local), payments.payInvoice (hoja de
+    pago de prueba), ui.* (header, mainButton, backButton, colors,
+    haptic, toast), getTheme/themeChanged, nav.canGoBack/goBack y
+    eventos backButton/mainButton/headerAction.
+
+  Arranque:  node scripts/qvapay-sim/server.mjs   → http://localhost:3311
+  (el dev CSP de next.config.ts permite frame-ancestors localhost:3311)
+-->
+<style>
+  :root { --bg:#0b1220; --panel:#111a2e; --line:#1f2b45; --text:#e8edf7; --muted:#8b98b3; --brand:#2f6bff; --ok:#22c55e; --warn:#f59e0b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:13px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; min-height:100vh; display:flex; gap:24px; padding:24px; }
+  /* ---------- Columna izquierda: teléfono ---------- */
+  .stage { display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .phone { width:393px; height:852px; border-radius:44px; border:10px solid #05070d; background:#000; position:relative; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.55); flex:none; }
+  .phone.closed::after { content:''; position:absolute; inset:0; background:rgba(3,6,14,.94); backdrop-filter:blur(3px); }
+  .closed-card { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:50; text-align:center; padding:24px; }
+  .phone.closed .closed-card { display:flex; }
+  .closed-card .big { font-size:15px; font-weight:800; }
+  .closed-card .hint { color:var(--muted); font-size:12px; max-width:260px; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:9px 14px; background:var(--brand); color:#fff; font-weight:700; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--muted); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  /* Header nativo del contenedor */
+  .qp-header { height:54px; display:flex; align-items:center; gap:8px; padding:0 10px; background:#01084E; color:#fff; transition:background .3s; }
+  .qp-header.light { background:#f6f8fc; color:#0b1220; }
+  .qp-icn { width:34px; height:34px; border-radius:9px; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; flex:none; }
+  .qp-title { flex:1; min-width:0; }
+  .qp-title .n { font-weight:800; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qp-title .s { font-size:10.5px; opacity:.75; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qp-hact { display:flex; gap:4px; }
+  .qp-hact button { background:transparent; padding:6px; border-radius:8px; color:inherit; }
+  .arrow-btn, .x-btn { background:transparent; color:inherit; padding:6px 8px; border-radius:8px; font-size:15px; }
+  .arrow-btn.hidden { display:none; }
+  /* WebView */
+  .webview { position:absolute; inset:54px 0 0 0; background:#fff; }
+  .webview iframe { width:100%; height:100%; border:0; display:block; background:#fff; }
+  .loader { position:absolute; inset:0; background:var(--brand); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; z-index:40; font-weight:700; }
+  .loader .spin { width:26px; height:26px; border:3px solid rgba(255,255,255,.35); border-top-color:#fff; border-radius:50%; animation:sp 1s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  /* Botón principal */
+  .main-btn { position:absolute; left:10px; right:10px; bottom:12px; height:48px; border-radius:14px; background:var(--brand); color:#fff; font-weight:800; display:none; align-items:center; justify-content:center; z-index:30; box-shadow:0 8px 24px rgba(47,107,255,.35); }
+  .main-btn.on { display:flex; }
+  .main-btn[disabled] { opacity:.5; }
+  .main-btn.loading::after { content:''; width:16px; height:16px; margin-left:10px; border:2px solid rgba(255,255,255,.4); border-top-color:#fff; border-radius:50%; animation:sp 1s linear infinite; }
+  /* Hojas (permiso / pago) */
+  .sheet-wrap { position:absolute; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; z-index:60; }
+  .sheet-wrap.on { display:flex; }
+  .sheet { width:100%; background:var(--panel); border-radius:22px 22px 0 0; padding:18px 16px 22px; display:flex; flex-direction:column; gap:12px; }
+  .sheet h3 { font-size:14px; }
+  .sheet .row { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--line); border-radius:12px; font-size:12px; }
+  .sheet .row b { font-size:12.5px; }
+  .sheet .acts { display:flex; gap:10px; margin-top:4px; }
+  .sheet .acts button { flex:1; padding:12px; }
+  /* Toast */
+  .toast { position:absolute; left:50%; transform:translateX(-50%); bottom:74px; background:rgba(10,15,28,.92); color:#fff; padding:10px 16px; border-radius:12px; font-size:12px; z-index:70; display:none; max-width:82%; text-align:center; }
+  /* ---------- Columna derecha: controles y log ---------- */
+  .side { flex:1; min-width:340px; max-width:760px; display:flex; flex-direction:column; gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); margin-bottom:10px; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .controls label.chk { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:12px; }
+  #log { font:11px/1.5 ui-monospace,'Cascadia Mono',Menlo,Consolas,monospace; background:#0a101f; border:1px solid var(--line); border-radius:12px; padding:10px 12px; height:340px; overflow:auto; white-space:pre-wrap; }
+  #log .in { color:#7dd3fc; } #log .out { color:#86efac; } #log .err { color:#fca5a5; } #log .sys { color:#a78bfa; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:10.5px; font-weight:700; background:var(--line); color:var(--muted); }
+  .pill.ok { background:rgba(34,197,94,.15); color:#4ade80; }
+  .hintline { color:var(--muted); font-size:11.5px; }
+</style>
+</head>
+<body>
+  <!-- ===================== TELÉFONO ===================== -->
+  <div class="stage">
+    <div class="phone" id="phone">
+      <!-- Header nativo QvaPay -->
+      <div class="qp-header" id="qpHeader">
+        <button class="arrow-btn hidden" id="navBack" title="Atrás (historial del navegador)">‹</button>
+        <div class="qp-icn" id="miniIcon">PG</div>
+        <div class="qp-title">
+          <div class="n">PalomaGest</div>
+          <div class="s" id="subtitle"></div>
+        </div>
+        <div class="qp-hact" id="hActs"></div>
+        <button class="x-btn" id="closeX" title="Cerrar mini-app">✕</button>
+      </div>
+      <!-- WebView -->
+      <div class="webview">
+        <iframe id="miniapp" src="about:blank" title="PalomaGest" allow="clipboard-write"></iframe>
+      </div>
+      <!-- Loader nativo (hasta ready) -->
+      <div class="loader" id="loader"><div class="spin"></div>Abriendo PalomaGest…</div>
+      <!-- Botón principal -->
+      <div class="main-btn" id="mainBtn">Continuar</div>
+      <!-- Hoja de permisos (auth.requestLogin) -->
+      <div class="sheet-wrap" id="authSheetWrap">
+        <div class="sheet">
+          <h3>PalomaGest quiere acceder a tu perfil</h3>
+          <div class="row"><span>👤</span><div><b>@reidel</b><br>Compartirás tu usuario y nombre de QvaPay</div></div>
+          <div class="row"><span>🔐</span><div>La mini-app <b>no</b> recibe tu saldo, pagos ni datos sensibles</div></div>
+          <div class="acts">
+            <button class="ghost" id="authDeny">Cancelar</button>
+            <button id="authAllow">Autorizar</button>
+          </div>
+        </div>
+      </div>
+      <!-- Hoja de pago de prueba (payInvoice) -->
+      <div class="sheet-wrap" id="paySheetWrap">
+        <div class="sheet">
+          <h3>Pagar a PalomaGest <span class="pill" style="margin-left:6px">PRUEBA</span></h3>
+          <div class="row"><span>🧾</span><div id="payInfo">Factura</div></div>
+          <div class="acts">
+            <button class="ghost" id="payDeny">Cancelar</button>
+            <button id="payAllow">Pagar</button>
+          </div>
+        </div>
+      </div>
+      <!-- Toast -->
+      <div class="toast" id="toast"></div>
+      <!-- Estado de cerrada -->
+      <div class="closed-card">
+        <div style="font-size:34px">🔒</div>
+        <div class="big">La mini-app se cerró</div>
+        <div class="hint" id="closeReason">La mini-app llamó a QvaPay.close(). Así es como el usuario vuelve al catálogo.</div>
+        <button id="reopen">Reabrir mini-app</button>
+      </div>
+    </div>
+    <div class="hintline">Réplica del contenedor oficial · sdk-sim real · iframe <code id="srcLabel"></code></div>
+  </div>
+
+  <!-- ===================== CONTROLES ===================== -->
+  <div class="side">
+    <div class="card">
+      <h2>Estado</h2>
+      <div class="controls" style="gap:14px">
+        <span>Puente: <span class="pill" id="stBridge">…</span></span>
+        <span>ready(): <span class="pill" id="stReady">…</span></span>
+        <span>Tema: <span class="pill" id="stTheme">dark</span></span>
+        <span>Ciclos close→reabrir: <b id="stCycles">0</b></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Controles del contenedor</h2>
+      <div class="controls">
+        <button id="btnTheme">Cambiar tema</button>
+        <button class="ghost" id="btnReload">Recargar mini-app</button>
+        <button class="ghost" id="btnBackEvent">Evento backButton (botón de la app)</button>
+        <label class="chk"><input type="checkbox" id="autoReopen"> Reabrir sola al cerrarse (reproduce el bucle del usuario)</label>
+      </div>
+      <div class="hintline" style="margin-top:8px">«Recargar» equivale a lo que hace el simulador cuando reabres la mini-app: iframe nuevo, handshake nuevo (<i>fresh</i>).</div>
+    </div>
+    <div class="card">
+      <h2>Registro del protocolo (postMessage)</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+
+<script>
+'use strict';
+/* ============================================================
+   CONFIG — identidad simulada (login contra el dev server)
+   QVAPAY_APP_SECRET del .env.development.local debe coincidir.
+   user.uuid = cuenta REAL vinculada (@reidel) → login de cuenta
+   existente (solo lectura en BD).
+   ============================================================ */
+const APP_UUID = '24f1e44a-1eda-4df4-8440-5d8cb23d62f5';
+const APP_SECRET = 'local-harness-secret';
+const SLUG = 'palomagest';
+const SIM_USER = { uuid: 'c715a5d7-7f23-4d97-a722-785c1104ca52', username: 'reidel', name: 'Reidel', lastname: 'Alcantara', avatar: null, kyc: true };
+
+const TAG = '__qvapaySim', V = 1;
+const MINI_ORIGIN = (() => {
+  const p = new URLSearchParams(location.search);
+  const url = p.get('mini') || 'http://localhost:3000/?src=qvapay';
+  return url;
+})();
+const MINI_URL = MINI_ORIGIN;
+const FRAME_ORIGIN = MINI_URL.match(/^https?:\/\/[^/]+/)[0];
+
+const $ = (id) => document.getElementById(id);
+const phone = $('phone'), frame = $('miniapp'), loader = $('loader');
+const logEl = $('log');
+let theme = { mode: 'dark', colors: { bg: '#0b1220', surface: '#111a2e', text: '#e8edf7', primary: '#2f6bff' } };
+let bridgeUp = false, readyCalled = false, cycles = 0, autoReopen = false;
+let pendingAuth = null;       // {id}
+let pendingPay = null;        // {id, info}
+let headerActions = [];       // [{id,icon,label}]
+
+function log(kind, txt) {
+  const t = document.createElement('div');
+  t.className = kind;
+  const ts = new Date().toLocaleTimeString('es', { hour12: false });
+  t.textContent = `[${ts}] ${txt}`;
+  logEl.appendChild(t);
+  logEl.scrollTop = logEl.scrollHeight;
+  if (logEl.childElementCount > 300) logEl.removeChild(logEl.firstChild);
+}
+const enc = new TextEncoder();
+
+/* ---------- Firma del init_data (idéntica a verifyQvaPayInitData) ---------- */
+async function hmacHex(keyBytes, data) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(data));
+  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function buildInitData(scopes) {
+  const params = {
+    app_uuid: APP_UUID,
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    mini_app: SLUG,
+    nonce: crypto.randomUUID(),
+    scopes: JSON.stringify(scopes && scopes.length ? scopes : ['profile']),
+    user: JSON.stringify(SIM_USER),
+  };
+  const dcs = Object.keys(params).sort().map(k => `${k}=${params[k]}`).join('\n');
+  const secretKey = await crypto.subtle.importKey('raw', enc.encode('QvaPayMiniApp'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const secretBytes = new Uint8Array(await crypto.subtle.sign('HMAC', secretKey, enc.encode(APP_SECRET)));
+  const hash = await hmacHex(secretBytes, dcs);
+  const qs = new URLSearchParams(params);
+  qs.set('hash', hash);
+  return qs.toString();
+}
+
+/* ---------- Envío al iframe ---------- */
+function toMini(msg) { frame.contentWindow.postMessage(msg, FRAME_ORIGIN); log('out', '→ ' + JSON.stringify(msg).slice(0, 300)); }
+function reply(id, ok, payload) { toMini({ tag: TAG, v: V, id, ok, ...(ok ? { result: payload } : { error: payload }) }); }
+
+/* ---------- Recepción del iframe (sdk-sim) ---------- */
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow) return;
+  const msg = e.data;
+  if (!msg || msg.tag !== TAG) return;
+  if (msg.booted) {
+    log('sys', 'booted (sdk-sim listo en el iframe)');
+    bridgeUp = true; $('stBridge').textContent = 'sdk-sim'; $('stBridge').className = 'pill ok';
+    toMini({ tag: TAG, v: V, hello: true, theme, launch: { slug: SLUG, language: 'es' }, fresh: true });
+    return;
+  }
+  if (msg.nav) { $('navBack').classList.toggle('hidden', !msg.nav.canGoBack); return; }
+  if (msg.id && msg.method) {
+    log('in', '← ' + msg.method + ' ' + JSON.stringify(msg.params || {}).slice(0, 220));
+    handleMethod(msg);
+  }
+});
+
+async function handleMethod(msg) {
+  const { id, method, params } = msg;
+  switch (method) {
+    case 'ready':
+      readyCalled = true; loader.style.display = 'none';
+      $('stReady').textContent = 'OK'; $('stReady').className = 'pill ok';
+      reply(id, true, null);
+      break;
+    case 'close':
+      doClose('La mini-app llamó a QvaPay.close() (logout o salida).');
+      reply(id, true, null);
+      break;
+    case 'getTheme':
+      reply(id, true, theme);
+      break;
+    case 'auth.requestLogin':
+      pendingAuth = { id };
+      $('authSheetWrap').classList.add('on');
+      break; // responde la hoja
+    case 'payments.payInvoice':
+      pendingPay = { id, info: params.invoiceUuid || 'factura' };
+      $('payInfo').innerHTML = `<b>Factura de prueba</b><br>${String(params.invoiceUuid || '').slice(0, 40)}<br>Importe: 1.00 qUSD`;
+      $('paySheetWrap').classList.add('on');
+      break;
+    case 'ui.header.set':
+      if (params.subtitle !== undefined) $('subtitle').textContent = params.subtitle || '';
+      if (params.actions !== undefined) { headerActions = params.actions || []; renderActions(); }
+      reply(id, true, null);
+      break;
+    case 'ui.backButton.set':
+      $('btnBackEvent').style.opacity = params.visible ? 1 : .5;
+      reply(id, true, null);
+      break;
+    case 'ui.mainButton.set':
+      {
+        const b = $('mainBtn');
+        b.classList.toggle('on', !!params.visible);
+        if (params.text) b.textContent = params.text;
+        b.disabled = params.enabled === false;
+        b.classList.toggle('loading', !!params.loading);
+        reply(id, true, null);
+      }
+      break;
+    case 'ui.colors.set':
+      if (params.header) { $('qpHeader').style.background = params.header; }
+      reply(id, true, null);
+      break;
+    case 'ui.haptic':
+      log('sys', `haptic(${params.type}) — vibraría el teléfono`);
+      reply(id, true, null);
+      break;
+    case 'ui.toast':
+      showToast(`${params.message}`, 2600);
+      reply(id, true, null);
+      break;
+    case 'openLink':
+      log('sys', `openLink(${params.url}) — abre navegador externo`);
+      window.open(params.url, '_blank');
+      reply(id, true, null);
+      break;
+    case 'share':
+      showToast(`Compartir: ${String(params.text || '').slice(0, 60)}`, 2600);
+      reply(id, true, null);
+      break;
+    default:
+      reply(id, false, { code: 'UNKNOWN_METHOD', message: method });
+  }
+}
+
+function renderActions() {
+  const box = $('hActs');
+  box.innerHTML = '';
+  headerActions.slice(0, 2).forEach(a => {
+    const b = document.createElement('button');
+    b.title = a.label || a.id;
+    b.textContent = a.id === 'search' ? '🔍' : a.id === 'bell' ? '🔔' : '•';
+    b.onclick = () => { log('out', '→ evento headerAction ' + a.id); toMini({ tag: TAG, v: V, event: 'headerAction', data: { id: a.id } }); };
+    box.appendChild(b);
+  });
+}
+
+/* ---------- Cerrar / reabrir ---------- */
+function doClose(reason) {
+  phone.classList.add('closed');
+  $('closeReason').textContent = reason;
+  cycles++; $('stCycles').textContent = cycles;
+  log('err', 'MINI-APP CERRADA — ' + reason);
+  if (autoReopen) setTimeout(() => reopen(), 700);
+}
+function reopen() {
+  if (!phone.classList.contains('closed')) return;
+  phone.classList.remove('closed');
+  loader.style.display = 'flex';
+  readyCalled = false; $('stReady').textContent = '…'; $('stReady').className = 'pill';
+  loadMini();
+}
+function loadMini() {
+  $('srcLabel').textContent = MINI_URL;
+  $('subtitle').textContent = '';
+  headerActions = []; renderActions();
+  $('navBack').classList.add('hidden');
+  frame.src = MINI_URL + (MINI_URL.includes('?') ? '&' : '?') + 't=' + Date.now();
+}
+
+/* ---------- UI del contenedor ---------- */
+$('reopen').onclick = () => reopen();
+$('closeX').onclick = () => doClose('El usuario pulsó la ✕ del contenedor.');
+$('navBack').onclick = () => { log('out', '→ goBack (historial del iframe)'); toMini({ tag: TAG, v: V, goBack: true }); };
+$('btnBackEvent').onclick = () => { log('out', '→ evento backButton (botón de la app)'); toMini({ tag: TAG, v: V, event: 'backButton' }); };
+$('btnReload').onclick = () => { phone.classList.remove('closed'); loader.style.display = 'flex'; readyCalled = false; $('stReady').textContent = '…'; $('stReady').className = 'pill'; loadMini(); };
+$('btnTheme').onclick = () => {
+  theme = theme.mode === 'dark'
+    ? { mode: 'light', colors: { bg: '#f6f8fc', surface: '#ffffff', text: '#0b1220', primary: '#2f6bff' } }
+    : { mode: 'dark', colors: { bg: '#0b1220', surface: '#111a2e', text: '#e8edf7', primary: '#2f6bff' } };
+  $('stTheme').textContent = theme.mode;
+  $('qpHeader').classList.toggle('light', theme.mode === 'light');
+  log('out', '→ evento themeChanged ' + theme.mode);
+  toMini({ tag: TAG, v: V, event: 'themeChanged', data: theme });
+};
+$('autoReopen').onchange = (e) => { autoReopen = e.target.checked; };
+$('mainBtn').onclick = () => { log('out', '→ evento mainButton'); toMini({ tag: TAG, v: V, event: 'mainButton' }); };
+
+/* Hoja de permisos */
+$('authAllow').onclick = async () => {
+  $('authSheetWrap').classList.remove('on');
+  if (!pendingAuth) return;
+  const initData = await buildInitData(['profile']);
+  log('sys', 'Permiso CONCEDIDO — init_data firmado (HMAC con el secret local)');
+  reply(pendingAuth.id, true, { init_data: initData, hash: 'sim', scopes: ['profile'] });
+  pendingAuth = null;
+};
+$('authDeny').onclick = () => {
+  $('authSheetWrap').classList.remove('on');
+  if (!pendingAuth) return;
+  reply(pendingAuth.id, false, { code: 'USER_CANCELLED', message: 'Cancelado por el usuario' });
+  pendingAuth = null;
+};
+/* Hoja de pago */
+$('payAllow').onclick = () => {
+  $('paySheetWrap').classList.remove('on');
+  if (!pendingPay) return;
+  const uuid = 'sim-txn-' + Date.now().toString(36);
+  reply(pendingPay.id, true, { status: 'paid', transaction_uuid: uuid });
+  pendingPay = null;
+};
+$('payDeny').onclick = () => {
+  $('paySheetWrap').classList.remove('on');
+  if (!pendingPay) return;
+  reply(pendingPay.id, false, { code: 'USER_CANCELLED', message: 'Cancelado por el usuario' });
+  pendingPay = null;
+};
+/* Toast */
+let toastTimer;
+function showToast(txt, ms) {
+  const t = $('toast');
+  t.textContent = txt; t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms || 2000);
+}
+
+/* ---------- Arranque ---------- */
+log('sys', 'Harness del simulador QvaPay — mini-app: ' + MINI_URL);
+loadMini();
+</script>
+</body>
+</html>

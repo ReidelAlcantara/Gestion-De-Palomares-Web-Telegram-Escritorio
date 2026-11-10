@@ -26,6 +26,7 @@ import { Sparkles, X, RefreshCw, ChevronDown, ChevronUp, Check, Download, Shield
 import { Button } from '@/components/ui/button';
 import { APP_VERSION, type ChangelogEntry } from '@/lib/version';
 import { haptic } from '@/lib/haptics';
+import { isQvaPayMiniApp } from '@/lib/platform';
 import {
   isNativeApp,
   updaterAvailable,
@@ -175,8 +176,20 @@ export function UpdateDialog() {
 
   // ============================================
   // Efecto inicial: detectar plataforma y programar checks
+  // F2-fix (2026-11-11, revisión del simulador): en la mini-app de
+  // QvaPay el dialog de novedades NO se muestra solo. (1) El webview
+  // de QvaPay siempre sirve el último deploy de Vercel: no hay
+  // «actualización» que ofrecer. (2) El modal (z-200, pantalla
+  // completa) tapaba la tarjeta de login de QvaPay nada más abrir y
+  // su changelog histórico habla de «SOLO Google y Telegram», lo que
+  // indujo a error en la revisión de QvaPay («no veo la
+  // autenticación con QvaPay, solo con Google»). (3) Directriz de
+  // calidad: nada de overlays intrusivos sobre el contenedor. La
+  // comprobación MANUAL desde Configuración se mantiene intacta.
   // ============================================
   useEffect(() => {
+    if (isQvaPayMiniApp()) return; // sin auto-checks dentro de QvaPay
+
     const native = isNative;
     nativeSupported.current = native && updaterAvailable();
 
@@ -205,9 +218,12 @@ export function UpdateDialog() {
   }, []);
 
   // Escuchar cuando la app vuelve a estar visible (tab change / regreso del instalador)
+  // F2-fix: en la mini-app de QvaPay tampoco al volver a primer plano
+  // (mismo motivo que el auto-check inicial).
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        if (isQvaPayMiniApp()) return;
         if (isNative) {
           if (nativeSupported.current) checkNativeRelease();
         } else {
