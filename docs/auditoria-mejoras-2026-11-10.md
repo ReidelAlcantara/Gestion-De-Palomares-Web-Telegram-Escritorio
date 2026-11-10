@@ -892,3 +892,15 @@ Detalle técnico:
   reclamo Stars, compatibilidad QvaPay, rastro histórico) · build de
   producción compilado (el paso TS del build local muere por OOM del sandbox,
   conocido; CI corre el build completo) · YAML de los 4 workflows validado.
+
+**Incidencia post-push (P1)**: el deployment de Vercel del commit `8a9feea`
+quedó **bloqueado por Vercel** ("Deployment was blocked" a las 08:01 UTC,
+32 min después de un deploy exitoso del P0, sin builds concurrentes y con
+los 14 deployments previos del proyecto en success). El build del commit es
+correcto (CI run 124 verde: build de producción OK; el mismo código compila
+localmente). Producción sigue sirviendo el deploy P0 (portada 200, /api/version
+200, webhook fail-closed 401) — **no hay outage**, solo que el P1 aún no está
+en producción. Causas típicas de "blocked": límite de uso/plan del período o
+bloqueo transitorio de la cuenta. **Acción del dueño**: abrir el dashboard de
+Vercel → deployments → ver la razón exacta del bloqueo (suele ser usage del
+plan Hobby) y reintentar (botón Redeploy) o esperar al reinicio del ciclo.
