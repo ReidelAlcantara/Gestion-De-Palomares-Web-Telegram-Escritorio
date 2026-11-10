@@ -246,6 +246,8 @@ async function pushOutbox(): Promise<PushSummary> {
     let res: Response;
     try {
       res = await apiFetch('/api/sync/push', {
+        // P0-I3: un lote puede llevar decenas de ops — margen de 60 s
+        signal: AbortSignal.timeout(60_000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ops: batch.map((o) => ({ clientOpId: o.clientOpId, entity: o.entity, action: o.action, id: o.id, data: o.data })) }),

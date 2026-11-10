@@ -37,6 +37,11 @@ import { createHmac, timingSafeEqual, randomInt } from 'crypto';
 
 const QVAPAY_API_BASE = 'https://api.qvapay.com';
 
+// P0-I3 (auditoría 2026-11-10): tope de 10 s para las llamadas
+// servidor→QvaPay (create_invoice / transactions). Un hang de la API
+// externa no debe retener funciones serverless ni congelar pantallas.
+const QVAPAY_FETCH_TIMEOUT_MS = 10_000;
+
 // Precio de la licencia Pro anual en qUSD (qUSD es 1:1 con USD por
 // diseño de la plataforma — plan §8.2). Debe coincidir con la UI y
 // con la validación del webhook.
@@ -274,6 +279,11 @@ export async function createQvaPayInvoice(opts: CreateInvoiceOptions): Promise<Q
 
   const res = await fetch(`${QVAPAY_API_BASE}/v2/create_invoice`, {
     method: 'POST',
+    // P0-I3: sin timeout, una API de QvaPay colgada dejaba la
+    // pantalla de pago esperando para siempre (y ocupando la
+    // función serverless). 10 s es más que suficiente para el P99
+    // de create_invoice.
+    signal: AbortSignal.timeout(QVAPAY_FETCH_TIMEOUT_MS),
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -404,6 +414,9 @@ export async function fetchQvaPayTransactionStatus(
   try {
     const res = await fetch(`${QVAPAY_API_BASE}/v2/transactions/${transactionUuid}`, {
       method: 'POST',
+      // P0-I3: ídem — la consulta de estado alimenta el polling de
+      // /status; un hang aquí castigaba a todo el que esperara pago
+      signal: AbortSignal.timeout(QVAPAY_FETCH_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',

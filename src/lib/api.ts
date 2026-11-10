@@ -32,6 +32,11 @@ function isCapacitor(): boolean {
 // o cuando la app se sirve desde un origen distinto al backend
 const API_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || '';
 
+// P0-I3: timeout por defecto de apiFetch (30 s). Los callers con
+// operaciones largas (upload de imágenes, sync/push con lotes)
+// pasan su propio AbortSignal y quedan fuera de este límite.
+const DEFAULT_TIMEOUT_MS = 30_000;
+
 type FetchOptions = RequestInit;
 
 function readWebToken(): string | null {
@@ -108,9 +113,23 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     fullUrl = `${API_BASE_URL}${url}`;
   }
 
+  // P0-I3 (auditoría 2026-11-10): timeout por defecto de 30 s.
+  // Antes un fetch colgado (red a medias, proxy muerto) dejaba la UI
+  // esperando para siempre. Un AbortSignal.timeout corta y el caller
+  // muestra su error de red habitual.
+  //  - Si el caller trae su propio signal (p.ej. upload a 120 s o
+  //    sync/push a 60 s), se respeta y NO se envuelve.
+  //  - Con detección: navegadores viejos sin AbortSignal.timeout
+  //    conservan el comportamiento histórico (sin timeout).
+  let signal = options.signal ?? undefined;
+  if (!signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    signal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  }
+
   const response = await fetch(fullUrl, {
     ...options,
     headers,
+    signal,
   });
 
   // 401 = sesión JWT muerta (revocada/expirada): limpiar y avisar.

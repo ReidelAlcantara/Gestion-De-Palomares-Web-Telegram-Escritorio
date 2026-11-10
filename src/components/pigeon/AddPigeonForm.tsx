@@ -158,6 +158,9 @@ export function AddPigeonForm() {
       reader.onloadend = async () => {
         const base64 = reader.result as string;
         const res = await apiFetch('/api/upload', {
+          // P0-I3: subida de imagen (base64) — fuera del timeout de 30 s
+          // por defecto; redes móviles lentas necesitan margen
+          signal: AbortSignal.timeout(120_000),
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: base64, filename: `pigeon-${Date.now()}` }),

@@ -103,6 +103,9 @@ export function LoftSetupScreen() {
       });
       const res = await apiFetch('/api/upload', {
         method: 'POST',
+        // P0-I3: subida de imagen (base64) — fuera del timeout de 30 s
+        // por defecto; redes móviles lentas necesitan margen
+        signal: AbortSignal.timeout(120_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: base64, filename: `loft-${Date.now()}` }),
       });
