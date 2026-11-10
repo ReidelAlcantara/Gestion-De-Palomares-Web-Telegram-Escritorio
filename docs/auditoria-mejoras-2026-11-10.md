@@ -770,6 +770,12 @@ Detalle de la purga (P0-2, ampliado por un hallazgo nuevo):
   v4.2.0). Todos los SHA del historial cambiaron — los SHA citados en
   este documento son los ORIGINALES de antes de la purga (referencia
   histórica).
+- **Nota GitHub**: tras el force push, los commits antiguos siguen
+  accesibles por SHA directo durante un tiempo (objetos inalcanzables
+  que GitHub retiene hasta su GC — días/semanas; se puede pedir GC
+  inmediato a Soporte). Por eso la ROTACIÓN de credenciales es la
+  defensa real: keystore rotada, DATABASE_URL ya rotada, BLOB muerto;
+  falta el TELEGRAM_BOT_TOKEN (acción del dueño).
 - Keystore nueva: `palomagest-release-v2.jks` (RSA-4096, PKCS12, 30 años,
   alias `palomagest`, huella SHA-256 `2F:16:CA:7B:56:53:0A:75:AF:6B:2C:5F:
   01:1F:04:FA:96:C5:D7:14:EB:F4:13:84:AE:E5:A0:04:92:EE:7F:2A`), entregada
