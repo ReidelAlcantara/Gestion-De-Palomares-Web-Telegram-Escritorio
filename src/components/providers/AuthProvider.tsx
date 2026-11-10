@@ -51,7 +51,18 @@ interface AuthContextType {
   platform: Platform;
   token: string | null;
   login: (token: string, user: AuthUser) => void;
-  logout: () => void;
+  /**
+   * F2-fix (2026-11-11): reason distingue el logout EXPLÍCITO del
+   * usuario ('user' — botón «Cerrar sesión») del automático ('auto' —
+   * sesión caducada/revocada, 401). Solo el explícito despacha
+   * `palomagest:auth-logout` (que cierra la mini-app de QvaPay con
+   * Q.close()): una sesión caducada NO debe cerrar el contenedor —
+   * el usuario va a la tarjeta de login de QvaPay dentro de la
+   * mini-app (antes: cualquier 401 cerraba la mini-app al instante
+   * y, al reabrirla, volvía a cerrarse en bucle — «abre y cierra
+   * al momento» del informe del simulador).
+   */
+  logout: (reason?: 'user' | 'auto') => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -149,7 +160,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     localStorage.setItem(WEB_USER_KEY, JSON.stringify(newUser));
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback((reason: 'user' | 'auto' = 'auto') => {
     // Limpiar cachés de usuario ANTES de borrar la identidad (los
     // limpiadores la necesitan para saber qué borrar)
     try {
@@ -172,9 +183,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
       } else {
         clearTelegramIdentityChoice();
       }
-      // F2 (mini-app QvaPay): el provider escucha este evento y cierra
-      // la mini-app (Q.close()) para volver al catálogo de QvaPay.
-      window.dispatchEvent(new CustomEvent('palomagest:auth-logout'));
+      // F2-fix (2026-11-11): SOLO el logout explícito del usuario cierra
+      // la mini-app de QvaPay (Q.close() → volver al catálogo). El logout
+      // automático (401/revocación — el default 'auto' es fail-safe) deja
+      // el contenedor abierto: el AppShell redirige a la tarjeta de login
+      // de QvaPay y el usuario vuelve a entrar sin salir de QvaPay.
+      if (reason === 'user') {
+        window.dispatchEvent(new CustomEvent('palomagest:auth-logout'));
+      }
     }
   }, []);
 

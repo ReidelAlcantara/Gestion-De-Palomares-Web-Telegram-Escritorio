@@ -313,10 +313,12 @@ export function BottomNav() {
                   <button
                     onClick={() => {
                       haptic.medium();
-                      logout();
+                      // F2-fix: logout EXPLÍCITO — el único que cierra la
+                      // mini-app de QvaPay (Q.close() → catálogo).
+                      logout('user');
                       setMoreOpen(false);
                       toast.success('Sesión cerrada');
-                      navigate(platform === 'telegram' ? 'desktop-login' : 'landing');
+                      navigate(platform === 'telegram' ? 'desktop-login' : platform === 'qvapay' ? 'register' : 'landing');
                     }}
                     className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
                   >

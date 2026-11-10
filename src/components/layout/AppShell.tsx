@@ -218,6 +218,26 @@ export function AppShell() {
       }
     }
 
+    // F2-fix (2026-11-11, revisión del simulador): en la mini-app de
+    // QvaPay sin sesión viva el único destino válido es el login de
+    // QvaPay (register → QvaPayLoginCard — directriz oficial: ningún
+    // otro método de login dentro del contenedor). ANTES no había
+    // redirect para esta plataforma: una sesión caducada dejaba la
+    // pantalla actual (dashboard/landing con Google) haciendo llamadas
+    // sin sesión. Se exceptúa 'splash' (el temporizador del splash
+    // decide a los 3 s con la sesión ya resuelta — no cortar su
+    // animación) y 'loft-setup' (onboarding previo a la puerta de
+    // licencia, solo alcanzable autenticado).
+    if (platform === 'qvapay' && !isAuthenticated) {
+      if (
+        currentScreen !== 'register' &&
+        currentScreen !== 'loft-setup' &&
+        currentScreen !== 'splash'
+      ) {
+        navigate('register');
+      }
+    }
+
     // Si está autenticado pero NO es premium, forzar licencia.
     // Excepciones: licencia, configuración (wizard) y loft-setup
     // (el onboarding de palomar va ANTES de la puerta de licencia).

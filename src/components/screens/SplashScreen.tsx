@@ -4,32 +4,62 @@
 // ============================================
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck } from 'lucide-react';
 import { useAppStore, isValidScreen } from '@/store/app-store';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { useQvaPay } from '@/components/providers/QvaPayProvider';
 
 export function SplashScreen() {
   const tipsCompleted = useAppStore((s) => s.tipsCompleted);
   const isRegistered = useAppStore((s) => s.isRegistered);
   const navigate = useAppStore((s) => s.navigate);
+  const { platform, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isQvaPay } = useQvaPay();
+
+  // F2-fix (2026-11-11): espejo por ref de la auth — el temporizador
+  // de 3 s del splash debe dispararse UNA vez desde el montaje; meter
+  // platform/isAuthenticated en las deps reiniciaba el reloj con cada
+  // cambio de estado de auth (fuente extra de pestañeo). El callback
+  // lee siempre el último valor por la ref.
+  const authRef = useRef({ platform, isAuthenticated, authLoading, isQvaPay });
+  useEffect(() => {
+    authRef.current = { platform, isAuthenticated, authLoading, isQvaPay };
+  }, [platform, isAuthenticated, authLoading, isQvaPay]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      // ============================================
-      // Flujo de navegación inicial SIMPLE y robusto:
-      // 1. Si ya está registrado → DASHBOARD directo
-      // 2. Si NO está registrado → LANDING (siempre, sin importar sessionStorage)
-      //
-      // El LandingScreen se encarga de marcar 'palomagest-landing-seen'
-      // en sessionStorage para que, si el usuario recarga la página
-      // estando en el landing, no vuelva a aparecer. Pero el splash
-      // NO verifica sessionStorage — siempre va al landing para
-      // usuarios no registrados.
-      //
-      // Bypass de debug: si la URL tiene ?skip_landing=1, saltar directo
-      // a register (útil para desarrollo y testing).
-      // ============================================
+    let cancelled = false;
+
+    // ============================================
+    // Decisión de navegación inicial (F2-fix 2026-11-11):
+    //  0. ?skip_landing=1 → register (debug) · ?screen= válido con
+    //     registro → esa pantalla (AppShell corrige si falta sesión).
+    //  1. Mini-app QvaPay: con sesión → dashboard; sin sesión →
+    //     register (QvaPayLoginCard — directriz del contenedor: solo
+    //     login con QvaPay). ANTES se miraba isRegistered persistido y
+    //     un usuario con sesión caducada caía al dashboard SIN sesión:
+    //     lluvia de 401 → logout → Q.close() → cierre instantáneo.
+    //  2. Autenticado y registrado → dashboard.
+    //  3. Registrado SIN sesión: web → desktop-login (pantalla de
+    //     acceso, no el landing: el redirect de AppShell lo forzaba
+    //     igual y el paso intermedio por el landing era un ping-pong
+    //     visible — «Empezar gratis» asomándose y saltando);
+    //     telegram → register (elección de identidad F6);
+    //     browser → dashboard (histórico, canal sin auth).
+    //  4. Sin registro: web → desktop-login (mismo ping-pong);
+    //     resto → landing.
+    //  Si la auth sigue cargando (red lenta) se espera hasta 4 s
+    //  extra antes de decidir, para no navegar con datos a medias.
+    // ============================================
+    const decide = (attempt = 0) => {
+      if (cancelled) return;
+      const auth = authRef.current;
+      if (auth.authLoading && attempt < 16) {
+        setTimeout(() => decide(attempt + 1), 250);
+        return;
+      }
+
       if (typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('skip_landing') === '1') {
@@ -47,22 +77,48 @@ export function SplashScreen() {
           navigate(screenParam);
           return;
         }
-        // F2 (mini-app QvaPay): quien entra desde QvaPay ya conoce la
-        // app (viene del catálogo) — el landing es ruido. Directo al
-        // flujo de cuenta/login (plan §7-F2).
-        if (typeof (window as any).QvaPay === 'object' && (window as any).QvaPay) {
-          navigate(isRegistered ? 'dashboard' : 'register');
-          return;
-        }
       }
 
-      if (isRegistered) {
+      // F2 (mini-app QvaPay): quien entra desde QvaPay ya conoce la
+      // app (viene del catálogo) — el landing es ruido. Directo al
+      // flujo de cuenta/login (plan §7-F2).
+      if (auth.isQvaPay || (typeof window !== 'undefined' && !!(window as any).QvaPay)) {
+        navigate(auth.isAuthenticated ? 'dashboard' : 'register');
+        return;
+      }
+
+      if (isRegistered && auth.isAuthenticated) {
         navigate('dashboard');
+        return;
+      }
+
+      if (isRegistered && !auth.isAuthenticated) {
+        if (auth.platform === 'web') {
+          navigate('desktop-login');
+        } else if (auth.platform === 'telegram') {
+          navigate('register');
+        } else {
+          navigate('dashboard');
+        }
+        return;
+      }
+
+      // Sin registro: en web el redirect de AppShell fuerza la
+      // pantalla de acceso — ir directos evita el flash del landing.
+      if (auth.platform === 'web') {
+        navigate('desktop-login');
       } else {
         navigate('landing');
       }
-    }, 3000);
-    return () => clearTimeout(timer);
+    };
+
+    const timer = setTimeout(() => decide(), 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // Deps de montaje: la decisión lee la auth por ref (ver arriba) y
+    // así el reloj de 3 s no se reinicia con cada cambio de estado.
   }, [isRegistered, navigate]);
 
   return (

@@ -78,7 +78,15 @@ interface QvaPayProviderProps {
 }
 
 export function QvaPayProvider({ children }: QvaPayProviderProps) {
-  const [isQvaPay, setIsQvaPay] = useState(false);
+  // F2-fix (2026-11-11): inicializador perezoso — si el puente ya existe
+  // (sdk-sim beforeInteractive / SDK nativo de la app), isQvaPay es true
+  // DESDE EL PRIMER RENDER. Antes el estado nacía en false y se activaba
+  // en el effect del provider: las pantallas de login renderizaban un
+  // frame la rama web (solo Google) antes de cambiar a QvaPayLoginCard
+  // — con el bucle cerrar↔reabrir del simulador ese flash se repetía en
+  // cada ciclo («solo veo Google»). El evento qvapay:ready del listener
+  // sigue cubriendo la carrera residual del puente tardío.
+  const [isQvaPay, setIsQvaPay] = useState(() => isQvaPayBridge());
   const [language, setLanguage] = useState<string | null>(null);
   const { setTheme } = useTheme();
 

@@ -76,12 +76,22 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   const capacitor = isCapacitor();
   const headers = new Headers(options.headers || {});
 
+  // F2-fix (2026-11-11, revisión del simulador): ¿se adjuntó sesión a
+  // ESTA petición? El 401 de una llamada SIN Authorization no es
+  // «tu sesión murió» — es simplemente una petición sin sesión (p. ej.
+  // /api/license/status al abrir la mini-app sin login). Disparar el
+  // evento palomagest-unauthorized ahí encadenaba logout() →
+  // Q.close() y la mini-app se cerraba sola en cada apertura (bucle
+  // cerrar↔reabrir diagnosticado en el harness del simulador).
+  let sentBearer = false;
+
   // En Capacitor (APK), Web/PWA o mini-app QvaPay: incluir JWT si existe.
   // (qvapay usa el mismo Bearer que web — plan §7-F3; sin headers de Telegram)
   if (platform === 'web' || platform === 'qvapay' || capacitor) {
     const token = readWebToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
+      sentBearer = true;
     }
   }
 
@@ -95,6 +105,7 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
       const token = readWebToken();
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
+        sentBearer = true;
       }
     } else {
       const initData = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : null;
@@ -136,8 +147,12 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   // Aplica a web/qvapay/APK y, desde F6, también al canal Telegram
   // cuando su identidad es la de QvaPay (la initData no produce 401s
   // de este tipo: se valida fresca en cada request).
+  // F2-fix: SOLO cuando la petición llevó sesión (sentBearer). Un 401
+  // sin token no invalida nada (no había sesión) y NO debe cerrar la
+  // mini-app — p. ej. un login fallido de /api/auth/qvapay responde
+  // 401 sin que eso signifique «sesión caducada».
   const telegramJwtSession = platform === 'telegram' && telegramIdentityUsesJwt(getTelegramIdentityChoice());
-  if (response.status === 401 && (platform === 'web' || platform === 'qvapay' || capacitor || telegramJwtSession)) {
+  if (response.status === 401 && sentBearer && (platform === 'web' || platform === 'qvapay' || capacitor || telegramJwtSession)) {
     clearWebSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));
