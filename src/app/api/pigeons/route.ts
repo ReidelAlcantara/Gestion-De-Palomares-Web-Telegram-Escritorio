@@ -7,11 +7,11 @@
 //        Auto-pobla colorEditableAt, sexEditableAt, roleEditableAt
 //        si se proporciona birthDate (desde cría de reproducción).
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
-import { calculateAge, type AgeResult } from '@/lib/age-calculator';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
+import { calculateAge, type AgeResult } from "@/lib/age-calculator";
 
 // ============================================
 // Tipo auxiliar para la respuesta de paloma con edad
@@ -58,17 +58,17 @@ export async function GET(request: NextRequest) {
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
     if (!userId) {
       return NextResponse.json(
-        { error: 'No autorizado: se requiere autenticación válida' },
-        { status: 401 }
+        { error: "No autorizado: se requiere autenticación válida" },
+        { status: 401 },
       );
     }
 
     // Extraer parámetros de búsqueda de la URL
     const { searchParams } = new URL(request.url);
-    const status = searchParams.get('status');
-    const role = searchParams.get('role');
-    const sex = searchParams.get('sex');
-    const search = searchParams.get('search');
+    const status = searchParams.get("status");
+    const role = searchParams.get("role");
+    const sex = searchParams.get("sex");
+    const search = searchParams.get("search");
 
     // Construir la cláusula WHERE de forma dinámica
     const where: Record<string, unknown> = {
@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
         father: { select: { name: true } },
       },
       // Ordenar por fecha de creación descendente (más nuevas primero)
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
     });
 
     // Mapear resultados incluyendo la edad calculada
@@ -135,10 +135,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(pigeonsWithAge);
   } catch (error) {
-    console.error('Error al listar palomas:', error);
+    console.error("Error al listar palomas:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al obtener las palomas' },
-      { status: 500 }
+      { error: "Error interno del servidor al obtener las palomas" },
+      { status: 500 },
     );
   }
 }
@@ -168,45 +168,15 @@ export async function GET(request: NextRequest) {
 // ============================================
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-
-    // Validar campos requeridos
-    const { name, color, sex, role } = body;
-
-    if (!name || !name.trim()) {
-      return NextResponse.json(
-        { error: 'El nombre es obligatorio' },
-        { status: 400 }
-      );
-    }
-    if (!color || !color.trim()) {
-      return NextResponse.json(
-        { error: 'El color es obligatorio' },
-        { status: 400 }
-      );
-    }
-    if (!sex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(sex)) {
-      return NextResponse.json(
-        { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
-        { status: 400 }
-      );
-    }
-    if (!role || !role.trim()) {
-      return NextResponse.json(
-        { error: 'El rol es obligatorio' },
-        { status: 400 }
-      );
-    }
-
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
@@ -214,14 +184,41 @@ export async function POST(request: NextRequest) {
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
 
+    const body = await request.json();
+
+    // Validar campos requeridos
+    const { name, color, sex, role } = body;
+
+    if (!name || !name.trim()) {
+      return NextResponse.json(
+        { error: "El nombre es obligatorio" },
+        { status: 400 },
+      );
+    }
+    if (!color || !color.trim()) {
+      return NextResponse.json(
+        { error: "El color es obligatorio" },
+        { status: 400 },
+      );
+    }
+    if (!sex || !["MALE", "FEMALE", "UNDEFINED"].includes(sex)) {
+      return NextResponse.json(
+        { error: "El sexo debe ser MALE, FEMALE o UNDEFINED" },
+        { status: 400 },
+      );
+    }
+    if (!role || !role.trim()) {
+      return NextResponse.json(
+        { error: "El rol es obligatorio" },
+        { status: 400 },
+      );
+    }
+
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Calcular fechas de edición condicional si se proporciona fecha de nacimiento
@@ -249,8 +246,8 @@ export async function POST(request: NextRequest) {
       });
       if (own !== parentIds.length) {
         return NextResponse.json(
-          { error: 'La madre o el padre no existen en tu palomar' },
-          { status: 400 }
+          { error: "La madre o el padre no existen en tu palomar" },
+          { status: 400 },
         );
       }
     }
@@ -269,7 +266,7 @@ export async function POST(request: NextRequest) {
         fatherId: body.fatherId || null,
         photo: body.photo || null,
         observations: body.observations?.trim() || null,
-        status: 'ACTIVE',
+        status: "ACTIVE",
         // Fechas de edición condicional (solo para pichones con fecha de nacimiento)
         colorEditableAt,
         sexEditableAt,
@@ -281,8 +278,8 @@ export async function POST(request: NextRequest) {
     await db.pigeonProfileHistory.create({
       data: {
         pigeonId: pigeon.id,
-        module: 'GENERAL',
-        action: 'CREATED',
+        module: "GENERAL",
+        action: "CREATED",
         summary: `Paloma "${pigeon.name}" registrada en el palomar`,
         metadata: JSON.stringify({
           name: pigeon.name,
@@ -305,13 +302,13 @@ export async function POST(request: NextRequest) {
         updatedAt: pigeon.updatedAt.toISOString(),
         age: pigeon.birthDate ? calculateAge(new Date(pigeon.birthDate)) : null,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error('Error al crear paloma:', error);
+    console.error("Error al crear paloma:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al crear la paloma' },
-      { status: 500 }
+      { error: "Error interno del servidor al crear la paloma" },
+      { status: 500 },
     );
   }
 }

@@ -71,6 +71,8 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "public/workbox-*.js",
     "public/workbox-*.js.map",
     "public/swe-worker-*.js",
+    "public/fallback-*.js",
+    "public/fallback-*.js.map",
     "public/swe-worker-*.js.map",
     "src/generated/**",
     // v4.2.0: artefactos del build Android local (web assets copiados a

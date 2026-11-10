@@ -8,10 +8,10 @@
 //        Auto-crea una paloma con rol CAPTURA en el palomar.
 //        Registra historial para la nueva paloma y la captora.
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -30,17 +30,17 @@ export async function GET(request: NextRequest) {
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
     if (!userId) {
       return NextResponse.json(
-        { error: 'No autorizado: se requiere autenticación válida' },
-        { status: 401 }
+        { error: "No autorizado: se requiere autenticación válida" },
+        { status: 401 },
       );
     }
 
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get('search');
-    const capturerId = searchParams.get('capturerId');
-    const weather = searchParams.get('weather');
-    const from = searchParams.get('from');
-    const to = searchParams.get('to');
+    const search = searchParams.get("search");
+    const capturerId = searchParams.get("capturerId");
+    const weather = searchParams.get("weather");
+    const from = searchParams.get("from");
+    const to = searchParams.get("to");
 
     // Construir cláusula WHERE dinámica
     const where: Record<string, unknown> = {
@@ -90,15 +90,15 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { captureDate: 'desc' },
+      orderBy: { captureDate: "desc" },
     });
 
     return NextResponse.json(captures);
   } catch (error) {
-    console.error('Error al listar capturas:', error);
+    console.error("Error al listar capturas:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al obtener las capturas' },
-      { status: 500 }
+      { error: "Error interno del servidor al obtener las capturas" },
+      { status: 500 },
     );
   }
 }
@@ -127,6 +127,22 @@ export async function GET(request: NextRequest) {
 // ============================================
 export async function POST(request: NextRequest) {
   try {
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
+
     const body = await request.json();
 
     // Validar campos requeridos
@@ -140,50 +156,37 @@ export async function POST(request: NextRequest) {
 
     if (!capturerPigeonId) {
       return NextResponse.json(
-        { error: 'Debes seleccionar la paloma captora' },
-        { status: 400 }
+        { error: "Debes seleccionar la paloma captora" },
+        { status: 400 },
       );
     }
     if (!capturedName || !capturedName.trim()) {
       return NextResponse.json(
-        { error: 'El nombre de la paloma capturada es obligatorio' },
-        { status: 400 }
+        { error: "El nombre de la paloma capturada es obligatorio" },
+        { status: 400 },
       );
     }
     if (!capturedColor || !capturedColor.trim()) {
       return NextResponse.json(
-        { error: 'El color de la paloma capturada es obligatorio' },
-        { status: 400 }
+        { error: "El color de la paloma capturada es obligatorio" },
+        { status: 400 },
       );
     }
-    if (!capturedSex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(capturedSex)) {
+    if (
+      !capturedSex ||
+      !["MALE", "FEMALE", "UNDEFINED"].includes(capturedSex)
+    ) {
       return NextResponse.json(
-        { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
-        { status: 400 }
+        { error: "El sexo debe ser MALE, FEMALE o UNDEFINED" },
+        { status: 400 },
       );
     }
     if (!captureDate) {
       return NextResponse.json(
-        { error: 'La fecha de captura es obligatoria' },
-        { status: 400 }
+        { error: "La fecha de captura es obligatoria" },
+        { status: 400 },
       );
     }
-
-    // Extraer userId de los headers
-    const userId = await extractUserId(request);
-
-    // Rechazar si no hay autenticación válida
-    if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma captora existe y pertenece al usuario
     const capturerPigeon = await db.pigeon.findUnique({
@@ -192,8 +195,8 @@ export async function POST(request: NextRequest) {
 
     if (!capturerPigeon || capturerPigeon.userId !== userId) {
       return NextResponse.json(
-        { error: 'La paloma captora no existe o no tienes permiso' },
-        { status: 404 }
+        { error: "La paloma captora no existe o no tienes permiso" },
+        { status: 404 },
       );
     }
 
@@ -201,10 +204,7 @@ export async function POST(request: NextRequest) {
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Parsear la fecha de captura
@@ -247,9 +247,9 @@ export async function POST(request: NextRequest) {
         color: capturedColor.trim(),
         breed: body.capturedBreed?.trim() || null,
         sex: capturedSex,
-        role: 'CAPTURE',
+        role: "CAPTURE",
         birthDate: null, // Las palomas capturadas tienen fecha de nacimiento desconocida (evita edad incorrecta)
-        status: 'ACTIVE',
+        status: "ACTIVE",
         // No hay restricciones de edición por edad para palomas capturadas
         // ya que no son pichones nacidos en el palomar
       },
@@ -259,9 +259,9 @@ export async function POST(request: NextRequest) {
     await db.pigeonProfileHistory.create({
       data: {
         pigeonId: newPigeon.id,
-        module: 'CAPTURE',
-        action: 'CREATED',
-        summary: `Paloma "${newPigeon.name}" capturada por "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString('es-ES')}`,
+        module: "CAPTURE",
+        action: "CREATED",
+        summary: `Paloma "${newPigeon.name}" capturada por "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
         metadata: JSON.stringify({
           captureId: capture.id,
           capturedBy: capturerPigeon.name,
@@ -278,9 +278,9 @@ export async function POST(request: NextRequest) {
     await db.pigeonProfileHistory.create({
       data: {
         pigeonId: capturerPigeonId,
-        module: 'CAPTURE',
-        action: 'CREATED',
-        summary: `Capturó a "${capturedName.trim()}" el ${captureDateParsed.toLocaleDateString('es-ES')}`,
+        module: "CAPTURE",
+        action: "CREATED",
+        summary: `Capturó a "${capturedName.trim()}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
         metadata: JSON.stringify({
           captureId: capture.id,
           capturedName: capturedName.trim(),
@@ -300,13 +300,13 @@ export async function POST(request: NextRequest) {
         // Incluir la paloma capturada creada para referencia
         capturedPigeonId: newPigeon.id,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error('Error al crear captura:', error);
+    console.error("Error al crear captura:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al crear la captura' },
-      { status: 500 }
+      { error: "Error interno del servidor al crear la captura" },
+      { status: 500 },
     );
   }
 }

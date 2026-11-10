@@ -9,11 +9,11 @@
 //        - Fecha inicio <= fecha fin
 //        - Calcular duración automáticamente
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
-import { generateTreatmentPlans } from '@/lib/notifications';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
+import { generateTreatmentPlans } from "@/lib/notifications";
 
 // ============================================
 // GET /api/treatments - Listar tratamientos
@@ -30,15 +30,15 @@ export async function GET(request: NextRequest) {
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
     if (!userId) {
       return NextResponse.json(
-        { error: 'No autorizado: se requiere autenticación válida' },
-        { status: 401 }
+        { error: "No autorizado: se requiere autenticación válida" },
+        { status: 401 },
       );
     }
 
     const { searchParams } = new URL(request.url);
-    const active = searchParams.get('active');
-    const disease = searchParams.get('disease');
-    const search = searchParams.get('search');
+    const active = searchParams.get("active");
+    const disease = searchParams.get("disease");
+    const search = searchParams.get("search");
 
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
@@ -49,9 +49,9 @@ export async function GET(request: NextRequest) {
     };
 
     // Filtrar por estado activo/completado
-    if (active === 'true') {
+    if (active === "true") {
       where.endDate = { gte: new Date() };
-    } else if (active === 'false') {
+    } else if (active === "false") {
       where.endDate = { lt: new Date() };
     }
 
@@ -74,12 +74,18 @@ export async function GET(request: NextRequest) {
         treatmentPigeons: {
           include: {
             pigeon: {
-              select: { id: true, name: true, color: true, sex: true, role: true },
+              select: {
+                id: true,
+                name: true,
+                color: true,
+                sex: true,
+                role: true,
+              },
             },
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
     });
 
     // Calcular progreso de cada tratamiento
@@ -87,9 +93,18 @@ export async function GET(request: NextRequest) {
     const result = treatments.map((t) => {
       const start = new Date(t.startDate);
       const end = new Date(t.endDate);
-      const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-      const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-      const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
+      const totalDays = Math.max(
+        1,
+        Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+      const elapsedDays = Math.max(
+        0,
+        Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+      const progress = Math.min(
+        100,
+        Math.max(0, Math.round((elapsedDays / totalDays) * 100)),
+      );
       const isActive = today >= start && today <= end;
 
       return {
@@ -115,10 +130,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error('Error al listar tratamientos:', error);
+    console.error("Error al listar tratamientos:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al obtener tratamientos' },
-      { status: 500 }
+      { error: "Error interno del servidor al obtener tratamientos" },
+      { status: 500 },
     );
   }
 }
@@ -146,41 +161,15 @@ export async function GET(request: NextRequest) {
 // ============================================
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const {
-      disease, medication, dosage, frequency, startDate, endDate,
-      pigeonIds, isAllLoft, veterinarian, observations,
-    } = body;
-
-    // Validaciones de campos requeridos
-    if (!disease?.trim()) return NextResponse.json({ error: 'La enfermedad es obligatoria' }, { status: 400 });
-    if (!medication?.trim()) return NextResponse.json({ error: 'El medicamento es obligatorio' }, { status: 400 });
-    if (!dosage?.trim()) return NextResponse.json({ error: 'La dosis es obligatoria' }, { status: 400 });
-    if (!frequency?.trim()) return NextResponse.json({ error: 'La frecuencia es obligatoria' }, { status: 400 });
-    if (!startDate) return NextResponse.json({ error: 'La fecha de inicio es obligatoria' }, { status: 400 });
-    if (!endDate) return NextResponse.json({ error: 'La fecha de fin es obligatoria' }, { status: 400 });
-
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-
-    if (start > end) {
-      return NextResponse.json({ error: 'La fecha de inicio debe ser anterior o igual a la fecha de fin' }, { status: 400 });
-    }
-
-    // Verificar que al menos hay palomas seleccionadas o se aplica a todo el palomar
-    if (!isAllLoft && (!pigeonIds || pigeonIds.length === 0)) {
-      return NextResponse.json({ error: 'Selecciona al menos una paloma o marca "Todo el palomar"' }, { status: 400 });
-    }
-
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
@@ -188,14 +177,78 @@ export async function POST(request: NextRequest) {
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
 
+    const body = await request.json();
+    const {
+      disease,
+      medication,
+      dosage,
+      frequency,
+      startDate,
+      endDate,
+      pigeonIds,
+      isAllLoft,
+      veterinarian,
+      observations,
+    } = body;
+
+    // Validaciones de campos requeridos
+    if (!disease?.trim())
+      return NextResponse.json(
+        { error: "La enfermedad es obligatoria" },
+        { status: 400 },
+      );
+    if (!medication?.trim())
+      return NextResponse.json(
+        { error: "El medicamento es obligatorio" },
+        { status: 400 },
+      );
+    if (!dosage?.trim())
+      return NextResponse.json(
+        { error: "La dosis es obligatoria" },
+        { status: 400 },
+      );
+    if (!frequency?.trim())
+      return NextResponse.json(
+        { error: "La frecuencia es obligatoria" },
+        { status: 400 },
+      );
+    if (!startDate)
+      return NextResponse.json(
+        { error: "La fecha de inicio es obligatoria" },
+        { status: 400 },
+      );
+    if (!endDate)
+      return NextResponse.json(
+        { error: "La fecha de fin es obligatoria" },
+        { status: 400 },
+      );
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    if (start > end) {
+      return NextResponse.json(
+        {
+          error:
+            "La fecha de inicio debe ser anterior o igual a la fecha de fin",
+        },
+        { status: 400 },
+      );
+    }
+
+    // Verificar que al menos hay palomas seleccionadas o se aplica a todo el palomar
+    if (!isAllLoft && (!pigeonIds || pigeonIds.length === 0)) {
+      return NextResponse.json(
+        { error: 'Selecciona al menos una paloma o marca "Todo el palomar"' },
+        { status: 400 },
+      );
+    }
+
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Verificar que todas las palomas seleccionadas pertenecen al usuario
@@ -209,12 +262,18 @@ export async function POST(request: NextRequest) {
       });
 
       if (ownedCount !== pigeonIds.length) {
-        return NextResponse.json({ error: 'Una o más palomas no pertenecen a tu palomar' }, { status: 404 });
+        return NextResponse.json(
+          { error: "Una o más palomas no pertenecen a tu palomar" },
+          { status: 404 },
+        );
       }
     }
 
     // Calcular duración en días
-    const duration = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    const duration = Math.max(
+      1,
+      Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+    );
 
     // Verificar duplicados si se seleccionan palomas específicas
     if (!isAllLoft && pigeonIds) {
@@ -248,8 +307,10 @@ export async function POST(request: NextRequest) {
           .flatMap((t) => t.treatmentPigeons)
           .map((tp) => tp.pigeon.name);
         return NextResponse.json(
-          { error: `Las siguientes palomas ya tienen un tratamiento activo de ${disease} con ${medication}: ${duplicateNames.join(', ')}` },
-          { status: 400 }
+          {
+            error: `Las siguientes palomas ya tienen un tratamiento activo de ${disease} con ${medication}: ${duplicateNames.join(", ")}`,
+          },
+          { status: 400 },
         );
       }
     }
@@ -272,11 +333,12 @@ export async function POST(request: NextRequest) {
           veterinarian: veterinarian?.trim() || null,
           observations: observations?.trim() || null,
           isAllLoft: !!isAllLoft,
-          treatmentPigeons: !isAllLoft && pigeonIds
-            ? {
-                create: pigeonIds.map((pigeonId: string) => ({ pigeonId })),
-              }
-            : undefined,
+          treatmentPigeons:
+            !isAllLoft && pigeonIds
+              ? {
+                  create: pigeonIds.map((pigeonId: string) => ({ pigeonId })),
+                }
+              : undefined,
         },
       });
 
@@ -286,29 +348,37 @@ export async function POST(request: NextRequest) {
           where: {
             deletedAt: null,
             userId: user.id,
-            status: 'ACTIVE',
+            status: "ACTIVE",
           },
           select: { id: true },
         });
         await tx.pigeonProfileHistory.createMany({
           data: activePigeons.map((p) => ({
             pigeonId: p.id,
-            module: 'TREATMENT',
-            action: 'CREATED',
+            module: "TREATMENT",
+            action: "CREATED",
             summary: `Tratamiento de ${disease.trim()} con ${medication.trim()} (todo el palomar)`,
             relatedId: created.id,
-            metadata: JSON.stringify({ treatmentId: created.id, disease: disease.trim(), medication: medication.trim() }),
+            metadata: JSON.stringify({
+              treatmentId: created.id,
+              disease: disease.trim(),
+              medication: medication.trim(),
+            }),
           })),
         });
       } else if (pigeonIds) {
         await tx.pigeonProfileHistory.createMany({
           data: pigeonIds.map((pigeonId: string) => ({
             pigeonId,
-            module: 'TREATMENT',
-            action: 'CREATED',
+            module: "TREATMENT",
+            action: "CREATED",
             summary: `Tratamiento de ${disease.trim()} con ${medication.trim()}`,
             relatedId: created.id,
-            metadata: JSON.stringify({ treatmentId: created.id, disease: disease.trim(), medication: medication.trim() }),
+            metadata: JSON.stringify({
+              treatmentId: created.id,
+              disease: disease.trim(),
+              medication: medication.trim(),
+            }),
           })),
         });
       }
@@ -328,11 +398,14 @@ export async function POST(request: NextRequest) {
         end,
         medication.trim(),
         disease.trim(),
-        frequency.trim()
+        frequency.trim(),
       );
     } catch (planError) {
       // Si fallan los planes, no falla la creación del tratamiento
-      console.error('Error generando TreatmentPlans (no bloqueante):', planError);
+      console.error(
+        "Error generando TreatmentPlans (no bloqueante):",
+        planError,
+      );
     }
 
     return NextResponse.json(
@@ -344,13 +417,13 @@ export async function POST(request: NextRequest) {
         updatedAt: treatment.updatedAt.toISOString(),
         pigeonCount: isAllLoft ? -1 : pigeonIds?.length || 0,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error('Error al crear tratamiento:', error);
+    console.error("Error al crear tratamiento:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al crear el tratamiento' },
-      { status: 500 }
+      { error: "Error interno del servidor al crear el tratamiento" },
+      { status: 500 },
     );
   }
 }

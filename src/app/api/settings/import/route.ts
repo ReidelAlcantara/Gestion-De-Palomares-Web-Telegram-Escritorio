@@ -10,39 +10,22 @@
 // Precaución: los IDs se importan directamente, lo
 // que puede causar conflictos si el palomar ya tiene datos.
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-
-    // Validar que el cuerpo tiene la estructura básica
-    if (!body || typeof body !== 'object') {
-      return NextResponse.json(
-        { error: 'El formato del archivo es inválido. Se esperaba un objeto JSON.' },
-        { status: 400 }
-      );
-    }
-
-    if (body.appName !== 'PalomaGest') {
-      return NextResponse.json(
-        { error: 'El archivo no parece ser un respaldo de PalomaGest.' },
-        { status: 400 }
-      );
-    }
-
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
@@ -50,14 +33,31 @@ export async function POST(request: NextRequest) {
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
 
+    const body = await request.json();
+
+    // Validar que el cuerpo tiene la estructura básica
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        {
+          error:
+            "El formato del archivo es inválido. Se esperaba un objeto JSON.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (body.appName !== "PalomaGest") {
+      return NextResponse.json(
+        { error: "El archivo no parece ser un respaldo de PalomaGest." },
+        { status: 400 },
+      );
+    }
+
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     let importedCount = 0;
@@ -185,17 +185,20 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({
-      message: 'Datos importados exitosamente',
+      message: "Datos importados exitosamente",
       imported: importedCount,
       skipped: skippedCount,
-      exportDate: body.exportDate || 'Desconocida',
-      appVersion: body.appVersion || 'Desconocida',
+      exportDate: body.exportDate || "Desconocida",
+      appVersion: body.appVersion || "Desconocida",
     });
   } catch (error) {
-    console.error('Error al importar datos:', error);
+    console.error("Error al importar datos:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al importar los datos. Verifica que el formato sea correcto.' },
-      { status: 500 }
+      {
+        error:
+          "Error interno del servidor al importar los datos. Verifica que el formato sea correcto.",
+      },
+      { status: 500 },
     );
   }
 }

@@ -21,11 +21,11 @@
 //   - diseases → Enfermedades personalizadas (Tratamientos)
 //   - medications → Medicamentos personalizados (Tratamientos)
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
-import { ConfigurableListType } from '@/generated/prisma/client';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
+import { ConfigurableListType } from "@/generated/prisma/client";
 
 // ============================================
 // Mapeo de nombres cortos a tipos internos de la BD
@@ -33,20 +33,23 @@ import { ConfigurableListType } from '@/generated/prisma/client';
 // v4.2.0: usa el mapa compartido (auditoría M2 — faltaba 'frequencies',
 // aceptado por el sync push y sembrado por /api/seed pero rechazado
 // aquí con 400). Una sola fuente de verdad con el resto del sistema.
-import { CATALOG_LIST_TYPE_TO_ENUM } from '@/lib/catalog-lists';
+import { CATALOG_LIST_TYPE_TO_ENUM } from "@/lib/catalog-lists";
 
 const LIST_TYPE_MAP: Record<string, string> = CATALOG_LIST_TYPE_TO_ENUM;
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const type = searchParams.get('type');
+    const type = searchParams.get("type");
 
     // Validar que se proporcione el tipo de lista
     if (!type) {
       return NextResponse.json(
-        { error: 'El parámetro "type" es requerido. Tipos: colors, breeds, roles, weather, categories, diseases, medications' },
-        { status: 400 }
+        {
+          error:
+            'El parámetro "type" es requerido. Tipos: colors, breeds, roles, weather, categories, diseases, medications',
+        },
+        { status: 400 },
       );
     }
 
@@ -54,8 +57,10 @@ export async function GET(request: NextRequest) {
     const listType = LIST_TYPE_MAP[type];
     if (!listType) {
       return NextResponse.json(
-        { error: `Tipo de lista inválido: "${type}". Tipos válidos: ${Object.keys(LIST_TYPE_MAP).join(', ')}` },
-        { status: 400 }
+        {
+          error: `Tipo de lista inválido: "${type}". Tipos válidos: ${Object.keys(LIST_TYPE_MAP).join(", ")}`,
+        },
+        { status: 400 },
       );
     }
 
@@ -64,20 +69,14 @@ export async function GET(request: NextRequest) {
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Obtener todos los items de la lista, ordenados por sortOrder
@@ -86,7 +85,7 @@ export async function GET(request: NextRequest) {
         userId: user.id,
         listType: listType as ConfigurableListType,
       },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: { sortOrder: "asc" },
       select: {
         id: true,
         value: true,
@@ -97,16 +96,32 @@ export async function GET(request: NextRequest) {
     // Devolver solo los valores (strings) para simplificar el uso en dropdowns
     return NextResponse.json(items.map((item) => item.value));
   } catch (error) {
-    console.error('Error al obtener lista configurable:', error);
+    console.error("Error al obtener lista configurable:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al obtener la lista' },
-      { status: 500 }
+      { error: "Error interno del servidor al obtener la lista" },
+      { status: 500 },
     );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
+    // Extraer userId de los headers
+    const userId = await extractUserId(request);
+
+    // Rechazar si no hay autenticación válida
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
+
     const body = await request.json();
     const { type, value } = body;
 
@@ -114,7 +129,7 @@ export async function POST(request: NextRequest) {
     if (!type || !value || !value.trim()) {
       return NextResponse.json(
         { error: 'Los campos "type" y "value" son requeridos.' },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -123,34 +138,15 @@ export async function POST(request: NextRequest) {
     if (!listType) {
       return NextResponse.json(
         { error: `Tipo de lista inválido: "${type}".` },
-        { status: 400 }
+        { status: 400 },
       );
     }
-
-    // Extraer userId de los headers
-    const userId = await extractUserId(request);
-
-    // Rechazar si no hay autenticación válida
-    if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Calcular el siguiente sortOrder
@@ -182,17 +178,21 @@ export async function POST(request: NextRequest) {
       {
         id: item.id,
         value: item.value,
-        message: item.createdAt.getTime() === item.updatedAt.getTime()
-          ? 'Item agregado exitosamente'
-          : 'El item ya existía en la lista',
+        message:
+          item.createdAt.getTime() === item.updatedAt.getTime()
+            ? "Item agregado exitosamente"
+            : "El item ya existía en la lista",
       },
-      { status: item.createdAt.getTime() === item.updatedAt.getTime() ? 201 : 200 }
+      {
+        status:
+          item.createdAt.getTime() === item.updatedAt.getTime() ? 201 : 200,
+      },
     );
   } catch (error) {
-    console.error('Error al agregar item a lista:', error);
+    console.error("Error al agregar item a lista:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al agregar el item' },
-      { status: 500 }
+      { error: "Error interno del servidor al agregar el item" },
+      { status: 500 },
     );
   }
 }
@@ -203,14 +203,14 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const type = searchParams.get('type');
-    const value = searchParams.get('value');
+    const type = searchParams.get("type");
+    const value = searchParams.get("value");
 
     // Validar parámetros
     if (!type || !value) {
       return NextResponse.json(
         { error: 'Los parámetros "type" y "value" son requeridos.' },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -219,7 +219,7 @@ export async function DELETE(request: NextRequest) {
     if (!listType) {
       return NextResponse.json(
         { error: `Tipo de lista inválido: "${type}".` },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -228,10 +228,7 @@ export async function DELETE(request: NextRequest) {
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
@@ -243,10 +240,7 @@ export async function DELETE(request: NextRequest) {
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // Eliminar el item por userId + listType + value (clave única).
@@ -261,12 +255,12 @@ export async function DELETE(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ message: 'Item eliminado exitosamente' });
+    return NextResponse.json({ message: "Item eliminado exitosamente" });
   } catch (error) {
-    console.error('Error al eliminar item de lista:', error);
+    console.error("Error al eliminar item de lista:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al eliminar el item' },
-      { status: 500 }
+      { error: "Error interno del servidor al eliminar el item" },
+      { status: 500 },
     );
   }
 }

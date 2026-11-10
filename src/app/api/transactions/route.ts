@@ -11,10 +11,10 @@
 //        - VENTA + ARTÍCULO: solo crea transacción
 //        Crea PigeonProfileHistory cuando aplica
 // ============================================
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { extractUserId } from "@/lib/auth";
+import { requireActiveLicense } from "@/lib/license-guard";
 
 // ============================================
 // GET /api/transactions - Listar transacciones
@@ -33,17 +33,17 @@ export async function GET(request: NextRequest) {
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
     if (!userId) {
       return NextResponse.json(
-        { error: 'No autorizado: se requiere autenticación válida' },
-        { status: 401 }
+        { error: "No autorizado: se requiere autenticación válida" },
+        { status: 401 },
       );
     }
 
     const { searchParams } = new URL(request.url);
-    const type = searchParams.get('type');
-    const itemType = searchParams.get('itemType');
-    const from = searchParams.get('from');
-    const to = searchParams.get('to');
-    const search = searchParams.get('search');
+    const type = searchParams.get("type");
+    const itemType = searchParams.get("itemType");
+    const from = searchParams.get("from");
+    const to = searchParams.get("to");
+    const search = searchParams.get("search");
 
     const where: Record<string, unknown> = {
       userId, // filtro estricto por usuario (Fase 0)
@@ -92,15 +92,15 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
     });
 
     return NextResponse.json(transactions);
   } catch (error) {
-    console.error('Error al listar transacciones:', error);
+    console.error("Error al listar transacciones:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al obtener transacciones' },
-      { status: 500 }
+      { error: "Error interno del servidor al obtener transacciones" },
+      { status: 500 },
     );
   }
 }
@@ -132,41 +132,15 @@ export async function GET(request: NextRequest) {
 // ============================================
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-
-    // Validar campos requeridos comunes
-    const { type, itemType, value } = body;
-
-    if (!type || !['PURCHASE', 'SALE'].includes(type)) {
-      return NextResponse.json(
-        { error: 'El tipo de transacción debe ser PURCHASE o SALE' },
-        { status: 400 }
-      );
-    }
-
-    if (!itemType || !['PIGEON', 'ARTICLE'].includes(itemType)) {
-      return NextResponse.json(
-        { error: 'El tipo de ítem debe ser PIGEON o ARTICLE' },
-        { status: 400 }
-      );
-    }
-
-    if (value === undefined || value === null || isNaN(Number(value)) || Number(value) < 0) {
-      return NextResponse.json(
-        { error: 'El valor de la transacción es obligatorio y debe ser positivo' },
-        { status: 400 }
-      );
-    }
-
+    // SEGURIDAD: autenticación y licencia ANTES de tocar el
+    // body — un llamador sin sesión recibe 401 fail-fast y no
+    // feedback de validación (mismo orden que los GET)
     // Extraer userId de los headers
     const userId = await extractUserId(request);
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
@@ -174,14 +148,45 @@ export async function POST(request: NextRequest) {
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
 
+    const body = await request.json();
+
+    // Validar campos requeridos comunes
+    const { type, itemType, value } = body;
+
+    if (!type || !["PURCHASE", "SALE"].includes(type)) {
+      return NextResponse.json(
+        { error: "El tipo de transacción debe ser PURCHASE o SALE" },
+        { status: 400 },
+      );
+    }
+
+    if (!itemType || !["PIGEON", "ARTICLE"].includes(itemType)) {
+      return NextResponse.json(
+        { error: "El tipo de ítem debe ser PIGEON o ARTICLE" },
+        { status: 400 },
+      );
+    }
+
+    if (
+      value === undefined ||
+      value === null ||
+      isNaN(Number(value)) ||
+      Number(value) < 0
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "El valor de la transacción es obligatorio y debe ser positivo",
+        },
+        { status: 400 },
+      );
+    }
+
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
     if (!user) {
-      return NextResponse.json(
-        { error: 'User not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     let pigeonId: string | null = null;
@@ -189,29 +194,32 @@ export async function POST(request: NextRequest) {
     // ============================================
     // COMPRA DE PALOMA: Crear paloma nueva en el palomar
     // ============================================
-    if (type === 'PURCHASE' && itemType === 'PIGEON') {
+    if (type === "PURCHASE" && itemType === "PIGEON") {
       if (!body.pigeonName?.trim()) {
         return NextResponse.json(
-          { error: 'El nombre de la paloma es obligatorio' },
-          { status: 400 }
+          { error: "El nombre de la paloma es obligatorio" },
+          { status: 400 },
         );
       }
       if (!body.pigeonColor?.trim()) {
         return NextResponse.json(
-          { error: 'El color de la paloma es obligatorio' },
-          { status: 400 }
+          { error: "El color de la paloma es obligatorio" },
+          { status: 400 },
         );
       }
-      if (!body.pigeonSex || !['MALE', 'FEMALE', 'UNDEFINED'].includes(body.pigeonSex)) {
+      if (
+        !body.pigeonSex ||
+        !["MALE", "FEMALE", "UNDEFINED"].includes(body.pigeonSex)
+      ) {
         return NextResponse.json(
-          { error: 'El sexo debe ser MALE, FEMALE o UNDEFINED' },
-          { status: 400 }
+          { error: "El sexo debe ser MALE, FEMALE o UNDEFINED" },
+          { status: 400 },
         );
       }
       if (!body.pigeonRole?.trim()) {
         return NextResponse.json(
-          { error: 'El rol de la paloma es obligatorio' },
-          { status: 400 }
+          { error: "El rol de la paloma es obligatorio" },
+          { status: 400 },
         );
       }
 
@@ -227,7 +235,7 @@ export async function POST(request: NextRequest) {
           birthDate: null, // Las palomas compradas tienen fecha de nacimiento desconocida por defecto (evita edad incorrecta)
           photo: body.pigeonPhoto || null,
           observations: body.pigeonObservations?.trim() || null,
-          status: 'ACTIVE',
+          status: "ACTIVE",
         },
       });
 
@@ -237,11 +245,11 @@ export async function POST(request: NextRequest) {
       await db.pigeonProfileHistory.create({
         data: {
           pigeonId: newPigeon.id,
-          module: 'PURCHASE',
-          action: 'CREATED',
+          module: "PURCHASE",
+          action: "CREATED",
           summary: `Paloma "${newPigeon.name}" adquirida por compra ($${Number(value).toFixed(2)})`,
           metadata: JSON.stringify({
-            transactionType: 'PURCHASE',
+            transactionType: "PURCHASE",
             value: Number(value),
             contact: body.contact || null,
           }),
@@ -252,11 +260,11 @@ export async function POST(request: NextRequest) {
     // ============================================
     // VENTA DE PALOMA: Marcar como INACTIVA (baja por venta)
     // ============================================
-    if (type === 'SALE' && itemType === 'PIGEON') {
+    if (type === "SALE" && itemType === "PIGEON") {
       if (!body.pigeonId) {
         return NextResponse.json(
-          { error: 'Debes seleccionar la paloma a vender' },
-          { status: 400 }
+          { error: "Debes seleccionar la paloma a vender" },
+          { status: 400 },
         );
       }
 
@@ -265,17 +273,17 @@ export async function POST(request: NextRequest) {
         where: { id: body.pigeonId },
       });
 
-      if (!existingPigeon || (existingPigeon.userId !== userId)) {
+      if (!existingPigeon || existingPigeon.userId !== userId) {
         return NextResponse.json(
-          { error: 'La paloma no existe o no tienes permiso' },
-          { status: 404 }
+          { error: "La paloma no existe o no tienes permiso" },
+          { status: 404 },
         );
       }
 
-      if (existingPigeon.status !== 'ACTIVE') {
+      if (existingPigeon.status !== "ACTIVE") {
         return NextResponse.json(
-          { error: 'La paloma no está activa, no puede ser vendida' },
-          { status: 400 }
+          { error: "La paloma no está activa, no puede ser vendida" },
+          { status: 400 },
         );
       }
 
@@ -283,10 +291,10 @@ export async function POST(request: NextRequest) {
       await db.pigeon.update({
         where: { id: body.pigeonId },
         data: {
-          status: 'INACTIVE',
-          bajaType: 'SALE',
+          status: "INACTIVE",
+          bajaType: "SALE",
           bajaDate: new Date(),
-          bajaReason: body.observations?.trim() || 'Venta registrada',
+          bajaReason: body.observations?.trim() || "Venta registrada",
         },
       });
 
@@ -296,11 +304,11 @@ export async function POST(request: NextRequest) {
       await db.pigeonProfileHistory.create({
         data: {
           pigeonId: body.pigeonId,
-          module: 'SALE',
-          action: 'BAJA_SALE',
+          module: "SALE",
+          action: "BAJA_SALE",
           summary: `Paloma "${existingPigeon.name}" vendida por $${Number(value).toFixed(2)}`,
           metadata: JSON.stringify({
-            transactionType: 'SALE',
+            transactionType: "SALE",
             value: Number(value),
             contact: body.contact || null,
             buyerContact: body.contact || null,
@@ -312,11 +320,11 @@ export async function POST(request: NextRequest) {
     // ============================================
     // COMPRA DE ARTÍCULO: Validar nombre
     // ============================================
-    if (type === 'PURCHASE' && itemType === 'ARTICLE') {
+    if (type === "PURCHASE" && itemType === "ARTICLE") {
       if (!body.articleName?.trim()) {
         return NextResponse.json(
-          { error: 'El nombre del artículo es obligatorio' },
-          { status: 400 }
+          { error: "El nombre del artículo es obligatorio" },
+          { status: 400 },
         );
       }
     }
@@ -324,11 +332,11 @@ export async function POST(request: NextRequest) {
     // ============================================
     // VENTA DE ARTÍCULO: Validar nombre
     // ============================================
-    if (type === 'SALE' && itemType === 'ARTICLE') {
+    if (type === "SALE" && itemType === "ARTICLE") {
       if (!body.articleName?.trim()) {
         return NextResponse.json(
-          { error: 'El nombre del artículo es obligatorio' },
-          { status: 400 }
+          { error: "El nombre del artículo es obligatorio" },
+          { status: 400 },
         );
       }
     }
@@ -343,21 +351,40 @@ export async function POST(request: NextRequest) {
         itemType,
         // Datos de paloma
         pigeonId: pigeonId,
-        pigeonName: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonName?.trim() : null,
-        pigeonColor: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonColor?.trim() : null,
-        pigeonSex: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonSex : null,
-        pigeonRole: type === 'PURCHASE' && itemType === 'PIGEON' ? body.pigeonRole?.trim() : null,
-        pigeonBirthDate: type === 'PURCHASE' && itemType === 'PIGEON' && body.pigeonBirthDate
-          ? new Date(body.pigeonBirthDate)
-          : null,
-        pigeonPhoto: type === 'PURCHASE' && itemType === 'PIGEON' ? (body.pigeonPhoto || null) : null,
-        pigeonObservations: type === 'PURCHASE' && itemType === 'PIGEON'
-          ? (body.pigeonObservations?.trim() || null)
-          : null,
+        pigeonName:
+          type === "PURCHASE" && itemType === "PIGEON"
+            ? body.pigeonName?.trim()
+            : null,
+        pigeonColor:
+          type === "PURCHASE" && itemType === "PIGEON"
+            ? body.pigeonColor?.trim()
+            : null,
+        pigeonSex:
+          type === "PURCHASE" && itemType === "PIGEON" ? body.pigeonSex : null,
+        pigeonRole:
+          type === "PURCHASE" && itemType === "PIGEON"
+            ? body.pigeonRole?.trim()
+            : null,
+        pigeonBirthDate:
+          type === "PURCHASE" && itemType === "PIGEON" && body.pigeonBirthDate
+            ? new Date(body.pigeonBirthDate)
+            : null,
+        pigeonPhoto:
+          type === "PURCHASE" && itemType === "PIGEON"
+            ? body.pigeonPhoto || null
+            : null,
+        pigeonObservations:
+          type === "PURCHASE" && itemType === "PIGEON"
+            ? body.pigeonObservations?.trim() || null
+            : null,
         // Datos de artículo
-        articleName: itemType === 'ARTICLE' ? body.articleName?.trim() : null,
-        articleCategory: itemType === 'ARTICLE' ? (body.articleCategory || null) : null,
-        articleDescription: itemType === 'ARTICLE' ? (body.articleDescription?.trim() || null) : null,
+        articleName: itemType === "ARTICLE" ? body.articleName?.trim() : null,
+        articleCategory:
+          itemType === "ARTICLE" ? body.articleCategory || null : null,
+        articleDescription:
+          itemType === "ARTICLE"
+            ? body.articleDescription?.trim() || null
+            : null,
         // Campos comunes
         value: Number(value),
         contact: body.contact?.trim() || null,
@@ -385,13 +412,13 @@ export async function POST(request: NextRequest) {
         createdAt: transaction.createdAt.toISOString(),
         updatedAt: transaction.updatedAt.toISOString(),
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error('Error al crear transacción:', error);
+    console.error("Error al crear transacción:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor al crear la transacción' },
-      { status: 500 }
+      { error: "Error interno del servidor al crear la transacción" },
+      { status: 500 },
     );
   }
 }

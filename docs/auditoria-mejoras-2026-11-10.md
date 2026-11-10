@@ -896,11 +896,23 @@ Detalle técnico:
 **Incidencia post-push (P1)**: el deployment de Vercel del commit `8a9feea`
 quedó **bloqueado por Vercel** ("Deployment was blocked" a las 08:01 UTC,
 32 min después de un deploy exitoso del P0, sin builds concurrentes y con
-los 14 deployments previos del proyecto en success). El build del commit es
-correcto (CI run 124 verde: build de producción OK; el mismo código compila
-localmente). Producción sigue sirviendo el deploy P0 (portada 200, /api/version
-200, webhook fail-closed 401) — **no hay outage**, solo que el P1 aún no está
-en producción. Causas típicas de "blocked": límite de uso/plan del período o
-bloqueo transitorio de la cuenta. **Acción del dueño**: abrir el dashboard de
-Vercel → deployments → ver la razón exacta del bloqueo (suele ser usage del
-plan Hobby) y reintentar (botón Redeploy) o esperar al reinicio del ciclo.
+los 14 deployments previos del proyecto en success). Se reintentó con un
+push (`79f0fa3`, 08:27 UTC) y volvió a bloquearse **al instante** (sin
+llegar a compilar) → bloqueo a nivel de CUENTA (uso/plan del período), no
+del código: el CI del commit es verde (build de producción OK, run 124) y
+el mismo código compila localmente. Producción sigue sirviendo el deploy
+P0 (portada 200, /api/version 200, webhook fail-closed 401) — **no hay
+outage**, solo que el P1 aún no está en producción. **Acción del dueño**:
+abrir el dashboard de Vercel → Deployments (verá el bloqueo y su razón
+exacta — en plan Hobby suele ser límite de uso del período) → Usage para
+confirmar la cuota → Redeploy del último commit (o esperar al reinicio
+del ciclo). Todos los commits del P1 ya están en `main` y desplegarán
+apenas se levante el bloqueo.
+
+**Hallazgo menor durante el humo** (se corrige en el mismo P1): 10 rutas
+de escritura validaban el body ANTES del chequeo de auth — un llamador sin
+sesión recibía feedback de validación (400 "El nombre es obligatorio") en
+vez del 401 fail-fast (los datos SÍ estaban protegidos: el auth siempre
+precedía a toda escritura). Corregido moviendo el bloque auth+licencia al
+inicio del handler en pigeons, breedings (+state), captures, treatments
+(+pigeons), transactions, configurable-lists y settings import/reset.
