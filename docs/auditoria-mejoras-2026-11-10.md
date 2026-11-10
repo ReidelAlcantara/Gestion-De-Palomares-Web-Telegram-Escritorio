@@ -800,6 +800,17 @@ Notas de la ejecución:
   digest llega de `asset.digest` de la API de GitHub cuando existe;
   el respaldo local de `/api/release` va sin digest (descarga permitida,
   sin verificación — nunca bloqueada).
+- **Tests de regresión del guard** (commit posterior): 14 tests en
+  `src/lib/__tests__/license-guard.test.ts` — computeTrialInfo (activo/
+  vencido/fallback), requireActiveLicense (permitir/denegar/inexistente),
+  caché (negativo cacheado, invalidación tras pagar, aislamiento por
+  usuario) y rutas con trial vencido (POST pigeons/breedings/sync/push/
+  upload → 402 ANTES de tocar la capa de datos, con Proxy que explota
+  si se accede). Vitest final: **351/351**.
 - Verificación local antes del push: `tsc --noEmit` OK, ESLint OK,
-  vitest 337/337, build de producción compilado. CI GitHub: success
-  (runs 118+).
+  vitest 351/351, build de producción compilado. CI GitHub: success
+  (runs 118–122). Deploys Vercel READY; humo de producción tras el
+  deploy: portada 200, webhook QvaPay fail-closed 401, escrituras sin
+  auth → 401. Coherencia del outbox offline con el 402: el engine hace
+  `break` (conserva las ops) — sin pérdida de datos; tras pagar, la
+  invalidación de caché permite el flush normal.
