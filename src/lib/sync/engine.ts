@@ -439,7 +439,17 @@ export async function syncMutate(
       // perdía para siempre. Solo el 4xx de validación revierte.
       if (res.status !== 401 && res.status !== 429 && res.status < 500) {
         await revertLocal(entity, action, id, prevRow);
-        return { ok: false, queued: false, error: 'Error del servidor' };
+        // P0-C3: el 402 del guard de licencia trae un mensaje
+        // accionable del servidor («Activa tu licencia Pro…»);
+        // mostrarlo tal cual en vez del genérico «Error del servidor».
+        let errorMsg = 'Error del servidor';
+        try {
+          const d = (await res.json()) as { error?: string } | null;
+          if (d?.error) errorMsg = d.error;
+        } catch {
+          /* cuerpo no JSON: mantener el mensaje genérico */
+        }
+        return { ok: false, queued: false, error: errorMsg };
       }
       /* transitorio → caer al outbox (abajo) sin revertir */
     } catch {

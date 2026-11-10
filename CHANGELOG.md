@@ -4,6 +4,39 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Blindaje del P0-C3: barrido completo por ruta + 402 accionable (sesión 16)
+
+#### ✅ Barrido de las 38 escrituras: el guard nunca se queda atrás (P0-C3)
+- `src/lib/__tests__/license-guard-routes.test.ts` (40 tests): cada uno de los
+  **38 métodos de escritura** cableados al guard responde `402 LICENSE_REQUIRED`
+  **antes de tocar la capa de datos** (el mock de BD solo implementa
+  `user.findUnique`; cualquier acceso a `db.pigeon`/`db.breeding`/… revienta en
+  500 ≠ 402 y el test lo detecta). Cubre pigeons (5), breedings (5), captures (3),
+  treatments (5), transactions (3), market (4), competitions (4), catálogos (2),
+  rankings/award (con el chequeo de admin inyectado), seed, settings import/reset,
+  upload (POST+DELETE) y sync/push — más 2 positivos (licencia activa → el
+  legítimo pasa). Los tests existentes del guard cubrían el lib y 4 rutas de
+  muestra; esto bloquea la regresión para TODAS, incluidas las que se añadan
+  al patrón.
+- Recuperación de una colisión de sesiones paralelas: este hilo trabajó P0-3
+  desde una base stale (el resumen de la conversación decía que «nunca llegó a
+  disco») y al hacer push se descubrió que las sesiones 14–15 ya lo habían
+  entregado con alcance mayor (402 + invalidación por las 5 vías de activación +
+  `computeTrialInfo` compartido). El duplicado local se descartó (rama de
+  respaldo `backup/p03-local`), se realineó a `origin/main` y se aportó encima
+  este blindaje. También se restauró `/api/upload` de un borrado accidental del
+  working tree local (nunca llegó al remoto).
+
+#### 💬 Cliente: el 402 del guard llega con su mensaje real (no «Error del servidor»)
+- `syncMutate` (online) ante un 4xx con cuerpo JSON `{error}` — el caso del 402
+  del guard de licencia — ahora propaga el texto del servidor («Tu período de
+  prueba ha finalizado. Activa tu licencia Pro…») en vez del genérico. El
+  usuario con trial vencido que intenta guardar un cambio offline ve cómo
+  recuperar el acceso. El outbox del flush sigue conservándose (4xx ≠ 401 → no
+  se purga): las ops se aplican al activar Pro.
+
+---
+
 ## [Sin publicar] — Ejecución P1 de la auditoría 2026-11-10 (sesión 15)
 ### Idempotencia real de pagos Stars · SW fiable · observabilidad (health + Sentry APK + alertas) · sync push sin N+1
 

@@ -162,6 +162,31 @@ describe('syncMutate', () => {
     expect(await store.list('pigeons')).toHaveLength(0);
     expect(await store.outboxAll()).toHaveLength(0);
   });
+
+  it('402 del guard de licencia (P0-C3): revierte y muestra el MENSAJE del servidor, no el genérico', async () => {
+    // El guard de licencia responde 402 { error, code: LICENSE_REQUIRED }
+    mockApiFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 402,
+      json: async () => ({
+        error: 'Tu período de prueba ha finalizado. Activa tu licencia Pro para seguir guardando cambios.',
+        code: 'LICENSE_REQUIRED',
+      }),
+    } as Response);
+
+    const result = await syncMutate('pigeons', 'create', {
+      data: { name: 'Campeón', color: 'Azul', sex: 'MALE', role: 'CORREDOR' },
+    });
+
+    // Error accionable: el usuario ve cómo recuperar el acceso
+    expect(result.ok).toBe(false);
+    expect(result.queued).toBe(false);
+    expect(result.error).toMatch(/Activa tu licencia Pro/);
+    expect(result.error).not.toBe('Error del servidor');
+    // Sin rastro local ni en outbox (el servidor es la verdad)
+    expect(await store.list('pigeons')).toHaveLength(0);
+    expect(await store.outboxAll()).toHaveLength(0);
+  });
 });
 
 describe('fullSync (pull)', () => {
