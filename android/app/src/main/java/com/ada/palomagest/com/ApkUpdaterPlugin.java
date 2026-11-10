@@ -8,7 +8,7 @@ package com.ada.palomagest.com;
 //   checkInstallPermission → ¿puede la app instalar paquetes?
 //   requestInstallPermission → abre Ajustes "Instalar apps desconocidas"
 //                              (Android 8+) y espera el retorno
-//   download(url, fileName) → descarga con DownloadManager
+//   download(url, fileName, sha256?) → descarga con DownloadManager
 //                             (emite eventos 'progress' 0-100)
 //   install(fileUri?)        → lanza el instalador nativo de Android
 //   cancel()                 → cancela la descarga en curso
@@ -16,6 +16,22 @@ package com.ada.palomagest.com;
 // El APK se guarda en el almacenamiento privado de la app
 // (getExternalFilesDir/DIRECTORY_DOWNLOADS) y se pasa al
 // instalador vía FileProvider (content:// URI).
+//
+// ENDURECIMIENTO (P0-A2, auditoría 2026-11-10):
+//   1. Solo HTTPS: una URL http:// (MITM en la red del usuario)
+//      ya no se acepta.
+//   2. Allowlist de hosts: la descarga SOLO puede venir de GitHub
+//      Releases (github.com + dominios de redirección de assets) o
+//      del dominio oficial de la app. Cualquier otro host se
+//      rechaza aunque el JS esté comprometido.
+//   3. Verificación SHA-256 opcional: si /api/release provee el
+//      digest del asset, la APK descargada se verifica ANTES de
+//      exponerla al instalador; si no coincide, se borra y se
+//      rechaza la descarga.
+//   4. install() confinado al directorio privado de descargas de
+//      la app (canonical path): un fileUri arbitrario del JS ya no
+//      puede apuntar el instalador a otro archivo del dispositivo.
+//   5. fileName saneado (sin separadores de ruta ni '..').
 // ============================================
 
 import android.app.DownloadManager;
@@ -39,7 +55,15 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 @CapacitorPlugin(name = "ApkUpdater")
 public class ApkUpdaterPlugin extends Plugin {
@@ -47,8 +71,22 @@ public class ApkUpdaterPlugin extends Plugin {
     private static final int REQ_UNKNOWN_SOURCES = 8702;
     private static final long PROGRESS_POLL_MS = 400;
 
+    // P0-A2: allowlist de hosts de descarga. github.com responde con
+    // 302 hacia objects.githubusercontent.com /
+    // github-releases.githubusercontent.com (DownloadManager sigue la
+    // redirección internamente). gestiondepalomares.cu queda admitido
+    // por si los releases pasan a servirse desde el dominio propio.
+    private static final Set<String> ALLOWED_DOWNLOAD_HOSTS = new HashSet<>(Arrays.asList(
+            "github.com",
+            "objects.githubusercontent.com",
+            "github-releases.githubusercontent.com",
+            "gestiondepalomares.cu",
+            "www.gestiondepalomares.cu"
+    ));
+
     private Long activeDownloadId = null;
     private File lastDownloadedFile = null;
+    private String expectedSha256 = null; // P0-A2: digest esperado de la descarga activa
     private BroadcastReceiver completionReceiver = null;
     private Handler progressHandler = null;
     private Runnable progressRunnable = null;
@@ -113,7 +151,7 @@ public class ApkUpdaterPlugin extends Plugin {
     }
 
     // ---------------------------------------------------------
-    // Descarga con DownloadManager
+    // Descarga con DownloadManager (endurecida P0-A2)
     // ---------------------------------------------------------
 
     @PluginMethod
@@ -123,7 +161,28 @@ public class ApkUpdaterPlugin extends Plugin {
             call.reject("Falta la URL de descarga");
             return;
         }
-        final String fileName = call.getString("fileName", "palomagest-update.apk");
+
+        // ── P0-A2 (1) Solo HTTPS ──
+        Uri downloadUri = Uri.parse(url);
+        String scheme = downloadUri.getScheme();
+        if (scheme == null || !"https".equalsIgnoreCase(scheme)) {
+            call.reject("Solo se permiten descargas HTTPS (recibido: " + scheme + ")");
+            return;
+        }
+
+        // ── P0-A2 (2) Allowlist de hosts ──
+        String host = downloadUri.getHost();
+        if (host == null || !ALLOWED_DOWNLOAD_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+            call.reject("Host de descarga no permitido: " + host);
+            return;
+        }
+
+        // ── P0-A2 (3) Digest esperado (opcional; hex, con o sin prefijo sha256:) ──
+        String sha256Param = call.getString("sha256");
+        expectedSha256 = normalizeSha256(sha256Param);
+
+        // ── P0-A2 (5) fileName saneado ──
+        final String fileName = sanitizeFileName(call.getString("fileName", "palomagest-update.apk"));
         final Context ctx = getContext();
 
         try {
@@ -136,7 +195,7 @@ public class ApkUpdaterPlugin extends Plugin {
             // Cancelar descarga previa si existiera
             cancelActiveDownload();
 
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            DownloadManager.Request request = new DownloadManager.Request(downloadUri);
             request.setTitle("PalomaGest — Actualización");
             request.setDescription("Descargando nueva versión...");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -167,6 +226,28 @@ public class ApkUpdaterPlugin extends Plugin {
                             if (status == DownloadManager.STATUS_SUCCESSFUL) {
                                 String uriStr = cursor.getString(cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI));
                                 File file = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName);
+
+                                // ── P0-A2 (3) Verificación SHA-256 antes de exponer el archivo ──
+                                // Sin digest esperado se continúa (respaldo de /api/release
+                                // construido localmente no lo lleva); con digest, la APK debe
+                                // coincidir exactamente o se descarta.
+                                if (expectedSha256 != null) {
+                                    String actual = sha256OfFile(file);
+                                    if (actual == null || !actual.equalsIgnoreCase(expectedSha256)) {
+                                        if (file.exists() && !file.delete()) {
+                                            // Archivo corrupto que no se pudo borrar: NO instalar
+                                        }
+                                        lastDownloadedFile = null;
+                                        PluginCall saved = getSavedCall();
+                                        if (saved != null) {
+                                            saved.reject("La APK descargada no coincide con el SHA-256 esperado. "
+                                                    + "Descarta el archivo " + fileName + " y vuelve a intentar.");
+                                            freeSavedCall();
+                                        }
+                                        return;
+                                    }
+                                }
+
                                 lastDownloadedFile = file;
 
                                 notifyListeners("downloadComplete", new JSObject());
@@ -207,6 +288,51 @@ public class ApkUpdaterPlugin extends Plugin {
             call.reject("Permiso denegado para descargar: " + se.getMessage());
         } catch (Exception e) {
             call.reject("Error iniciando la descarga: " + e.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------
+    // Utilidades de seguridad (P0-A2)
+    // ---------------------------------------------------------
+
+    /** Normaliza un digest "sha256:abc..." o "ABC..." a hex minúsculas; null si inválido. */
+    private static String normalizeSha256(String value) {
+        if (value == null) return null;
+        String hex = value.toLowerCase(Locale.ROOT);
+        if (hex.startsWith("sha256:")) hex = hex.substring("sha256:".length());
+        hex = hex.trim();
+        // SHA-256 = 64 caracteres hex; cualquier otra cosa se ignora (sin verificación)
+        if (hex.length() != 64 || !hex.matches("[0-9a-f]+")) return null;
+        return hex;
+    }
+
+    /** Sanea el nombre de archivo: sin rutas, sin '..', solo [A-Za-z0-9._-]. */
+    private static String sanitizeFileName(String name) {
+        if (name == null || name.isEmpty()) return "palomagest-update.apk";
+        String cleaned = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        while (cleaned.contains("..")) cleaned = cleaned.replace("..", "_");
+        if (cleaned.isEmpty() || cleaned.equals(".")) return "palomagest-update.apk";
+        return cleaned;
+    }
+
+    /** SHA-256 del archivo (streaming); null si no se puede leer. */
+    private static String sha256OfFile(File file) {
+        if (file == null || !file.exists()) return null;
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                digest.update(buffer, 0, read);
+            }
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : digest.digest()) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -263,11 +389,12 @@ public class ApkUpdaterPlugin extends Plugin {
             }
             activeDownloadId = null;
         }
+        expectedSha256 = null;
         stopProgressLoop();
     }
 
     // ---------------------------------------------------------
-    // Instalación del APK descargado
+    // Instalación del APK descargado (confinada P0-A2)
     // ---------------------------------------------------------
 
     @PluginMethod
@@ -275,6 +402,9 @@ public class ApkUpdaterPlugin extends Plugin {
         File file = lastDownloadedFile;
 
         // Permitir que el JS pase un fileUri (file://...) explícito
+        // P0-A2 (4): el archivo DEBE vivir dentro del directorio
+        // privado de descargas de la app (canonical path) — un JS
+        // comprometido no puede apuntar el instalador a otro archivo.
         String fileUriStr = call.getString("fileUri");
         if ((file == null || !file.exists()) && fileUriStr != null) {
             try {
@@ -288,12 +418,32 @@ public class ApkUpdaterPlugin extends Plugin {
             return;
         }
 
+        final Context ctx = getContext();
+        File downloadsDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (downloadsDir == null) {
+            call.reject("Almacenamiento privado no disponible");
+            return;
+        }
+
+        try {
+            File canonical = file.getCanonicalFile();
+            File canonicalDir = downloadsDir.getCanonicalFile();
+            if (!canonical.getPath().startsWith(canonicalDir.getPath() + File.separator)) {
+                call.reject("Ruta de instalación fuera del almacenamiento privado de la app");
+                return;
+            }
+            file = canonical;
+        } catch (Exception e) {
+            call.reject("No se pudo resolver la ruta del archivo: " + e.getMessage());
+            return;
+        }
+
         try {
             Uri contentUri;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 contentUri = FileProvider.getUriForFile(
-                        getContext(),
-                        getContext().getPackageName() + ".fileprovider",
+                        ctx,
+                        ctx.getPackageName() + ".fileprovider",
                         file);
             } else {
                 contentUri = Uri.fromFile(file);
@@ -304,7 +454,7 @@ public class ApkUpdaterPlugin extends Plugin {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
-            getContext().startActivity(intent);
+            ctx.startActivity(intent);
             call.resolve();
         } catch (Exception e) {
             call.reject("No se pudo lanzar el instalador: " + e.getMessage());

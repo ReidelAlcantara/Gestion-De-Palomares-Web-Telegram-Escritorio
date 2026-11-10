@@ -43,6 +43,10 @@ interface GithubAsset {
   name?: string;
   browser_download_url?: string;
   size?: number;
+  /** P0-A2: digest del asset según GitHub ("sha256:<hex>").
+   *  Presente en los releases modernos; si no viene, la APK se
+   *  descarga sin verificación (el plugin nativo lo tolera). */
+  digest?: string;
 }
 
 interface GithubRelease {
@@ -84,11 +88,26 @@ function fallbackResponse(): NextResponse {
     notes,
     apkUrl,
     apkSize: null,
+    apkSha256: null, // el respaldo se construye localmente: sin digest que verificar
     publishedAt: null,
     changelog: changelogEntry,
     currentVersion: APP_VERSION,
     source: 'fallback',
   });
+}
+
+/**
+ * P0-A2: normaliza el digest de un asset de GitHub a un SHA-256
+ * verificable por el plugin nativo ("sha256:<hex>" → "<hex>").
+ * Solo se aceptan digests sha256; cualquier otra cosa → null
+ * (descarga sin verificación, nunca bloqueada por un digest raro).
+ */
+function normalizeAssetDigest(digest: string | undefined): string | null {
+  if (!digest) return null;
+  const value = digest.trim().toLowerCase();
+  if (!value.startsWith('sha256:')) return null;
+  const hex = value.slice('sha256:'.length);
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : null;
 }
 
 export async function GET() {
@@ -104,6 +123,9 @@ export async function GET() {
     const res = await fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
       headers,
       next: { revalidate: 300 },
+      // P0-I3: sin esto, un GitHub colgado dejaba el check de
+      // actualización de la APK esperando para siempre
+      signal: AbortSignal.timeout(10_000),
     });
 
     // GitHub inalcanzable / rate-limited / sin releases → respaldo local
@@ -138,6 +160,7 @@ export async function GET() {
       notes: release.body || '',
       apkUrl: apkAsset.browser_download_url,
       apkSize: apkAsset.size || null,
+      apkSha256: normalizeAssetDigest(apkAsset.digest),
       publishedAt: release.published_at || null,
       changelog: changelogEntry,
       currentVersion: APP_VERSION,

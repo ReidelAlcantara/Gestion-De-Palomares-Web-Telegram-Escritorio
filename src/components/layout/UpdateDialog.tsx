@@ -317,11 +317,18 @@ export function UpdateDialog() {
     }
 
     setDownloadStarted(true);
-    const ok = await runNativeUpdate(release.apkUrl, release.version, {
-      onStep: (step) => setNativeStep(step),
-      onProgress: (p) => setProgress(p),
-      onError: (msg) => setErrorMsg(msg),
-    });
+    // P0-A2: se pasa el SHA-256 del asset (si GitHub lo proveyó) para
+    // que el plugin nativo verifique la APK antes de instalarla
+    const ok = await runNativeUpdate(
+      release.apkUrl,
+      release.version,
+      {
+        onStep: (step) => setNativeStep(step),
+        onProgress: (p) => setProgress(p),
+        onError: (msg) => setErrorMsg(msg),
+      },
+      release.apkSha256 ?? null
+    );
 
     if (ok) {
       // El instalador del sistema se lanzó: si el usuario vuelve sin instalar,

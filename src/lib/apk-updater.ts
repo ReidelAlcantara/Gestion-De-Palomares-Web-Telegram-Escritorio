@@ -28,8 +28,10 @@ interface ApkUpdaterPlugin {
   checkInstallPermission(): Promise<{ canInstall: boolean }>;
   /** Abre Ajustes → "Instalar apps desconocidas" y espera el retorno */
   requestInstallPermission(): Promise<{ granted: boolean }>;
-  /** Descarga el APK con DownloadManager (emite eventos 'progress') */
-  download(options: { url: string; fileName?: string }): Promise<{ fileUri: string }>;
+  /** Descarga el APK con DownloadManager (emite eventos 'progress').
+   *  P0-A2: sha256 opcional — el plugin nativo verifica el digest
+   *  ANTES de exponer el archivo al instalador. */
+  download(options: { url: string; fileName?: string; sha256?: string | null }): Promise<{ fileUri: string }>;
   /** Lanza el instalador de Android para el APK descargado */
   install(options: { fileUri?: string }): Promise<void>;
   /** Cancela la descarga en curso (si la hay) */
@@ -87,6 +89,10 @@ export interface ReleaseInfo {
   notes: string;
   apkUrl: string | null;
   apkSize: number | null;
+  /** P0-A2: SHA-256 del asset según GitHub (formato "sha256:<hex>")
+   *  o null cuando no está disponible (respaldo local). El plugin
+   *  nativo lo verifica tras la descarga. */
+  apkSha256: string | null;
   publishedAt: string | null;
   changelog: {
     version: string;
@@ -165,7 +171,8 @@ export interface UpdateFlowHandlers {
 export async function runNativeUpdate(
   apkUrl: string,
   version: string,
-  handlers: UpdateFlowHandlers = {}
+  handlers: UpdateFlowHandlers = {},
+  apkSha256?: string | null
 ): Promise<boolean> {
   const { onStep, onProgress, onError } = handlers;
 
@@ -189,7 +196,9 @@ export async function runNativeUpdate(
     const progressSub = await onDownloadProgress((p) => onProgress?.(p.progress));
     try {
       const fileName = `palomagest-v${version.replace(/^v/i, '')}.apk`;
-      const { fileUri } = await ApkUpdater.download({ url: apkUrl, fileName });
+      // P0-A2: sha256 (si la API de GitHub lo proveyó) → el plugin
+      // nativo verifica el digest antes de permitir la instalación
+      const { fileUri } = await ApkUpdater.download({ url: apkUrl, fileName, sha256: apkSha256 ?? undefined });
       onProgress?.(100);
       onStep?.('ready');
 
