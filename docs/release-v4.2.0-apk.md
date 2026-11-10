@@ -40,6 +40,14 @@ Los orígenes JavaScript ya registrados no cambian.
 ## Notas de entorno (ya documentadas en v4.1.0)
 
 - JDK Temurin 21 en `/home/z/jdk` (la JVM del sistema es JRE).
-- SDK en `/home/z/android-sdk`; keystore restaurable con
-  `git show 3ea04cc:android/<fichero>`.
+- SDK en `/home/z/android-sdk`.
+- **2026-11-10 (P0-C1, auditoría)**: la keystore que firmó v4.2.0 quedó
+  expuesta en el historial de git y se trató como COMPROMETIDA. Se purgó
+  el historial (filter-repo) y se generó una keystore NUEVA
+  (`palomagest-release-v2.jks`, RSA-4096, alias `palomagest`, huella
+  SHA-256 `2F:16:CA:7B:…:7F:2A`) que vive FUERA del repo (copia segura
+  personal + `android/palomagest.properties` local, ver plantilla
+  `android/palomagest.properties.example`). La próxima APK firmada con
+  ella se instala como aplicación nueva (desinstalar la anterior).
+  El método antiguo «restaurar con `git show 3ea04cc:…`» YA NO EXISTE.
 - ESLint local ahora == CI (artefactos Android ignorados).

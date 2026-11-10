@@ -1,0 +1,16 @@
+# ============================================
+# PLANTILLA — Credenciales de firma release (NO commitear)
+# ============================================
+# Copia este archivo a android/palomagest.properties (sin .example),
+# rellena con los valores REALES y verifica que .gitignore lo excluye
+# (lo hace: línea `android/palomagest.properties`).
+#
+# La keystore v2 (2026-11-10, P0-C1) NO vive en el repositorio:
+# guárdala en un gestor de contraseñas + copia offline.
+# Ver docs/release-v4.2.0-apk.md § Notas de entorno.
+# ============================================
+
+storeFile=palomagest-release-v2.jks
+storePassword=LA_CONTRASENA_DEL_ALMACEN
+keyAlias=palomagest
+keyPassword=LA_CONTRASENA_DE_LA_CLAVE

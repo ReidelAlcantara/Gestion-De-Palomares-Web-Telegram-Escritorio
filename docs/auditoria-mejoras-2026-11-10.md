@@ -730,3 +730,70 @@ cambios.
 ---
 
 *Fin del documento. Capturas de la revisión visual en `work/ui-*.png` (no se commitean).*
+
+---
+
+## 12. EJECUCIÓN DE LOS P0 — sesión 14 (2026-11-10, mismo día)
+
+Los 8 P0 del §9 se ejecutaron el mismo día de la auditoría. El ítem 7 (Q-1,
+re-login en vez de close ante 401 en QvaPay) queda deliberadamente
+diferido al veredicto de la revisión, como recomienda la nota de timing.
+
+| # | Acción | Estado | Commit |
+|---|---|---|---|
+| 1 | `npm audit fix` + paso CI `npm audit --audit-level=high` | ✅ Ejecutado | c55684a |
+| 2 | Purga de keystore del historial + rotación | ✅ Ejecutado | (ver abajo) |
+| 3 | Guard de licencia server-side (38 métodos de escritura) | ✅ Ejecutado | e65c0b6 |
+| 4 | Hardening ApkUpdaterPlugin (https + allowlist + SHA-256 + confinamiento) | ✅ Ejecutado | 48ef85c |
+| 5 | `AbortSignal.timeout`: apiFetch 30 s, upload 120 s, sync 60 s, QvaPay 10 s | ✅ Ejecutado | 28d0f30 |
+| 6 | Whitelist de `?screen=` + fallback dashboard | ✅ Ejecutado | 2016510 |
+| 7 | 401 con reason + re-login en QvaPay (Q-1) | ⏸ Diferido al veredicto | — |
+| 8 | Error boundary por pantalla (ScreenErrorBoundary) | ✅ Ejecutado | 2016510 |
+
+Detalle de la purga (P0-2, ampliado por un hallazgo nuevo):
+
+- **Hallazgo nuevo durante la ejecución** (no detectado por la auditoría
+  original): además de la keystore, el historial contenía **`.env.local`
+  con credenciales reales** (commits 5bafc5a y 8378dfa: DATABASE_URL,
+  TELEGRAM_BOT_TOKEN, BLOB_READ_WRITE_TOKEN) y **`.next/dev/cache/` de
+  Turbopack (288 objetos, ~90 MB por blob)** con esos mismos valores
+  embebidos — el 89 % del tamaño del repo (103.6 MiB).
+- Verificación de vida de los secretos filtrados contra producción
+  (Vercel, comparación sin exponer valores): DATABASE_URL **ya rotado**
+  tras el leak; BLOB_READ_WRITE_TOKEN **eliminado** de producción (muerto);
+  VERCEL_OIDC_TOKEN caducado; **TELEGRAM_BOT_TOKEN sigue VIVO — es el
+  mismo valor de producción** → ROTACIÓN PENDIENTE por el dueño vía
+  @BotFather (revoke + nuevo token + actualizar env en Vercel). Es la
+  única acción manual que queda de todo el P0.
+- `git filter-repo --invert-paths` sobre 4 rutas: la keystore, su
+  properties, `.env.local` y `.next/`. Force push (main + tags v4.1.0,
+  v4.2.0). Todos los SHA del historial cambiaron — los SHA citados en
+  este documento son los ORIGINALES de antes de la purga (referencia
+  histórica).
+- Keystore nueva: `palomagest-release-v2.jks` (RSA-4096, PKCS12, 30 años,
+  alias `palomagest`, huella SHA-256 `2F:16:CA:7B:56:53:0A:75:AF:6B:2C:5F:
+  01:1F:04:FA:96:C5:D7:14:EB:F4:13:84:AE:E5:A0:04:92:EE:7F:2A`), entregada
+  al dueño FUERA del repo con sus contraseñas aleatorias. La próxima APK
+  se instala como aplicación nueva (firma distinta).
+- Repositorio: de ~104 MiB a pocos MiB; los clones existentes deben
+  re-clonarse (historial incompatible).
+
+Notas de la ejecución:
+
+- C-2: `next` 16.1.1→16.4.6, `@sentry/nextjs` 10.73→10.78.0, `zod`
+  4.0.2→4.6.7, `sharp`→0.35.5. Quedan 5 moderadas (glob/minimatch,
+  transitivas de dev) sin fix semver — no bloquean CI (`--audit-level=high`).
+- C-3: el guard responde **402 LICENSE_REQUIRED** con mensaje accionable;
+  lecturas y flujos de auth/licencia/pago quedan libres. Caché: positivo
+  5 min / negativo 60 s, invalidada por las 5 vías de activación
+  (webhook QvaPay, consulta de estado, Telegram Stars, validación manual,
+  aprobación admin). `/api/license/status` ahora usa el MISMO cálculo del
+  trial (fuente única en `src/lib/license-guard.ts`).
+- A-2: además de lo listado, `install()` quedó confinado por canonical
+  path al directorio privado de descargas y el `fileName` se sanea. El
+  digest llega de `asset.digest` de la API de GitHub cuando existe;
+  el respaldo local de `/api/release` va sin digest (descarga permitida,
+  sin verificación — nunca bloqueada).
+- Verificación local antes del push: `tsc --noEmit` OK, ESLint OK,
+  vitest 337/337, build de producción compilado. CI GitHub: success
+  (runs 118+).

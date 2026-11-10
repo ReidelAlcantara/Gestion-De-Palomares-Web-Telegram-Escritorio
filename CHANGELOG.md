@@ -4,6 +4,71 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Endurecimiento P0 de la auditoría 2026-11-10 (sesión 14)
+### Seguridad: paywall en el servidor · purga de secretos del historial git · APK updater blindado · estabilidad: timeouts y error boundary
+
+#### 🔒 Seguridad: el paywall trial→Pro ahora vive en el SERVIDOR (C-3/I-2)
+- Antes el gate era solo cliente (localStorage + redirección): un trial vencido podía
+  editar `isPremium` en DevTools o llamar a las APIs con su JWT y usar el producto gratis.
+- Nuevo `src/lib/license-guard.ts` (`requireActiveLicense` → **402 LICENSE_REQUIRED**)
+  aplicado a los **38 métodos de escritura** de datos (palomas, crías, capturas,
+  competiciones, tratamientos, transacciones, mercado, catálogos, subidas, rankings,
+  importar/reset, sync/push, seed). Las **lecturas quedan libres** (exportación y
+  migración siguen funcionando al expirar), igual que los flujos de auth/licencia/pago.
+- Cálculo del trial unificado: `/api/license/status` y el guard usan `computeTrialInfo`
+  (fuente única). Caché por instancia (positivo 5 min / negativo 60 s) invalidada por las
+  5 vías de activación de licencia — quien acaba de pagar escribe al instante.
+
+#### 🔒 Seguridad: secretos purgados del historial de git + keystore rotada (C-1/A-1)
+- Hallazgo nuevo durante la ejecución: además de la keystore de release, el historial
+  contenía **`.env.local` con credenciales reales** y los **cachés de Turbopack
+  (`.next/dev/cache`, ~90 MB/blob) con esos valores embebidos**.
+- `git filter-repo` sobre las 4 rutas + force push (main + tags). El repo pasa de
+  ~104 MiB a pocos MiB. **Los clones existentes deben re-clonarse.**
+- Verificación de vida de los secretos filtrados: DATABASE_URL **ya rotada** tras el
+  leak, BLOB token **muerto**; **TELEGRAM_BOT_TOKEN seguía vivo → rotar vía @BotFather**
+  (única acción manual pendiente del dueño) y actualizar el env en Vercel.
+- **Keystore nueva** `palomagest-release-v2.jks` (RSA-4096, 30 años, huella SHA-256
+  `2F:16:CA:…:7F:2A`) generada y entregada FUERA del repositorio. La próxima APK firmada
+  con ella se instala como aplicación nueva (aviso a usuarios: desinstalar la anterior).
+  Plantilla `android/palomagest.properties.example`.
+
+#### 🔒 Seguridad: ApkUpdaterPlugin blindado (A-2)
+- Solo HTTPS + **allowlist de hosts** (GitHub Releases y gestiondepalomares.cu): un
+  WebView comprometido ya no puede descargar una APK de cualquier sitio.
+- **Verificación SHA-256** del APK descargado contra el digest del asset de GitHub
+  (cuando la API lo provee) antes de exponerlo al instalador; si no coincide, se borra.
+- `install()` confinado por canonical path al directorio privado de descargas de la app;
+  `fileName` saneado (sin rutas ni `..`).
+
+#### 🔒 Seguridad: dependencias (C-2/I-1)
+- `npm audit fix`: **2 vulnerabilidades críticas y 8 altas resueltas** (next 16.1.1→16.4.6,
+  @sentry/nextjs 10.73→10.78.0, zod 4.0.2→4.6.7, sharp→0.35.5). Quedan 5 moderadas
+  (glob/minimatch, transitivas de dev) sin fix semver.
+- CI: nuevo paso bloqueante `npm audit --omit=dev --audit-level=high`.
+
+#### 🛡️ Estabilidad: timeouts en todas las llamadas de red (I-3)
+- `apiFetch`: timeout por defecto de **30 s** con `AbortSignal.timeout` (detección de
+  capacidad — navegadores viejos conservan el comportamiento histórico). Antes, un fetch
+  colgado dejaba la UI esperando para siempre.
+- Excepciones explícitas: subida de imágenes **120 s** (base64 en redes lentas) y
+  sync/push **60 s** (lotes grandes). Servidor→QvaPay (create_invoice, consulta de
+  estado) y proxy de GitHub: tope de **10 s**.
+
+#### 🛡️ Estabilidad: error boundary por pantalla + deep-links seguros (W-1/W-2)
+- `ScreenErrorBoundary`: un error de render queda **contenido en la pantalla activa**
+  (header/drawer/navegación vivos, botones «Volver al inicio» y «Reintentar»), en vez de
+  la pantalla en blanco total. Reporta a Sentry (carga perezosa) y consola.
+- `?screen=` se valida contra `VALID_SCREENS`: antes `/?screen=cualquier-cosa` crasheaba
+  la app (cast `as never` → componente `undefined`); ahora cae al flujo normal. Fallback
+  adicional en AppShell si el estado interno llegara a una pantalla sin componente.
+
+#### 📌 Diferido
+- Q-1 (401 con reason + re-login en vez de cerrar la mini-app QvaPay) se aplicará tras
+  el veredicto de la revisión en curso, como recomienda la auditoría (§9 nota de timing).
+
+---
+
 ## [Sin publicar] — Fase 8: ficha de publicación + revisión UI real (web y simulador)
 ### Corregido: login con Google bloqueado por CSP · pago invisible durante el trial · portada 16:9
 

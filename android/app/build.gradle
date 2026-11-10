@@ -19,7 +19,9 @@ android {
     
     // ============================================
     // FIRMA RELEASE - PalomaGest (auto-actualización)
-    // Credenciales en android/palomagest.properties (repo privado)
+    // Credenciales en android/palomagest.properties (LOCAL, fuera de
+    // git — P0-C1 2026-11-10: la keystore antigua se purgó del
+    // historial y se rotó; plantilla en palomagest.properties.example)
     // ============================================
     def palomagestPropsFile = rootProject.file("palomagest.properties")
     def palomagestProps = new Properties()
