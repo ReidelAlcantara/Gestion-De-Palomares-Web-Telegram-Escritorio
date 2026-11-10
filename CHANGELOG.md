@@ -46,6 +46,16 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 - Dev: `devIndicators: false` y `frame-ancestors` + `localhost:3311` en desarrollo (solo
   dev) para poder embeber la app en el simulador local.
 
+#### 🚀 Mini-app enviada a revisión en QvaPay (F8 — 2026-11-09 16:18 UTC)
+- Ficha completa vía API: tagline «Gestiona tu palomar: palomas, cría, salud, capturas y
+  finanzas. Prueba gratis 30 días.», portada 16:9, categoría `tools`, icono, callback https.
+- Presentación formal al equipo de revisión en la Conversación (16:21 UTC).
+- **El equipo de QvaPay probó 3 flujos de pago completos** (16:56–17:17): facturas de
+  prueba 1 qUSD desde la app real, todos los webhooks `200 {ok:true}`.
+- Sesión 12 (2026-11-10): restaurado `enabled: true` en la App (un PATCH lo había dejado
+  en `false`) → checklist de publicación **6/6 en verde**. Estado actual: `review`,
+  `waiting_on: qvapay`. Detalles y plan post-aprobación en `docs/ESTADO-DESARROLLO.md` §10.
+
 ---
 
 ## [Sin publicar] — Fase 7: pruebas integrales

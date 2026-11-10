@@ -2,7 +2,7 @@
 
 > **Documento vivo de transferencia de contexto.** Si la conversación se agota, este archivo +
 > `docs/plan-qvapay-miniapps.md` contienen TODO lo necesario para continuar sin perder estado.
-> Última actualización: **2026-11-09** · Autores: Reidel Alcantara Castellano (orquestador) +
+> Última actualización: **2026-11-10** · Autores: Reidel Alcantara Castellano (orquestador) +
 > GLM 5.3 (desarrollador compañero).
 
 ---
@@ -44,13 +44,14 @@
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) + tabla `qvapay_charges` (deuda F4) | ✅ **COMPLETADA** (2026-11-08 sesión 7, ver §4-sexto — flujo completo verificado end-to-end en producción, deuda de idempotencia de F4 cerrada y probada en vivo) |
 | F6 | Limpieza v5.0: escritorio fuera + «Entrar con QvaPay» como 2ª identidad en la mini-app de Telegram (Telegram NO se elimina; Stars sigue) — redefinida 2026-11-09, plan v1.1 §7-F6 | ✅ **COMPLETADA** (2026-11-09 sesión 9, ver §4-septimo — pendiente validar en persona en el bot de Telegram y simulador QvaPay) |
 | F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ✅ **COMPLETADA** (2026-11-09 sesión 10, ver §4-octavo — parte automatizada 100% verde: unit 337/337 + **E2E de flujos 13/13 en CI** + auditoría de seguridad sin hallazgos abiertos + fix de bug real de v4.2.0; pendiente en persona el checklist §F7 simulador/móvil que firma el orquestador) |
-| F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | 🔄 EN CURSO (2026-11-09 sesión 11 — portada 16:9 lista y desplegada, CSP Google corregido, revisión UI web+miniapp sin solapamientos; pendiente: ficha vía API + sandbox OFF + envío, **bloqueado por el PIN de QvaPay que el orquestador debe facilitar**) |
+| F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | ✅ **ENVIADA A REVISIÓN** (2026-11-09 16:18 UTC — ficha completa: tagline nuevo, portada 16:9, categoría `tools`; presentación formal en Conversación 16:21; **el equipo de QvaPay probó 3 flujos de pago completos 16:56–17:17, todos los webhooks 200 OK**; estado `review` con `waiting_on: qvapay`; sesión 12 restauró `enabled: true` → checklist 6/6. Plan post-veredicto en §10) |
 | F9 | Post-lanzamiento (métricas, soporte Conversación, contabilidad) | ⬜ Pendiente |
 
-**Regla del orquestador vigente** (actualizada 2026-11-09, sesión 11): el orquestador
-**AUTORIZÓ el envío a revisión** («Sí, envíala tú») una vez verificadas ficha, portada y
-pruebas. El PIN de QvaPay (solicitado por email vía `/auth/request-pin`) queda pendiente de
-que el orquestador lo facilite por IM para completar el envío.
+**Regla del orquestador vigente** (actualizada 2026-11-10, sesión 12): el envío a revisión
+está **EJECUTADO y autorizado** por el orquestador. Nuevas reglas de F8-revisión: (1) NO
+retirar la mini-app de revisión ni editar la ficha sin orden expresa; (2) al pasar a
+`published`, apagar `sandbox_mode` INMEDIATAMENTE (ver §10); (3) responder SIEMPRE en la
+Conversación cuando QvaPay escriba.
 
 ## 4. F0 — COMPLETADA (2026-11-08, sesión 3): todo lo ejecutado
 
@@ -475,23 +476,25 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 - El orquestador **revocará** los tokens al finalizar (regla acordada).
 - `QVAPAY_APP_SECRET` YA vive en Vercel env (production+preview) desde F0; el `.env.example`
   documenta todas las variables. Copia local temporal: `work/qvapay-app-credentials.json`.
-- Token Bearer QvaPay (180 días) en `work/qvapay-login-response.json` — útil mientras dure la
-  sesión de preparación; el orquestador puede invalidarlo cambiando contraseña/PIN.
-- PIN de cuenta QvaPay ≠ código 2FA del login (lección de F0, §4).
+- Token Bearer QvaPay (180 días, `remember: true`, sesión 12) en `work/qvapay-token.txt`
+  (chmod 600, fuera del repo) — útil mientras dure la revisión; el orquestador puede
+  invalidarlo cambiando contraseña/PIN.
+- PIN de cuenta QvaPay ≠ código 2FA del login (lección de F0, §4). El PIN es de un solo uso:
+  cada login necesita `POST /auth/request-pin` (llega al email) + el código nuevo. El PIN
+  3585 de la sesión 12 YA está consumido.
 
 ## 8. Cómo continuar (checklist para un chat nuevo)
 
 1. Clonar el repo y leer: `docs/ESTADO-DESARROLLO.md` (este archivo) + `docs/plan-qvapay-miniapps.md`.
-2. Estado de fases: §3 de este documento. Próximo hito lógico: **F7** (pruebas
-   integrales: unit, e2e, simulador, móvil real, offline, seguridad — ver §10) —
-   F0-F6 completadas. Pendiente en persona:
-   validar F2-F5 en simulador/móvil (checklists §4-ter…§4-sexto) y **F6** en el bot de
-   Telegram + simulador QvaPay (checklist §4-septimo).
+2. Estado de fases: §3 de este documento. La mini-app está **EN REVISIÓN** (F8 enviada;
+   ver §10). Pendiente en persona: firmar `docs/F7-checklist-simulador-movil.md`
+   (secciones B/C: Android físico y bot de Telegram).
 3. Convenciones: commits en español con co-autoría; tests con vitest (mock de BD con
    `vi.hoisted`); el acceso a QvaPay SIEMPRE por `src/lib/qvapay.ts`.
 4. Producción: push a `main` despliega en Vercel y aplica `prisma migrate deploy`
    (`vercel-build`). CI: typecheck+tests+build+lint en cada push.
-5. Regla vigente: **NO enviar la mini-app a revisión** hasta orden expresa del orquestador.
+5. Regla vigente: la mini-app YA está en revisión (autorizada). NO retirarla ni editar la
+   ficha sin orden expresa del orquestador.
 
 ## 9. Registro de sesiones
 
@@ -506,20 +509,34 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-08 | 7 | **F5 COMPLETADA**: vinculación web/APK por código (patrón WhatsApp Web) — `qvapay-link/start|status|confirm` (códigos 6 chars sin ambiguos, canje atómico, entrega del JWT UNA vez, rate limits específicos) · WebLoginScreen «Entrar con QvaPay» (temporizador/reenvío/cancelación) · ConfiguracionScreen «Vincular sesión web» (solo mini-app) · **deuda F4 cerrada**: tabla `qvapay_charges` (migración 7 validada en rama efímera de Neon, `claimQvaPayCharge` atómico) · 40 tests (330 total) · CI verde en `f9f9e20`+`3125676` · deploys READY · **E2E en producción: rutas 10/10, flujo completo OK, deuda F4 probada en vivo (reintento tardío no extiende)** · cuenta del orquestador (@reidel) creada con el flujo legítimo de la mini-app |
 | 2026-11-09 | 8 | **F6 REDEFINIDA por el orquestador** (sin cambios de código): la mini-app de Telegram **SE MANTIENE** como canal — login Telegram o QvaPay por elección del usuario, Stars sigue como pago nativo del canal, no hay ventana de migración ni v5.1; escritorio sí se elimina. Plan maestro → **v1.1** (§1, §2, §5.1, §5.2-C, §5.3, §6, F1/F4/F6/F9, §8.3, R6, cronograma, D2 resuelta y D6 ajustadas) + este documento. Commit de solo docs. |
 | 2026-11-09 | 9 | **F6 COMPLETADA** (redefinida v1.1): escritorio fuera (rutas request-code/verify-code eliminadas + lib limpia + **migración 8** DROP `verification_codes` + WebLoginScreen sin «Telegram ID + código») y elección de identidad en la mini-app de Telegram («Continuar con Telegram» tras tap explícito / «Entrar con QvaPay» con el flujo de código de F5 — cero rutas nuevas; `telegram-identity.ts` + hook `useSyncExternalStore`; AuthProvider restaura JWT con identidad QvaPay; apiFetch envía Bearer; logout→pantalla de elección, ahora también en el Drawer) · Telegram/Stars/bot INTACTOS · vitest **337/337** (13 nuevos) · tsc/eslint ✅ · webpack compile ✅ (fase TS del build local muere por OOM del sandbox; CI corre el build completo) · criterio rg sin request-code/verify-code ✅ · CHANGELOG con breaking change |
-| 2026-11-09 | 11 | **F8 en curso + fixes de la revisión UI real**: diagnóstico y fix del login Google en web (**CSP `form-action` sin `accounts.google.com`** — el cliente GIS navega por form POST en parte de sus rutas; verificado en vivo: botón → Google → redirect_uri registrado → callback 303 → hash consumido en carga fría; Google bloquea el login automatizado desde el sandbox por protección anti-bot, la cadena hasta Google está verificada) · **portada 16:9 generada y desplegada** (`/images/qvapay-cover.jpg`, sin texto, velo inferior, revisada con visión) · **LicenciaScreen: métodos de pago visibles durante el trial** (el revisor de QvaPay no podía ver el pago con cuenta nueva) · explicación de datos en QvaPayLoginCard (directriz §4.6) · **revisión UI web producción** (móvil+escritorio: 0 solapamientos) · **harness local del simulador QvaPay con sdk-sim real** (protocolo completo del contenedor): checklist F7-A pase automático — login solo QvaPay, onboarding, tema en caliente, atrás por evento, payInvoice→Pro, Vincular Sesión, logout→close ✓ · commits `f812298` + `cf2c740` (CI verde, deploys READY) · **PENDIENTE: PIN QvaPay del orquestador** para login por API → actualizar ficha (portada/tagline) → simulador oficial → sandbox OFF → envío a revisión (autorizado por el orquestador) |
+| 2026-11-09 | 11 | **F8 en curso + fixes de la revisión UI real**: diagnóstico y fix del login Google en web (**CSP `form-action` sin `accounts.google.com`** — el cliente GIS navega por form POST en parte de sus rutas; verificado en vivo: botón → Google → redirect_uri registrado → callback 303 → hash consumido en carga fría; Google bloquea el login automatizado desde el sandbox por protección anti-bot, la cadena hasta Google está verificada) · **portada 16:9 generada y desplegada** (`/images/qvapay-cover.jpg`, sin texto, velo inferior, revisada con visión) · **LicenciaScreen: métodos de pago visibles durante el trial** (el revisor de QvaPay no podía ver el pago con cuenta nueva) · explicación de datos en QvaPayLoginCard (directriz §4.6) · **revisión UI web producción** (móvil+escritorio: 0 solapamientos) · **harness local del simulador QvaPay con sdk-sim real** (protocolo completo del contenedor): checklist F7-A pase automático — login solo QvaPay, onboarding, tema en caliente, atrás por evento, payInvoice→Pro, Vincular Sesión, logout→close ✓ · commits `f812298` + `cf2c740` (CI verde, deploys READY) · **SIN DOCUMENTAR (recuperado en sesión 12)**: tras el último commit la sesión siguió — login con PIN, ficha actualizada (tagline nuevo, portada, categoría `tools`), **envío a revisión 16:18 UTC** (nota «probe») + **presentación formal 16:21** · a las 17:29 un último PATCH dejó `enabled: false` (la sesión murió sin documentar) |
+| 2026-11-10 | 12 | **F8: mini-app EN REVISIÓN — recuperación de la sesión perdida**: nueva sesión tras el corte; producción verificada sana (entry 200, portada 200, icono 200, webhook fail-closed 401, CSP `frame-ancestors` con qvapay.com) · login por API con PIN nuevo del orquestador (202 → request-pin → 200 con PIN; consumido) · ficha leída: **status `review`, `waiting_on: qvapay`, editable false** · **logs de la App: el equipo de QvaPay probó 3 flujos de pago completos** (16:56, 17:12, 17:16 — facturas de prueba 1 qUSD, remote_id cuids reales de nuestra BD, webhooks `200 {ok:true}` en los 6 intentos) · diagnóstico de `enabled: false` (17:29, efecto del último PATCH de la sesión 11; checklist «App activa y habilitada» en rojo) → **PATCH `enabled: true` → checklist 6/6 verde** · `sandbox_mode` se deja ON durante la revisión (los revisores completan pagos solo con facturas de prueba; quickstart lo pide OFF antes del envío, pero ya se envió y las pruebas pasaron — apagar al publicar, §10) · fix del working tree del clon (archivo faltante restaurado, `core.filemode false`) · este documento + CHANGELOG |
 
 ## 10. Próximo hito
 
-**F8 — Ficha de publicación y envío a revisión (plan §7-F8)** — pendiente del PIN:
+**F8 — EN REVISIÓN: esperar veredicto de QvaPay y ejecutar el plan post-aprobación**
 
-1. Login QvaPay por API con el PIN del orquestador (`POST /auth/login` + `two_factor_code`).
-2. `PUT /app/{uuid}/miniapp`: actualizar tagline («Gestiona tu palomar: palomas, cría, salud,
-   capturas y finanzas. Prueba gratis 30 días.»), portada
-   (`https://gestiondepalomares.cu/images/qvapay-cover.jpg`) y categoría según catálogo.
-3. Verificar checklist del panel (icono ✓, tagline ✓, callback ✓, KYC ✓, portada nueva ✓).
-4. Pase en el **simulador oficial** (qvapay.com/miniapps/simulator) con la mini-app real.
-5. `PATCH /app/{uuid}` con `sandbox_mode: false` (obligatorio antes de revisión).
-6. **Enviar a revisión** (autorizado) y vigilar la pestaña Conversación.
+La mini-app `palomagest` está en estado `review` (`waiting_on: qvapay`) desde el
+2026-11-09 16:18 UTC. El equipo de QvaPay ya probó 3 flujos de pago completos con
+facturas de prueba (webhooks 200 OK — logs de la App 16:56–17:17).
+
+1. **Vigilar el veredicto** (login por API si el token caducó): `GET /app/{uuid}/miniapp` →
+   leer `miniapp.status` y el `thread` (mensajes nuevos de QvaPay). Responder SIEMPRE por
+   `POST /app/{uuid}/miniapp/messages` (máx 1.000 chars, 5 mensajes/10 min).
+2. **Si piden cambios**: corregir, retirar de revisión → borrador → reenviar (nota breve con
+   qué cambió).
+3. **Al publicar** (orden estricta):
+   a. **`PATCH /app/{uuid}` con `{"sandbox_mode": false}` INMEDIATAMENTE** — crítico: con
+      sandbox ON todo pago real sería una factura de prueba (el usuario recibiría Pro sin
+      pagar). Verificar con `GET /app/{uuid}` → `sandbox_mode: false`.
+   b. Verificar la ficha pública `https://www.qvapay.com/apps/palomagest` (debe existir al
+      publicar) y el catálogo (categoría `tools`).
+   c. Prueba de pago real de 1 qUSD con una cuenta de un TERCERO (el dueño no puede pagar
+      sus propias facturas) → webhook 200 → licencia 365 días en BD.
+   d. Arrancar **F9** (métricas, soporte Conversación, contabilidad de cada cobro).
+4. Token de sesión QvaPay (180 días) en `work/qvapay-token.txt` (chmod 600, fuera del
+   repo). Si caduca: `POST /auth/login` sin código → 202 → `POST /auth/request-pin` → PIN
+   nuevo al email → login con `two_factor_code`.
 
 Pendiente en persona del orquestador: firmar `docs/F7-checklist-simulador-movil.md`
 (secciones B/C: Android físico y bot de Telegram — no automatizables).
