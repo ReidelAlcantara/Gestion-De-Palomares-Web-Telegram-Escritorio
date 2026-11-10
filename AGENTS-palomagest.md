@@ -2587,6 +2587,28 @@ async function verificarDuplicadoTratamiento(
 }
 ```
 
+### 19.21 Identidad de Git (CRÍTICO — bloqueos de Vercel)
+
+- **ANTES de cualquier commit o push**, verificar la identidad de git del repo:
+  ```bash
+  git config user.name   # debe ser: Reidel Alcantara
+  git config user.email  # debe ser: reidelalcantarac@gmail.com
+  ```
+- Si muestra `Z User` / `z@container` (identidad por defecto del contenedor), corregir
+  ANTES de commitear:
+  ```bash
+  git config user.name "Reidel Alcantara"
+  git config user.email "reidelalcantarac@gmail.com"
+  ```
+- **Por qué**: Vercel (plan Hobby) bloquea la creación de deployments cuando los commits
+  llegan con firma de git automatizada. El 2026-11-10 (sesión 15) los 4 pushes commiteados
+  como `Z User <z@container>` produjeron `deployment-creation-blocked` y quedaron BLOCKED;
+  los commits firmados con la identidad del dueño deployaron con normalidad antes y después
+  (ver `docs/ESTADO-DESARROLLO.md` §9, sesiones 15 y 18).
+- Convención de commits: Conventional Commits **en español**, autor
+  `Reidel Alcantara <reidelalcantarac@gmail.com>` y trailer
+  `Co-authored-by: GLM 5.3 <glm-5.3@z.ai>` cuando el código lo escriba un agente.
+
 ---
 
 ## 20. Requisitos de Pruebas
