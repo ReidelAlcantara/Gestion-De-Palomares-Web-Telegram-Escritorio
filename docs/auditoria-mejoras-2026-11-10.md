@@ -814,3 +814,81 @@ Notas de la ejecución:
   auth → 401. Coherencia del outbox offline con el 402: el engine hace
   `break` (conserva las ops) — sin pérdida de datos; tras pagar, la
   invalidación de caché permite el flush normal.
+
+---
+
+## 13. EJECUCIÓN DE LOS P1 NO-MINI-APP — sesión 15 (2026-11-10)
+
+La mini-app sigue `review/waiting_on:qvapay` (sin mensajes nuevos del equipo
+al momento de ejecutar). Conforme a la nota de timing del §9, se ejecutaron
+los P1 que NO tocan pantallas del canal QvaPay: **9, 14, 15 y 16**. Los que
+sí las tocan (10-13) esperan el veredicto para ir en un solo envío si piden
+cambios.
+
+| # | Acción | Estado | Detalle |
+|---|---|---|---|
+| 9 | Webhook Telegram: escapar Markdown + chargeId dedicado (T-1) | ✅ | ver abajo |
+| 10 | Code-splitting de pantallas pesadas (W-3) | ⏸ post-veredicto | toca pantallas |
+| 11 | Fix CSS OnboardingWizard + splash + SystemBars/teclado | ⏸ post-veredicto | toca pantallas |
+| 12 | UpdateDialog solo a registrados + a11y | ⏸ post-veredicto | toca pantallas |
+| 13 | TelegramProvider: BackButton + closingConfirmation + hápticos | ⏸ post-veredicto | toca pantallas |
+| 14 | SW: skipWaiting + fallbacks offline + retirar aggressive caching (W-4) | ✅ | ver abajo |
+| 15 | Sentry en la APK + /api/health + alertas CI/cron (A-4, I-10) | ✅ | ver abajo |
+| 16 | Push sync: batch + createMany; crons con take (I-4) | ✅ | ver abajo |
+
+Detalle técnico:
+
+- **T-1(b) — idempotencia Stars**: en vez de una columna nueva en `License`
+  (migración + races find-then-act), el cargo Stars se **reclama atómicamente**
+  en la tabla `qvapay_charges` existente (patrón F5) con la clave prefijada
+  `stars:<charge_id>` — el unique constraint decide la carrera. El rastro
+  histórico en `licenses.notes` (`stars_charge:<id>`) se respeta como respaldo
+  para pagos pre-fix: un reintento tardío de un cargo VIEJO tampoco re-extiende.
+  Sin `telegram_payment_charge_id` el pago se ignora (fail-closed). `notes`
+  queda como trazabilidad; la autoridad es el reclamo. Comentarios del schema
+  actualizados (solo documentación, sin migración).
+- **T-1(a) — Markdown**: nuevo helper `src/lib/telegram-notify.ts`
+  (`escapeTelegramMarkdown` + `sendTelegramMessage` con check de `res.ok`).
+  Escapados TODOS los valores dinámicos que se interpolan hoy: username y
+  notas (solicitud de licencia), username (comando /activar), título y cuerpo
+  de notificaciones (llevan nombres de palomas). Adoptado por webhook,
+  request/approve y process-pending — el fetch suelto duplicado desaparece.
+- **W-4 — Service Worker**: `skipWaiting`+`clientsClaim` en workboxOptions,
+  `fallbacks: { document: '/offline.html' }`, reload en `controllerchange`
+  con guard de una sola vez en UpdateDialog, retirados
+  `cacheOnFrontEndNav`/`aggressiveFrontEndNavCaching`. El build local
+  confirma en su salida: *"This app will fallback to these precached routes
+  … Documents (pages): /offline.html"* y el `sw.js` generado contiene
+  `skipWaiting()`/`clientsClaim()`. Trade-off documentado en el propio
+  config: página abierta durante un cambio de versión + chunk renombrado →
+  ScreenErrorBoundary (P0-W2) ofrece recargar.
+- **A-4 — Sentry APK**: etiqueta `platform` (apk/web/telegram/qvapay) en
+  `instrumentation-client.ts` (detección por window.Capacitor/QvaPay/Telegram
+  ANTES del init); `build-mobile.mjs` avisa fuerte si
+  `NEXT_PUBLIC_SENTRY_DSN` no está en el entorno del build móvil. El DSN de
+  cliente ya existe en Vercel (production) y es público por diseño; el WebView
+  local no aplica CSP de headers → sin cambios de CSP.
+- **I-10 — health/alertas**: `GET /api/health` (SELECT 1 a Neon, 200/503);
+  workflow nuevo `health-monitor.yml` (cada 30 min, tolera 2 reintentos,
+  alerta por bot); pasos "Alertar fallo por Telegram" en los 3 jobs del CI
+  (quality, e2e-flows, e2e producción); el cron de notificaciones ahora
+  **falla en non-2xx** (antes WARN + exit 0). **Acción del dueño**: añadir
+  `TELEGRAM_BOT_TOKEN` (el ROTADO por @BotFather — ver P0-C1) y
+  `ADMIN_TELEGRAM_ID` en GitHub → Settings → Secrets → Actions. Sin ellos
+  todo sigue funcionando; solo no llega la alerta al chat.
+- **I-4 — sync/crons**: push con pre-chequeo `findMany IN [...]` del batch
+  completo + dedup de clientOpId dentro del batch + `createMany` único con
+  fallback op-a-op (carrera → `replayed`, semántica idéntica). **No** se
+  envolvió el batch en `$transaction` interactivo: `cancelTreatmentPlans`
+  (llamada por applyTreatmentOp) abre su propia transacción anidada y en
+  Neon serverless un batch largo arriesga timeout/deadlock — la red de
+  idempotencia (unique del oplog + applies convergentes) se mantiene como
+  garantía, igual que antes. `monthly-snapshot`: lotes take 50 + cursor,
+  groupBy de estados de paloma (3 counts → 1), transacciones agregadas en
+  BD, presupuesto 24 s con `stoppedEarly` (rerun completa: upsert
+  idempotente). `process-pending`: lotes de 100 + presupuesto 22 s.
+- **Verificación**: tsc 0 errores · ESLint 0 · **vitest 364/364** (+13 tests
+  nuevos en `src/lib/__tests__/telegram-notify.test.ts`: escape de Markdown,
+  reclamo Stars, compatibilidad QvaPay, rastro histórico) · build de
+  producción compilado (el paso TS del build local muere por OOM del sandbox,
+  conocido; CI corre el build completo) · YAML de los 4 workflows validado.

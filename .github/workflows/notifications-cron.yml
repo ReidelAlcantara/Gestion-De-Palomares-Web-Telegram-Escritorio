@@ -18,8 +18,16 @@
 # 3. Name: CRON_SECRET
 #    Value: (el mismo valor que configuraste en Vercel env vars)
 #
-# Si no tienes CRON_SECRET configurado, el endpoint acepta cualquier
-# request (modo dev) — pero en produccion deberias setearlo.
+# P1-15 (I-10, auditoría 2026-11-10) — ALERTAS:
+# 4. Name: TELEGRAM_BOT_TOKEN (el token ROTADO de @BotFather — el
+#    anterior quedó expuesto en el historial y debe considerarse muerto)
+# 5. Name: ADMIN_TELEGRAM_ID (tu ID de Telegram, el mismo que en Vercel)
+# Sin ellos el workflow sigue funcionando — solo que los fallos no
+# llegan al chat del admin (quedan visibles en la pestaña Actions).
+#
+# Además (P1-15): una respuesta no-2xx ahora FALLA el paso (antes el
+# fallo se registraba como WARN y salía con exit 0 — podía pasar
+# desapercibido indefinidamente).
 # ============================================
 name: Notifications Cron (15 min)
 
@@ -36,6 +44,7 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Call notifications endpoint
+        id: call
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -54,6 +63,7 @@ jobs:
           echo "Llamando $APP_URL/api/notifications/process-pending..."
           RESPONSE=$(curl -s -w "\n%{http_code}" -X GET \
             -H "$AUTH_HEADER" \
+            --max-time 90 \
             "$APP_URL/api/notifications/process-pending")
 
           HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
@@ -62,8 +72,32 @@ jobs:
           echo "HTTP Status: $HTTP_CODE"
           echo "Response: $BODY"
 
-          if [ "$HTTP_CODE" = "200" ]; then
-            echo "OK: notificaciones procesadas"
-          else
-            echo "WARN: respuesta no exitosa (puede ser normal si no hay notificaciones pendientes)"
+          # P1-15 (I-10): non-2xx = FALLO. Antes: WARN + exit 0 → un
+          # fallo silencioso del procesador de notificaciones podía
+          # pasar desapercibido indefinidamente.
+          case "$HTTP_CODE" in
+            2*) echo "OK: notificaciones procesadas" ;;
+            *)
+              echo "ERROR: respuesta $HTTP_CODE del endpoint de notificaciones"
+              exit 1
+              ;;
+          esac
+
+      # P1-15 (I-10): alerta al admin por el bot de Telegram.
+      # Best-effort: si faltan los secrets, avisa en el log y sale 0
+      # (la X roja de Actions ya señala el fallo; no enmascarar).
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: TELEGRAM_BOT_TOKEN/ADMIN_TELEGRAM_ID no configurados en GitHub Secrets — sin alerta por chat (ver cabecera del workflow)"
+            exit 0
           fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f CRON de notificaciones FALL\u00d3 (run ${{ github.run_id }})\\n${APP_URL:-app}/api/notifications/process-pending respondi\u00f3 con error o timeout.\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+          echo "Alerta enviada al admin"

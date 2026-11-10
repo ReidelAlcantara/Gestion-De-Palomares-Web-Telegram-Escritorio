@@ -1,11 +1,23 @@
 // ============================================
 // API: SNAPSHOT MENSUAL DE ESTADÍSTICAS - PalomaGest
 // GET /api/statistics/monthly-snapshot
-// 
+//
 // Endpoint para cron job de Vercel. Se ejecuta el día 1 de cada mes.
 // Calcula y guarda un snapshot de estadísticas del mes anterior.
-// 
+//
 // Headers requeridos: Authorization: Bearer <CRON_SECRET>
+//
+// P1-16 (I-4, auditoría 2026-11-10): antes cargaba TODOS los usuarios
+// de una vez y ejecutaba 9 queries por usuario sin límite (N+1 sin
+// techo). Ahora:
+//   - Usuarios por LOTES (take 50 + cursor): memoria acotada
+//   - groupBy: los 3 counts de palomas → 1 query; las transacciones
+//     se agregan en la BD en vez de traer todas las filas a JS
+//   - PRESUPUESTO DE TIEMPO: si el lote va a agotar el maxDuration
+//     (30 s), se detiene con stoppedEarly:true — los usuarios que
+//     falten se completan en cualquier rerun (el upsert por
+//     (userId, year, month) es idempotente y el rango del mes no
+//     cambia)
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,6 +27,12 @@ import { db } from '@/lib/db';
 // Secret de cron para proteger el endpoint
 // ============================================
 const CRON_SECRET = process.env.CRON_SECRET || '';
+
+// Lote de usuarios por iteración y presupuesto de tiempo (el
+// maxDuration de vercel.json es 30 s — margen para serializar la
+// respuesta y el cold start)
+const USER_BATCH = 50;
+const TIME_BUDGET_MS = 24_000;
 
 // ============================================
 // GET - Generar snapshot del mes anterior
@@ -26,7 +44,7 @@ export async function GET(request: NextRequest) {
   // `Authorization: Bearer $CRON_SECRET` cuando la variable existe.
   const authHeader = request.headers.get('Authorization');
   const expectedAuth = `Bearer ${CRON_SECRET}`;
-  
+
   if (!CRON_SECRET || authHeader !== expectedAuth) {
     return NextResponse.json(
       { error: 'No autorizado' },
@@ -39,170 +57,171 @@ export async function GET(request: NextRequest) {
     const now = new Date();
     const snapshotMonth = now.getMonth(); // 0-11 (enero = 0)
     const snapshotYear = now.getFullYear();
-    
+
     // Si es enero, el mes anterior es diciembre del año pasado
     const targetMonth = snapshotMonth === 0 ? 11 : snapshotMonth - 1;
     const targetYear = snapshotMonth === 0 ? snapshotYear - 1 : snapshotYear;
-    
+
     // Fechas de inicio y fin del mes objetivo
     const monthStart = new Date(targetYear, targetMonth, 1);
     const monthEnd = new Date(targetYear, targetMonth + 1, 0, 23, 59, 59);
 
-    // Obtener todos los usuarios activos
-    const users = await db.user.findMany();
-
     const results = {
       processed: 0,
       created: 0,
-      updated: 0,
       errors: 0,
+      stoppedEarly: false, // P1-16: presupuesto de tiempo agotado
     };
 
-    for (const user of users) {
-      try {
-        results.processed++;
+    const startedAt = Date.now();
+    let cursor: string | undefined = undefined;
 
-        // Contar palomas al final del mes
-        const totalPigeons = await db.pigeon.count({
-          where: {
-            userId: user.id,
-            createdAt: {
-              lte: monthEnd,
+    // P1-16: lotes con take + cursor (antes: findMany sin límite)
+    for (;;) {
+      const users = await db.user.findMany({
+        take: USER_BATCH,
+        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      if (users.length === 0) break;
+      cursor = users[users.length - 1].id;
+
+      for (const user of users) {
+        try {
+          results.processed++;
+
+          // P1-16: los 3 counts de palomas en UN groupBy (antes: 3
+          // counts separados por estado)
+          const pigeonGroups = await db.pigeon.groupBy({
+            by: ['status'],
+            where: { userId: user.id, createdAt: { lte: monthEnd } },
+            _count: { _all: true },
+          });
+          const countByStatus = new Map(pigeonGroups.map((g) => [g.status, g._count._all]));
+          const totalPigeons = pigeonGroups.reduce((sum, g) => sum + g._count._all, 0);
+          const activePigeons = countByStatus.get('ACTIVE') ?? 0;
+          const inactivePigeons = countByStatus.get('INACTIVE') ?? 0;
+
+          // Contar capturas del mes
+          const totalCaptures = await db.capture.count({
+            where: {
+              userId: user.id,
+              captureDate: {
+                gte: monthStart,
+                lte: monthEnd,
+              },
             },
-          },
-        });
+          });
 
-        const activePigeons = await db.pigeon.count({
-          where: {
-            userId: user.id,
-            status: 'ACTIVE',
-            createdAt: {
-              lte: monthEnd,
+          // Contar reproducciones
+          const totalBreeding = await db.breeding.count({
+            where: {
+              userId: user.id,
+              createdAt: {
+                gte: monthStart,
+                lte: monthEnd,
+              },
             },
-          },
-        });
+          });
 
-        const inactivePigeons = await db.pigeon.count({
-          where: {
-            userId: user.id,
-            status: 'INACTIVE',
-            createdAt: {
-              lte: monthEnd,
+          const completedBreeding = await db.breeding.count({
+            where: {
+              userId: user.id,
+              state: 'COMPLETED',
+              updatedAt: {
+                gte: monthStart,
+                lte: monthEnd,
+              },
             },
-          },
-        });
+          });
 
-        // Contar capturas del mes
-        const totalCaptures = await db.capture.count({
-          where: {
-            userId: user.id,
-            captureDate: {
-              gte: monthStart,
-              lte: monthEnd,
+          // Contar tratamientos
+          const totalTreatments = await db.treatment.count({
+            where: {
+              userId: user.id,
+              createdAt: {
+                gte: monthStart,
+                lte: monthEnd,
+              },
             },
-          },
-        });
+          });
 
-        // Contar reproducciones
-        const totalBreeding = await db.breeding.count({
-          where: {
-            userId: user.id,
-            createdAt: {
-              gte: monthStart,
-              lte: monthEnd,
+          // P1-16: ingresos/gastos agregados EN LA BD (antes: findMany
+          // de todas las transacciones del mes a JS para sumarlas)
+          const txGroups = await db.transaction.groupBy({
+            by: ['type'],
+            where: {
+              userId: user.id,
+              createdAt: {
+                gte: monthStart,
+                lte: monthEnd,
+              },
             },
-          },
-        });
+            _sum: { value: true },
+          });
+          const totalIncome = Number(txGroups.find((g) => g.type === 'SALE')?._sum.value ?? 0);
+          const totalExpenses = Number(txGroups.find((g) => g.type === 'PURCHASE')?._sum.value ?? 0);
 
-        const completedBreeding = await db.breeding.count({
-          where: {
-            userId: user.id,
-            state: 'COMPLETED',
-            updatedAt: {
-              gte: monthStart,
-              lte: monthEnd,
+          // Crear o actualizar snapshot (idempotente por
+          // (userId, year, month) → un rerun completa lo pendiente)
+          await db.monthlyStatistics.upsert({
+            where: {
+              userId_year_month: {
+                userId: user.id,
+                year: targetYear,
+                month: targetMonth + 1, // Guardar como 1-12
+              },
             },
-          },
-        });
-
-        // Contar tratamientos
-        const totalTreatments = await db.treatment.count({
-          where: {
-            userId: user.id,
-            createdAt: {
-              gte: monthStart,
-              lte: monthEnd,
+            update: {
+              totalPigeons,
+              activePigeons,
+              inactivePigeons,
+              totalCaptures,
+              totalBreeding,
+              completedBreeding,
+              totalTreatments,
+              totalIncome,
+              totalExpenses,
+              updatedAt: new Date(),
             },
-          },
-        });
-
-        // Calcular ingresos y gastos
-        const transactions = await db.transaction.findMany({
-          where: {
-            userId: user.id,
-            createdAt: {
-              gte: monthStart,
-              lte: monthEnd,
-            },
-          },
-        });
-
-        const totalIncome = transactions
-          .filter(t => t.type === 'SALE')
-          .reduce((sum, t) => sum + Number(t.value), 0);
-
-        const totalExpenses = transactions
-          .filter(t => t.type === 'PURCHASE')
-          .reduce((sum, t) => sum + Number(t.value), 0);
-
-        // Crear o actualizar snapshot
-        await db.monthlyStatistics.upsert({
-          where: {
-            userId_year_month: {
+            create: {
               userId: user.id,
               year: targetYear,
               month: targetMonth + 1, // Guardar como 1-12
+              totalPigeons,
+              activePigeons,
+              inactivePigeons,
+              totalCaptures,
+              totalBreeding,
+              completedBreeding,
+              totalTreatments,
+              totalIncome,
+              totalExpenses,
             },
-          },
-          update: {
-            totalPigeons,
-            activePigeons,
-            inactivePigeons,
-            totalCaptures,
-            totalBreeding,
-            completedBreeding,
-            totalTreatments,
-            totalIncome,
-            totalExpenses,
-            updatedAt: new Date(),
-          },
-          create: {
-            userId: user.id,
-            year: targetYear,
-            month: targetMonth + 1, // Guardar como 1-12
-            totalPigeons,
-            activePigeons,
-            inactivePigeons,
-            totalCaptures,
-            totalBreeding,
-            completedBreeding,
-            totalTreatments,
-            totalIncome,
-            totalExpenses,
-          },
-        });
+          });
 
-        results.created++;
+          results.created++;
+        } catch (error) {
+          console.error(`Error procesando usuario ${user.id}:`, error);
+          results.errors++;
+        }
+      }
 
-      } catch (error) {
-        console.error(`Error procesando usuario ${user.id}:`, error);
-        results.errors++;
+      // P1-16: presupuesto de tiempo — cortar ANTES de agotar el
+      // maxDuration; lo que falte se completa en cualquier rerun
+      // (upsert idempotente, rango del mes inmutable)
+      if (Date.now() - startedAt > TIME_BUDGET_MS) {
+        results.stoppedEarly = true;
+        break;
       }
     }
 
     return NextResponse.json({
       success: true,
-      message: `Snapshot del mes ${targetMonth + 1}/${targetYear} completado`,
+      message: `Snapshot del mes ${targetMonth + 1}/${targetYear} ${
+        results.stoppedEarly ? 'PARCIAL (presupuesto de tiempo — rerun para completar)' : 'completado'
+      }`,
       period: {
         year: targetYear,
         month: targetMonth + 1,

@@ -278,6 +278,11 @@ export function UpdateDialog() {
 
   // ============================================
   // Handlers WEB: actualizar = recargar
+  // W-4 (auditoría 2026-11-10): con skipWaiting el SW nuevo ya controla
+  // la página al recargar. Si aún estuviera instalándose en el momento
+  // del clic, el controllerchange dispara la recarga UNA sola vez
+  // (guard) — antes el reload podía servir el precache viejo y el
+  // usuario quedaba "actualizado" con código antiguo.
   // ============================================
   const handleUpdateWeb = () => {
     setUpdating(true);
@@ -286,6 +291,16 @@ export function UpdateDialog() {
     // Marcar versión como vista
     if (typeof window !== 'undefined' && serverVersion) {
       localStorage.setItem(STORAGE_KEY, serverVersion);
+    }
+
+    // Recargar cuando el nuevo SW tome el control (una sola vez)
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+      let reloadedByControllerChange = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloadedByControllerChange) return;
+        reloadedByControllerChange = true;
+        window.location.reload();
+      });
     }
 
     // Recargar la página para aplicar cambios

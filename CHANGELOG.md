@@ -4,6 +4,73 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [Sin publicar] — Ejecución P1 de la auditoría 2026-11-10 (sesión 15)
+### Idempotencia real de pagos Stars · SW fiable · observabilidad (health + Sentry APK + alertas) · sync push sin N+1
+
+#### 🔒 Seguridad: idempotencia de pagos Stars con reclamo atómico (T-1b)
+- ANTES la idempotencia vivía en `licenses.notes` — un **segundo pago Stars**
+  sobrescribía `stars_charge:<id>` del primero y un reintento tardío del webhook
+  **re-extendía +1 año duplicado** (la misma deuda F4 que sufrió QvaPay, en el canal Stars).
+- AHORA el cargo se **reclama atómicamente** en la tabla `qvapay_charges` (patrón F5,
+  unique constraint decide la carrera) con la clave prefijada `stars:<charge_id>`:
+  mismo mecanismo probado de QvaPay, sin migración nueva. `notes` queda como
+  trazabilidad legible; el rastro histórico en notes sigue respetándose como
+  respaldo para los pagos pre-fix (un reintento tardío de un cargo viejo no re-extiende).
+- Un pago sin `telegram_payment_charge_id` se ignora (fail-closed: mejor una
+  activación manual del admin que un año duplicado).
+
+#### 🔒 Estabilidad: Markdown del bot de Telegram escapado + fallos visibles (T-1a)
+- Un username o nota con `_`, `*`, `` ` `` o `[` rompía el `parse_mode: Markdown`
+  → la API respondía 400 y **el mensaje no se entregaba sin que nadie lo supiera**
+  (el resultado del fetch se ignoraba).
+- Nuevo helper compartido `src/lib/telegram-notify.ts`: `escapeTelegramMarkdown`
+  (se escapan todos los valores dinámicos interpolados: username, notas, títulos y
+  cuerpos de notificaciones con nombres de palomas) y `sendTelegramMessage`
+  (comprueba `res.ok` y registra los fallos — jamás lanza). Adoptado por el webhook
+  de Telegram, solicitudes/aprobaciones de licencia y el cron de notificaciones.
+
+#### 🔄 PWA: actualización del Service Worker fiable (W-4)
+- ANTES: "Actualizar Ahora" = `location.reload()` con el SW en waiting → el reload
+  servía el **precache viejo**, la versión quedaba marcada como vista y el usuario
+  seguía con código antiguo. `public/offline.html` existía pero **no estaba cableado**.
+- AHORA: `skipWaiting` + `clientsClaim` (el nuevo SW toma el control al instalar),
+  fallback offline cableado (`offline.html` como documento de respaldo) y recarga en
+  `controllerchange` con guard de una sola vez. Retirado el caching agresivo heredado
+  (`cacheOnFrontEndNav`/`aggressiveFrontEndNavCaching`).
+- Trade-off documentado: una página abierta durante el cambio de versión puede fallar
+  al cargar un chunk renombrado — lo captura el ScreenErrorBoundary (P0-W2) con su
+  botón de recarga.
+
+#### 📡 Observabilidad: healthcheck + Sentry en la APK + alertas (A-4/I-10)
+- **`GET /api/health`** (nuevo): ping real a Neon (`SELECT 1`), responde 200/503.
+  Público a propósito (no expone nada que `/api/version` ya no exponga).
+- **Monitor automático**: workflow `health-monitor.yml` cada 30 min — alerta al admin
+  por el bot de Telegram si producción no responde 200 (tolera 2 reintentos).
+- **Sentry en la APK**: el DSN de cliente se hornea también en el build móvil
+  (`build-mobile.mjs` avisa fuerte si falta) y los reportes llevan la etiqueta
+  `platform` (apk/web/telegram/qvapay) para distinguir el canal en el panel.
+  El WebView local no aplica CSP de headers, así que no hubo que tocar la CSP web.
+- **Alertas de CI**: los tres jobs (quality, e2e-flows, e2e producción) notifican
+  fallos al admin por el bot; el cron de notificaciones ahora **FALLA en non-2xx**
+  (antes lo registraba como WARN y salía con exit 0 — un fallo silencioso podía
+  pasar meses sin notarse). Requiere añadir `TELEGRAM_BOT_TOKEN` (el ROTADO) y
+  `ADMIN_TELEGRAM_ID` en GitHub Secrets.
+
+#### ⚡ Rendimiento: /api/sync/push sin N+1 y crons acotados (I-4)
+- Push: pre-chequeo de idempotencia de todo el batch en **UN** `findMany`
+  (antes un `findUnique` por op → ~25 round-trips solo para el chequeo),
+  deduplicación de clientOpId dentro del batch y registro del batch en **UN**
+  `createMany` con fallback op-a-op si choca contra el unique constraint
+  (carrera de reintentos → `replayed`, misma semántica que antes).
+- `monthly-snapshot`: usuarios por lotes (take 50 + cursor), los 3 counts de palomas
+  en un `groupBy`, transacciones agregadas en la BD (antes todas las filas a JS) y
+  **presupuesto de tiempo** (24 s): si se agota, responde `stoppedEarly` y un rerun
+  completa el resto (upsert idempotente por (userId, year, month)).
+- `process-pending`: lotes de 100 con presupuesto de 22 s — una acumulación grande
+  tras un fallo del bot ya no agota el maxDuration; el siguiente ciclo sigue.
+
+---
+
 ## [Sin publicar] — Endurecimiento P0 de la auditoría 2026-11-10 (sesión 14)
 ### Seguridad: paywall en el servidor · purga de secretos del historial git · APK updater blindado · estabilidad: timeouts y error boundary
 

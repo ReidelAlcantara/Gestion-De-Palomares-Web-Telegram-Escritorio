@@ -1,0 +1,76 @@
+# ============================================
+# HEALTH MONITOR - PalomaGest (P1-15 / I-10)
+# ============================================
+# Auditoría 2026-11-10, hallazgo I-10: no existía healthcheck ni
+# alertas — un fallo de la BD pasaba desapercibido hasta que un
+# usuario lo reportaba.
+#
+# Este workflow pinge /api/health (que hace SELECT 1 contra Neon)
+# cada 30 minutos y alerta al admin por el bot de Telegram si no
+# responde 200. Coste: ~48 runs/día de ~10 s (muy por debajo de la
+# cuota gratuita de Actions).
+#
+# CONFIGURACIÓN (secrets de GitHub, una sola vez):
+#   - APP_URL             https://gestiondepalomares.cu
+#   - TELEGRAM_BOT_TOKEN  el token ROTADO de @BotFather
+#                         (el anterior quedó expuesto en el historial
+#                          git — ver auditoría P0-C1)
+#   - ADMIN_TELEGRAM_ID   tu ID de Telegram (el mismo que en Vercel)
+#
+# Sin los secrets de Telegram el monitor sigue vigila — el fallo se
+# ve como X roja en la pestaña Actions, solo que no llega al chat.
+# ============================================
+name: Health Monitor (30 min)
+
+on:
+  schedule:
+    # Cada 30 minutos (hora UTC)
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: health-monitor
+  cancel-in-progress: false
+
+jobs:
+  check-health:
+    name: Ping /api/health
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Comprobar salud de producción
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          URL="${APP_URL:-https://gestiondepalomares.cu}/api/health"
+          echo "Pingeando $URL ..."
+
+          # -f: fail on HTTP >= 400 · --retry: tolera un reinicio frío
+          # del serverless (hasta 2 reintentos de 10 s antes de alertar)
+          BODY=$(curl -sf --max-time 30 --retry 2 --retry-delay 10 --retry-all-errors "$URL")
+
+          echo "Respuesta: $BODY"
+          echo "OK: /api/health responde 200"
+
+      # P1-15 (I-10): alerta al admin por chat. Best-effort: sin los
+      # secrets configurados avisa en el log y sale 0 (la X roja de
+      # Actions ya señala el fallo; no lo enmascaramos).
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: TELEGRAM_BOT_TOKEN/ADMIN_TELEGRAM_ID no configurados en GitHub Secrets — sin alerta por chat (ver cabecera del workflow)"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f HEALTH CHECK FALL\u00d3: ${APP_URL:-https://gestiondepalomares.cu}/api/health no respondi\u00f3 200 (BD ca\u00edda o app sin responder)\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+          echo "Alerta enviada al admin"

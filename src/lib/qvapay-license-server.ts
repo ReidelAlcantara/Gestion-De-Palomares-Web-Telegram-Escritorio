@@ -19,6 +19,15 @@
 //   2. Tabla qvapay_charges (F5, autoritativa): cada uuid se RECLAMA
 //      una sola vez (unique constraint decide la carrera). Cierra el
 //      caso límite de dos facturas + reintento tardío (deuda F4).
+//
+// P1-9 (auditoría 2026-11-10, T-1b): la MISMA tabla reclama también
+// los cargos de Telegram Stars, con la clave prefijada `stars:<id>`.
+// Antes la idempotencia de Stars dependía SOLO de licenses.notes — un
+// segundo pago (o cualquier activación que sobrescribiera notes)
+// dejaba sin llave al primero y un reintento tardío del webhook
+// re-extendía +1 año duplicado (exactamente la deuda F4, pero en el
+// canal Stars). El reclamo atómico es la autoridad; notes queda como
+// trazabilidad legible.
 // ============================================
 import { randomInt } from 'crypto';
 import { db } from '@/lib/db';
@@ -53,6 +62,62 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
 }
 
 /**
+ * Reclama UNA VEZ una clave de cargo (INSERT con unique constraint en
+ * transactionUuid). Solo la primera carrera gana; las demás reciben
+ * false. Usada por QvaPay (uuid tal cual) y por Stars (prefijo stars:).
+ */
+async function claimChargeOnce(claimKey: string, userId: string): Promise<boolean> {
+  try {
+    await db.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isUniqueViolation =
+      message.includes('Unique constraint') || message.includes('P2002');
+    if (isUniqueViolation) return false;
+    throw error;
+  }
+}
+
+/** Clave de reclamo de un cargo Stars en la tabla de cargos (T-1b). */
+export function starsChargeClaimKey(chargeId: string): string {
+  return `stars:${chargeId}`;
+}
+
+/**
+ * Reclama atómicamente un cargo de Telegram Stars (P1-9). El
+ * telegram_payment_charge_id es único por pago, igual que el
+ * transaction_uuid de QvaPay — el unique constraint de la tabla
+ * decide la carrera webhook-reintento sin depender de notes.
+ */
+export async function claimStarsCharge(
+  chargeId: string,
+  userId: string
+): Promise<boolean> {
+  return claimChargeOnce(starsChargeClaimKey(chargeId), userId);
+}
+
+/**
+ * ¿Este cargo Stars ya fue procesado? Ruta legible para el webhook:
+ * primero el reclamo atómico (autoridad) y, como respaldo, el rastro
+ * histórico en licenses.notes (pagos procesados ANTES de P1-9, cuyo
+ * reclamo no existe en la tabla — un reintento tardío de esos cargos
+ * no debe re-extender).
+ */
+export async function isStarsChargeProcessed(chargeId: string): Promise<boolean> {
+  const legacyNote = await db.license.findFirst({
+    where: { notes: `stars_charge:${chargeId}` },
+    select: { id: true },
+  });
+  if (legacyNote) return true;
+  const claimed = await db.qvaPayCharge.findUnique({
+    where: { transactionUuid: starsChargeClaimKey(chargeId) },
+    select: { id: true },
+  });
+  return !!claimed;
+}
+
+/**
  * Reclama el cargo ATÓMICAMENTE para su primera vía de entrega
  * (webhook o consulta de estado). Un INSERT con unique constraint
  * en transactionUuid: solo una de las carreras concurrentes gana;
@@ -67,16 +132,7 @@ export async function claimQvaPayCharge(
   transactionUuid: string,
   userId: string
 ): Promise<boolean> {
-  try {
-    await db.qvaPayCharge.create({ data: { transactionUuid, userId } });
-    return true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const isUniqueViolation =
-      message.includes('Unique constraint') || message.includes('P2002');
-    if (isUniqueViolation) return false;
-    throw error;
-  }
+  return claimChargeOnce(transactionUuid, userId);
 }
 
 /**

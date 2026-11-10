@@ -78,6 +78,26 @@ function restoreStaleExcluded() {
 // Guard de arranque: restos de una corrida interrumpida
 restoreStaleExcluded();
 
+// ============================================
+// P1-15 (A-4, auditoría 2026-11-10): observabilidad de la APK.
+// El canal de distribución principal (APK con auto-update) era
+// invisible si una release rompía el WebView. El DSN de cliente es
+// PÚBLICO por diseño (ya viaja en el bundle web) y el WebView local
+// no aplica CSP de headers — basta hornearlo en este build.
+// Sin él, instrumentation-client.ts queda en no-op: avisamos fuerte
+// para que ninguna release salga sin reporte de errores.
+// ============================================
+if (!process.env.NEXT_PUBLIC_SENTRY_DSN) {
+  console.warn('');
+  console.warn('obile-build] ⚠️  NEXT_PUBLIC_SENTRY_DSN no está configurada.');
+  console.warn('obile-build]    La APK saldrá SIN reporte de errores (Sentry en no-op).');
+  console.warn('obile-build]    Exporta el DSN de cliente antes de compilar la release:');
+  console.warn('obile-build]    NEXT_PUBLIC_SENTRY_DSN="https://…@ingest.sentry.io/…" npm run mobile:sync');
+  console.warn('');
+} else {
+  console.log('obile-build] Sentry de cliente horneado en la APK (P1-15) ✓');
+}
+
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     restoreAll();

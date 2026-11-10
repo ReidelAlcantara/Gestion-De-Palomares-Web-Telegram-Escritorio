@@ -897,6 +897,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Demasiadas operaciones (máx ${MAX_OPS} por batch)` }, { status: 400 });
     }
 
+    // ============================================
+    // I-4 (auditoría 2026-11-10, acción P1-16): pre-chequeo de
+    // idempotencia en UNA consulta para todo el batch. Antes: un
+    // findUnique por op → con batches de 25 ops eran ~25 round-trips
+    // secuenciales a Neon SOLO para el chequeo (75-100 en total por
+    // request, contando apply y log).
+    // ============================================
+    const validIds = ops
+      .filter((op) => op?.clientOpId && ID_RE.test(op.clientOpId))
+      .map((op) => op.clientOpId as string);
+    const loggedList = validIds.length
+      ? await db.syncOpLog.findMany({
+          where: { clientOpId: { in: validIds } },
+          select: { clientOpId: true, userId: true },
+        })
+      : [];
+    const loggedMap = new Map(loggedList.map((l) => [l.clientOpId, l.userId]));
+
+    // Ops a registrar al final del batch (createMany único, I-4)
+    const toLog: Array<{
+      clientOpId: string;
+      userId: string;
+      entity: string;
+      action: string;
+      result: string;
+    }> = [];
+
+    // Duplicados del MISMO clientOpId dentro del batch: la primera
+    // aparición se procesa; el resto es replay por definición (el
+    // outbox FIFO no debería enviarlos, pero defensivamente…)
+    const seenInBatch = new Set<string>();
+
     const results: OpResult[] = [];
     for (const op of ops) {
       // Validación estructural
@@ -909,11 +941,19 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
+      // Duplicado dentro del batch → replayed (la primera aparición ya
+      // se procesó/está procesándose arriba en el mismo recorrido FIFO)
+      if (seenInBatch.has(op.clientOpId)) {
+        results.push({ clientOpId: op.clientOpId, status: 'replayed' });
+        continue;
+      }
+      seenInBatch.add(op.clientOpId);
+
       // IDEMPOTENCIA: ¿ya aplicada? (mismo usuario; un clientOpId de otro
       // usuario se rechaza como conflicto, nunca se replays cross-user)
-      const logged = await db.syncOpLog.findUnique({ where: { clientOpId: op.clientOpId } });
+      const logged = loggedMap.get(op.clientOpId);
       if (logged) {
-        if (logged.userId === userId) {
+        if (logged === userId) {
           results.push({ clientOpId: op.clientOpId, status: 'replayed' });
           continue;
         }
@@ -944,20 +984,43 @@ export async function POST(request: NextRequest) {
         result = { clientOpId: op.clientOpId, status: 'error', error: 'Error interno aplicando la operación' };
       }
 
-      // Registrar en el log solo ops aplicadas (errors/conflicts se reintentan
-      // o se descartan desde el cliente según su política)
+      // Encolar para el log de fin de batch (applied/conflict; errors y
+      // duplicados se reintentan o descartan desde el cliente según su
+      // política). I-4: UN createMany en vez de un create por op.
       if (result.status === 'applied' || result.status === 'conflict') {
-        try {
-          await db.syncOpLog.create({
-            data: { clientOpId: op.clientOpId, userId, entity: op.entity, action: op.action, result: result.status },
-          });
-        } catch {
-          // Carrera de reintentos: ya la registró otro intento → replay seguro
-          results.push({ clientOpId: op.clientOpId, status: 'replayed' });
-          continue;
-        }
+        toLog.push({
+          clientOpId: op.clientOpId,
+          userId,
+          entity: op.entity,
+          action: op.action,
+          result: result.status,
+        });
       }
       results.push(result);
+    }
+
+    // ============================================
+    // I-4: registro del batch en UNA escritura. Si un reintento
+    // concurrente registró alguno de los clientOpId primero (carrera
+    // entre dos requests con el mismo outbox), el createMany choca
+    // contra el unique constraint — entonces se reintenta op a op para
+    // identificar cuál corrió y responderle 'replayed' (semántica
+    // idéntica al create por-op de antes).
+    // ============================================
+    if (toLog.length > 0) {
+      try {
+        await db.syncOpLog.createMany({ data: toLog });
+      } catch {
+        for (const entry of toLog) {
+          try {
+            await db.syncOpLog.create({ data: entry });
+          } catch {
+            // Carrera de reintentos: ya la registró otro intento → replay seguro
+            const idx = results.findIndex((r) => r.clientOpId === entry.clientOpId);
+            if (idx >= 0) results[idx] = { clientOpId: entry.clientOpId, status: 'replayed' };
+          }
+        }
+      }
     }
 
     return NextResponse.json({ results, serverTime: new Date().toISOString() });

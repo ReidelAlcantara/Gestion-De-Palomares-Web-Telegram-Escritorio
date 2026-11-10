@@ -194,13 +194,30 @@ const isMobileBuild = process.env.MOBILE_BUILD === '1';
 
 const withPWA = withPWAInit({
   dest: "public",
-  cacheOnFrontEndNav: true,
-  aggressiveFrontEndNavCaching: true,
   reloadOnOnline: true,
   disable: process.env.NODE_ENV === "development",
+  // W-4 (auditoría 2026-11-10): navegación offline a una página no
+  // cacheada ya no muestra el error del navegador — cae al documento
+  // de fallback (antes public/offline.html existía pero no estaba cableado).
+  fallbacks: {
+    document: "/offline.html",
+  },
   workboxOptions: {
     disableDevLogs: true,
+    // W-4: el SW nuevo toma el control apenas instala. ANTES el
+    // comportamiento por defecto (waiting) hacía que "Actualizar
+    // Ahora" = location.reload() sirviera el PRECACHE VIEJO: el
+    // usuario "actualizaba", la versión quedaba marcada como vista
+    // y seguía con código antiguo hasta otra recarga. Trade-off
+    // documentado: una página abierta durante el cambio de versión
+    // puede fallar al cargar un chunk renombrado — lo captura el
+    // ScreenErrorBoundary (P0-W2) con su botón de recarga.
+    skipWaiting: true,
+    clientsClaim: true,
   },
+  // W-4: retirado cacheOnFrontEndNav/aggressiveFrontEndNavCaching —
+  // semántica agresiva heredada casi inerte (los assets _next/static
+  // ya van precacheados) que solo añade entradas duplicadas.
 });
 
 // ============================================

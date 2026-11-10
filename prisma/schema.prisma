@@ -536,7 +536,7 @@ model License {
   licenseKey        String      @unique                        // Clave de licencia única de 16 caracteres
   type              LicenseType @default(GIFT)                 // Tipo: STARS, MANUAL, GIFT
   deviceFingerprint String?                                   // Huella digital del dispositivo (hash SHA-256)
-  notes             String?                                    // v4.2.0: idempotencia de pagos Stars (stars_charge:<id>)
+  notes             String?                                    // Trazabilidad del último cargo: stars_charge:<id> / qvapay_charge:<uuid>. La IDEMPOTENCIA vive en QvaPayCharge (P1-9): notes puede ser sobreescrito por un pago posterior sin romper nada
   isActive          Boolean     @default(true)                 // ¿La licencia está activa?
   expiresAt         DateTime                                   // Fecha de expiración de la licencia (nacimiento + 365 días)
   activatedAt       DateTime    @default(now())                // Fecha en que se activó la licencia
@@ -903,7 +903,7 @@ model QvaPayLinkCode {
 // historial de cobros (contabilidad, §8.4 del plan).
 model QvaPayCharge {
   id              String   @id @default(cuid())
-  transactionUuid String   @unique                            // Idempotencia: un uuid = una sola extensión
+  transactionUuid String   @unique                            // Idempotencia: un cargo = una sola extensión. QvaPay guarda el transaction_uuid; Telegram Stars guarda "stars:<charge_id>" (P1-9) — mismo unique, dos espacios de nombres
   userId          String                                       // Quién pagó (auditoría/contabilidad)
   createdAt       DateTime @default(now())
 

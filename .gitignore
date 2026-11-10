@@ -6,10 +6,12 @@ node_modules
 # Service Worker generado por next-pwa en build (no versionar)
 public/sw.js
 public/workbox-*.js
+public/fallback-*.js
 public/swe-worker-*.js
 # Sourcemaps generados por next-pwa junto al SW
 public/sw.js.map
 public/workbox-*.js.map
+public/fallback-*.js.map
 public/swe-worker-*.js.map
 # Build artifacts
 *.tsbuildinfo

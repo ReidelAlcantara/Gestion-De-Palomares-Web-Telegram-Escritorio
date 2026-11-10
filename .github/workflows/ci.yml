@@ -80,6 +80,25 @@ jobs:
           LICENSE_SECRET_SEED: ci-dummy-seed-for-build-only
         run: npm run build
 
+      # P1-15 (I-10, auditoría 2026-11-10): el CI no notificaba
+      # fallos a nadie. Alerta best-effort al admin por el bot de
+      # Telegram; sin secrets configurados avisa en el log y sale 0
+      # (la X roja de Actions ya señala el fallo; no enmascarar).
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: TELEGRAM_BOT_TOKEN/ADMIN_TELEGRAM_ID no configurados en GitHub Secrets — sin alerta por chat"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f CI FALL\u00d3 en ${{ github.repository }} (calidad: typecheck/tests/lint/build/audit)\\nCommit: ${{ github.sha }}\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+          echo "Alerta enviada al admin"
+
   # ============================================
   # E2E FLOWS (F7): flujos completos contra servidor local
   # con mocks de navegador. Corre en push/PR: valida el código
@@ -122,6 +141,22 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # P1-15 (I-10): alerta por chat en fallo de los e2e de flujos
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: secrets de Telegram no configurados — sin alerta por chat"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f E2E de flujos (local+mocks) FALL\u00d3 en ${{ github.repository }}\\nCommit: ${{ github.sha }}\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+          echo "Alerta enviada al admin"
+
   # ============================================
   # E2E (Fase 2): monitoreo continuo de producción
   # Solo en schedule y manual — ver cabecera del workflow
@@ -161,3 +196,19 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+      # P1-15 (I-10): alerta por chat en fallo del monitoreo de producción
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: secrets de Telegram no configurados — sin alerta por chat"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f E2E contra PRODUCCI\u00d3N fall\u00f3 (gestiondepalomares.cu) — humo o regresi\u00f3n de seguridad\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+          echo "Alerta enviada al admin"

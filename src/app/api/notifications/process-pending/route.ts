@@ -1,22 +1,34 @@
 // ============================================
 // API: PROCESAR NOTIFICACIONES PENDIENTES - PalomaGest
 // GET /api/notifications/process-pending
-// 
+//
 // Endpoint para cron job de Vercel. Se ejecuta cada 15 minutos.
 // Busca notificaciones pendientes cuya scheduledAt <= ahora,
 // las envía vía Telegram Bot API y marca como enviadas.
-// 
+//
 // Headers requeridos: Authorization: Bearer <CRON_SECRET>
+//
+// P1-16 (I-4, auditoría 2026-11-10): antes el findMany era SIN
+// límite — una acumulación grande (p. ej. tras un fallo prolongado
+// del bot) procesaba todo en un solo request y agotaba el
+// maxDuration (30 s), muriendo a mitad sin haber terminado. Ahora:
+//   - LOTES de 100 con re-consulta (las procesadas salen del filtro
+//     status=PENDING — no hace falta cursor)
+//   - PRESUPUESTO DE TIEMPO: corta con margen y responde resumen;
+//     las que quedaron se procesan en el siguiente ciclo (15 min)
 // ============================================
 
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import {
+  escapeTelegramMarkdown,
+  sendTelegramMessage,
+} from "@/lib/telegram-notify";
 
 // ============================================
-// Token del bot y secret de cron
+// Secret de cron (el token del bot lo lee el helper compartido)
 // ============================================
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
-const CRON_SECRET = process.env.CRON_SECRET || '';
+const CRON_SECRET = process.env.CRON_SECRET || "";
 
 // ============================================
 // GET - Procesar notificaciones pendientes (protegido por secret)
@@ -26,37 +38,22 @@ export async function GET(request: NextRequest) {
   // Si CRON_SECRET no está configurada, el endpoint queda bloqueado.
   // Vercel Cron Jobs envía automáticamente el header
   // `Authorization: Bearer $CRON_SECRET` cuando la variable existe.
-  const authHeader = request.headers.get('Authorization');
+  const authHeader = request.headers.get("Authorization");
   const expectedAuth = `Bearer ${CRON_SECRET}`;
-  
+
   if (!CRON_SECRET || authHeader !== expectedAuth) {
-    return NextResponse.json(
-      { error: 'No autorizado' },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
   try {
     const now = new Date();
-    
-    // Buscar notificaciones pendientes que deben enviarse ahora
-    const pendingNotifications = await db.notification.findMany({
-      where: {
-        status: 'PENDING',
-        scheduledAt: {
-          lte: now,
-        },
-      },
-      include: {
-        user: true,
-      },
-    });
 
     const results = {
       processed: 0,
       sent: 0,
       failed: 0,
       skipped: 0, // v4.2.0: cuentas sin canal de Telegram (email/Google)
+      stoppedEarly: false, // P1-16: presupuesto de tiempo agotado
     };
 
     // v4.2.0 (auditoría M8): las cuentas creadas por email/Google llevan
@@ -69,76 +66,113 @@ export async function GET(request: NextRequest) {
     // tienen telegramId NULL — tampoco tienen canal Telegram y reciben
     // la misma entrega in-app que las sintéticas.
     const hasTelegramChannel = (id: unknown): id is string =>
-      typeof id === 'string' &&
-      !id.startsWith('email-') &&
-      !id.startsWith('google-');
+      typeof id === "string" &&
+      !id.startsWith("email-") &&
+      !id.startsWith("google-");
 
-    for (const notification of pendingNotifications) {
-      if (!hasTelegramChannel(notification.user?.telegramId)) {
-        await db.notification.update({
-          where: { id: notification.id },
-          data: { status: 'SENT', sentAt: new Date() },
-        });
-        results.processed++;
-        results.skipped++;
-        continue;
-      }
+    // P1-16: presupuesto de tiempo con margen sobre el maxDuration
+    // (30 s en vercel.json) — el resto queda PENDING y lo toma el
+    // siguiente ciclo del cron (15 min)
+    const TIME_BUDGET_MS = 22_000;
+    const startedAt = Date.now();
 
-      results.processed++;
+    // P1-16: lotes con take (antes: findMany sin límite). Las
+    // procesadas cambian de status y salen solas del filtro; por eso
+    // no hace falta cursor — solo re-consultar el siguiente lote.
+    for (;;) {
+      const pendingNotifications = await db.notification.findMany({
+        where: {
+          status: "PENDING",
+          scheduledAt: {
+            lte: now,
+          },
+        },
+        take: 100,
+        include: {
+          user: true,
+        },
+      });
+      if (pendingNotifications.length === 0) break;
 
-      try {
-        // Enviar notificación via Telegram Bot API
-        const success = await sendTelegramNotification(
-          notification.user.telegramId,
-          notification.title,
-          notification.body,
-          notification.actionUrl
-        );
-
-        if (success) {
-          // Marcar como enviada
+      for (const notification of pendingNotifications) {
+        if (!hasTelegramChannel(notification.user?.telegramId)) {
           await db.notification.update({
             where: { id: notification.id },
-            data: {
-              status: 'SENT',
-              sentAt: new Date(),
-            },
+            data: { status: "SENT", sentAt: new Date() },
           });
-          results.sent++;
-        } else {
-          // Marcar como fallida
+          results.processed++;
+          results.skipped++;
+          continue;
+        }
+
+        results.processed++;
+
+        try {
+          // Enviar notificación via Telegram Bot API
+          const success = await sendTelegramNotification(
+            notification.user.telegramId,
+            notification.title,
+            notification.body,
+            notification.actionUrl,
+          );
+
+          if (success) {
+            // Marcar como enviada
+            await db.notification.update({
+              where: { id: notification.id },
+              data: {
+                status: "SENT",
+                sentAt: new Date(),
+              },
+            });
+            results.sent++;
+          } else {
+            // Marcar como fallida
+            await db.notification.update({
+              where: { id: notification.id },
+              data: {
+                status: "FAILED",
+              },
+            });
+            results.failed++;
+          }
+        } catch (error) {
+          console.error(
+            `Error procesando notificación ${notification.id}:`,
+            error,
+          );
           await db.notification.update({
             where: { id: notification.id },
             data: {
-              status: 'FAILED',
+              status: "FAILED",
             },
           });
           results.failed++;
         }
-      } catch (error) {
-        console.error(`Error procesando notificación ${notification.id}:`, error);
-        await db.notification.update({
-          where: { id: notification.id },
-          data: {
-            status: 'FAILED',
-          },
-        });
-        results.failed++;
+      }
+
+      // P1-16: cortar con margen antes del maxDuration
+      if (Date.now() - startedAt > TIME_BUDGET_MS) {
+        results.stoppedEarly = true;
+        break;
       }
     }
 
     return NextResponse.json({
       success: true,
-      message: `Procesadas ${results.processed} notificaciones`,
+      message: `Procesadas ${results.processed} notificaciones${
+        results.stoppedEarly
+          ? " (lote parcial — el resto en el siguiente ciclo)"
+          : ""
+      }`,
       results,
       timestamp: now.toISOString(),
     });
-
   } catch (error) {
-    console.error('Error procesando notificaciones:', error);
+    console.error("Error procesando notificaciones:", error);
     return NextResponse.json(
-      { error: 'Error interno del servidor' },
-      { status: 500 }
+      { error: "Error interno del servidor" },
+      { status: 500 },
     );
   }
 }
@@ -146,48 +180,30 @@ export async function GET(request: NextRequest) {
 // ============================================
 // Función para enviar mensaje via Telegram Bot
 // ============================================
+// P1-9 (T-1a): título y cuerpo llevan datos del usuario (nombres de
+// palomas, bandas…) — se escapan antes del parse_mode Markdown y el
+// envío usa el helper compartido (comprueba res.ok y registra fallos).
 async function sendTelegramNotification(
   telegramId: string,
   title: string,
   body: string,
-  actionUrl?: string | null
+  actionUrl?: string | null,
 ): Promise<boolean> {
-  try {
-    const messageText = `🔔 *${title}*\n\n${body}`;
-    
-    // Construir keyboard inline si hay URL de acción
-    const replyMarkup = actionUrl
-      ? {
-          inline_keyboard: [
-            [
-              {
-                text: 'Ver en app',
-                url: actionUrl,
-              },
-            ],
+  const messageText = `🔔 *${escapeTelegramMarkdown(title)}*\n\n${escapeTelegramMarkdown(body)}`;
+
+  // Construir keyboard inline si hay URL de acción
+  const replyMarkup = actionUrl
+    ? {
+        inline_keyboard: [
+          [
+            {
+              text: "Ver en app",
+              url: actionUrl,
+            },
           ],
-        }
-      : undefined;
-
-    const response = await fetch(
-      `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: telegramId,
-          text: messageText,
-          parse_mode: 'Markdown',
-          reply_markup: replyMarkup,
-        }),
+        ],
       }
-    );
+    : undefined;
 
-    const data = await response.json();
-    return data.ok === true;
-
-  } catch (error) {
-    console.error('Error enviando notificación Telegram:', error);
-    return false;
-  }
+  return sendTelegramMessage(telegramId, messageText, { replyMarkup });
 }

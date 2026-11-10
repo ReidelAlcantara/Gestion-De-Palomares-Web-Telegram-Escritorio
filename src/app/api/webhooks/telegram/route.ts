@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
+import {
+  claimStarsCharge,
+  isStarsChargeProcessed,
+} from '@/lib/qvapay-license-server';
+import {
+  escapeTelegramMarkdown,
+  sendTelegramMessage,
+} from '@/lib/telegram-notify';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -62,7 +70,7 @@ export async function POST(request: NextRequest) {
       // ============================================
       if (payment.total_amount !== STARS_PRICE || payment.currency !== 'XTR') {
         console.error(`[TELEGRAM WEBHOOK] Importe de pago inválido: ${payment.total_amount} ${payment.currency} (esperado: ${STARS_PRICE} XTR)`);
-        await sendMessage(telegramId, '❌ El importe del pago no coincide con la licencia anual. Contacta al administrador.');
+        await sendTelegramMessage(telegramId, '❌ El importe del pago no coincide con la licencia anual. Contacta al administrador.');
         return NextResponse.json({ ok: true });
       }
 
@@ -84,23 +92,51 @@ export async function POST(request: NextRequest) {
       if (userId) {
         const user = await db.user.findUnique({ where: { id: userId } });
         if (user) {
-          // v4.2.0 (auditoría B3c): idempotencia de pago — Telegram
-          // REINTENTA los webhooks; el charge id (id de cargo de Stars)
-          // es único por pago. Guardarlo en la licencia evita re-extender
-          // +1 año en cada reintento.
+          // ============================================
+          // v4.2.0 (auditoría B3c) + P1-9 (auditoría T-1b):
+          // idempotencia de pagos Stars. Telegram REINTENTA los
+          // webhooks; el charge id (id de cargo de Stars) es único
+          // por pago.
+          //
+          // ANTES: la clave vivía solo en licenses.notes — un segundo
+          // pago Stars (o cualquier activación que sobrescribiera
+          // notes) dejaba sin llave al primero y un reintento tardío
+          // re-extendía +1 año duplicado.
+          //
+          // AHORA: doble capa —
+          //   1. Lectura rápida isStarsChargeProcessed (rastro en
+          //      notes de pagos pre-P1-9 + reclamos de la tabla).
+          //   2. Reclamo ATÓMICO en qvapay_charges (patrón F5,
+          //      unique constraint decide la carrera). El reclamo es
+          //      la autoridad; notes queda como trazabilidad.
+          // ============================================
           const chargeId = payment.telegram_payment_charge_id || '';
-          const alreadyProcessed = await db.license.findFirst({
-            where: { userId, notes: `stars_charge:${chargeId}` },
-            select: { id: true },
-          });
+
+          if (!chargeId) {
+            // Sin charge id no hay idempotencia posible: fail-closed
+            // (mejor una activación manual del admin que un año
+            // duplicado). Telegram siempre lo envía en un pago real.
+            console.error('[TELEGRAM WEBHOOK] Pago sin telegram_payment_charge_id — ignorado');
+            await sendTelegramMessage(telegramId, '❌ No se pudo verificar el pago. Contacta al administrador.');
+            return NextResponse.json({ ok: true });
+          }
+
+          const alreadyProcessed = await isStarsChargeProcessed(chargeId);
           if (alreadyProcessed) {
             console.log('[TELEGRAM WEBHOOK] Pago ya procesado (reintento):', chargeId);
-          } else {
-            await activateLicense(userId, 'STARS', chargeId || undefined);
-
-            // Notificar al usuario
-            await sendMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
+            return NextResponse.json({ ok: true });
           }
+
+          const claimed = await claimStarsCharge(chargeId, userId);
+          if (!claimed) {
+            console.log('[TELEGRAM WEBHOOK] Cargo ya reclamado (carrera concurrente):', chargeId);
+            return NextResponse.json({ ok: true });
+          }
+
+          await activateLicense(userId, 'STARS', chargeId);
+
+          // Notificar al usuario
+          await sendTelegramMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
         } else {
           console.error('[TELEGRAM WEBHOOK] Usuario del payload no encontrado');
         }
@@ -116,7 +152,7 @@ export async function POST(request: NextRequest) {
       if (text.startsWith('/activar')) {
         const parts = text.split(' ');
         if (parts.length < 2) {
-          await sendMessage(ADMIN_TELEGRAM_ID, 'Uso: `/activar [ID_TELEGRAM]`');
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, 'Uso: `/activar [ID_TELEGRAM]`');
           return NextResponse.json({ ok: true });
         }
 
@@ -124,13 +160,16 @@ export async function POST(request: NextRequest) {
         const user = await db.user.findUnique({ where: { telegramId: targetTelegramId } });
 
         if (!user) {
-          await sendMessage(ADMIN_TELEGRAM_ID, `❌ Usuario con ID \`${targetTelegramId}\` no encontrado.`);
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `❌ Usuario con ID \`${targetTelegramId}\` no encontrado.`);
         } else {
           await activateLicense(user.id, 'MANUAL');
-          await sendMessage(ADMIN_TELEGRAM_ID, `✅ Licencia activada para *${user.username}* por 1 año.`);
-          
+          // T-1(a): username es dato del usuario — sin escape, un
+          // nombre con _ o * rompe el Markdown y el mensaje no se entrega.
+          const safeUsername = escapeTelegramMarkdown(user.username || 'sin nombre');
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `✅ Licencia activada para *${safeUsername}* por 1 año.`);
+
           // Notificar al usuario activado
-          await sendMessage(targetTelegramId, '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.');
+          await sendTelegramMessage(targetTelegramId, '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.');
         }
       }
     }
@@ -145,6 +184,8 @@ export async function POST(request: NextRequest) {
 // Función auxiliar para activar la licencia.
 // v4.2.0: `chargeId` (idempotencia de pagos Stars) queda registrado en
 // `notes` — un reintento del webhook con el mismo cargo no re-extiende.
+// P1-9: notes es ahora solo TRAZABILIDAD legible; la autoridad de la
+// idempotencia es el reclamo atómico en qvapay_charges (ver arriba).
 async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT', chargeId?: string) {
   const expiresAt = new Date();
   expiresAt.setFullYear(expiresAt.getFullYear() + 1); // 1 año de duración
@@ -192,17 +233,4 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
 
   // P0-C3: licencia activa → invalidar la caché del guard de escrituras
   invalidateLicenseGuardCache(userId);
-}
-
-// Función auxiliar para enviar mensajes
-async function sendMessage(chatId: string, text: string) {
-  await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: 'Markdown',
-    }),
-  });
 }

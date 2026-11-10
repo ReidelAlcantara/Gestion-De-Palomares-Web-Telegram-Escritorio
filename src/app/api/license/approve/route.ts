@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
+import { sendTelegramMessage } from '@/lib/telegram-notify';
 
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -75,15 +76,10 @@ export async function POST(request: NextRequest) {
 
       // Notificar al usuario via Telegram
       if (BOT_TOKEN && licenseRequest.user.telegramId) {
-        await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: licenseRequest.user.telegramId,
-            text: `❌ *Solicitud de Licencia Rechazada*\n\nTu solicitud de activación ha sido rechazada. Si tienes preguntas, contacta al administrador.`,
-            parse_mode: 'Markdown',
-          }),
-        });
+        await sendTelegramMessage(
+          licenseRequest.user.telegramId,
+          `❌ *Solicitud de Licencia Rechazada*\n\nTu solicitud de activación ha sido rechazada. Si tienes preguntas, contacta al administrador.`
+        );
       }
 
       return NextResponse.json({
@@ -156,15 +152,10 @@ export async function POST(request: NextRequest) {
 
       // Notificar al usuario via Telegram
       if (BOT_TOKEN && licenseRequest.user.telegramId) {
-        await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: licenseRequest.user.telegramId,
-            text: `✅ *Solicitud de Licencia Aprobada*\n\n¡Felicidades! Tu licencia ha sido activada exitosamente.\n\n*Fecha de expiración:* ${expiresAt.toLocaleDateString('es-ES')}\n\nDisfruta de todas las funciones premium de PalomaGest.`,
-            parse_mode: 'Markdown',
-          }),
-        });
+        await sendTelegramMessage(
+          licenseRequest.user.telegramId,
+          `✅ *Solicitud de Licencia Aprobada*\n\n¡Felicidades! Tu licencia ha sido activada exitosamente.\n\n*Fecha de expiración:* ${expiresAt.toLocaleDateString('es-ES')}\n\nDisfruta de todas las funciones premium de PalomaGest.`
+        );
       }
 
       return NextResponse.json({

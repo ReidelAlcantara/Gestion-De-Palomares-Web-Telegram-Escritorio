@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import {
+  escapeTelegramMarkdown,
+  sendTelegramMessage,
+} from '@/lib/telegram-notify';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || ''; // ID del administrador para recibir notificaciones
@@ -50,22 +54,19 @@ export async function POST(request: NextRequest) {
 
     // Notificar al administrador vía Telegram
     if (BOT_TOKEN && ADMIN_TELEGRAM_ID) {
+      // T-1(a): username y notas son datos del usuario — se escapan
+      // antes de interpolarse o el Markdown legacy rompe (400 silencioso)
+      const safeUsername = escapeTelegramMarkdown(licenseRequest.user.username || 'sin nombre');
+      const safeNotes = escapeTelegramMarkdown(licenseRequest.notes || 'Sin notas');
+      const safeType = escapeTelegramMarkdown(licenseRequest.type);
       const messageText = `🆕 *Nueva Solicitud de Licencia*\n\n` +
-        `👤 *Usuario:* ${licenseRequest.user.username}\n` +
+        `👤 *Usuario:* ${safeUsername}\n` +
         `🆔 *Telegram ID:* \`${licenseRequest.user.telegramId}\`\n` +
-        `🛠 *Tipo:* ${licenseRequest.type}\n` +
-        `📝 *Notas:* ${licenseRequest.notes || 'Sin notas'}\n\n` +
+        `🛠 *Tipo:* ${safeType}\n` +
+        `📝 *Notas:* ${safeNotes}\n\n` +
         `Para aprobar, usa el comando: \`/activar ${licenseRequest.user.telegramId}\``;
 
-      await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: ADMIN_TELEGRAM_ID,
-          text: messageText,
-          parse_mode: 'Markdown',
-        }),
-      });
+      await sendTelegramMessage(ADMIN_TELEGRAM_ID, messageText);
     }
 
     return NextResponse.json({
