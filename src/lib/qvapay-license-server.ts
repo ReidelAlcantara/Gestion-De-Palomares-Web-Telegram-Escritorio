@@ -23,6 +23,7 @@
 import { randomInt } from 'crypto';
 import { db } from '@/lib/db';
 import { PRO_LICENSE_DAYS } from '@/lib/qvapay';
+import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 
 /** Clave de idempotencia de un cargo QvaPay (License.notes). */
 export function qvaPayChargeNotes(transactionUuid: string): string {
@@ -130,6 +131,9 @@ export async function activateQvaPayLicense(
         notes,
       },
     });
+    // P0-C3: el usuario ya es Pro → fuera de la caché del guard de
+    // escrituras (si venía bloqueado por trial vencido, escribe YA)
+    invalidateLicenseGuardCache(userId);
     return expiresAt;
   }
 
@@ -157,6 +161,8 @@ export async function activateQvaPayLicense(
       notes,
     },
   });
+  // P0-C3: ídem — nueva licencia creada
+  invalidateLicenseGuardCache(userId);
   return expiresAt;
 
   // Marcar solicitudes manuales pendientes como aprobadas: se hace en

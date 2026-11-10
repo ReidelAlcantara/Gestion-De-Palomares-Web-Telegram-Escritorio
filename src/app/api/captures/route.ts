@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -178,6 +179,11 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma captora existe y pertenece al usuario
     const capturerPigeon = await db.pigeon.findUnique({

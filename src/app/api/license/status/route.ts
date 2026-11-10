@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { computeTrialInfo } from '@/lib/license-guard';
 
 export async function GET(request: NextRequest) {
   try {
@@ -54,17 +55,13 @@ export async function GET(request: NextRequest) {
 
     // ============================================
     // Lógica del Periodo de Prueba (30 Días)
+    // P0-C3: el cálculo vive en src/lib/license-guard.ts
+    // (fuente única — el guard de escrituras usa EL MISMO cálculo,
+    // así cliente y servidor jamás divergen)
     // ============================================
-    const TRIAL_DAYS = 30;
-    // Fallback point: Users created before this date will have their trial start from here
-    const FEATURE_DEPLOY_DATE = new Date('2026-04-14T00:00:00.000Z');
-    const registrationDate = user.createdAt < FEATURE_DEPLOY_DATE ? FEATURE_DEPLOY_DATE : user.createdAt;
-    const trialExpiresAt = new Date(registrationDate);
-    trialExpiresAt.setDate(trialExpiresAt.getDate() + TRIAL_DAYS);
-    
+    const { trialExpiresAt, isTrialActive } = computeTrialInfo(user.createdAt);
     const now = new Date();
-    const isTrialActive = now < trialExpiresAt;
-    
+
     // Calcular días restantes de prueba (redondeado hacia arriba)
     const diffTime = trialExpiresAt.getTime() - now.getTime();
     const trialDaysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));

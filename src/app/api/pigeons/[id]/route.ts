@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 import { calculateAge, type AgeResult } from '@/lib/age-calculator';
 
 // ============================================
@@ -127,6 +128,11 @@ export async function PUT(
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma exista y pertenezca al usuario
     const existing = await db.pigeon.findUnique({ where: { id } });
@@ -291,6 +297,11 @@ export async function DELETE(
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma exista y pertenezca al usuario
     const existing = await db.pigeon.findUnique({ where: { id } });

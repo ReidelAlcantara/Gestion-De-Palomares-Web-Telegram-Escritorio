@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 import { generateBreedingNotifications } from '@/lib/notifications';
 
 // ============================================
@@ -63,6 +64,11 @@ export async function PATCH(
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la reproducción existe y pertenece al usuario
     const breeding = await db.breeding.findUnique({ where: { id } });

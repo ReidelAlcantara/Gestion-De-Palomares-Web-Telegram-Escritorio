@@ -51,6 +51,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 import { cancelTreatmentPlans } from '@/lib/notifications';
 import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
 
@@ -880,6 +881,11 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
     const ops: PushOp[] = Array.isArray(body?.ops) ? body.ops : [];

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 import { checkLicenseValidateRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -99,6 +100,9 @@ export async function POST(request: NextRequest) {
         deviceFingerprint,
       },
     });
+
+    // P0-C3: licencia activa → invalidar la caché del guard de escrituras
+    invalidateLicenseGuardCache(userId);
 
     return NextResponse.json({
       success: true,

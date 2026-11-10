@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
+import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -188,6 +189,9 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
     where: { userId, status: 'PENDING' },
     data: { status: 'APPROVED' },
   });
+
+  // P0-C3: licencia activa → invalidar la caché del guard de escrituras
+  invalidateLicenseGuardCache(userId);
 }
 
 // Función auxiliar para enviar mensajes

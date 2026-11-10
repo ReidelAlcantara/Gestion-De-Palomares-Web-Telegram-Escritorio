@@ -24,6 +24,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 import { ConfigurableListType } from '@/generated/prisma/client';
 
 // ============================================
@@ -137,6 +138,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
+
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
 
@@ -227,6 +233,11 @@ export async function DELETE(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });

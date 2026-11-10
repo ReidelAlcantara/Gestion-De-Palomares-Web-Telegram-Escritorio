@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 
 // ============================================
 // GET /api/transactions/[id] - Obtener detalle de transacción
@@ -96,6 +97,11 @@ export async function PUT(
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({
@@ -201,6 +207,11 @@ export async function DELETE(
         { status: 401 }
       );
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     // Verificar que la transacción existe y pertenece al usuario
     const existing = await db.transaction.findUnique({

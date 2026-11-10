@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
+import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -143,6 +144,9 @@ export async function POST(request: NextRequest) {
           type: 'MANUAL',
         },
       });
+
+      // P0-C3: licencia activa → invalidar la caché del guard de escrituras
+      invalidateLicenseGuardCache(licenseRequest.userId);
 
       // Actualizar la solicitud
       const updatedRequest = await db.licenseRequest.update({

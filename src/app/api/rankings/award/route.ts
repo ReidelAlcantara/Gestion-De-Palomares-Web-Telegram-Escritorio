@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
+import { requireActiveLicense } from '@/lib/license-guard';
 
 
 const RANK_POINTS: Record<number, number> = {
@@ -30,6 +31,13 @@ export async function POST(request: NextRequest) {
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    // (después del chequeo de admin: la administración no depende de
+    // la licencia del propio dueño)
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
     const { period } = body;
