@@ -54,6 +54,12 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      # P0-C2 (auditoría 2026-11-10): una vulnerabilidad crítica/alta en
+      # dependencias de producción rompe el build. Las moderadas no
+      # cortan (glob/minimatch dev-time, documentadas en la auditoría).
+      - name: Auditoría de dependencias (bloqueante)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Generar cliente Prisma
         run: npx prisma generate
 
