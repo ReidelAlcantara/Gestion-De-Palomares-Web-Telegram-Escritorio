@@ -136,6 +136,16 @@ export default function RootLayout({
         <Script id="qvapay-noflash" strategy="beforeInteractive">
           {`try{if(window.QvaPay)document.documentElement.classList.add('in-qvapay')}catch(e){}`}
         </Script>
+        {/* Rediseño web (sesión 22): anti-flash del layout de escritorio —
+            clase `platform-web` SOLO en navegador/PWA (sin puente QvaPay,
+            sin Telegram WebApp, sin Capacitor). El CSS de escritorio vive
+            bajo esa clase; QvaPay / Telegram / APK no cambian en absoluto.
+            El Capacitor que inyecta el APK también existe en el dev server
+            web del APK, pero ahí la clase es inofensiva (el contorno
+            APK es móvil y no pisa estas reglas de min-width 1024px). */}
+        <Script id="platform-web-noflash" strategy="beforeInteractive">
+          {`try{if(!window.QvaPay&&!(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initData)&&!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()))document.documentElement.classList.add('platform-web')}catch(e){}`}
+        </Script>
       </body>
     </html>
   );

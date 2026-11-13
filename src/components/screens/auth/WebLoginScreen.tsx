@@ -243,14 +243,14 @@ export function WebLoginScreen() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
+      className="login-split min-h-screen bg-background flex flex-col items-center justify-center p-6 relative overflow-hidden"
     >
       <div className="absolute top-0 right-0 size-80 bg-primary/10 rounded-full blur-[50px] -mr-40 -mt-40" />
       <div className="absolute bottom-0 left-0 size-80 bg-secondary/10 rounded-full blur-[50px] -ml-40 -mb-40" />
 
       <div className="relative z-10 w-full max-w-sm flex flex-col items-center">
-        {/* Brand */}
-        <motion.div initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="flex flex-col items-center gap-6 mb-10">
+        {/* Brand (panel izquier propio en escritorio — login-brand-panel) */}
+        <motion.div initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="login-brand-panel flex flex-col items-center gap-6 mb-10">
           <div className="relative">
             {[1, 2].map((i) => (
               <motion.div key={i} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: [1, 1.8], opacity: [0.3, 0] }}
@@ -266,18 +266,40 @@ export function WebLoginScreen() {
             <h1 className="text-3xl font-black tracking-[-0.05em] uppercase leading-none italic">Paloma<span className="text-primary italic">Gest</span></h1>
             <p className="text-[10px] font-black uppercase tracking-[0.4em] text-muted-foreground opacity-50 mt-2">Web Prime</p>
           </div>
+
+          {/* Rediseño web (sesión 22): pitch del panel de marca — SOLO en
+              escritorio (el CSS lo oculta en móvil/QvaPay/Telegram). */}
+          <div className="login-brand-pitch hidden lg:flex flex-col gap-4">
+            <p className="text-sm font-bold text-muted-foreground leading-relaxed">
+              Tu palomar completo en una pantalla: palomas, cría, salud,
+              capturas y estadísticas — con sincronización automática y
+              sesión segura de 30 días.
+            </p>
+            <ul className="space-y-2.5">
+              {[
+                'Genealogía y reproducción al día',
+                'Tratamientos médicos con recordatorios',
+                'Estadísticas del palomar en tiempo real',
+              ].map((line) => (
+                <li key={line} className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider text-foreground/80">
+                  <CheckCircle2 className="size-4 text-primary shrink-0" />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
         </motion.div>
 
         {/* Mini-app QvaPay (F3): la mini-app NO ofrece otros métodos
             de login (directriz oficial). Si alguien aterriza aquí
             dentro del contenedor, se muestra solo la tarjeta QvaPay. */}
         {isQvaPay ? (
-          <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} className="w-full">
+          <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} className="login-form-panel w-full">
             <QvaPayLoginCard />
           </motion.div>
         ) : (
         <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }}
-          className="w-full glass-card p-8 rounded-[3rem] shadow-2xl"
+          className="login-form-panel login-form-card w-full glass-card p-8 rounded-[3rem] shadow-2xl"
         >
           <AnimatePresence mode="wait">
             {/* ============================================ */}

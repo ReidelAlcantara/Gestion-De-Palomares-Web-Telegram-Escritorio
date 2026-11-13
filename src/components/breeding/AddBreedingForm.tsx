@@ -193,7 +193,7 @@ export function AddBreedingForm() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+    <div className="form-fullscreen fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
        {/* Background Effects */}
        <div className="fixed inset-0 pointer-events-none overflow-hidden">
           <div className="absolute top-0 right-0 size-[400px] bg-pink-500/10 rounded-full blur-[120px] -mr-48 -mt-48" />
@@ -232,6 +232,8 @@ export function AddBreedingForm() {
          animate="visible"
          className="px-5 py-6 space-y-6 relative z-10"
        >
+          {/* Rediseño web (sesión 22): 2 columnas en escritorio */}
+          <div className="form-two-col">
           {/* Section: Los Progenitores */}
           <motion.div variants={itemVariants} className="space-y-4">
              <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Pareja Biológica</h2>
@@ -376,8 +378,8 @@ export function AddBreedingForm() {
              </AnimatePresence>
           </motion.div>
 
-          {/* Section: Observaciones */}
-          <motion.div variants={itemVariants} className="space-y-4">
+          {/* Section: Observaciones (a lo ancho en escritorio) */}
+          <motion.div variants={itemVariants} className="space-y-4 form-col-span-2">
              <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Bitácora de Linaje</h2>
              <div className="glass-card rounded-[2rem] p-6">
                 <Textarea 
@@ -388,14 +390,15 @@ export function AddBreedingForm() {
                 />
              </div>
           </motion.div>
+          </div>
        </motion.div>
 
        {/* Footer Actions */}
-       <div className="fixed bottom-0 left-0 right-0 p-5 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+       <div className="form-actions fixed bottom-0 left-0 right-0 p-5 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
           <div className="flex gap-4">
              <Button 
                variant="outline" 
-               className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]"
+               className="btn-form-secondary flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]"
                onClick={() => navigate('reproduccion')}
              >
                 Descartar
@@ -403,7 +406,7 @@ export function AddBreedingForm() {
              <Button 
                disabled={isSubmitting || isLoading}
                onClick={handleSubmit}
-               className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-pink-600/20 active:scale-[0.98] transition-all group"
+               className="btn-form-primary flex-[2] h-16 rounded-2xl bg-gradient-to-r from-pink-600 to-rose-600 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-pink-600/20 active:scale-[0.98] transition-all group"
              >
                 {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
                   <div className="flex items-center gap-2">

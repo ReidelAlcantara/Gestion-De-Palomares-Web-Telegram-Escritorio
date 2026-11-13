@@ -482,7 +482,7 @@ export function LicenciaScreen() {
                           <Button
                             onClick={handleQvaPayPayment}
                             disabled={loading}
-                            className="w-full h-14 rounded-2xl bg-[#5547d8] text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-[#5547d8]/10"
+                            className="w-full btn-auto h-14 rounded-2xl bg-[#5547d8] text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-[#5547d8]/10"
                           >
                              {loading ? (
                                 <Loader2 className="size-4 animate-spin" />
@@ -515,7 +515,7 @@ export function LicenciaScreen() {
                              <Button
                                variant="outline"
                                onClick={() => qpInvoice && void checkQvaPayStatus(qpInvoice.uuid)}
-                               className="w-full h-12 rounded-2xl font-black uppercase tracking-widest text-[10px]"
+                               className="w-full btn-auto h-12 rounded-2xl font-black uppercase tracking-widest text-[10px]"
                              >
                                 Ya pagué — Comprobar ahora
                              </Button>
@@ -549,7 +549,7 @@ export function LicenciaScreen() {
                           <p className="text-3xl font-black tracking-tight">500 ⭐ Stars</p>
                           <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ $6.50 USD · 1 año de acceso premium</p>
                        </div>
-                       <Button onClick={handleStarsPayment} disabled={loading} className="w-full h-14 rounded-2xl bg-amber-500 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-amber-500/10">
+                       <Button onClick={handleStarsPayment} disabled={loading} className="w-full btn-auto h-14 rounded-2xl bg-amber-500 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-amber-500/10">
                           {loading ? (
                             <Loader2 className="size-4 animate-spin" />
                           ) : (
@@ -570,7 +570,7 @@ export function LicenciaScreen() {
                             Al confirmar, el administrador recibirá tu solicitud. Los pagos manuales se procesan en menos de 24 horas laborables.
                           </p>
                        </div>
-                       <Button onClick={handleManualRequest} disabled={loading} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/10">
+                       <Button onClick={handleManualRequest} disabled={loading} className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/10">
                           {loading ? <Loader2 className="size-4 animate-spin" /> : 'Confirmar Solicitud'}
                        </Button>
                     </div>
@@ -587,7 +587,7 @@ export function LicenciaScreen() {
                              className="h-14 rounded-2xl bg-background/50 border-none font-mono text-center text-lg tracking-[0.2em] shadow-sm"
                           />
                        </div>
-                       <Button onClick={handleGiftActivation} disabled={loading || giftKey.length < 16} className="w-full h-14 rounded-2xl bg-violet-600 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-violet-500/10">
+                       <Button onClick={handleGiftActivation} disabled={loading || giftKey.length < 16} className="w-full btn-auto h-14 rounded-2xl bg-violet-600 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-violet-500/10">
                           {loading ? <Loader2 className="size-4 animate-spin" /> : 'Validar Clave Gift'}
                        </Button>
                     </div>

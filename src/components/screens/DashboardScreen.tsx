@@ -145,7 +145,7 @@ function QuickActionButton({ label, icon: Icon, onClick, gradient }: any) {
       whileTap={{ scale: 0.92 }}
       whileHover={{ y: -6, scale: 1.02 }}
       onClick={onClick}
-      className="flex flex-col items-center gap-3 p-4 glass-card-premium group relative overflow-hidden magnetic"
+      className="quickaction-card flex flex-col items-center gap-3 p-4 glass-card-premium group relative overflow-hidden magnetic"
     >
       <div className={`size-12 rounded-2xl bg-gradient-to-br ${gradient} p-0.5 shadow-lg group-hover:shadow-primary/30 transition-all group-hover:rotate-6 duration-300`}>
         <div className="size-full rounded-[14px] bg-background/10 backdrop-blur-sm flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
@@ -236,7 +236,7 @@ export function DashboardScreen() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen pb-32 relative"
+      className="min-h-screen pb-32 screen-bottom-pad relative"
     >
       {/* Fondo aurora boreal */}
       <div className="absolute inset-0 aurora-bg opacity-60 pointer-events-none" />
@@ -296,137 +296,182 @@ export function DashboardScreen() {
         animate="show"
         className="space-y-8 mt-4"
       >
-        {/* KPI Section - Horizontal Scroll */}
-        <section>
-          <div className="px-5 sm:px-8 lg:px-12 mb-3 flex items-center justify-between">
-             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-               <LayoutGrid className="size-3" /> Resumen Global
-             </h3>
-          </div>
-          <div className="flex gap-3 px-5 sm:px-8 lg:px-12 overflow-x-auto no-scrollbar pb-4">
-            <StatCard 
-              label="Palomas" 
-              value={stats?.totalPigeons || 0} 
-              icon={Bird} 
-              colorClass="text-blue-500" 
-              loading={loading}
-            />
-            <StatCard 
-              label="En Cría" 
-              value={stats?.activeBreedings || 0} 
-              icon={Heart} 
-              colorClass="text-pink-500" 
-              loading={loading}
-            />
-            <StatCard 
-              label="Salud" 
-              value={stats?.recentTreatments || 0} 
-              icon={Pill} 
-              colorClass="text-orange-500" 
-              loading={loading}
-            />
-            <StatCard 
-              label="Capturas" 
-              value={stats?.capturesThisMonth || 0} 
-              icon={Target} 
-              colorClass="text-cyan-500" 
-              loading={loading}
-            />
-          </div>
-        </section>
+        {/* Rediseño web (sesión 22): en escritorio el dashboard fluye en 2
+            zonas — grid principal (KPIs + acciones) y columna lateral
+            (actividad + insight). En móvil dashboard-grid es block: el
+            orden del DOM se mantiene exactamente igual. */}
+        <div className="dashboard-grid">
+          {/* Zona principal */}
+          <div className="space-y-8">
+            {/* KPI Section - Horizontal Scroll (grid en escritorio) */}
+            <section>
+              <div className="px-5 sm:px-8 lg:px-12 mb-3 flex items-center justify-between">
+                <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <LayoutGrid className="size-3" /> Resumen Global
+                </h3>
+              </div>
+              <div className="kpi-scroll flex gap-3 px-5 sm:px-8 lg:px-12 overflow-x-auto no-scrollbar pb-4">
+                <StatCard
+                  label="Palomas"
+                  value={stats?.totalPigeons || 0}
+                  icon={Bird}
+                  colorClass="text-blue-500"
+                  loading={loading}
+                />
+                <StatCard
+                  label="En Cría"
+                  value={stats?.activeBreedings || 0}
+                  icon={Heart}
+                  colorClass="text-pink-500"
+                  loading={loading}
+                />
+                <StatCard
+                  label="Salud"
+                  value={stats?.recentTreatments || 0}
+                  icon={Pill}
+                  colorClass="text-orange-500"
+                  loading={loading}
+                />
+                <StatCard
+                  label="Capturas"
+                  value={stats?.capturesThisMonth || 0}
+                  icon={Target}
+                  colorClass="text-cyan-500"
+                  loading={loading}
+                />
+              </div>
+            </section>
 
-        {/* Quick Actions Grid */}
-        <section className="px-5 sm:px-8 lg:px-12 relative z-10">
-           <div className="mb-4">
-             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-               <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
-             </h3>
-           </div>
-           <div className="grid grid-cols-3 gap-3">
-             <QuickActionButton 
-                label="Registrar Paloma" 
-                icon={Bird} 
-                onClick={() => navigate('mi-palomar-add')} 
-                gradient="from-blue-600 to-indigo-600"
-             />
-             <QuickActionButton 
-                label="Nueva Cría" 
-                icon={Heart} 
-                onClick={() => navigate('reproduccion-add')} 
-                gradient="from-pink-600 to-rose-600"
-             />
-             <QuickActionButton 
-                label="Tratamiento" 
-                icon={Pill} 
-                onClick={() => navigate('tratamientos-add')} 
-                gradient="from-orange-600 to-amber-600"
-             />
-           </div>
-        </section>
-
-        {/* Recent Activity Feed */}
-        <section className="px-5 sm:px-8 lg:px-12 relative z-10">
-          <div className="mb-4 flex items-center justify-between">
-             <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-               <Activity className="size-3 text-success" /> Actividad Reciente
-             </h3>
-             <button
-               onClick={() => navigate('estadisticas')}
-               className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline"
-             >
-               Ver Todo
-             </button>
+            {/* Quick Actions Grid */}
+            <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+              <div className="mb-4">
+                <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
+                </h3>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <QuickActionButton
+                  label="Registrar Paloma"
+                  icon={Bird}
+                  onClick={() => navigate('mi-palomar-add')}
+                  gradient="from-blue-600 to-indigo-600"
+                />
+                <QuickActionButton
+                  label="Nueva Cría"
+                  icon={Heart}
+                  onClick={() => navigate('reproduccion-add')}
+                  gradient="from-pink-600 to-rose-600"
+                />
+                <QuickActionButton
+                  label="Tratamiento"
+                  icon={Pill}
+                  onClick={() => navigate('tratamientos-add')}
+                  gradient="from-orange-600 to-amber-600"
+                />
+              </div>
+            </section>
           </div>
-          <div className="glass-card overflow-hidden">
-            <div className="divide-y divide-border/20">
-              {loading ? (
-                Array(3).fill(0).map((_, i) => (
-                  <div key={i} className="p-4 flex items-center gap-4 animate-pulse">
-                    <div className="size-10 rounded-xl bg-muted" />
-                    <div className="space-y-2 flex-1">
-                      <div className="h-3 bg-muted rounded w-3/4" />
-                      <div className="h-2 bg-muted rounded w-1/4" />
+
+          {/* Zona lateral (escritorio): actividad + insights */}
+          <div className="dashboard-col-side space-y-8">
+            {/* Recent Activity Feed */}
+            <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                  <Activity className="size-3 text-success" /> Actividad Reciente
+                </h3>
+                <button
+                  onClick={() => navigate('estadisticas')}
+                  className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline"
+                >
+                  Ver Todo
+                </button>
+              </div>
+              <div className="glass-card overflow-hidden">
+                <div className="divide-y divide-border/20">
+                  {loading ? (
+                    Array(3).fill(0).map((_, i) => (
+                      <div key={i} className="p-4 flex items-center gap-4 animate-pulse">
+                        <div className="size-10 rounded-xl bg-muted" />
+                        <div className="space-y-2 flex-1">
+                          <div className="h-3 bg-muted rounded w-3/4" />
+                          <div className="h-2 bg-muted rounded w-1/4" />
+                        </div>
+                      </div>
+                    ))
+                  ) : activities.length > 0 ? (
+                    activities.map((item, i) => (
+                      <motion.button
+                        key={i}
+                        whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.04)' }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => {
+                          if (item.itemId && item.screen) {
+                            // Si es una paloma, seleccionarla y navegar al perfil
+                            if (item.screen === 'mi-palomar-profile') {
+                              useAppStore.getState().setSelectedPigeonId(item.itemId!);
+                            }
+                            navigate(item.screen);
+                          } else if (item.screen) {
+                            navigate(item.screen);
+                          }
+                        }}
+                        className="w-full p-4 flex items-center gap-4 transition-colors text-left"
+                      >
+                        <div className={`size-10 rounded-xl bg-gradient-to-br ${item.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
+                          <item.icon className={`size-5 ${item.color}`} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">{item.text}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{item.time}</p>
+                        </div>
+                        <ChevronRight className="size-4 text-muted-foreground/30" />
+                      </motion.button>
+                    ))
+                  ) : (
+                    <div className="p-8 text-center space-y-2">
+                      <Clock className="size-8 text-muted-foreground/20 mx-auto" />
+                      <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Tu historial está vacío</p>
                     </div>
-                  </div>
-                ))
-              ) : activities.length > 0 ? (
-                activities.map((item, i) => (
-                  <motion.button
-                    key={i}
-                    whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.04)' }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => {
-                      if (item.itemId && item.screen) {
-                        // Si es una paloma, seleccionarla y navegar al perfil
-                        if (item.screen === 'mi-palomar-profile') {
-                          useAppStore.getState().setSelectedPigeonId(item.itemId!);
-                        }
-                        navigate(item.screen);
-                      } else if (item.screen) {
-                        navigate(item.screen);
-                      }
-                    }}
-                    className="w-full p-4 flex items-center gap-4 transition-colors text-left"
-                  >
-                    <div className={`size-10 rounded-xl bg-gradient-to-br ${item.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
-                      <item.icon className={`size-5 ${item.color}`} />
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Insight Inteligente — cuando SÍ hay datos */}
+            {stats && (stats.totalPigeons ?? 0) > 0 && !loading && (
+              <section className="px-5 sm:px-8 lg:px-12 relative z-10">
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="glass-card-premium rounded-3xl p-5 relative overflow-hidden holo-border"
+                >
+                  <div className="flex items-start gap-4 relative z-10">
+                    <div className="size-12 rounded-2xl flex items-center justify-center shrink-0 neon-violet"
+                      style={{ background: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
+                    >
+                      <TrendingUp className="size-6 text-neon-cyan" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{item.text}</p>
-                      <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{item.time}</p>
+                      <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
+                      <p className="text-sm font-bold text-foreground leading-snug">
+                        {(stats.activeBreedings ?? 0) > 0
+                          ? `Tienes ${stats.activeBreedings} reproducción${stats.activeBreedings !== 1 ? 'es' : ''} en curso. ¡Revisa los huevos!`
+                          : (stats.recentTreatments ?? 0) > 0
+                            ? `Hay ${stats.recentTreatments} tratamiento(s) activo(s). Mantén el seguimiento médico al día.`
+                            : (stats.capturesThisMonth ?? 0) > 0
+                              ? `${stats.capturesThisMonth} captura(s) este mes. ¡Buen rendimiento de tus seductores!`
+                              : `Tu palomar tiene ${stats.totalPigeons} ave(s) registrada(s). Considera iniciar una nueva reproducción.`}
+                      </p>
                     </div>
-                    <ChevronRight className="size-4 text-muted-foreground/30" />
-                  </motion.button>
-                ))
-              ) : (
-                <div className="p-8 text-center space-y-2">
-                  <Clock className="size-8 text-muted-foreground/20 mx-auto" />
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Tu historial está vacío</p>
-                </div>
-              )}
-            </div>
+                  </div>
+                  <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
+                    style={{ background: 'oklch(0.65 0.29 350 / 0.3)' }} />
+                </motion.div>
+              </section>
+            )}
           </div>
-        </section>
+        </div>
 
         {/* Promo / Insight Card — cuando NO hay palomas (stats cargó pero totalPigeons = 0) */}
         {stats && stats.totalPigeons === 0 && !loading && (
@@ -442,46 +487,13 @@ export function DashboardScreen() {
                 <p className="text-xs text-white/80 leading-relaxed font-medium mb-4">Empieza a registrar tus mejores aves para desbloquear el análisis inteligente y el seguimiento de cría avanzado.</p>
                 <Button
                   onClick={() => navigate('mi-palomar-add')}
-                  className="bg-white text-primary hover:bg-white/90 font-black text-[10px] uppercase tracking-widest rounded-xl h-10 px-6 shadow-xl"
+                  className="btn-auto bg-white text-primary hover:bg-white/90 font-black text-[10px] uppercase tracking-widest rounded-xl h-10 px-6 shadow-xl"
                 >
                   Registrar mi primera ave
                 </Button>
               </div>
               <Bird className="absolute -bottom-6 -right-6 size-32 text-white/10 rotate-12" />
               <div className="absolute top-0 right-0 size-32 bg-white/5 rounded-full blur-3xl -mr-10 -mt-10" />
-            </motion.div>
-          </section>
-        )}
-
-        {/* Insight Inteligente — cuando SÍ hay datos */}
-        {stats && (stats.totalPigeons ?? 0) > 0 && !loading && (
-          <section className="px-5 sm:px-8 lg:px-12 relative z-10">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="glass-card-premium rounded-3xl p-5 relative overflow-hidden holo-border"
-            >
-              <div className="flex items-start gap-4 relative z-10">
-                <div className="size-12 rounded-2xl flex items-center justify-center shrink-0 neon-violet"
-                  style={{ background: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
-                >
-                  <TrendingUp className="size-6 text-neon-cyan" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
-                  <p className="text-sm font-bold text-foreground leading-snug">
-                    {(stats.activeBreedings ?? 0) > 0
-                      ? `Tienes ${stats.activeBreedings} reproducción${stats.activeBreedings !== 1 ? 'es' : ''} en curso. ¡Revisa los huevos!`
-                      : (stats.recentTreatments ?? 0) > 0
-                        ? `Hay ${stats.recentTreatments} tratamiento(s) activo(s). Mantén el seguimiento médico al día.`
-                        : (stats.capturesThisMonth ?? 0) > 0
-                          ? `${stats.capturesThisMonth} captura(s) este mes. ¡Buen rendimiento de tus seductores!`
-                          : `Tu palomar tiene ${stats.totalPigeons} ave(s) registrada(s). Considera iniciar una nueva reproducción.`}
-                  </p>
-                </div>
-              </div>
-              <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
-                style={{ background: 'oklch(0.65 0.29 350 / 0.3)' }} />
             </motion.div>
           </section>
         )}
@@ -507,7 +519,7 @@ export function DashboardScreen() {
                   </p>
                   <Button
                     onClick={() => navigate('mi-palomar-add')}
-                    className="mt-3 btn-neon text-white font-black text-[10px] uppercase tracking-widest rounded-xl h-9 px-5"
+                    className="mt-3 btn-auto btn-neon text-white font-black text-[10px] uppercase tracking-widest rounded-xl h-9 px-5"
                   >
                     Registrar Paloma
                   </Button>

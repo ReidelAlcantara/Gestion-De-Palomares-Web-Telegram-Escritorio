@@ -531,6 +531,243 @@ html.in-qvapay .bottomsheet-safe {
   padding-bottom: calc(var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem);
 }
 
+/* ============================================
+   REDISEÑO WEB DE ESCRITORIO (sesión 22, 2026-11-13)
+   ============================================
+   Encargo del dueño: botones muy largos (full-width), pantallas
+   desordenadas y espacio mal aprovechado en la web de escritorio.
+
+   Todo el rediseño vive bajo `html.platform-web` (clase que añade el
+   script anti-flash de layout.tsx SOLO en navegador/PWA: sin puente
+   QvaPay, sin Telegram WebApp, sin Capacitor) y, dentro, bajo
+   `min-width: 1024px`. Mini-app QvaPay, bot de Telegram y APK NO
+   cargan la clase → no ven NI UNA de estas reglas.
+
+   Decisiones (propuesta aprobada por el dueño):
+   - Contenido en contenedor centrado (max-width 1200px): ni franja
+     de 480px ni estirón a 1400px.
+   - Navegación de escritorio: rail lateral fijo (los mismos módulos
+     de la barra inferior + hoja "Más") en vez de barra flotante.
+   - Formularios full-screen: 2 columnas en vez de 1.
+   - Botones principales: ancho natural (auto) en vez de full-width.
+   ============================================ */
+
+/* --- Contenedor de escritorio: centrado con max-width 1200px --- */
+@media (min-width: 1024px) {
+  html.platform-web .app-container {
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    /* hueco a la izquierda del contenido: el rail lateral es fijo */
+    padding-left: 220px;
+    padding-right: 24px;
+  }
+
+  /* Pantallas interiores ya no necesitan tanto colchón inferior:
+     sin barra flotante, solo el margen natural del contenido */
+  html.platform-web .screen-bottom-pad {
+    padding-bottom: 2.5rem;
+  }
+
+  /* Botones principales de ancho natural: sin estirar a todo el
+     ancho del contenedor. Aplica a los <button>/<Button> marcados
+     con .btn-block (los full-width de las pantallas) — en móvil
+     siguen full-width (mejor hit-area), en escritorio su ancho
+     natural según el texto. */
+  html.platform-web .btn-auto {
+    width: auto;
+    min-width: 220px;
+  }
+
+  /* Tarjetas de acción rápida del dashboard: altura uniforme */
+  html.platform-web .quickaction-card {
+    height: 100%;
+  }
+
+  /* KPIs del dashboard: fila con scroll horizontal en móvil →
+     grid que fluye en escritorio */
+  html.platform-web .kpi-scroll {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    overflow-x: visible;
+  }
+  html.platform-web .kpi-scroll > * {
+    min-width: 0;
+  }
+}
+
+/* --- Rail lateral de escritorio (web-shell-rail) ---
+   Fijo a la izquierda, misma paleta de cristal del resto de la app.
+   El contenido ya le cede sitio con padding-left del contenedor. */
+.web-shell-rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 220px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 0.875rem;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-right: 1px solid var(--glass-border);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.web-shell-rail::-webkit-scrollbar {
+  display: none;
+}
+
+/* Cuando el rail está montado, la barra flotante sobra: AppShell marca
+   el contenedor con .bottomnav-web y la barra (y su hueco de padding)
+   desaparecen. En ventanas estrechas de escritorio el rail se desmonta
+   (useWebShell escucha resize) y la barra flotante vuelve sola.
+   OJO: la barra NO es hermana del contenedor (vive en su propio portal
+   de framer-motion) — se oculta por la clase platform-web del <html> +
+   el estado del rail: AppShell añade bottomnav-web al contenedor y el
+   CSS usa :has() del contenedor para alcanzar el nav global. */
+html.platform-web .app-container.bottomnav-web ~ nav.bottomnav-floating,
+html.platform-web:has(.app-container.bottomnav-web) nav.bottomnav-floating {
+  display: none;
+}
+html.platform-web .app-container.bottomnav-web .screen-bottom-pad {
+  padding-bottom: 2.5rem;
+}
+
+/* Item del rail: horizontal (icono + label), no apilado */
+.web-shell-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem;
+  font-size: 0.6875rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: oklch(0.65 0.04 280 / 0.6);
+  transition: background 0.2s ease, color 0.2s ease;
+  text-align: left;
+}
+.web-shell-rail-item:hover {
+  background: oklch(0.65 0.04 280 / 0.06);
+  color: var(--foreground);
+}
+.web-shell-rail-item[data-active='true'] {
+  background: oklch(0.65 0.29 350 / 0.1);
+  color: var(--foreground);
+}
+
+/* --- Contenedor de 2 zonas del dashboard (escritorio) --- */
+@media (min-width: 1024px) {
+  html.platform-web .dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 1.75rem;
+    align-items: start;
+  }
+  /* La columna derecha (actividad + insight) viaja arriba en móvil */
+  html.platform-web .dashboard-col-side {
+    order: -1;
+  }
+}
+
+@media (min-width: 1280px) {
+  html.platform-web .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
+}
+
+/* --- Formularios full-screen: 2 columnas en escritorio --- */
+@media (min-width: 1024px) {
+  html.platform-web .form-fullscreen {
+    /* ya no fixed: flujo normal dentro del contenedor centrado */
+    position: absolute;
+    inset: 0;
+    padding-bottom: 6.5rem;
+  }
+  html.platform-web .form-fullscreen .form-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.75rem;
+    align-items: start;
+  }
+  /* La sección de observaciones/notas ocupa las 2 columnas */
+  html.platform-web .form-fullscreen .form-col-span-2 {
+    grid-column: span 2;
+  }
+  /* Pie de acciones: anclado a la derecha, no estirado */
+  html.platform-web .form-fullscreen .form-actions {
+    padding-left: 244px; /* 220 del rail + 24 de margen */
+  }
+  html.platform-web .form-fullscreen .form-actions > div {
+    max-width: 1152px; /* 1200 - 24 - 24 del contenedor */
+    margin-left: auto;
+    margin-right: auto;
+    justify-content: flex-end;
+  }
+  html.platform-web .form-fullscreen .form-actions .btn-form-primary {
+    width: auto;
+    min-width: 240px;
+    flex: initial;
+  }
+  html.platform-web .form-fullscreen .form-actions .btn-form-secondary {
+    width: auto;
+    min-width: 140px;
+    flex: initial;
+  }
+}
+
+/* --- Login web: 2 paneles (marca + formulario) en escritorio --- */
+@media (min-width: 1024px) {
+  html.platform-web .login-split {
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4rem;
+    padding: 3rem 2rem;
+  }
+  /* Panel de marca: columna izquierda fija */
+  html.platform-web .login-brand-panel {
+    width: 420px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.5rem;
+    padding: 3rem;
+    border-radius: 2.5rem;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    margin-bottom: 0; /* sin el mb-10 del layout móvil */
+  }
+  /* El contenedor interior (max-w-sm) pasa a fila completa */
+  html.platform-web .login-split > div {
+    max-width: none;
+  }
+  /* Panel del formulario: ancho fijo cómodo */
+  html.platform-web .login-form-panel {
+    width: 420px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  /* La tarjeta glass del formulario conserva su padding vertical */
+  html.platform-web .login-form-card {
+    margin: 0;
+  }
+  /* El pie (seguridad/versión) se alinea al panel derecho */
+  html.platform-web .login-split > div > div:last-child {
+    grid-area: auto;
+  }
+}
+
 /* Clase utilitaria para efecto glassmorphism consistente */
 .glass-card {
   background: var(--glass-bg);

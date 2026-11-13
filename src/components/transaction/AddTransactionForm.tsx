@@ -288,7 +288,7 @@ export function AddTransactionForm() {
   const isPurchase = txType === 'PURCHASE';
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+    <div className="form-fullscreen fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
        {/* Adaptive Aura Background */}
        <div className="fixed inset-0 pointer-events-none opacity-40 overflow-hidden">
           <AnimatePresence mode="wait">
@@ -410,6 +410,8 @@ export function AddTransactionForm() {
                    exit={{ opacity: 0, x: -20 }}
                    className="space-y-8"
                 >
+                   {/* Rediseño web (sesión 22): 2 columnas en escritorio */}
+                   <div className="form-two-col">
                    {/* Specific Fields Section */}
                    <div className="space-y-6">
                       <div className="flex items-center gap-3">
@@ -541,20 +543,21 @@ export function AddTransactionForm() {
                          </div>
                       </div>
                    </div>
+                   </div>
                 </motion.div>
              )}
           </AnimatePresence>
        </motion.div>
 
        {/* Floating Action Menu */}
-       <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+       <div className="form-actions fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
           <div className="flex gap-4">
              {step === 1 ? (
                 <>
-                   <Button variant="outline" onClick={() => navigate('compra-venta')} className="flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Cerrar</Button>
+                   <Button variant="outline" onClick={() => navigate('compra-venta')} className="btn-form-secondary flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Cerrar</Button>
                    <Button 
                       onClick={() => setStep(2)}
-                      className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-primary to-primary/80 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-primary/20 group"
+                      className="btn-form-primary flex-[2] h-16 rounded-2xl bg-gradient-to-r from-primary to-primary/80 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-primary/20 group"
                    >
                       <div className="flex items-center gap-2">
                          <span>Continuar</span>
@@ -564,11 +567,11 @@ export function AddTransactionForm() {
                 </>
              ) : (
                 <>
-                   <Button variant="outline" onClick={() => setStep(1)} className="flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Vueltas</Button>
+                   <Button variant="outline" onClick={() => setStep(1)} className="btn-form-secondary flex-1 h-16 rounded-2xl border-white/5 font-black uppercase tracking-widest text-[10px] bg-background/50">Vueltas</Button>
                    <Button 
                       disabled={isSubmitting}
                       onClick={handleSubmit}
-                      className={`flex-[3] h-16 rounded-2xl text-white font-black uppercase tracking-widest text-[10px] shadow-2xl transition-all active:scale-[0.98] ${isPurchase ? 'bg-gradient-to-r from-red-600 to-rose-600 shadow-red-600/30' : 'bg-gradient-to-r from-emerald-600 to-green-600 shadow-emerald-600/30'}`}
+                      className={`btn-form-primary flex-[3] h-16 rounded-2xl text-white font-black uppercase tracking-widest text-[10px] shadow-2xl transition-all active:scale-[0.98] ${isPurchase ? 'bg-gradient-to-r from-red-600 to-rose-600 shadow-red-600/30' : 'bg-gradient-to-r from-emerald-600 to-green-600 shadow-emerald-600/30'}`}
                    >
                       {isSubmitting ? <Loader2 className="size-5 animate-spin mx-auto" /> : (
                          <div className="flex items-center justify-center gap-2">

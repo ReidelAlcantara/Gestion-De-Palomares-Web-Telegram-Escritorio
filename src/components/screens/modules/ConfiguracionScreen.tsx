@@ -521,7 +521,7 @@ export function ConfiguracionScreen() {
                           </div>
                        </div>
                     </div>
-                    <Button className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20 group" onClick={handleSaveProfile} disabled={saving}>
+                    <Button className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20 group" onClick={handleSaveProfile} disabled={saving}>
                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4 mr-2 group-hover:scale-110 transition-transform" />}
                        Guardar Perfil
                     </Button>
@@ -667,7 +667,7 @@ export function ConfiguracionScreen() {
                     <Button
                       onClick={handleCheckUpdate}
                       disabled={checkingUpdate}
-                      className="w-full h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                      className="w-full btn-auto h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
                     >
                       {checkingUpdate ? (
                         <><Loader2 className="size-4 mr-2 animate-spin" /> Comprobando...</>
@@ -694,7 +694,7 @@ export function ConfiguracionScreen() {
                     <Button
                       onClick={handleSyncNow}
                       disabled={!online || syncing || syncNow}
-                      className="w-full h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                      className="w-full btn-auto h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
                     >
                       {(syncing || syncNow) ? (
                         <><Loader2 className="size-4 mr-2 animate-spin" /> Sincronizando...</>
@@ -721,7 +721,7 @@ export function ConfiguracionScreen() {
                  {isAdmin && (
                     <div className="glass-card p-6 rounded-[2.5rem] border-primary/20 space-y-4">
                        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-2">Modo Dios</h3>
-                       <Button onClick={() => navigate('admin')} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
+                       <Button onClick={() => navigate('admin')} className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
                           Acceder al Panel Admin
                        </Button>
                     </div>

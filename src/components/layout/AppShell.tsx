@@ -13,9 +13,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
-import { useDrawerNavigation } from '@/components/hooks/usePlatformLayout';
+import { useDrawerNavigation, useWebShell } from '@/components/hooks/usePlatformLayout';
 import { Header } from './Header';
 import { Drawer } from './Drawer';
+import { WebShellRail } from './WebShellRail';
 import { SplashScreen } from '@/components/screens/SplashScreen';
 import { TipsScreen } from '@/components/screens/TipsScreen';
 import { AccountScreen } from '@/components/screens/auth/AccountScreen';
@@ -154,6 +155,13 @@ export function AppShell() {
   // flotante + hoja "Más" (BottomNav). useSyncExternalStore resuelve
   // SSR/hidratación sin setState en effects.
   const drawerEnabled = useDrawerNavigation();
+
+  // Rediseño web (sesión 22): rail lateral de escritorio — SOLO en
+  // plataforma web (navegador/PWA) con viewport ≥1024px. Cuando está
+  // activo, la barra flotante se oculta (CSS .bottomnav-web con el rail
+  // montado) y el contenedor le cede sitio (padding-left). QvaPay /
+  // Telegram / APK no montan el rail: su chrome queda intacto.
+  const webShell = useWebShell();
 
   // Onboarding para recién registrados: estado DERIVADO (sin effect).
   // El flag de localStorage se lee una sola vez al montar (init perezoso)
@@ -326,9 +334,11 @@ export function AppShell() {
 
   return (
     // Contenedor principal con ancho máximo de 480px
+    // Rediseño web (sesión 22): `bottomnav-web` permite ocultar la barra
+    // flotante en CSS cuando el rail de escritorio está montado.
     <div
       ref={containerRef}
-      className={`app-container bg-background${showHeader ? '' : ' safe-top'}`}
+      className={`app-container bg-background${showHeader ? '' : ' safe-top'}${webShell ? ' bottomnav-web' : ''}`}
     >
       {/* Header: se muestra en todas las pantallas excepto splash/tips/register/desktop-login y modales full-screen */}
       {showHeader && <Header />}
@@ -337,6 +347,11 @@ export function AppShell() {
           En web/PWA se eliminó: la navegación vive en la barra
           inferior flotante con hoja "Más" (ver BottomNav). */}
       {drawerEnabled && <Drawer />}
+
+      {/* Rail lateral de escritorio (rediseño web, sesión 22): solo
+          plataforma web con viewport ≥1024px. Sustituye a la barra
+          flotante en escritorio. */}
+      {webShell && <WebShellRail />}
 
       {/* Command Palette (Ctrl+K / Cmd+K) */}
       <CommandPalette />

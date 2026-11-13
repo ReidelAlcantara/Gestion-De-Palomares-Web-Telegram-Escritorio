@@ -172,7 +172,9 @@ export function BottomNav() {
           initial={{ y: 100 }}
           animate={{ y: 0 }}
           transition={{ type: 'spring' as const, stiffness: 300, damping: 30 }}
-          className="fixed bottom-3 left-0 right-0 z-30 px-4 pb-[env(safe-area-inset-bottom)]"
+          // bottomnav-floating: el CSS de escritorio (sesión 22) oculta esta
+          // barra cuando el rail lateral está montado (contenedor .bottomnav-web)
+          className="bottomnav-floating fixed bottom-3 left-0 right-0 z-30 px-4 pb-[env(safe-area-inset-bottom)]"
         >
           <div className="glass-card-premium rounded-[2rem] border shadow-2xl shadow-black/30 px-2 py-2 max-w-[600px] mx-auto">
             <div className="flex items-center justify-around">

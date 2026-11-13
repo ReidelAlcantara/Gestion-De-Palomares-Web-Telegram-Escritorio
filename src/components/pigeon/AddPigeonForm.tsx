@@ -229,7 +229,10 @@ export function AddPigeonForm() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+    // Rediseño web (sesión 22): form-fullscreen — en escritorio fluye en 2
+    // columnas dentro del contenedor centrado (ver globals.css). En móvil
+    // sigue siendo el full-screen con scroll de siempre.
+    <div className="form-fullscreen fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
        {/* Aura Background */}
        <div className="fixed inset-0 pointer-events-none opacity-40 overflow-hidden">
           <div className="absolute top-0 right-0 size-[400px] bg-primary/10 rounded-full blur-[120px] -mr-48 -mt-48" />
@@ -261,13 +264,13 @@ export function AddPigeonForm() {
           </div>
        </div>
 
-       <motion.div 
+       <motion.div
          variants={containerVariants}
          initial="hidden"
          animate="visible"
          className="px-6 py-8 space-y-8 relative z-10"
        >
-          {/* Section: Portrait Photo */}
+          {/* Retrato: arriba y centrado (ambos anchos) */}
           <motion.div variants={itemVariants} className="flex justify-center">
              <div 
                onClick={() => fileInputRef.current?.click()}
@@ -295,6 +298,9 @@ export function AddPigeonForm() {
              </div>
           </motion.div>
 
+          {/* Rediseño web (sesión 22): 2 columnas en escritorio — identidad
+              y genealogía lado a lado; observaciones debajo a lo ancho */}
+          <div className="form-two-col">
           {/* Section: Identity */}
           <motion.div variants={itemVariants} className="space-y-4">
              <div className="flex items-center gap-2 px-1">
@@ -388,8 +394,8 @@ export function AddPigeonForm() {
              </div>
           </motion.div>
 
-          {/* Section: Observations */}
-          <motion.div variants={itemVariants} className="space-y-4">
+          {/* Section: Observations (a lo ancho en escritorio) */}
+          <motion.div variants={itemVariants} className="space-y-4 form-col-span-2">
              <div className="flex items-center gap-2 px-1">
                 <FileText className="size-4 text-primary" />
                 <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Notas Adicionales</h2>
@@ -398,16 +404,17 @@ export function AddPigeonForm() {
                 <Textarea value={observations} onChange={e => setObservations(e.target.value)} placeholder="Historial previo, premios, o detalles de crianza..." className="min-h-[140px] rounded-2xl bg-background/20 border-none text-[11px] leading-relaxed" />
              </div>
           </motion.div>
+          </div>
        </motion.div>
 
        {/* Footer Actions */}
-       <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+       <div className="form-actions fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
           <div className="flex gap-4">
-             <Button variant="outline" onClick={() => navigate('mi-palomar')} className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]">Cerrar</Button>
-             <Button 
+             <Button variant="outline" onClick={() => navigate('mi-palomar')} className="btn-form-secondary flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]">Cerrar</Button>
+             <Button
                 disabled={isSubmitting}
                 onClick={handleSubmit}
-                className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-primary/20 active:scale-[0.98] transition-all"
+                className="btn-form-primary flex-[2] h-16 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-primary/20 active:scale-[0.98] transition-all"
              >
                 {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
                    <div className="flex items-center gap-2">

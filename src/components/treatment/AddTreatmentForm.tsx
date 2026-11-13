@@ -242,7 +242,7 @@ export function AddTreatmentForm() {
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
+    <div className="form-fullscreen fixed inset-0 z-50 bg-background overflow-y-auto no-scrollbar pb-32">
        {/* Aura Clinical Background */}
        <div className="fixed inset-0 pointer-events-none opacity-40 overflow-hidden">
           <div className="absolute top-0 right-0 size-[400px] bg-orange-600/5 rounded-full blur-[120px] -mr-48 -mt-48" />
@@ -281,6 +281,8 @@ export function AddTreatmentForm() {
          animate="visible"
          className="px-6 py-8 space-y-8 relative z-10"
        >
+          {/* Rediseño web (sesión 22): 2 columnas en escritorio */}
+          <div className="form-two-col">
           {/* Section: Sujetos */}
           <motion.div variants={itemVariants} className="space-y-4">
              <div className="flex items-center justify-between px-1">
@@ -436,8 +438,8 @@ export function AddTreatmentForm() {
              </div>
           </motion.div>
 
-          {/* Section: Notas */}
-          <motion.div variants={itemVariants} className="space-y-4">
+          {/* Section: Notas (a lo ancho en escritorio) */}
+          <motion.div variants={itemVariants} className="space-y-4 form-col-span-2">
              <div className="space-y-2">
                 <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Veterinario / Consultor (Opcional)</Label>
                 <div className="relative">
@@ -458,16 +460,17 @@ export function AddTreatmentForm() {
                 </div>
              </div>
           </motion.div>
+          </div>
        </motion.div>
 
        {/* Footer Actions */}
-       <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
+       <div className="form-actions fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-background via-background/90 to-transparent z-50">
           <div className="flex gap-4">
-             <Button variant="outline" onClick={() => navigate('tratamientos')} className="flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]">Cerrar</Button>
+             <Button variant="outline" onClick={() => navigate('tratamientos')} className="btn-form-secondary flex-1 h-16 rounded-2xl border-white/5 bg-background/50 font-black uppercase tracking-widest text-[10px]">Cerrar</Button>
              <Button 
                 disabled={isSubmitting}
                 onClick={handleSubmit}
-                className="flex-[2] h-16 rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-orange-600/30 active:scale-[0.98] transition-all"
+                className="btn-form-primary flex-[2] h-16 rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-orange-600/30 active:scale-[0.98] transition-all"
              >
                 {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : (
                    <div className="flex items-center gap-2">
