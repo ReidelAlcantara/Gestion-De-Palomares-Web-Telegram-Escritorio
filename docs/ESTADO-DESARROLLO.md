@@ -589,3 +589,24 @@ facturas de prueba (webhooks 200 OK — logs de la App 16:56–17:17).
 
 Pendiente en persona del orquestador: firmar `docs/F7-checklist-simulador-movil.md`
 (secciones B/C: Android físico y bot de Telegram — no automatizables).
+
+**Pendientes del dueño actualizados (sesión 21, 2026-11-13)**:
+
+1. **CRON_SECRET de GitHub desalineado con Vercel** (diagnóstico de la sesión 21): el cron
+   de notificaciones `{"error":"No autorizado"}` 401 **al menos desde el 22-oct** — los 100
+   runs del historial devolvieron 401; el workflow viejo lo enmascaraba («WARN + exit 0»
+   con el mismo 401) y el workflow nuevo (sesión 15) expone el fallo. Causa casi segura:
+   `CRON_SECRET` de GitHub Secrets (última actualización 8-ago) ≠ `CRON_SECRET` de Vercel
+   (actualizado 30-ago). **Acción**: copiar el valor ACTUAL de Vercel
+   (Settings → Environment Variables del proyecto `palomagest`) a GitHub → Settings →
+   Secrets and variables → Actions → `CRON_SECRET`. Las notificaciones in-app SIGUEN
+   funcionando (el feed vive de la BD); solo falla el push por Telegram de las pendientes
+   vencidas.
+2. Rotar `TELEGRAM_BOT_TOKEN` vía @BotFather (sigue viva — P0-C1) y añadir en GitHub
+   Secrets `TELEGRAM_BOT_TOKEN` + `ADMIN_TELEGRAM_ID` (para las alertas de los workflows,
+   ya anotado en sesión 18 — siguen ausentes, solo hay APP_URL y CRON_SECRET).
+3. Rediseño web aprobado por el dueño (P0-P5 de la propuesta) **perdido con el reciclaje
+   del sandbox** — sin commits ni working tree; re-implementar en la próxima sesión de
+   trabajo (directriz del dueño: sin afectar mini-app QvaPay ni bot de Telegram).
+4. Renovar el token de API de QvaPay (caducó de nuevo; login + PIN del email) para el
+   monitor de la revisión (job 519730).
