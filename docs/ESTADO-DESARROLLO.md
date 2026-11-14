@@ -512,6 +512,13 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 - PIN de cuenta QvaPay ≠ código 2FA del login (lección de F0, §4). El PIN es de un solo uso:
   cada login necesita `POST /auth/request-pin` (llega al email) + el código nuevo. El PIN
   3585 de la sesión 12 YA está consumido.
+- Rotación 2026-11-13/14 (sesiones 23-24): token del bot REGENERADO por el dueño vía
+  @BotFather (el anterior quedó muerto — cierra el P0-C1 pendiente desde la sesión 14);
+  `TELEGRAM_WEBHOOK_SECRET` ROTADO (tipo sensitive, no legible por API). En `work/`
+  (chmod 600, fuera del repo): `vercel-token.txt` (scope correcto), `nuevo-bot-token.txt`,
+  `admin-telegram-id.txt`, `telegram-webhook-secret.txt`, `cron-secret.txt` (desencriptado
+  de Vercel, sin rotar) y `github-token.txt`. GitHub Secrets alineados con Vercel:
+  `CRON_SECRET`, `TELEGRAM_BOT_TOKEN`, `ADMIN_TELEGRAM_ID`, `NEON_DATABASE_URL`.
 
 ## 8. Cómo continuar (checklist para un chat nuevo)
 
@@ -551,6 +558,8 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-12 | 20 | **VERIFICACIÓN EN SIMULADOR REAL DEL PANEL — los 6 bugs del dueño confirmados CORREGIDOS** (ver §4-decimo; cierra el pendiente de la sesión 19): login web del panel con PIN 2FA fresco (navegador automatizado) · puente conectado (`window.QvaPay` ✓) · logo 200 PNG válido 512×512 · sin cierres ni parpadeos (1 carga de documento, 0 errores, sesión 15+ min) · sin «Empezar gratis» (splash → registro directo) · **auth QvaPay completa**: hoja de permisos → Permitir → `init_data` GodOfWar → cuenta + sesión · **pago end-to-end**: payInvoice → hoja $1.00 → PIN → webhook → licencia Premium 365 d · botón atrás OK, `ui.header.set`/`ui.haptic` por navegación · estado de revisión sin cambios (`review`, sin mensajes nuevos) · token de API renovado · efectos colaterales: cuenta GodOfWar con «Palomar de Prueba» + licencia Pro 365 d (factura de prueba del simulador, §4-decimo) · **NOTA de recuperación (2026-11-13, sesión 21)**: esta sesión se commiteó en una línea aislada (commit `01b69c1`) que el sandbox recicló sin push; el contenido se portó al doc realineado a `origin/main` (la línea stale quedó en `backup/verificacion-simulador` como respaldo) |
 | 2026-11-13 | 21 | **Recuperación tras reciclaje del sandbox + push con token GitHub nuevo** (facilitado por el dueño por IM, guardado en `work/origin-url.txt` chmod 600, fuera del repo): el clon local había quedado en la línea stale pre-`filter-repo` con el commit aislado de la sesión 20 sin push → fetch reveló `origin/main` reescrito y **5 sesiones más avanzado** (15–19: auditoría P0/P1 ejecutada, F2-fix del simulador, incidencia Vercel resuelta) — la línea autoritativa · realineado `main` a `origin/main` (`reset --hard`), sesión 20 protegida en `backup/verificacion-simulador` y su contenido único portado a este doc (§4-decimo + filas §3 F2/F3/F6/F7 + fila sesión 20) · la «deuda sin commit» que citaba ya estaba resuelta en el remoto (upload/route.ts existe con el fail-fast de la 15; restauración local innecesaria) · identidad git re-fijada (`Z User`→dueño, regla §19.21, 2ª vez) · **el rediseño web aprobado por el dueño (P0-P5: contenedor 1200px, rail lateral, dashboard 2 zonas, botones compactos, formularios 2 columnas, WebLogin 2 paneles) quedó perdido con el reciclaje del sandbox — sin commits ni working tree, habrá que re-implementarlo** · token QvaPay caducado de nuevo (401 en los monitores 07:00/13:00 del 13-nov; renovar con login + PIN) |
 | 2026-11-13 | 22 | **REDISEÑO WEB DE ESCRITORIO RE-IMPLEMENTADO, DESPLEGADO Y VERIFICADO** (commit `02a98b9`; encargo del dueño: «sigue con el rediseño web» sin tocar QvaPay ni Telegram — el trabajo perdido de la sesión 21 se rehizo completo): **aislamiento por clase `platform-web`** (nuevo script anti-flash `platform-web-noflash` en layout.tsx, `beforeInteractive`: la añade SOLO si no hay puente `window.QvaPay`, ni `initData` de Telegram, ni Capacitor — mismo patrón del `in-qvapay`; todo el CSS de escritorio vive bajo `html.platform-web` + `min-width:1024px`) · **P0 contenedor** max-width 1200px centrado (antes 1400px estirado) + padding-left 220px con el rail · **P1 rail lateral** `WebShellRail` (10 módulos = barra flotante + hoja Más + marca + usuario + cerrar sesión; hook `useWebShell` con useSyncExternalStore + listener resize; la barra flotante se oculta por `:has()` mientras el rail esté montado y vuelve al estrechar) · **P2 dashboard 2 zonas** (grid principal KPIs 4 col + acciones | columna lateral actividad + insight; `kpi-scroll` pasa de scroll horizontal a grid) · **P3 botones compactos** `btn-auto` (ancho natural min 220px; en móvil siguen full-width): Licencia ×5, Configuración ×4, Dashboard ×2 · **P4 formularios 2 columnas** (`form-two-col` + notas `form-col-span-2` + pie `form-actions` anclado a la derecha): AddPigeon, AddBreeding, AddTreatment, AddCapture, EditCapture, AddTransaction · **P5 WebLogin 2 paneles** (marca 420px con pitch `hidden lg:flex` | tarjeta acceso 420px; una columna en móvil) · **verificación local**: tsc ✅ · eslint ✅ · vitest 405/405 ✅ · build producción ✅ · navegador real contra dev server: rail 11 ítems ✓, dashboard 2 columnas ✓, KPIs 4 columnas sin scroll ✓, contenedor 1200px + padL 220px ✓, botón 220px natural ✓, barra oculta con rail ✓, formulario 2 columnas ✓, móvil 390px INTACTO (480px + barra flotante + 1 columna + pitch oculto) ✓, **aislamiento**: puente QvaPay inyectado antes de la carga (--init-script) → `platform-web` NO aparece ✓ · **producción**: CI success en `02a98b9` · deploy READY · verificado en vivo (`platform-web` activo, contenedor 1200px, login 2 paneles con pitch visible) · mini-app QvaPay / Telegram / APK sin cambio alguno (no cargan la clase; el APK además es móvil y no pisa `min-width:1024px`) |
+| 2026-11-13 | 23 | **Credenciales nuevas verificadas, trabajo bloqueado por scope**: el dueño facilitó por IM el token nuevo de @GestionPalomar_bot (regenerado — el anterior murió; cierra el P0-C1 pendiente desde la sesión 14) + admin ID + token Vercel; getMe OK + primer mensaje al dueño OK, pero el token Vercel estaba **mal scopeado** (403 en todo lo del proyecto), el token GitHub respondía 401 (diagnóstico que resultó FALSO — vuelve a responder al día siguiente) y el token QvaPay caducó de nuevo (401 en los monitores de las 01:00/07:00 del 14-nov). Sin cambios en repo/producción. |
+| 2026-11-14 | 24 | **Credenciales del bot SINCRONIZADAS y verificadas end-to-end** (token Vercel nuevo bien scopeado + token GitHub operativo): **Vercel** — `TELEGRAM_BOT_TOKEN` (nuevo) y `ADMIN_TELEGRAM_ID` actualizados, `TELEGRAM_WEBHOOK_SECRET` ROTADO (sensitive no legible por API; nuevo valor en `work/`), `CRON_SECRET` desencriptado SIN rotar, redespliegue `dpl_D51KGy…` READY en 75 s (confirma que nunca hubo bloqueo de cuenta: era el scope del token) · **webhook del bot registrado** `https://gestiondepalomares.cu/api/webhooks/telegram` con `secret_token` + verificado (fail-closed 401 con secret inválido; comando admin `/activar` 200 con respuesta real del bot al dueño; `getWebhookInfo` sin errores ni pendientes) · endpoint cron autenticado 200 (0 pendientes) · **GitHub Secrets sincronizados con Vercel** (cierran los pendientes #1 y #2 de la sesión 21): `CRON_SECRET` ← valor actual de Vercel, `TELEGRAM_BOT_TOKEN` + `ADMIN_TELEGRAM_ID` creados (alertas de CI/health), `NEON_DATABASE_URL` creado — verificado disparando los workflows: `notifications-cron.yml` **success** (run 43543010509 — fin del 401 del cron de notificaciones que venía del 22-oct) y `neon-backup.yml` **success** tras fix `sslrootcert=system` (commit `ae31f06`; pg_dump 18 exige CA para `sslmode=verify-full` — primer backup exitoso, artifact de 90 días) · clon local realineado a `origin/main` (`reset --hard 11ecc64`; la línea stale ya estaba respaldada en `backup/*`), `upload/route.ts` restaurado (borrado accidental del working tree, residuo de sesión perdida) · docs (§7, §9, §10) |
 
 ## 10. Próximo hito
 
@@ -591,23 +600,19 @@ facturas de prueba (webhooks 200 OK — logs de la App 16:56–17:17).
 Pendiente en persona del orquestador: firmar `docs/F7-checklist-simulador-movil.md`
 (secciones B/C: Android físico y bot de Telegram — no automatizables).
 
-**Pendientes del dueño actualizados (sesión 21, 2026-11-13)**:
+**Pendientes del dueño actualizados (sesión 24, 2026-11-14)**:
 
-1. **CRON_SECRET de GitHub desalineado con Vercel** (diagnóstico de la sesión 21): el cron
-   de notificaciones `{"error":"No autorizado"}` 401 **al menos desde el 22-oct** — los 100
-   runs del historial devolvieron 401; el workflow viejo lo enmascaraba («WARN + exit 0»
-   con el mismo 401) y el workflow nuevo (sesión 15) expone el fallo. Causa casi segura:
-   `CRON_SECRET` de GitHub Secrets (última actualización 8-ago) ≠ `CRON_SECRET` de Vercel
-   (actualizado 30-ago). **Acción**: copiar el valor ACTUAL de Vercel
-   (Settings → Environment Variables del proyecto `palomagest`) a GitHub → Settings →
-   Secrets and variables → Actions → `CRON_SECRET`. Las notificaciones in-app SIGUEN
-   funcionando (el feed vive de la BD); solo falla el push por Telegram de las pendientes
-   vencidas.
-2. Rotar `TELEGRAM_BOT_TOKEN` vía @BotFather (sigue viva — P0-C1) y añadir en GitHub
-   Secrets `TELEGRAM_BOT_TOKEN` + `ADMIN_TELEGRAM_ID` (para las alertas de los workflows,
-   ya anotado en sesión 18 — siguen ausentes, solo hay APP_URL y CRON_SECRET).
-3. Rediseño web aprobado por el dueño (P0-P5 de la propuesta) **perdido con el reciclaje
-   del sandbox** — sin commits ni working tree; re-implementar en la próxima sesión de
-   trabajo (directriz del dueño: sin afectar mini-app QvaPay ni bot de Telegram).
-4. Renovar el token de API de QvaPay (caducó de nuevo; login + PIN del email) para el
-   monitor de la revisión (job 519730).
+1. ~~CRON_SECRET de GitHub desalineado con Vercel~~ **RESUELTO (sesión 24)**: el valor
+   actual de Vercel se copió a GitHub Secrets y se verificó con un dispatch de
+   `notifications-cron.yml` (run 43543010509, success). El cron de notificaciones, que
+   fallaba con 401 al menos desde el 22-oct, vuelve a procesar cada 15 min.
+2. ~~Rotar TELEGRAM_BOT_TOKEN + secrets de alertas~~ **RESUELTO (sesiones 23-24)**: el
+   dueño regeneró el token por @BotFather (el anterior quedó muerto); el nuevo vive en
+   Vercel (`TELEGRAM_BOT_TOKEN` + `ADMIN_TELEGRAM_ID`) y en GitHub Secrets, y el webhook
+   del bot está registrado y verificado end-to-end.
+3. ~~Rediseño web~~ **RESUELTO (sesión 22)**: re-implementado, desplegado y verificado.
+4. **Renovar el token de API de QvaPay** (caducó de nuevo; login + PIN del email) para el
+   monitor de la revisión (job 519730) — único pendiente que queda.
+5. (Informativo) Backup semanal de Neon OPERATIVO (sesión 24): `NEON_DATABASE_URL`
+   sincronizado + fix `sslrootcert=system` (commit `ae31f06`); para una copia inmediata
+   basta un dispatch manual del workflow.
