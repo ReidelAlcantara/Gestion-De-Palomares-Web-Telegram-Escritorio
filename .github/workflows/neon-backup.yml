@@ -46,9 +46,18 @@ jobs:
             echo "::error::Falta el secret NEON_DATABASE_URL (ver cabecera del workflow)"
             exit 1
           fi
+          # Sesión 24: pg_dump 18 del runner con sslmode=verify-full exige un
+          # bundle de CA y busca ~/.postgresql/root.crt (no existe). Neon
+          # encadena a una CA pública → usar el almacén del sistema.
+          DB_URL="$NEON_DATABASE_URL"
+          case "$DB_URL" in
+            *sslrootcert=*) ;;
+            *\?*) DB_URL="$DB_URL&sslrootcert=system" ;;
+            *)    DB_URL="$DB_URL?sslrootcert=system" ;;
+          esac
           TIMESTAMP=$(date -u +%Y%m%d-%H%M)
           echo "Generando backup $TIMESTAMP..."
-          pg_dump "$NEON_DATABASE_URL" \
+          pg_dump "$DB_URL" \
             --format=custom \
             --no-owner \
             --no-privileges \
