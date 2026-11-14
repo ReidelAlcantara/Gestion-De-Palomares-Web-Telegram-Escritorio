@@ -13,7 +13,7 @@
 // ============================================
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { drawerNavigationEnabled, floatingBottomBarEnabled, detectPlatform } from '@/lib/platform';
 
 // La plataforma no cambia durante la vida de la pestaña:
@@ -76,4 +76,36 @@ export function useWebShell(): boolean {
 function subscribeResize(callback: () => void): () => void {
   window.addEventListener('resize', callback, { passive: true });
   return () => window.removeEventListener('resize', callback);
+}
+
+// ============================================
+// SYNC POST-HIDRATACIÓN DE `platform-web` (fix 2026-11-14)
+// ============================================
+// El script anti-flash de layout.tsx (platform-web-noflash) vive AL
+// FINAL de la cadena beforeInteractive, después de los scripts
+// externos de Telegram y QvaPay. El runtime de Next (app-bootstrap)
+// ejecuta esa cadena en SECUENCIA con fail-fast: si el CDN de
+// telegram.org/qvapay.com falla o se bloquea, la promesa se rechaza
+// y los scripts inline POSTERIORES nunca corren → sin clase
+// platform-web → sin padding-left del rail → el contenido queda
+// DEBAJO de la barra lateral (layout de escritorio roto,
+// intermitente según la disponibilidad del CDN).
+//
+// Este hook es la fuente de verdad post-hidratación — el mismo
+// patrón que ya usa QvaPayProvider con `in-qvapay`: replica la
+// MISMA condición del script anti-flash (navegador/PWA con o sin
+// sesión — el login de escritorio también vive bajo esta clase) y
+// sincroniza la clase al montar: la añade si el script no corrió
+// por el fallo del CDN, y la QUITA en los canales donde no
+// aplica (Telegram/QvaPay/APK — limpia el estado corrupto que
+// deja el script cuando telegram-web-app.js no cargó).
+// ============================================
+export function useSyncPlatformWebClass(): void {
+  useEffect(() => {
+    const isPlainWeb =
+      !(window as any).QvaPay &&
+      !(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) &&
+      !(window as any).Capacitor?.isNativePlatform?.();
+    document.documentElement.classList.toggle('platform-web', isPlainWeb);
+  }, []);
 }

@@ -13,7 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
-import { useDrawerNavigation, useWebShell } from '@/components/hooks/usePlatformLayout';
+import { useDrawerNavigation, useWebShell, useSyncPlatformWebClass } from '@/components/hooks/usePlatformLayout';
 import { Header } from './Header';
 import { Drawer } from './Drawer';
 import { WebShellRail } from './WebShellRail';
@@ -183,6 +183,13 @@ export function AppShell() {
   // montado) y el contenedor le cede sitio (padding-left). QvaPay /
   // Telegram / APK no montan el rail: su chrome queda intacto.
   const webShell = useWebShell();
+
+  // Fix 2026-11-14 (layout roto en producción): sincroniza la clase
+  // platform-web post-hidratación. El script anti-flash corre al final
+  // de la cadena beforeInteractive y si el CDN de telegram.org falla,
+  // Next aborta la cadena → sin clase → contenido bajo el rail. Este
+  // effect es el respaldo que garantiza la clase en web real.
+  useSyncPlatformWebClass();
 
   // Onboarding para recién registrados: estado DERIVADO (sin effect).
   // El flag de localStorage se lee una sola vez al montar (init perezoso)

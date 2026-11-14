@@ -563,6 +563,31 @@ html.in-qvapay .bottomsheet-safe {
     padding-right: 24px;
   }
 
+  /* Fix 2026-11-14 (layout roto en producción): el hueco del rail va
+     LIGADO AL ESTADO DEL RAIL (.bottomnav-web la marca AppShell cuando
+     el rail está montado), no solo a la clase platform-web del <html>.
+     ANTES: si el script anti-flash no corría (CDN de telegram.org
+     caído → Next aborta la cadena beforeInteractive), el rail SÍ se
+     montaba (lo decide useWebShell por JS) pero sin platform-web el
+     contenedor no le cedía sitio → contenido DEBAJO de la barra
+     lateral. Con esta regla rail y contenido siempre quedan en fase:
+     rail montado → hueco; rail desmontado → sin hueco (la barra
+     flotante vuelve en ventanas estrechas de escritorio). */
+  html.platform-web .app-container.bottomnav-web,
+  .app-container.bottomnav-web {
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 220px;
+    padding-right: 24px;
+  }
+
+  /* Sin rail montado (ventana estrecha de escritorio): SIN hueco —
+     la barra flotante es la navegación y ocupa todo el ancho */
+  html.platform-web .app-container:not(.bottomnav-web) {
+    padding-left: 24px;
+  }
+
   /* Pantallas interiores ya no necesitan tanto colchón inferior:
      sin barra flotante, solo el margen natural del contenido */
   html.platform-web .screen-bottom-pad {
@@ -625,14 +650,21 @@ html.in-qvapay .bottomsheet-safe {
    desaparecen. En ventanas estrechas de escritorio el rail se desmonta
    (useWebShell escucha resize) y la barra flotante vuelve sola.
    OJO: la barra NO es hermana del contenedor (vive en su propio portal
-   de framer-motion) — se oculta por la clase platform-web del <html> +
-   el estado del rail: AppShell añade bottomnav-web al contenedor y el
-   CSS usa :has() del contenedor para alcanzar el nav global. */
+   de framer-motion) — se oculta por el estado del rail: AppShell añade
+   bottomnav-web al contenedor y el CSS usa :has() del contenedor para
+   alcanzar el nav global.
+   Fix 2026-11-14: sin requisito de html.platform-web — si el rail está
+   montado, la barra sobra SIEMPRE (la clase puede faltar si el CDN del
+   script anti-flash falló; el hook useSyncPlatformWebClass la repone,
+   y esta regla cubre el intervalo previo a la hidratación). */
 html.platform-web .app-container.bottomnav-web ~ nav.bottomnav-floating,
-html.platform-web:has(.app-container.bottomnav-web) nav.bottomnav-floating {
+html.platform-web:has(.app-container.bottomnav-web) nav.bottomnav-floating,
+.app-container.bottomnav-web ~ nav.bottomnav-floating,
+html:has(.app-container.bottomnav-web) nav.bottomnav-floating {
   display: none;
 }
-html.platform-web .app-container.bottomnav-web .screen-bottom-pad {
+html.platform-web .app-container.bottomnav-web .screen-bottom-pad,
+.app-container.bottomnav-web .screen-bottom-pad {
   padding-bottom: 2.5rem;
 }
 
