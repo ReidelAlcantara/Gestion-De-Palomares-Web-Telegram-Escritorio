@@ -27,6 +27,7 @@ import {
   X,
   Loader2,
   Camera,
+  ChevronDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +44,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { toTransactionData, transactionsSummary, pigeonsByIdMap, type TransactionMirrorData } from '@/lib/sync/adapters';
 import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
+import { optimizedImageUrl } from '@/lib/image-url';
 import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
 
 // ============================================
@@ -68,6 +70,11 @@ const containerVariants = {
 // ============================================
 // Pantalla principal CompraVentaScreen
 // ============================================
+// Sprint 2 (auditoría 2026-11-14): el mercado común pagina de a 60
+// publicaciones con "Cargar más" — antes el GET descargaba el feed
+// completo de todos los usuarios en cada visita a la pestaña.
+const MARKET_PAGE_SIZE = 60;
+
 export function CompraVentaScreen() {
   const navigate = useAppStore((s) => s.navigate);
 
@@ -80,6 +87,9 @@ export function CompraVentaScreen() {
   // Estado del mercado común
   const [marketListings, setMarketListings] = useState<any[]>([]);
   const [marketLoading, setMarketLoading] = useState(false);
+  // Sprint 2: paginación — hay más publicaciones tras la página actual
+  const [marketHasMore, setMarketHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   // Fase C4 (v4.1.0): edad de la caché global del mercado (null = fresco)
   const [marketCacheAge, setMarketCacheAge] = useState<number | null>(null);
   const [showMarketForm, setShowMarketForm] = useState(false);
@@ -170,6 +180,9 @@ export function CompraVentaScreen() {
   }, []);
 
   // Cargar listings del mercado (Fase C4: caché de solo-lectura con TTL 24 h)
+  // Sprint 2: primera página de a MARKET_PAGE_SIZE (el servidor también
+  // aplica 60 por defecto, pero se pide explícito para que el tamaño de
+  // página viva en un solo sitio legible)
   const loadMarket = async () => {
     setMarketLoading(true);
     try {
@@ -177,18 +190,39 @@ export function CompraVentaScreen() {
       if (cached) {
         setMarketListings(cached.data);
         setMarketCacheAge(cached.ageMs);
+        setMarketHasMore(cached.data.length === MARKET_PAGE_SIZE);
       }
     } catch { /* sin caché */ }
     try {
-      const res = await apiFetch('/api/market');
+      const res = await apiFetch(`/api/market?limit=${MARKET_PAGE_SIZE}`);
       if (res.ok) {
         const fresh = await res.json();
         setMarketListings(fresh);
+        // Heurística estándar de paginación con array plano: si llegaron
+        // exactamente MARKET_PAGE_SIZE filas, asumir que hay más
+        setMarketHasMore(fresh.length === MARKET_PAGE_SIZE);
         setMarketCacheAge(null);
         void writeGlobalCache('market', fresh);
       }
     } catch { /* silent: la caché (si la hay) queda en pantalla */ }
     finally { setMarketLoading(false); }
+  };
+
+  // Sprint 2: encadenar la siguiente página del mercado bajo demanda
+  const loadMoreMarket = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await apiFetch(`/api/market?limit=${MARKET_PAGE_SIZE}&offset=${marketListings.length}`);
+      if (res.ok) {
+        const more: any[] = await res.json();
+        const merged = [...marketListings, ...more];
+        setMarketListings(merged);
+        setMarketHasMore(more.length === MARKET_PAGE_SIZE);
+        void writeGlobalCache('market', merged);
+      }
+    } catch { toast.error('Error al cargar más'); }
+    finally { setLoadingMore(false); }
   };
 
   // Cargar palomas activas del usuario para selector de venta
@@ -541,11 +575,11 @@ export function CompraVentaScreen() {
                       <div className="relative">
                         {previewImage || marketForm.imageUrl ? (
                           <div className="relative w-full h-32 rounded-xl overflow-hidden">
-                            <img
-                              src={previewImage || marketForm.imageUrl}
-                              alt="Preview"
-                              className="w-full h-full object-cover"
-                            />
+                          <img
+                            src={optimizedImageUrl(previewImage || marketForm.imageUrl, 600) ?? undefined}
+                            alt="Preview"
+                            className="w-full h-full object-cover"
+                          />
                             <button
                               onClick={() => { setPreviewImage(null); setMarketForm({ ...marketForm, imageUrl: '' }); }}
                               className="absolute top-2 right-2 size-6 rounded-lg bg-destructive/80 flex items-center justify-center"
@@ -610,7 +644,7 @@ export function CompraVentaScreen() {
                       {listing.imageUrl || listing.pigeon?.photo ? (
                         <div className="w-full h-32 rounded-xl overflow-hidden mb-3 bg-muted/30">
                           <img
-                            src={listing.imageUrl || listing.pigeon?.photo}
+                            src={optimizedImageUrl(listing.imageUrl || listing.pigeon?.photo, 600) ?? undefined}
                             alt={listing.title}
                             className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
                           />
@@ -683,6 +717,22 @@ export function CompraVentaScreen() {
                     </div>
                   </motion.div>
                 ))}
+              </div>
+            )}
+
+            {/* Sprint 2: siguiente página del mercado bajo demanda */}
+            {!marketLoading && marketHasMore && (
+              <div className="flex justify-center mt-6">
+                <Button
+                  onClick={loadMoreMarket}
+                  disabled={loadingMore}
+                  className="h-10 px-6 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 text-[10px] font-black uppercase tracking-widest rounded-xl border border-amber-500/20"
+                >
+                  {loadingMore
+                    ? <Loader2 className="size-4 animate-spin" />
+                    : <ChevronDown className="size-4" />}
+                  {loadingMore ? 'Cargando…' : 'Cargar más'}
+                </Button>
               </div>
             )}
           </TabsContent>

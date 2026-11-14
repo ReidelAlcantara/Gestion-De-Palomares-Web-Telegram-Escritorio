@@ -1,0 +1,99 @@
+// ============================================
+// TESTS: GET /api/pigeons — paginación
+// (auditoría 2026-11-14, sprint 2)
+// ============================================
+// Contrato: ?limit=N&offset=M opcionales y validados. Sin ?limit el
+// listado sigue siendo completo (espejo offline, KPIs y selectores).
+// Orden verificado: auth (401) → validación (400) → datos.
+// ============================================
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const findManyMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/db', () => ({
+  db: { pigeon: { findMany: (...a: unknown[]) => findManyMock(...a) } },
+}));
+
+const authMock = vi.hoisted(() => ({ extractUserId: vi.fn() }));
+vi.mock('@/lib/auth', () => ({ extractUserId: authMock.extractUserId }));
+
+import { GET } from '@/app/api/pigeons/route';
+
+// Fila mínima que el handler sabe mapear (con madre/padre a null)
+const pigeon = (id: string) => ({
+  id,
+  name: `Paloma ${id}`,
+  color: 'Azul',
+  breed: null,
+  sex: 'MALE',
+  birthDate: null,
+  role: 'VUELO',
+  photo: null,
+  status: 'ACTIVE',
+  bajaType: null,
+  bajaDate: null,
+  bajaReason: null,
+  observations: null,
+  motherId: null,
+  fatherId: null,
+  createdAt: new Date('2026-11-01T00:00:00Z'),
+  updatedAt: new Date('2026-11-01T00:00:00Z'),
+  mother: null,
+  father: null,
+});
+
+function req(url: string): NextRequest {
+  return new NextRequest(`https://palomagest.test${url}`);
+}
+
+beforeEach(() => {
+  authMock.extractUserId.mockResolvedValue('user-1');
+  findManyMock.mockResolvedValue([pigeon('a'), pigeon('b')]);
+});
+
+describe('GET /api/pigeons — paginación (sprint 2)', () => {
+  it('sin ?limit no impone take/skip (listado completo del espejo offline)', async () => {
+    const res = await GET(req('/api/pigeons'));
+    expect(res.status).toBe(200);
+    const call = findManyMock.mock.calls[0][0];
+    expect(call.take).toBeUndefined();
+    expect(call.skip).toBeUndefined();
+    const body = await res.json();
+    expect(Array.isArray(body)).toBe(true);
+    expect(body).toHaveLength(2);
+  });
+
+  it('honra limit y offset en findMany (Dashboard/CommandPalette ya pedían limit=5)', async () => {
+    await GET(req('/api/pigeons?limit=5&offset=10'));
+    const call = findManyMock.mock.calls[0][0];
+    expect(call.take).toBe(5);
+    expect(call.skip).toBe(10);
+  });
+
+  it('recorta limit al máximo permitido (200)', async () => {
+    await GET(req('/api/pigeons?limit=9999'));
+    const call = findManyMock.mock.calls[0][0];
+    expect(call.take).toBe(200);
+  });
+
+  it('limit inválido → 400 sin tocar la BD', async () => {
+    for (const bad of ['0', '-1', 'abc']) {
+      const res = await GET(req(`/api/pigeons?limit=${bad}`));
+      expect(res.status).toBe(400);
+    }
+    expect(findManyMock).not.toHaveBeenCalled();
+  });
+
+  it('offset inválido → 400 sin tocar la BD', async () => {
+    const res = await GET(req('/api/pigeons?offset=-5'));
+    expect(res.status).toBe(400);
+    expect(findManyMock).not.toHaveBeenCalled();
+  });
+
+  it('sin autenticación → 401 (fail-closed)', async () => {
+    authMock.extractUserId.mockResolvedValue(null);
+    const res = await GET(req('/api/pigeons?limit=5'));
+    expect(res.status).toBe(401);
+    expect(findManyMock).not.toHaveBeenCalled();
+  });
+});

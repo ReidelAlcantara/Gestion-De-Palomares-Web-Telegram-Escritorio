@@ -49,6 +49,7 @@ import {
 } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { optimizedImageUrl } from '@/lib/image-url';
 import { syncMutate } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -387,7 +388,7 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
         {/* Background Layer con tinte del color del rol */}
         <div className="absolute inset-0 z-0">
            {pigeon.photo ? (
-             <img src={pigeon.photo} className="size-full object-cover blur-2xl opacity-40 scale-110" alt="" />
+             <img src={optimizedImageUrl(pigeon.photo, 200) ?? undefined} className="size-full object-cover blur-2xl opacity-40 scale-110" alt="" />
            ) : (
              <div className="size-full" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.3), oklch(0.55 0.25 295 / 0.2))` }} />
            )}
@@ -429,7 +430,7 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
              }}
            >
               {pigeon.photo ? (
-                <img src={pigeon.photo} className="size-full object-cover" alt={pigeon.name} />
+                <img src={optimizedImageUrl(pigeon.photo, 400) ?? undefined} className="size-full object-cover" alt={pigeon.name} />
               ) : (
                 <div className="size-full flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.2), oklch(0.13 0.025 280))` }}>
                    <Bird className="size-12" strokeWidth={1} style={{ color: `${roleGlowColor} / 0.6)`, filter: `drop-shadow(0 0 6px ${roleGlowColor})` }} />
@@ -589,7 +590,7 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                        <div className="relative group size-32">
                           <div className={`size-full rounded-3xl overflow-hidden border-2 border-dashed ${previewPhotoUrl ? 'border-primary/50' : 'border-muted-foreground/30'} flex items-center justify-center bg-muted/30`}>
                              {previewPhotoUrl ? (
-                               <img src={previewPhotoUrl} className="size-full object-cover" alt="Preview" />
+                               <img src={optimizedImageUrl(previewPhotoUrl, 400) ?? undefined} className="size-full object-cover" alt="Preview" />
                              ) : (
                                <Camera className="size-8 text-muted-foreground/30" />
                              )}

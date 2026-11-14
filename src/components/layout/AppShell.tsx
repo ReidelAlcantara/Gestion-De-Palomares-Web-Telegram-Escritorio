@@ -35,25 +35,46 @@ import { DashboardScreen } from '@/components/screens/DashboardScreen';
 // render ya no tumba la app entera (antes: pantalla en blanco total)
 import { ScreenErrorBoundary } from '@/components/layout/ScreenErrorBoundary';
 import { MiPalomarScreen } from '@/components/screens/modules/MiPalomarScreen';
-import { AddPigeonForm } from '@/components/pigeon/AddPigeonForm';
-import { PigeonProfileScreen } from '@/components/pigeon/PigeonProfileScreen';
-import { ReproduccionScreen } from '@/components/screens/modules/ReproduccionScreen';
-import { AddBreedingForm } from '@/components/breeding/AddBreedingForm';
-import { BreedingDetailScreen } from '@/components/breeding/BreedingDetailScreen';
-import { TratamientosScreen } from '@/components/screens/modules/TratamientosScreen';
-import { AddTreatmentForm } from '@/components/treatment/AddTreatmentForm';
-import { TreatmentDetailScreen } from '@/components/treatment/TreatmentDetailScreen';
-import { CapturasScreen } from '@/components/screens/modules/CapturasScreen';
-import { AddCaptureForm } from '@/components/capture/AddCaptureForm';
-import { CaptureDetailScreen } from '@/components/capture/CaptureDetailScreen';
-import { EditCaptureForm } from '@/components/capture/EditCaptureForm';
-import { CompeticionesScreen } from '@/components/screens/modules/CompeticionesScreen';
-import { CompraVentaScreen } from '@/components/screens/modules/CompraVentaScreen';
-import { AddTransactionForm } from '@/components/transaction/AddTransactionForm';
-import { EstadisticasScreen } from '@/components/screens/modules/EstadisticasScreen';
-import { ConfiguracionScreen } from '@/components/screens/modules/ConfiguracionScreen';
-import { LicenciaScreen } from '@/components/screens/modules/LicenciaScreen';
-import { AdminScreen } from '@/components/screens/modules/AdminScreen';
+
+// ============================================
+// Sprint 3 (auditoría 2026-11-14): code-splitting
+// ============================================
+// Las pantallas fuera del flujo núcleo (splash → auth → dashboard /
+// mi-palomar) se cargan bajo demanda con next/dynamic: el JS inicial
+// de la mini-app deja de incluir ~20 pantallas de módulo — recharts
+// (Estadísticas), formularios y detalles incluidos — y cada módulo se
+// descarga en su primera visita con un spinner de transición.
+// El mapa screenComponents no cambia: los dynamic() devuelven
+// componentes normales.
+// ============================================
+import dynamic from 'next/dynamic';
+import { Loader2 } from 'lucide-react';
+
+const LazyScreenFallback = () => (
+  <div className="min-h-screen flex items-center justify-center">
+    <Loader2 className="size-8 text-primary animate-spin" />
+  </div>
+);
+
+const AddPigeonForm = dynamic(() => import('@/components/pigeon/AddPigeonForm').then(m => m.AddPigeonForm), { loading: LazyScreenFallback });
+const PigeonProfileScreen = dynamic(() => import('@/components/pigeon/PigeonProfileScreen').then(m => m.PigeonProfileScreen), { loading: LazyScreenFallback });
+const ReproduccionScreen = dynamic(() => import('@/components/screens/modules/ReproduccionScreen').then(m => m.ReproduccionScreen), { loading: LazyScreenFallback });
+const AddBreedingForm = dynamic(() => import('@/components/breeding/AddBreedingForm').then(m => m.AddBreedingForm), { loading: LazyScreenFallback });
+const BreedingDetailScreen = dynamic(() => import('@/components/breeding/BreedingDetailScreen').then(m => m.BreedingDetailScreen), { loading: LazyScreenFallback });
+const TratamientosScreen = dynamic(() => import('@/components/screens/modules/TratamientosScreen').then(m => m.TratamientosScreen), { loading: LazyScreenFallback });
+const AddTreatmentForm = dynamic(() => import('@/components/treatment/AddTreatmentForm').then(m => m.AddTreatmentForm), { loading: LazyScreenFallback });
+const TreatmentDetailScreen = dynamic(() => import('@/components/treatment/TreatmentDetailScreen').then(m => m.TreatmentDetailScreen), { loading: LazyScreenFallback });
+const CapturasScreen = dynamic(() => import('@/components/screens/modules/CapturasScreen').then(m => m.CapturasScreen), { loading: LazyScreenFallback });
+const AddCaptureForm = dynamic(() => import('@/components/capture/AddCaptureForm').then(m => m.AddCaptureForm), { loading: LazyScreenFallback });
+const CaptureDetailScreen = dynamic(() => import('@/components/capture/CaptureDetailScreen').then(m => m.CaptureDetailScreen), { loading: LazyScreenFallback });
+const EditCaptureForm = dynamic(() => import('@/components/capture/EditCaptureForm').then(m => m.EditCaptureForm), { loading: LazyScreenFallback });
+const CompeticionesScreen = dynamic(() => import('@/components/screens/modules/CompeticionesScreen').then(m => m.CompeticionesScreen), { loading: LazyScreenFallback });
+const CompraVentaScreen = dynamic(() => import('@/components/screens/modules/CompraVentaScreen').then(m => m.CompraVentaScreen), { loading: LazyScreenFallback });
+const AddTransactionForm = dynamic(() => import('@/components/transaction/AddTransactionForm').then(m => m.AddTransactionForm), { loading: LazyScreenFallback });
+const EstadisticasScreen = dynamic(() => import('@/components/screens/modules/EstadisticasScreen').then(m => m.EstadisticasScreen), { loading: LazyScreenFallback });
+const ConfiguracionScreen = dynamic(() => import('@/components/screens/modules/ConfiguracionScreen').then(m => m.ConfiguracionScreen), { loading: LazyScreenFallback });
+const LicenciaScreen = dynamic(() => import('@/components/screens/modules/LicenciaScreen').then(m => m.LicenciaScreen), { loading: LazyScreenFallback });
+const AdminScreen = dynamic(() => import('@/components/screens/modules/AdminScreen').then(m => m.AdminScreen), { loading: LazyScreenFallback });
 
 // ============================================
 // Pantallas donde NO se muestra el Header

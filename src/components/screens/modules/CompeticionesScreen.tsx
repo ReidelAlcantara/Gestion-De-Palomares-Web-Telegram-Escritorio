@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
 import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
+import { optimizedImageUrl } from '@/lib/image-url';
 import { resolveUserKey } from '@/lib/sync/engine';
 import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
 import { usePullToRefresh, PullIndicator } from '@/components/hooks/usePullToRefresh';
@@ -391,7 +392,7 @@ export function CompeticionesScreen() {
                         style={{ minHeight: '100px', background: 'oklch(0.78 0.02 0 / 0.15)' }}
                       >
                         {rankings[1].loftPhoto ? (
-                          <img src={rankings[1].loftPhoto} alt="" className="size-10 rounded-xl object-cover mx-auto mb-1" />
+                          <img src={optimizedImageUrl(rankings[1].loftPhoto, 200) ?? undefined} alt="" className="size-10 rounded-xl object-cover mx-auto mb-1" />
                         ) : (
                           <div className="size-10 rounded-xl bg-muted/30 mx-auto mb-1 flex items-center justify-center">
                             <Users className="size-5 text-muted-foreground/50" />
@@ -419,7 +420,7 @@ export function CompeticionesScreen() {
                       >
                         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-[3px]" style={{ background: 'oklch(0.82 0.20 85)', boxShadow: '0 0 10px oklch(0.82 0.20 85)' }} />
                         {rankings[0].loftPhoto ? (
-                          <img src={rankings[0].loftPhoto} alt="" className="size-12 rounded-xl object-cover mx-auto mb-1" />
+                          <img src={optimizedImageUrl(rankings[0].loftPhoto, 200) ?? undefined} alt="" className="size-12 rounded-xl object-cover mx-auto mb-1" />
                         ) : (
                           <div className="size-12 rounded-xl bg-amber-500/10 mx-auto mb-1 flex items-center justify-center">
                             <Crown className="size-6 text-amber-500" />
@@ -446,7 +447,7 @@ export function CompeticionesScreen() {
                         style={{ minHeight: '80px', background: 'oklch(0.65 0.15 50 / 0.15)' }}
                       >
                         {rankings[2].loftPhoto ? (
-                          <img src={rankings[2].loftPhoto} alt="" className="size-8 rounded-lg object-cover mx-auto mb-1" />
+                          <img src={optimizedImageUrl(rankings[2].loftPhoto, 200) ?? undefined} alt="" className="size-8 rounded-lg object-cover mx-auto mb-1" />
                         ) : (
                           <div className="size-8 rounded-lg bg-muted/30 mx-auto mb-1 flex items-center justify-center">
                             <Users className="size-4 text-muted-foreground/50" />
@@ -495,7 +496,7 @@ export function CompeticionesScreen() {
                         style={{ boxShadow: '0 0 20px -5px oklch(0.82 0.20 85 / 0.5)' }}
                       >
                         {topPigeon.pigeonPhoto ? (
-                          <img src={topPigeon.pigeonPhoto} alt={topPigeon.pigeonName} className="w-full h-full object-cover" />
+                          <img src={optimizedImageUrl(topPigeon.pigeonPhoto, 200) ?? undefined} alt={topPigeon.pigeonName} className="w-full h-full object-cover" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, oklch(0.18 0.03 280), oklch(0.22 0.04 295))' }}>
                             <Bird className="size-8 text-amber-500/50" strokeWidth={1} />
@@ -543,7 +544,7 @@ export function CompeticionesScreen() {
                           </span>
                           <div className="size-8 rounded-lg overflow-hidden shrink-0 bg-muted/30">
                             {entry.pigeonPhoto ? (
-                              <img src={entry.pigeonPhoto} alt="" className="w-full h-full object-cover" />
+                              <img src={optimizedImageUrl(entry.pigeonPhoto, 200) ?? undefined} alt="" className="w-full h-full object-cover" />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
                                 <Bird className="size-4 text-muted-foreground/50" strokeWidth={1} />

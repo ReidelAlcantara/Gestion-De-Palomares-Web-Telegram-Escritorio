@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireActiveLicense } from "@/lib/license-guard";
 import { calculateAge, type AgeResult } from "@/lib/age-calculator";
+import { parseListPagination } from "@/lib/pagination";
 
 // ============================================
 // Tipo auxiliar para la respuesta de paloma con edad
@@ -49,6 +50,11 @@ interface PigeonWithAge {
 //   - role: rol exacto para filtrar (ej: 'SEDUCTOR')
 //   - sex: 'MALE', 'FEMALE' o 'UNDEFINED'
 //   - search: texto para buscar por nombre (búsqueda parcial, case-insensitive)
+//   - limit/offset: paginación (sprint 2, auditoría 2026-11-14). Sin
+//     ?limit se devuelve el listado completo — lo consumen el espejo
+//     offline, los KPIs de Mi Palomar y los selectores de palomas.
+//     Dashboard y CommandPalette ya pedían limit=5 que antes el
+//     servidor ignoraba (descargaba el palomar entero para 5 filas).
 // ============================================
 export async function GET(request: NextRequest) {
   try {
@@ -69,6 +75,13 @@ export async function GET(request: NextRequest) {
     const role = searchParams.get("role");
     const sex = searchParams.get("sex");
     const search = searchParams.get("search");
+
+    // Sprint 2 (auditoría 2026-11-14): paginación opcional limit/offset.
+    // Validación fail-fast: parámetro inválido → 400 sin tocar la BD
+    const pagination = parseListPagination(searchParams);
+    if (!pagination.ok) {
+      return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
 
     // Construir la cláusula WHERE de forma dinámica
     const where: Record<string, unknown> = {
@@ -106,6 +119,10 @@ export async function GET(request: NextRequest) {
       },
       // Ordenar por fecha de creación descendente (más nuevas primero)
       orderBy: { createdAt: "desc" },
+      // Sprint 2: take/skip solo cuando el caller lo pidió (undefined
+      // en Prisma = sin límite, comportamiento histórico intacto)
+      take: pagination.take,
+      skip: pagination.skip,
     });
 
     // Mapear resultados incluyendo la edad calculada

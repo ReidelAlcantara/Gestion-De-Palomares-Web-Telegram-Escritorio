@@ -2,12 +2,16 @@
 // API: /api/competitions - Competiciones Globales
 // ============================================
 // GET  - Lista TODAS las competiciones (visible para todos los usuarios)
+//        Sprint 2 (auditoría 2026-11-14): paginación limit/offset
+//        opcional — sin ?limit se devuelve el listado completo (volumen
+//        bajo: solo el admin crea competiciones).
 // POST - Crea una competición (SOLO admin)
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
 import { requireActiveLicense } from '@/lib/license-guard';
+import { parseListPagination } from '@/lib/pagination';
 
 
 export async function GET(request: NextRequest) {
@@ -17,6 +21,12 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
+
+    // Sprint 2: paginación opcional (validación fail-fast)
+    const pagination = parseListPagination(searchParams);
+    if (!pagination.ok) {
+      return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
 
     const where: any = {};
     if (status) where.status = status;
@@ -30,6 +40,8 @@ export async function GET(request: NextRequest) {
         createdBy: { select: { username: true, loftName: true } },
       },
       orderBy: { date: 'desc' },
+      take: pagination.take,
+      skip: pagination.skip,
     });
 
     const result = competitions.map(c => ({

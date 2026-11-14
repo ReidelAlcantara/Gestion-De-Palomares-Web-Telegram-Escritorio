@@ -1,13 +1,22 @@
 // ============================================
 // API: /api/market - Mercado Común
 // ============================================
-// GET  - Lista TODAS las publicaciones activas (visible para todos)
+// GET  - Lista las publicaciones activas (visible para todos)
+//        Sprint 2 (auditoría 2026-11-14): paginación limit/offset con
+//        límite por defecto — es el único feed global entre usuarios y
+//        crece sin techo con el tiempo; la UI encadena páginas con
+//        "Cargar más" (response = array plano: length === limit ⇒ hay
+//        más filas).
 // POST - Crea una nueva publicación (cualquier usuario autenticado)
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { requireActiveLicense } from '@/lib/license-guard';
+import { parseListPagination } from '@/lib/pagination';
+
+// Página por defecto del mercado: ~2-3 pantallas de tarjetas
+const MARKET_DEFAULT_LIMIT = 60;
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,6 +27,12 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get('type');   // PIGEON | ARTICLE
     const status = searchParams.get('status'); // ACTIVE | SOLD | CANCELLED
     const mine = searchParams.get('mine');     // 'true' = solo mis publicaciones
+
+    // Sprint 2: paginación con defaultLimit 60 (validación fail-fast)
+    const pagination = parseListPagination(searchParams, { defaultLimit: MARKET_DEFAULT_LIMIT });
+    if (!pagination.ok) {
+      return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
 
     const where: any = {};
     if (type) where.type = type;
@@ -36,6 +51,8 @@ export async function GET(request: NextRequest) {
         },
       },
       orderBy: { createdAt: 'desc' },
+      take: pagination.take,
+      skip: pagination.skip,
     });
 
     const result = listings.map(l => ({

@@ -73,6 +73,7 @@ import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
+import { optimizedImageUrl } from '@/lib/image-url';
 import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
 import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
 
@@ -420,7 +421,7 @@ export function ConfiguracionScreen() {
         >
            <div className="size-20 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg">
               {userData?.loftPhoto ? (
-                <img src={userData.loftPhoto} className="size-full object-cover rounded-[1.4rem]" alt="" />
+                <img src={optimizedImageUrl(userData.loftPhoto, 200) ?? undefined} className="size-full object-cover rounded-[1.4rem]" alt="" />
               ) : (
                 <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
                    <User className="size-8 text-white/50" />
@@ -478,7 +479,7 @@ export function ConfiguracionScreen() {
                         <input type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
                         <div className="size-24 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg shadow-primary/20 transition-transform group-hover:scale-105">
                           {(logoPreview || logoUrl) ? (
-                            <img src={logoPreview || logoUrl || ''} alt="Logo" className="size-full object-cover rounded-[1.4rem]" />
+                            <img src={optimizedImageUrl(logoPreview || logoUrl, 200) ?? undefined} alt="Logo" className="size-full object-cover rounded-[1.4rem]" />
                           ) : uploadingLogo ? (
                             <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
                               <Loader2 className="size-7 animate-spin text-white/70" />

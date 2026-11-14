@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import { Bird, Calendar, Palette, ChevronRight, Zap, Target, Heart } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
+import { optimizedImageUrl } from '@/lib/image-url';
 import {
   conditionRoleGender,
   getRoleColor,
@@ -106,7 +107,10 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
                <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
                  {pigeon.photo ? (
                    <img
-                     src={pigeon.photo}
+                     // Sprint 2 (auditoría 2026-11-14): avatar de 64px →
+                     // entrega Cloudinary f_auto/q_auto/w_200 en vez del
+                     // original de 2-4 MB por foto
+                     src={optimizedImageUrl(pigeon.photo, 200) ?? undefined}
                      alt={pigeon.name}
                      className="w-full h-full object-cover transition-transform group-hover:scale-110 duration-500"
                    />
