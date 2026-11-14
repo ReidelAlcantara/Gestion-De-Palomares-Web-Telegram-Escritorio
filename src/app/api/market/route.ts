@@ -66,9 +66,18 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { type, title, description, price, currency, pigeonId, imageUrl, contactInfo } = body;
 
-    if (!type) return NextResponse.json({ error: 'El tipo es obligatorio (PIGEON o ARTICLE)' }, { status: 400 });
+    // 2026-11-14 (auditoría S-6): validación de entrada endurecida —
+    // antes `type` solo se comprobaba por presencia, un `price` no
+    // numérico ("abc" < 0 es false) llegaba a parseFloat → NaN → Prisma
+    // lanzaba → 500 con stack en logs
+    if (type !== 'PIGEON' && type !== 'ARTICLE') {
+      return NextResponse.json({ error: 'El tipo debe ser PIGEON o ARTICLE' }, { status: 400 });
+    }
     if (!title?.trim()) return NextResponse.json({ error: 'El título es obligatorio' }, { status: 400 });
-    if (price === undefined || price < 0) return NextResponse.json({ error: 'El precio es obligatorio' }, { status: 400 });
+    const parsedPrice = Number(price);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return NextResponse.json({ error: 'El precio debe ser un número mayor o igual a 0' }, { status: 400 });
+    }
     // v4.2.0 (auditoría M6): solo se puede publicar una paloma PROPIA —
     // sin esto cualquier usuario podía exponer la foto/nombre de la
     // paloma de otro en el mercado común
@@ -85,7 +94,7 @@ export async function POST(request: NextRequest) {
         type,
         title: title.trim(),
         description: description?.trim() || null,
-        price: parseFloat(price),
+        price: parsedPrice,
         currency: currency?.trim() || 'USD',
         pigeonId: pigeonId || null,
         imageUrl: imageUrl?.trim() || null,

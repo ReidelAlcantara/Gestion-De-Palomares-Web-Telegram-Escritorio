@@ -2,6 +2,10 @@ node_modules
 .vercel
 .env
 .env*.local
+# Directorio local de credenciales temporales (tokens vivos: vercel,
+# bot, QvaPay…). NUNCA debe entrar al repo — el historial ya sufrió
+# una purga por esto (sesión 14, P0-C1).
+work/
 .next
 # Service Worker generado por next-pwa en build (no versionar)
 public/sw.js

@@ -56,15 +56,17 @@ export async function PUT(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
-
+    // 2026-11-14 (auditoría S-2): admin ANTES que licencia — la
+    // administración no depende de la licencia del propio dueño
     const admin = await isAdminUser(userId);
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     const competition = await db.competition.findUnique({ where: { id } });
     if (!competition) {
@@ -110,15 +112,17 @@ export async function DELETE(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
-
+    // 2026-11-14 (auditoría S-2): admin ANTES que licencia — la
+    // administración no depende de la licencia del propio dueño
     const admin = await isAdminUser(userId);
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador.' }, { status: 403 });
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     const competition = await db.competition.findUnique({ where: { id } });
     if (!competition) {

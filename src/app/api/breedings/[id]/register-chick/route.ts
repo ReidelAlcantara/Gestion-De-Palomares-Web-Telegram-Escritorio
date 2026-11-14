@@ -25,13 +25,12 @@ export async function POST(
 ) {
   try {
     const { id: breedingId } = await params;
-    const body = await request.json();
-    const { chicks } = body; // Array de { name?: string, birthDate?: string }
 
-    // Extraer userId de los headers
+    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida.
+    // 2026-11-14 (auditoría S-4): auth y licencia ANTES de parsear el
+    // body — era la única de las 11 rutas de escritura que validaba
+    // primero el body (feedback 400 a llamadores sin sesión)
     const userId = await extractUserId(request);
-
-    // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
     if (!userId) {
       return NextResponse.json(
         { error: 'No autorizado: se requiere autenticación válida' },
@@ -43,6 +42,9 @@ export async function POST(
     // servidor — escrituras solo con licencia Pro vigente o trial activo
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
+
+    const body = await request.json();
+    const { chicks } = body; // Array de { name?: string, birthDate?: string }
 
     if (!chicks || !Array.isArray(chicks) || chicks.length === 0) {
       return NextResponse.json(

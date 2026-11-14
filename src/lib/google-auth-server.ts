@@ -43,7 +43,12 @@ export interface ResolvedAccount {
 export async function verifyGoogleIdToken(credential: string): Promise<GoogleTokenInfo> {
   const res = await fetch(
     `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
-    { cache: 'no-store' }
+    {
+      cache: 'no-store',
+      // 2026-11-14 (auditoría S-3): sin timeout, un hang de Google
+      // congela el login hasta maxDuration (30 s)
+      signal: AbortSignal.timeout(10_000),
+    }
   );
 
   if (!res.ok) {

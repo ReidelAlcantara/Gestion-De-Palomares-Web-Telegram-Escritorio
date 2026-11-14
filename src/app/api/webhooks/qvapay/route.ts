@@ -21,6 +21,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import {
   isValidQvaPayWebhook,
+  isValidQvaPayUuid,
   PRO_LICENSE_PRICE_QUSD,
 } from '@/lib/qvapay';
 import {
@@ -74,6 +75,15 @@ export async function POST(request: NextRequest) {
 
     if (!transactionUuid || !remoteId) {
       console.error('[QVAPAY WEBHOOK] Evento paid sin transaction_uuid/remote_id');
+      return NextResponse.json({ ok: true });
+    }
+
+    // ── 2b. Formato del transaction_uuid (S-5, auditoría 2026-11-14) ──
+    // (con firma válida no debería llegar nada raro, pero el valor se
+    //  persiste en qvapay_charges/notes: anclarlo al formato oficial
+    //  8-4-4-4-12 hex evita persistir basura arbitraria)
+    if (!isValidQvaPayUuid(transactionUuid)) {
+      console.error('[QVAPAY WEBHOOK] transaction_uuid con formato inválido — ignorado');
       return NextResponse.json({ ok: true });
     }
 

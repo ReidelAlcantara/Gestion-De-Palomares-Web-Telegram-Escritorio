@@ -50,7 +50,7 @@ interface AuthContextType {
   isLoading: boolean;
   platform: Platform;
   token: string | null;
-  login: (token: string, user: AuthUser) => void;
+  login: (token: string | null, user: AuthUser) => void;
   /**
    * F2-fix (2026-11-11): reason distingue el logout EXPLÍCITO del
    * usuario ('user' — botón «Cerrar sesión») del automático ('auto' —
@@ -153,10 +153,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [platform, setPlatform] = useState<Platform>('browser');
   const telegram = useTelegram();
 
-  const login = useCallback((newToken: string, newUser: AuthUser) => {
+  // 2026-11-14 (auditoría): el token puede ser null — el canal Telegram
+  // autentica por initData en cada petición (X-Telegram-Init-Data) y NO
+  // emite JWT. Antes, AccountScreen llamaba login(data.token, …) con un
+  // token inexistente y localStorage quedaba contaminado con el literal
+  // "undefined" (restauraciones futuras de identidad QvaPay en el canal
+  // fallaban al validar ese JWT fantasma).
+  const login = useCallback((newToken: string | null, newUser: AuthUser) => {
     setToken(newToken);
     setUser(newUser);
-    localStorage.setItem(WEB_TOKEN_KEY, newToken);
+    if (newToken) {
+      localStorage.setItem(WEB_TOKEN_KEY, newToken);
+    } else {
+      localStorage.removeItem(WEB_TOKEN_KEY);
+    }
     localStorage.setItem(WEB_USER_KEY, JSON.stringify(newUser));
   }, []);
 

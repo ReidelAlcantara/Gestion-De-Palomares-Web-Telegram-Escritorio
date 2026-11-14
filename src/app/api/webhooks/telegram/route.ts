@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
       await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerPreCheckoutQuery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // 2026-11-14 (auditoría S-3): Telegram espera esta respuesta en
+        // segundos — sin timeout un hang de la Bot API deja el pago
+        // colgado hasta maxDuration
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           pre_checkout_query_id: update.pre_checkout_query.id,
           ok: true,
@@ -187,8 +191,11 @@ export async function POST(request: NextRequest) {
 // P1-9: notes es ahora solo TRAZABILIDAD legible; la autoridad de la
 // idempotencia es el reclamo atómico en qvapay_charges (ver arriba).
 async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT', chargeId?: string) {
-  const expiresAt = new Date();
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1); // 1 año de duración
+  // 2026-11-14 (auditoría S-9): HERENCIA DE EXTENSIÓN — mismo criterio
+  // que activateQvaPayLicense: si el usuario ya tenía licencia vigente,
+  // el año NUEVO se suma desde el vencimiento ACTUAL (antes se pisaba
+  // expiresAt desde hoy y un pago con meses restantes los perdía).
+  const now = new Date();
 
   // Intentar encontrar una licencia existente para actualizarla o crear una nueva
   const existingLicense = await db.license.findFirst({
@@ -196,17 +203,22 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
   });
 
   if (existingLicense) {
+    const base = existingLicense.expiresAt > now ? existingLicense.expiresAt : now;
+    const expiresAt = new Date(base);
+    expiresAt.setFullYear(expiresAt.getFullYear() + 1);
     await db.license.update({
       where: { id: existingLicense.id },
       data: {
         type,
         isActive: true,
-        activatedAt: new Date(),
+        activatedAt: now,
         expiresAt,
         ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
       },
     });
   } else {
+    const expiresAt = new Date(now);
+    expiresAt.setFullYear(expiresAt.getFullYear() + 1);
     // v4.2.0 (auditoría B3d): clave generada con PRNG criptográfico
     // (antes Math.random() — predecible en teoría). Formato XXXX-XXXX-XXXX-XXXX.
     const randomKey = Array.from({ length: 16 }, () =>

@@ -92,7 +92,10 @@ export function AccountScreen() {
         });
         const data = await res.json();
         if (res.ok) {
-          login(data.token, data.user);
+          // El canal Telegram autentica por initData en cada petición: la
+          // ruta NO emite JWT. login(null, …) persiste el usuario sin
+          // contaminar localStorage con un token inexistente (2026-11-14).
+          login(null, data.user);
           setRegistered(true);
           setTipsCompleted(Boolean(data.user?.tipsCompleted));
           setUserData({

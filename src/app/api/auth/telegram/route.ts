@@ -28,6 +28,14 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 // initData firmado capturado hacía meses autenticaba para siempre —
 // ventana de replay indefinida) y comparación de hash con !== (no
 // timing-safe).
+//
+// 2026-11-14 (auditoría): devuelve el MOTIVO del rechazo para el log
+// del servidor (sin PII). Lección de la rotación del token del bot
+// (13→14 nov): un 401 masivo con "validación retornó null" era
+// indistinguible entre (a) token del bot desalineado con el desplegado
+// tras regenerar en @BotFather, (b) initData caducado (>24 h de la
+// mini-app abierta en caché) o (c) firma inválida. Con el motivo en el
+// log, la causa raíz salta al primer intento.
 // ============================================
 interface TelegramInitUser {
   id?: number;
@@ -35,16 +43,26 @@ interface TelegramInitUser {
   firstName?: string;
 }
 
-function validateTelegramInitData(initData: string, botToken: string): { user: TelegramInitUser } | null {
+type TelegramValidationResult =
+  | { ok: true; user: TelegramInitUser }
+  | { ok: false; reason: 'invalid-signature' | 'expired' | 'no-user' };
+
+function validateTelegramInitData(initData: string, botToken: string): TelegramValidationResult {
   try {
     const data = validate(initData, botToken, { expiresIn: 86400 }) as unknown as {
       user?: TelegramInitUser;
     };
-    if (!data?.user || typeof data.user.id !== 'number') return null;
-    return { user: data.user };
-  } catch {
-    // Firma inválida, expirada o malformada
-    return null;
+    if (!data?.user || typeof data.user.id !== 'number') return { ok: false, reason: 'no-user' };
+    return { ok: true, user: data.user };
+  } catch (error) {
+    // Firma inválida, expirada o malformada — distinguir el caso para el
+    // diagnóstico (el mensaje de la lib es estable: "init data expired"
+    // vs firma/hash). Nunca se expone al cliente.
+    const message = error instanceof Error ? error.message : '';
+    if (/expir/i.test(message) || /auth_date/i.test(message)) {
+      return { ok: false, reason: 'expired' };
+    }
+    return { ok: false, reason: 'invalid-signature' };
   }
 }
 
@@ -76,16 +94,28 @@ export async function POST(request: NextRequest) {
     // ============================================
     // Validar el initData con el token del bot
     // ============================================
-    const validatedData = validateTelegramInitData(initData, BOT_TOKEN);
+    const validated = validateTelegramInitData(initData, BOT_TOKEN);
 
-    if (!validatedData) {
+    if (!validated.ok) {
+      // Log del motivo (sin PII) — diagnóstico de rotaciones de token,
+      // initData caducado de mini-app en caché o firma inválida
+      console.error(`[AUTH] initData de Telegram rechazado (${validated.reason}) — ` +
+        (validated.reason === 'expired'
+          ? 'mini-app abierta >24 h: cerrar y reabrir'
+          : validated.reason === 'no-user'
+            ? 'initData sin usuario (contexto sin usuario)'
+            : 'firma inválida: ¿TELEGRAM_BOT_TOKEN desalineado con el bot?'));
       return NextResponse.json(
-        { error: 'Datos de autenticación inválidos - validación retornó null' },
+        {
+          error:
+            'Tu sesión de Telegram no es válida o expiró. Cierra y vuelve a abrir la mini-app ' +
+            'desde el bot e inténtalo de nuevo.',
+        },
         { status: 401 }
       );
     }
 
-    if (!validatedData.user) {
+    if (!validated.user) {
       return NextResponse.json(
         { error: 'No se encontraron datos de usuario en initData' },
         { status: 401 }
@@ -93,7 +123,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Extraer datos del usuario de Telegram
-    const telegramUser = validatedData.user;
+    const telegramUser = validated.user;
     if (!telegramUser || !telegramUser.id) {
       return NextResponse.json(
         { error: 'No se encontraron datos de usuario válidos en initData' },

@@ -88,6 +88,9 @@ export async function POST(request: NextRequest) {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // 2026-11-14 (auditoría S-3): sin timeout, un hang de la Bot API
+        // congela la compra hasta maxDuration (30 s)
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify(invoicePayload),
       }
     );

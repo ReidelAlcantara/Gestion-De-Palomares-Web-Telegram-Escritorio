@@ -160,9 +160,15 @@ export async function PATCH(
       if (listing.sellerId !== userId) {
         return NextResponse.json({ error: 'Solo el vendedor puede marcar como vendido' }, { status: 403 });
       }
+      // 2026-11-14 (auditoría S-6): soldToId es FK a users — un buyerId
+      // arbitrario rompería la constraint con un 500; validar formato cuid
+      const buyerId = typeof body.buyerId === 'string' ? body.buyerId.trim() : '';
+      if (body.buyerId !== undefined && body.buyerId !== null && buyerId && !/^c[a-z0-9]{20,}$/.test(buyerId)) {
+        return NextResponse.json({ error: 'buyerId inválido' }, { status: 400 });
+      }
       const updated = await db.marketListing.update({
         where: { id },
-        data: { status: 'SOLD', soldToId: body.buyerId || null },
+        data: { status: 'SOLD', soldToId: buyerId || null },
       });
       return NextResponse.json({ success: true, message: 'Marcado como vendido', listing: updated });
     }

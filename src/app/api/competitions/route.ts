@@ -52,16 +52,19 @@ export async function POST(request: NextRequest) {
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
-
-    // Solo el admin puede crear competiciones
+    // 2026-11-14 (auditoría S-2): el admin se comprueba ANTES que la
+    // licencia — la administración no depende de la licencia del propio
+    // dueño (mismo orden que rankings/award; antes, un admin con trial
+    // vencido recibía 402 y no podía administrar)
     const admin = await isAdminUser(userId);
     if (!admin) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador puede crear competiciones.' }, { status: 403 });
     }
+
+    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
+    // servidor — escrituras solo con licencia Pro vigente o trial activo
+    const licenseDeny = await requireActiveLicense(userId);
+    if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
     const { name, type, date, location, distance, weather, notes, imageUrl } = body;
