@@ -571,8 +571,11 @@ html.in-qvapay .bottomsheet-safe {
      montaba (lo decide useWebShell por JS) pero sin platform-web el
      contenedor no le cedía sitio → contenido DEBAJO de la barra
      lateral. Con esta regla rail y contenido siempre quedan en fase:
-     rail montado → hueco; rail desmontado → sin hueco (la barra
-     flotante vuelve en ventanas estrechas de escritorio). */
+     rail montado → hueco, con o sin la clase del <html>.
+     NOTA: la regla base de arriba (html.platform-web .app-container →
+     220px) queda intacta y sigue aplicando también al login (sin
+     rail montado) — es el diseño aprobado de la sesión 22: hueco
+     izquierdo constante en escritorio, no simetrizado por pantalla. */
   html.platform-web .app-container.bottomnav-web,
   .app-container.bottomnav-web {
     max-width: 1200px;
@@ -580,12 +583,6 @@ html.in-qvapay .bottomsheet-safe {
     margin-right: auto;
     padding-left: 220px;
     padding-right: 24px;
-  }
-
-  /* Sin rail montado (ventana estrecha de escritorio): SIN hueco —
-     la barra flotante es la navegación y ocupa todo el ancho */
-  html.platform-web .app-container:not(.bottomnav-web) {
-    padding-left: 24px;
   }
 
   /* Pantallas interiores ya no necesitan tanto colchón inferior:
