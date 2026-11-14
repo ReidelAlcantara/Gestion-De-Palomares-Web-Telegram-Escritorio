@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireActiveLicense } from "@/lib/license-guard";
+import { parseListPagination } from "@/lib/pagination";
 
 // ============================================
 // GET /api/transactions - Listar transacciones
@@ -77,6 +78,14 @@ export async function GET(request: NextRequest) {
       ];
     }
 
+    // Sprint 4 (auditoría 2026-11-14): paginación opcional — mismo
+    // contrato que pigeons/market/competitions; sin ?limit el listado
+    // sigue completo (fuente del espejo offline)
+    const pagination = parseListPagination(searchParams);
+    if (!pagination.ok) {
+      return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
+
     const transactions = await db.transaction.findMany({
       where,
       include: {
@@ -93,6 +102,8 @@ export async function GET(request: NextRequest) {
         },
       },
       orderBy: { createdAt: "desc" },
+      take: pagination.take,
+      skip: pagination.skip,
     });
 
     return NextResponse.json(transactions);
