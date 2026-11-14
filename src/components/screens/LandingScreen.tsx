@@ -199,7 +199,7 @@ const STATS = [
   { value: '9', label: 'Módulos Completos', icon: Sparkles },
   { value: '63+', label: 'Endpoints API REST', icon: Globe },
   { value: '21', label: 'Modelos de Base de Datos', icon: ShieldCheck },
-  { value: '3', label: 'Plataformas (Web+TG+APK)', icon: Smartphone },
+  { value: '4', label: 'Canales (Web+TG+QvaPay+APK)', icon: Smartphone },
 ];
 
 // ============================================
@@ -228,8 +228,8 @@ const TECH_FEATURES = [
   },
   {
     icon: Lock,
-    title: 'Autenticación Dual',
-    description: 'Inicia sesión con Telegram ID + código, o regístrate con email + password. Sin necesidad de Telegram para usar la app web.',
+    title: 'Acceso Sin Contraseñas',
+    description: 'Entra con tu cuenta de Google o con QvaPay desde la web, o con tu identidad de Telegram en la mini app. Sesiones revocables y verificación real de identidad: sin contraseñas que recordar.',
   },
   {
     icon: Zap,
@@ -258,17 +258,17 @@ const PRICING = [
   },
   {
     name: 'Premium Anual',
-    price: '500 ⭐',
+    price: '1 qUSD',
     period: '1 año',
-    description: 'Licencia anual con acceso completo y soporte prioritario.',
+    description: 'Licencia anual con acceso completo y soporte prioritario. Paga con QvaPay o Telegram Stars.',
     features: [
       'Todo lo del Trial, sin límite de tiempo',
-      'Activación instantánea con Telegram Stars',
+      'Pago instantáneo con QvaPay (saldo o tarjeta)',
+      'Alternativa: Telegram Stars (500 ⭐)',
       'Sincronización multi-dispositivo',
-      'Soporte prioritario 24/7',
-      'Nuevas características primero',
+      'Soporte prioritario y novedades primero',
     ],
-    cta: 'Pagar con Telegram Stars',
+    cta: 'Activar Premium',
     highlight: true,
   },
   {
@@ -293,15 +293,19 @@ const PRICING = [
 const FAQ = [
   {
     q: '¿Hay aplicación para Android?',
-    a: 'Sí. Puedes descargar el APK oficial de forma gratuita desde GitHub Releases e instalarlo directamente en tu teléfono (activa "Instalar apps de fuentes desconocidas" si te lo pide). La app Android se conecta a la misma cuenta y los mismos datos que la versión web: todo queda sincronizado en la nube.',
+    a: 'Sí. Puedes descargar el APK oficial de forma gratuita desde GitHub Releases e instalarlo directamente en tu teléfono (activa "Instalar apps de fuentes desconocidas" si te lo pide). Próximamente también estará disponible en Apklis. La app Android se conecta a la misma cuenta y los mismos datos que la versión web: todo queda sincronizado en la nube.',
   },
   {
     q: '¿Necesito tener Telegram para usar PalomaGest?',
-    a: 'No. Puedes registrarte con email + password y usar la app web/PWA sin Telegram. Telegram habilita notificaciones automáticas y pago con Stars, pero no es obligatorio. Tienes 3 opciones de registro: Telegram, Email, o crear cuenta nueva.',
+    a: 'No. Puedes entrar con tu cuenta de Google o con QvaPay y usar la app web/PWA sin Telegram. Telegram habilita notificaciones automáticas y el pago con Stars, pero no es obligatorio. Si ya estás en la mini app de Telegram o de QvaPay, entras directamente con esa identidad.',
   },
   {
     q: '¿Cómo funciona el registro?',
-    a: '1) Eliges "Crear Cuenta" en la pantalla de login. 2) Introduces tu nombre, email y contraseña. 3) Se crea tu cuenta con 30 días de prueba gratis. 4) Configuras tu palomar (colores, razas, enfermedades) en el módulo Configuración. 5) Empiezas a registrar tus palomas.',
+    a: '1) Tocas "Crear Cuenta" o "Empezar Gratis". 2) Entras con Google o con QvaPay (si estás en Telegram, con tu identidad de Telegram). 3) Se crea tu cuenta con 30 días de prueba gratis. 4) Configuras tu palomar (colores, razas, enfermedades) en el asistente inicial. 5) Empiezas a registrar tus palomas.',
+  },
+  {
+    q: '¿Cómo pago la licencia desde Cuba?',
+    a: 'Con QvaPay: la activación anual cuesta 1 qUSD y se paga al instante con tu saldo, desde la web o desde la mini app de QvaPay. También puedes activar con Telegram Stars (500 ⭐), canjear una clave de regalo de 16 caracteres o solicitar la activación manual al administrador (transferencia o efectivo).',
   },
   {
     q: '¿Qué pasa con mis datos si no renuevo la licencia?',
@@ -317,7 +321,7 @@ const FAQ = [
   },
   {
     q: '¿Mis datos están seguros?',
-    a: 'Sí. PostgreSQL serverless en Neon con backups automáticos. Contraseñas hasheadas con bcrypt. JWT firmado con HMAC-SHA256. Rate limiting en endpoints sensibles. Aislamiento de imágenes por usuario en Cloudinary.',
+    a: 'Sí. PostgreSQL serverless en Neon con backups automáticos. Autenticación con Google/Telegram/QvaPay verificada en el servidor (sin contraseñas débiles). Rate limiting en endpoints sensibles. Aislamiento de imágenes por usuario en Cloudinary.',
   },
 ];
 
@@ -550,7 +554,8 @@ export function LandingScreen() {
           >
             La plataforma todo-en-uno para criadores de palomas mensajeras y deportivas.
             Registra palomas, gestiona reproducciones con genealogía completa, controla tratamientos médicos,
-            analiza estadísticas avanzadas y recibe notificaciones inteligentes. Todo desde Telegram, web o PWA.
+            analiza estadísticas avanzadas y recibe notificaciones inteligentes. Desde la web, la mini app de
+            Telegram o la mini app de QvaPay.
           </motion.p>
 
           {/* CTAs */}
@@ -603,7 +608,7 @@ export function LandingScreen() {
             transition={{ delay: 0.8 }}
             className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground mb-8"
           >
-            Crea tu cuenta con correo, Google o Telegram · luego configuras tu palomar
+            Crea tu cuenta con Google o QvaPay · luego configuras tu palomar
           </motion.p>
 
           {/* Trust signals */}
@@ -988,7 +993,7 @@ export function LandingScreen() {
               </span>
               <span className="flex items-center gap-1.5">
                 <Globe className="size-3" />
-                Web · PWA · APK · Telegram
+                Web · PWA · APK · Telegram · QvaPay
               </span>
             </div>
           </div>
@@ -1006,7 +1011,7 @@ export function LandingScreen() {
           </div>
           <div className="pt-6 border-t border-border/50 text-center">
             <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-muted-foreground opacity-40">
-              v{APP_VERSION} · Web + PWA + APK · Architected in Cuba by Reidell Alcantara Castellanos
+              v{APP_VERSION} · Web + PWA + APK + Telegram + QvaPay · Architected in Cuba by Reidell Alcantara Castellanos
             </p>
             <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-muted-foreground opacity-30 mt-2">
               © 2025 PalomaGest · Todos los derechos reservados · Licencia Privada
