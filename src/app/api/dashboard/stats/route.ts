@@ -7,8 +7,17 @@
 //   - totalPigeons: Total de palomas registradas (activas + inactivas)
 //   - activePigeons: Palomas actualmente activas
 //   - activeBreedings: Reproducciones activas (no completadas ni fallidas)
-//   - recentTreatments: Tratamientos creados en los últimos 30 días
+//   - activeTreatments: Tratamientos VIGENTES hoy (startDate <= hoy
+//     <= endDate). v4.3.0: sustituye a recentTreatments (creados en 30
+//     días), que seguía sumando tratamientos ya terminados e ignoraba
+//     los vigentes iniciados antes de la ventana — el KPI "Salud" no
+//     decía la verdad.
 //   - capturesThisMonth: Capturas realizadas en el mes actual
+//   - upcomingHatches: Eclosiones esperadas en los próximos 7 días
+//     (expectedHatchDate en [hoy, hoy+7]), estados no cerrados
+//   - overdueHatches: Eclosiones ATRASADAS (expectedHatchDate < hoy y
+//     la cría sigue en EGGS_LAID/INCUBATING) — el palomero debe
+//     actualizar el estado ("¿nacieron?")
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -37,13 +46,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Ventanas temporales (día completo: un tratamiento que termina hoy
+    // sigue contando a las 23:59; uno que empieza hoy cuenta desde las 00:00)
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const inSevenDays = new Date(startOfToday.getTime() + 7 * 24 * 60 * 60 * 1000);
+
     // Ejecutar todas las consultas en paralelo para mejor rendimiento
     const [
       totalPigeons,
       activePigeons,
       activeBreedings,
-      recentTreatments,
+      activeTreatments,
       capturesThisMonth,
+      upcomingHatches,
+      overdueHatches,
     ] = await Promise.all([
       // Total de palomas (activas + inactivas) — v4.2.0 (auditoría B7):
       // respetar las tumbas del sync (antes los totales del Dashboard
@@ -66,14 +84,13 @@ export async function GET(request: NextRequest) {
         },
       }),
 
-      // Tratamientos creados en los últimos 30 días
+      // Tratamientos vigentes HOY (v4.3.0: sustituye a "creados en 30 días")
       db.treatment.count({
         where: {
           userId: user.id,
           deletedAt: null,
-          createdAt: {
-            gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-          },
+          startDate: { lte: endOfToday },
+          endDate: { gte: startOfToday },
         },
       }),
 
@@ -83,8 +100,31 @@ export async function GET(request: NextRequest) {
           userId: user.id,
           deletedAt: null,
           captureDate: {
-            gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+            gte: new Date(now.getFullYear(), now.getMonth(), 1),
           },
+        },
+      }),
+
+      // Eclosiones esperadas en los próximos 7 días. Solo se cierra con
+      // COMPLETED/FAILED (CHICKS_BORN con fecha futura es raro pero
+      // informativo: el usuario marcó nacimientos antes de lo previsto).
+      db.breeding.count({
+        where: {
+          userId: user.id,
+          deletedAt: null,
+          state: { notIn: ['COMPLETED', 'FAILED'] },
+          expectedHatchDate: { gte: startOfToday, lte: inSevenDays },
+        },
+      }),
+
+      // Eclosiones atrasadas: la fecha esperada ya pasó y la cría sigue
+      // en huevos/incubación — la acción del usuario es actualizar estado
+      db.breeding.count({
+        where: {
+          userId: user.id,
+          deletedAt: null,
+          state: { in: ['EGGS_LAID', 'INCUBATING'] },
+          expectedHatchDate: { lt: startOfToday },
         },
       }),
     ]);
@@ -93,8 +133,10 @@ export async function GET(request: NextRequest) {
       totalPigeons,
       activePigeons,
       activeBreedings,
-      recentTreatments,
+      activeTreatments,
       capturesThisMonth,
+      upcomingHatches,
+      overdueHatches,
     });
   } catch (error) {
     console.error('Error al obtener estadísticas:', error);

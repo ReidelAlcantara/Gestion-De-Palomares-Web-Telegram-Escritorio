@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.2.0';
+export const APP_VERSION = '4.3.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,21 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.0',
+    date: '2026-11-16',
+    title: 'Dashboard honesto: actividad real, KPIs clicables y avisos de eclosión',
+    changes: [
+      '📊 Actividad Reciente REAL: feed cronológico con lo último del palomar (palomas, crías, tratamientos, capturas y compras/ventas) con tiempos reales — "hace 12 min", "ayer", "anteayer" — antes era una simulación con fechas inventadas',
+      '🥚 Avisos de eclosión: el KPI "En Cría" avisa cuántas eclosiones se esperan esta semana y marca en ámbar las atrasadas ("la fecha esperada ya pasó — ¿nacieron?")',
+      '👆 KPIs clicables: cada tarjeta del Resumen Global lleva directo a su módulo (Palomas → Mi Palomar, En Cría → Cría, Salud → Tratamientos, Capturas → Capturas)',
+      '💊 KPI "Salud" honesto: ahora cuenta los tratamientos VIGENTES hoy (antes contaba los creados en 30 días, sumando tratamientos ya terminados)',
+      '📴 Sin conexión: si la red falla, el dashboard lo dice claro y ofrece un botón Reintentar (antes mostraba "registra tu primera paloma" aunque el palomar estuviera lleno)',
+      '✏️ Corregida la errata "reproducciónes" y el plural en los mensajes del Insight; el sello PRIME solo se muestra con licencia activa',
+      '🔔 El acceso a la suscripción usa un icono de corona honesto — antes era una campana con punto rojo falso de "notificaciones sin leer"',
+      '🧪 Suite ampliada a 481 tests automáticos (+25: feed de actividad, KPIs y tiempos relativos)',
+    ],
+  },
   {
     version: '4.2.0',
     date: '2026-09-07',

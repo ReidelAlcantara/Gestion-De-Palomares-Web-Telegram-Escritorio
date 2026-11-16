@@ -4,11 +4,27 @@
 // Muestra KPIs globales, acciones inteligentes y actividad reciente.
 //
 // Diseño: Glassmorphism, Gradientes vivos, Animaciones Spring & Stagger.
+//
+// v4.3.0 (sprint dashboard):
+//  - Actividad Reciente REAL: feed de /api/dashboard/activity con
+//    timestamps relativos (timeAgo) — antes era un mock con textos
+//    falsos ("Hace poco"/"Hoy") fabricados con 2 requests extra.
+//  - KPI "Salud" honesto: trata de activeTreatments (vigentes HOY),
+//    no "creados en los últimos 30 días".
+//  - KPIs clicables (cada carta lleva a su módulo) y "En Cría" con
+//    chip de eclosiones próximas/atrasadas (expectedHatchDate).
+//  - Insight re-priorizado: eclosión atrasada > eclosiones próximas >
+//    cruces en curso > tratamientos activos > capturas.
+//  - Errata "reproducciónes" → "reproducciones".
+//  - Campana→licencia con punto falso de "sin leer" reemplazada por
+//    un acceso honesto a la suscripción (Crown, sin punto).
+//  - Si la API falla (offline), tarjeta de error con reintento —
+//    antes el fallback mentía ("registra tu primera paloma").
 // ============================================
 'use client';
 
-import { useMemo, useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, useInView, useMotionValue, useTransform, animate } from 'framer-motion';
+import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { motion, useInView, useMotionValue, useTransform, animate } from 'framer-motion';
 import {
   Bird,
   Heart,
@@ -20,13 +36,18 @@ import {
   Activity,
   Zap,
   ChevronRight,
-  Bell,
+  Crown,
   User,
   LayoutGrid,
+  Egg,
+  AlertTriangle,
+  Coins,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
+import { timeAgo } from '@/lib/time-ago';
 import { Badge } from '@/components/ui/badge';
 
 // ============================================
@@ -51,25 +72,80 @@ const itemVariants = {
 };
 
 // ============================================
-// Tipos
+// Tipos — contrato v4.3.0 de /api/dashboard/stats
 // ============================================
 interface DashboardStats {
   totalPigeons: number;
   activePigeons: number;
   activeBreedings: number;
-  recentTreatments: number;
+  activeTreatments: number;
   capturesThisMonth: number;
+  upcomingHatches: number;
+  overdueHatches: number;
 }
 
+type ActivityKind = 'pigeon' | 'breeding' | 'treatment' | 'capture' | 'transaction';
+
 interface RecentActivityItem {
+  id: string;
+  kind: ActivityKind;
   text: string;
-  time: string;
+  at: string;
+  itemId: string;
+}
+
+/** Visual + navegación por tipo de evento (el cliente decide, no el JSON). */
+const ACTIVITY_META: Record<ActivityKind, {
   icon: React.ElementType;
   color: string;
   gradient: string;
-  screen?: Screen;
-  itemId?: string;
-}
+  open: (itemId: string) => void;
+}> = {
+  pigeon: {
+    icon: Bird,
+    color: 'text-blue-500',
+    gradient: 'from-blue-500/20 to-indigo-500/20',
+    open: (id) => {
+      useAppStore.getState().setSelectedPigeonId(id);
+      useAppStore.getState().navigate('mi-palomar-profile');
+    },
+  },
+  breeding: {
+    icon: Heart,
+    color: 'text-pink-500',
+    gradient: 'from-pink-500/20 to-rose-500/20',
+    open: (id) => {
+      useAppStore.getState().setSelectedBreedingId(id);
+      useAppStore.getState().navigate('reproduccion-detail');
+    },
+  },
+  treatment: {
+    icon: Pill,
+    color: 'text-orange-500',
+    gradient: 'from-orange-500/20 to-amber-500/20',
+    open: (id) => {
+      useAppStore.getState().setSelectedTreatmentId(id);
+      useAppStore.getState().navigate('tratamientos-detail');
+    },
+  },
+  capture: {
+    icon: Target,
+    color: 'text-cyan-500',
+    gradient: 'from-cyan-500/20 to-teal-500/20',
+    open: (id) => {
+      useAppStore.getState().setSelectedCaptureId(id);
+      useAppStore.getState().navigate('capturas-detail');
+    },
+  },
+  transaction: {
+    icon: Coins,
+    color: 'text-emerald-500',
+    gradient: 'from-emerald-500/20 to-green-500/20',
+    open: () => {
+      useAppStore.getState().navigate('compra-venta');
+    },
+  },
+};
 
 // ============================================
 // Componentes Auxiliares
@@ -107,31 +183,73 @@ function AnimatedCounter({ value, loading }: { value: number; loading: boolean }
   );
 }
 
-/**
- * Tarjeta de KPI Global Premium
- */
-function StatCard({ label, value, icon: Icon, colorClass, delay = 0, loading }: any) {
+/** Chip de estado para los KPI (eclosiones próximas / atrasadas). */
+function StatBadge({ tone, children, title }: {
+  tone: 'info' | 'warning';
+  children: React.ReactNode;
+  title?: string;
+}) {
+  const toneClass = tone === 'warning'
+    ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+    : 'bg-primary/15 text-primary border-primary/30';
   return (
-    <motion.div
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider ${toneClass}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * Tarjeta de KPI Global Premium — v4.3.0: clicable (lleva a su módulo)
+ * y con chip opcional de estado (eclosiones del KPI "En Cría").
+ */
+function StatCard({ label, value, icon: Icon, colorClass, onClick, badge, badgeTone = 'info', badgeTitle, loading }: {
+  label: string;
+  value: number;
+  icon: React.ElementType;
+  colorClass: string;
+  onClick?: () => void;
+  badge?: string | null;
+  badgeTone?: 'info' | 'warning';
+  badgeTitle?: string;
+  loading: boolean;
+}) {
+  return (
+    <motion.button
       variants={itemVariants}
       whileTap={{ scale: 0.97 }}
       whileHover={{ y: -4 }}
-      className="flex-shrink-0 glass-card-premium p-4 min-w-[150px] relative overflow-hidden group"
+      onClick={onClick}
+      disabled={!onClick}
+      className={`glass-card-premium p-4 min-w-[150px] relative overflow-hidden group text-left flex-shrink-0 ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
     >
       {/* Glow decorativo que aparece en hover */}
       <div className={`absolute -top-4 -right-4 size-20 ${colorClass.replace('text-', 'bg-')}/20 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
 
-      <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner group-hover:scale-110 transition-transform duration-300`}>
-        <Icon className={`size-5 ${colorClass} group-hover:rotate-6 transition-transform duration-300`} />
+      <div className="flex items-start justify-between">
+        <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner group-hover:scale-110 transition-transform duration-300`}>
+          <Icon className={`size-5 ${colorClass} group-hover:rotate-6 transition-transform duration-300`} />
+        </div>
+        <ChevronRight className={`size-4 text-muted-foreground/30 transition-transform duration-300 ${onClick ? 'group-hover:translate-x-1 group-hover:text-muted-foreground/60' : 'opacity-0'}`} />
       </div>
       <div className="space-y-0.5 relative z-10">
         <p className="text-2xl font-black text-foreground tracking-tight">
           <AnimatedCounter value={value || 0} loading={loading} />
         </p>
         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{label}</p>
+        {badge && (
+          <StatBadge tone={badgeTone} title={badgeTitle}>
+            {badgeTone === 'warning' && <AlertTriangle className="size-2.5" />}
+            {badgeTone === 'info' && <Egg className="size-2.5" />}
+            {badge}
+          </StatBadge>
+        )}
       </div>
       <div className={`absolute -bottom-2 -right-2 size-16 opacity-5 blur-2xl bg-current`} />
-    </motion.div>
+    </motion.button>
   );
 }
 
@@ -163,15 +281,20 @@ function QuickActionButton({ label, icon: Icon, onClick, gradient }: any) {
   );
 }
 
+/** Plural correcto en español: 1 reproducción / N reproducciones. */
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
 // ============================================
 // Componente DashboardScreen
 // ============================================
 export function DashboardScreen() {
   const userData = useAppStore((s) => s.userData);
+  const isPremium = useAppStore((s) => s.isPremium);
   const navigate = useAppStore((s) => s.navigate);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [activities, setActivities] = useState<RecentActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statsError, setStatsError] = useState(false);
 
   // Lógica de Saludo
   const greetingData = useMemo(() => {
@@ -181,56 +304,118 @@ export function DashboardScreen() {
     return { text: 'Buenas noches', emoji: '🌙' };
   }, []);
 
+  // Carga de datos: misma forma que el resto de pantallas del repo
+  // (función async declarada dentro del effect). reloadKey permite
+  // relanzar la carga desde el botón "Reintentar" sin exponer el
+  // fetch al scope del componente.
+  const [reloadKey, setReloadKey] = useState(0);
+
   useEffect(() => {
+    let cancelled = false;
     async function loadDashboard() {
       try {
-        const statsRes = await apiFetch('/api/dashboard/stats');
-        if (statsRes.ok) setStats(await statsRes.json());
-
-        // Mock Activity for richer UI feel (simulando logs de DB).
-        // v4.2.0 (auditoría M5): eliminadas las 2 requests muertas
-        // (breedings/treatments se pedían y jamás se usaban — 2 llamadas
-        // desperdiciadas por cada visita al dashboard)
-        const [pigeonsRes, capturesRes] = await Promise.all([
-          apiFetch('/api/pigeons?limit=5'),
-          apiFetch('/api/captures?limit=3'),
+        // v4.3.0: 2 requests con propósito (KPIs + feed real) — antes
+        // eran 3: stats + pigeons + captures para fabricar la
+        // actividad mock.
+        const [statsRes, activityRes] = await Promise.all([
+          apiFetch('/api/dashboard/stats'),
+          apiFetch('/api/dashboard/activity?limit=8'),
         ]);
+        if (cancelled) return;
 
-        const list: RecentActivityItem[] = [];
-        // Combinar y simplificar para el dashboard
-        if (pigeonsRes.ok) {
-          const pigeons = await pigeonsRes.json();
-          pigeons.slice(0, 2).forEach((p: any) => list.push({
-            text: `Registro de ${p.name}`,
-            time: 'Hace poco',
-            icon: Bird,
-            color: 'text-blue-500',
-            gradient: 'from-blue-500/20 to-indigo-500/20',
-            screen: 'mi-palomar-profile' as Screen,
-            itemId: p.id,
-          }));
+        if (statsRes.ok) {
+          setStats(await statsRes.json());
+        } else {
+          // 401/5xx/red: la UI debe decirlo honestamente (offline en
+          // Cuba es el caso normal, no la excepción)
+          setStatsError(true);
         }
-        if (capturesRes.ok) {
-          const captures = await capturesRes.json();
-          captures.slice(0, 1).forEach((c: any) => list.push({
-            text: `Nueva Captura: ${c.capturedName}`,
-            time: 'Hoy',
-            icon: Target,
-            color: 'text-cyan-500',
-            gradient: 'from-cyan-500/20 to-teal-500/20',
-            screen: 'capturas-detail' as Screen,
-            itemId: c.id,
-          }));
+
+        if (activityRes.ok) {
+          const items: RecentActivityItem[] = await activityRes.json();
+          if (!cancelled) setActivities(Array.isArray(items) ? items : []);
+        } else if (!cancelled) {
+          setActivities([]);
         }
-        setActivities(list.slice(0, 5));
       } catch (err) {
         console.error(err);
+        if (!cancelled) setStatsError(true);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     loadDashboard();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  // Reintento (desde el evento del botón, no del effect): relanza la
+  // carga volviendo a disparar el effect
+  const retryDashboard = useCallback(() => {
+    setLoading(true);
+    setStatsError(false);
+    setReloadKey((k) => k + 1);
   }, []);
+
+  // Con la API caída, los KPIs muestran esqueleto ("---") y no un 0
+  // que mentiría sobre el palomar
+  const kpiLoading = loading || (statsError && !stats);
+
+  // Insight re-priorizado (v4.3.0): lo más urgente primero
+  const insight = useMemo(() => {
+    if (!stats) return null;
+    const n = (v: number | undefined) => v ?? 0;
+    if (n(stats.overdueHatches) > 0) {
+      return {
+        icon: AlertTriangle,
+        iconClass: 'text-amber-400',
+        bg: 'linear-gradient(135deg, oklch(0.78 0.16 70 / 0.3), oklch(0.65 0.20 55 / 0.3))',
+        text: `Tienes ${plural(n(stats.overdueHatches), 'una eclosión atrasada', `${n(stats.overdueHatches)} eclosiones atrasadas`)}: la fecha esperada ya pasó. Actualiza la cría para registrar los nacimientos.`,
+        cta: 'Ver crías' as const,
+      };
+    }
+    if (n(stats.upcomingHatches) > 0) {
+      const upcoming = n(stats.upcomingHatches);
+      return {
+        icon: Egg,
+        iconClass: 'text-neon-cyan',
+        bg: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))',
+        text: `¡${plural(upcoming, 'Una eclosión esperada', `${upcoming} eclosiones esperadas`)} esta semana! Prepara el nido para la llegada de los pichones.`,
+        cta: 'Ver crías' as const,
+      };
+    }
+    if (n(stats.activeBreedings) > 0) {
+      return {
+        icon: TrendingUp,
+        iconClass: 'text-neon-cyan',
+        bg: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))',
+        text: `Tienes ${n(stats.activeBreedings)} ${plural(n(stats.activeBreedings), 'reproducción', 'reproducciones')} en curso. ¡Revisa los huevos!`,
+      };
+    }
+    if (n(stats.activeTreatments) > 0) {
+      return {
+        icon: Pill,
+        iconClass: 'text-neon-cyan',
+        bg: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))',
+        text: `Hay ${n(stats.activeTreatments)} ${plural(n(stats.activeTreatments), 'tratamiento activo', 'tratamientos activos')}. Mantén el seguimiento médico al día.`,
+      };
+    }
+    if (n(stats.capturesThisMonth) > 0) {
+      return {
+        icon: Target,
+        iconClass: 'text-neon-cyan',
+        bg: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))',
+        text: `${n(stats.capturesThisMonth)} ${plural(n(stats.capturesThisMonth), 'captura', 'capturas')} este mes. ¡Buen rendimiento de tus seductores!`,
+      };
+    }
+    return {
+      icon: Bird,
+      iconClass: 'text-neon-cyan',
+      bg: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))',
+      text: `Tu palomar tiene ${n(stats.totalPigeons)} ${plural(n(stats.totalPigeons), 'ave registrada', 'aves registradas')}. Considera iniciar una nueva reproducción.`,
+    };
+  }, [stats]);
 
   return (
     <motion.div
@@ -253,7 +438,11 @@ export function DashboardScreen() {
             >
               {greetingData.text} {greetingData.emoji}
             </motion.h2>
-            <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0 glow-pulse neon-magenta">PRIME</Badge>
+            {/* v4.3.0: el sello PRIME solo aparece con licencia activa —
+                antes se mostraba siempre, dijera la verdad o no */}
+            {isPremium && (
+              <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-1.5 py-0 glow-pulse neon-magenta">PRIME</Badge>
+            )}
           </div>
           <motion.h1
             initial={{ opacity: 0, y: 10 }}
@@ -265,6 +454,10 @@ export function DashboardScreen() {
           </motion.h1>
         </div>
         <div className="flex items-center gap-2">
+          {/* v4.3.0: acceso a la suscripción con icono honesto — antes una
+              campana con punto rojo falso de "notificaciones sin leer" que
+              llevaba a la licencia. Las notificaciones reales viven en el
+              botón del header (F8). */}
           <motion.button
             whileTap={{ scale: 0.9 }}
             whileHover={{ scale: 1.08, rotate: 5 }}
@@ -272,8 +465,7 @@ export function DashboardScreen() {
             className="size-10 rounded-xl glass-card-premium flex items-center justify-center relative group"
             aria-label="Suscripción y licencia"
           >
-            <Bell className="size-5 text-foreground/70 group-hover:text-primary transition-colors" />
-            <div className="absolute top-2.5 right-2.5 size-2 bg-primary rounded-full border-2 border-background breathe" />
+            <Crown className="size-5 text-foreground/70 group-hover:text-primary transition-colors" />
           </motion.button>
           <motion.button
             whileTap={{ scale: 0.9 }}
@@ -316,28 +508,45 @@ export function DashboardScreen() {
                   value={stats?.totalPigeons || 0}
                   icon={Bird}
                   colorClass="text-blue-500"
-                  loading={loading}
+                  loading={kpiLoading}
+                  onClick={() => navigate('mi-palomar')}
                 />
                 <StatCard
                   label="En Cría"
                   value={stats?.activeBreedings || 0}
                   icon={Heart}
                   colorClass="text-pink-500"
-                  loading={loading}
+                  loading={kpiLoading}
+                  onClick={() => navigate('reproduccion')}
+                  badge={
+                    (stats?.overdueHatches ?? 0) > 0
+                      ? plural(stats?.overdueHatches ?? 0, '1 atrasada', `${stats?.overdueHatches} atrasadas`)
+                      : (stats?.upcomingHatches ?? 0) > 0
+                        ? plural(stats?.upcomingHatches ?? 0, '1 eclosión', `${stats?.upcomingHatches} eclosiones`)
+                        : null
+                  }
+                  badgeTone={(stats?.overdueHatches ?? 0) > 0 ? 'warning' : 'info'}
+                  badgeTitle={
+                    (stats?.overdueHatches ?? 0) > 0
+                      ? 'La fecha de eclosión esperada ya pasó — revisa la cría'
+                      : 'Eclosiones esperadas en los próximos 7 días'
+                  }
                 />
                 <StatCard
                   label="Salud"
-                  value={stats?.recentTreatments || 0}
+                  value={stats?.activeTreatments || 0}
                   icon={Pill}
                   colorClass="text-orange-500"
-                  loading={loading}
+                  loading={kpiLoading}
+                  onClick={() => navigate('tratamientos')}
                 />
                 <StatCard
                   label="Capturas"
                   value={stats?.capturesThisMonth || 0}
                   icon={Target}
                   colorClass="text-cyan-500"
-                  loading={loading}
+                  loading={kpiLoading}
+                  onClick={() => navigate('capturas')}
                 />
               </div>
             </section>
@@ -374,7 +583,7 @@ export function DashboardScreen() {
 
           {/* Zona lateral (escritorio): actividad + insights */}
           <div className="dashboard-col-side space-y-8">
-            {/* Recent Activity Feed */}
+            {/* Recent Activity Feed — real (v4.3.0) */}
             <section className="px-5 sm:px-8 lg:px-12 relative z-10">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
@@ -400,34 +609,28 @@ export function DashboardScreen() {
                       </div>
                     ))
                   ) : activities.length > 0 ? (
-                    activities.map((item, i) => (
-                      <motion.button
-                        key={i}
-                        whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.04)' }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => {
-                          if (item.itemId && item.screen) {
-                            // Si es una paloma, seleccionarla y navegar al perfil
-                            if (item.screen === 'mi-palomar-profile') {
-                              useAppStore.getState().setSelectedPigeonId(item.itemId!);
-                            }
-                            navigate(item.screen);
-                          } else if (item.screen) {
-                            navigate(item.screen);
-                          }
-                        }}
-                        className="w-full p-4 flex items-center gap-4 transition-colors text-left"
-                      >
-                        <div className={`size-10 rounded-xl bg-gradient-to-br ${item.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
-                          <item.icon className={`size-5 ${item.color}`} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-foreground truncate">{item.text}</p>
-                          <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{item.time}</p>
-                        </div>
-                        <ChevronRight className="size-4 text-muted-foreground/30" />
-                      </motion.button>
-                    ))
+                    activities.map((item) => {
+                      const meta = ACTIVITY_META[item.kind] ?? ACTIVITY_META.pigeon;
+                      const Icon = meta.icon;
+                      return (
+                        <motion.button
+                          key={item.id}
+                          whileHover={{ backgroundColor: 'rgba(var(--primary-rgb), 0.04)' }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => meta.open(item.itemId)}
+                          className="w-full p-4 flex items-center gap-4 transition-colors text-left"
+                        >
+                          <div className={`size-10 rounded-xl bg-gradient-to-br ${meta.gradient} flex items-center justify-center shrink-0 shadow-sm shadow-inner`}>
+                            <Icon className={`size-5 ${meta.color}`} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-foreground truncate">{item.text}</p>
+                            <p className="text-[9px] font-bold text-muted-foreground uppercase mt-0.5 tracking-wider">{timeAgo(item.at)}</p>
+                          </div>
+                          <ChevronRight className="size-4 text-muted-foreground/30" />
+                        </motion.button>
+                      );
+                    })
                   ) : (
                     <div className="p-8 text-center space-y-2">
                       <Clock className="size-8 text-muted-foreground/20 mx-auto" />
@@ -439,7 +642,7 @@ export function DashboardScreen() {
             </section>
 
             {/* Insight Inteligente — cuando SÍ hay datos */}
-            {stats && (stats.totalPigeons ?? 0) > 0 && !loading && (
+            {insight && (stats?.totalPigeons ?? 0) > 0 && !loading && (
               <section className="px-5 sm:px-8 lg:px-12 relative z-10">
                 <motion.div
                   initial={{ opacity: 0, y: 20 }}
@@ -448,21 +651,23 @@ export function DashboardScreen() {
                 >
                   <div className="flex items-start gap-4 relative z-10">
                     <div className="size-12 rounded-2xl flex items-center justify-center shrink-0 neon-violet"
-                      style={{ background: 'linear-gradient(135deg, oklch(0.55 0.25 295 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
+                      style={{ background: insight.bg }}
                     >
-                      <TrendingUp className="size-6 text-neon-cyan" />
+                      <insight.icon className={`size-6 ${insight.iconClass}`} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Insight del Palomar</h4>
                       <p className="text-sm font-bold text-foreground leading-snug">
-                        {(stats.activeBreedings ?? 0) > 0
-                          ? `Tienes ${stats.activeBreedings} reproducción${stats.activeBreedings !== 1 ? 'es' : ''} en curso. ¡Revisa los huevos!`
-                          : (stats.recentTreatments ?? 0) > 0
-                            ? `Hay ${stats.recentTreatments} tratamiento(s) activo(s). Mantén el seguimiento médico al día.`
-                            : (stats.capturesThisMonth ?? 0) > 0
-                              ? `${stats.capturesThisMonth} captura(s) este mes. ¡Buen rendimiento de tus seductores!`
-                              : `Tu palomar tiene ${stats.totalPigeons} ave(s) registrada(s). Considera iniciar una nueva reproducción.`}
+                        {insight.text}
                       </p>
+                      {insight.cta && (
+                        <Button
+                          onClick={() => navigate('reproduccion')}
+                          className="mt-3 btn-auto bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 font-black text-[9px] uppercase tracking-widest rounded-xl h-8 px-4"
+                        >
+                          {insight.cta}
+                        </Button>
+                      )}
                     </div>
                   </div>
                   <div className="absolute -bottom-4 -right-4 size-24 rounded-full blur-2xl opacity-50"
@@ -498,8 +703,10 @@ export function DashboardScreen() {
           </section>
         )}
 
-        {/* Fallback Insight — cuando los stats no cargaron (API falló) */}
-        {!stats && !loading && (
+        {/* v4.3.0: la API falló (offline/500) — decirlo y ofrecer reintento.
+            Antes este hueco mostraba "Registra tu primera paloma", que era
+            falso cuando el problema era la conexión. */}
+        {statsError && !loading && (
           <section className="px-5 sm:px-8 lg:px-12 relative z-10">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -508,20 +715,20 @@ export function DashboardScreen() {
             >
               <div className="flex items-start gap-4 relative z-10">
                 <div className="size-12 rounded-2xl flex items-center justify-center shrink-0"
-                  style={{ background: 'linear-gradient(135deg, oklch(0.82 0.20 85 / 0.3), oklch(0.65 0.29 350 / 0.3))' }}
+                  style={{ background: 'linear-gradient(135deg, oklch(0.75 0.18 55 / 0.3), oklch(0.65 0.24 25 / 0.3))' }}
                 >
-                  <Zap className="size-6 text-neon-cyan" />
+                  <RefreshCw className="size-6 text-amber-400" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Bienvenido a PalomaGest</h4>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1">Sin conexión con el servidor</h4>
                   <p className="text-sm font-bold text-foreground leading-snug">
-                    Tu plataforma integral de gestión de palomares. Registra tu primera paloma para comenzar a usar todas las funciones.
+                    No se pudo cargar el resumen de tu palomar. Comprueba tu conexión e inténtalo de nuevo.
                   </p>
                   <Button
-                    onClick={() => navigate('mi-palomar-add')}
-                    className="mt-3 btn-auto btn-neon text-white font-black text-[10px] uppercase tracking-widest rounded-xl h-9 px-5"
+                    onClick={retryDashboard}
+                    className="mt-3 btn-auto bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 font-black text-[9px] uppercase tracking-widest rounded-xl h-8 px-4"
                   >
-                    Registrar Paloma
+                    Reintentar
                   </Button>
                 </div>
               </div>
@@ -531,11 +738,4 @@ export function DashboardScreen() {
       </motion.div>
     </motion.div>
   );
-}
-
-// ============================================
-// Utilidad Formateo (Mock simplification)
-// ============================================
-function formatDate(dateStr: string): string {
-  return "Reciente";
 }
