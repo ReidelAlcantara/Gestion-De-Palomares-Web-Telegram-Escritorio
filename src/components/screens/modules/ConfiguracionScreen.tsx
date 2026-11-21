@@ -1,42 +1,44 @@
 // ============================================
 // CONFIGURACIÓN "STATIFY ALPHA" - PalomaGest
 // Centro de control premium para tu palomar.
+// --------------------------------------------
+// Reestructuración (sesión 23, petición del usuario):
+//  - Tabs compactos (pill nav) en web; el grid 2×2 grande
+//    queda solo en móvil.
+//  - Botones de tarjetas gigantes (h-32) → botones normales.
+//  - "Restaurar" FUNCIONA: file picker + confirmación +
+//    POST /api/settings/import (antes era decorativo).
+//  - Badge de versión dinámico (v{APP_VERSION}) — antes decía
+//    "v2.1 Prime" fijo con la app en 4.3.0.
+//  - Changelog desde src/lib/version.ts (fuente única) en
+//    acordeón colapsable — antes era una copia local desfasada.
+//  - Inputs/botones compactos en web (h-11) manteniendo h-12+
+//    en móvil para la hit-area.
 // ============================================
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Settings,
   User,
   Palette,
   List,
-  BookOpen,
   Download,
   Upload,
-  Info,
   ChevronRight,
   ChevronDown,
   Moon,
   Sun,
-  FileText,
   Trash2,
   Plus,
   X,
   Sparkles,
-  Code2,
-  Globe,
-  Zap,
-  History,
-  Save,
-  Check,
-  ShieldAlert,
   CloudUpload,
   CloudDownload,
   Database,
   Building2,
   MapPin,
-  Github,
   Monitor,
   RefreshCw,
   Loader2,
@@ -44,13 +46,15 @@ import {
   Feather,
   CloudSun,
   Package,
+  ShieldAlert,
+  History,
+  Save,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import {
   Dialog,
   DialogContent,
@@ -58,49 +62,21 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useTheme } from 'next-themes';
-import { APP_VERSION } from '@/lib/version';
+import { APP_VERSION, CHANGELOG } from '@/lib/version';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 // F5+F6: sección "Vincular sesión" — solo visible dentro de la
 // mini-app de QvaPay (el componente devuelve null en otras plataformas).
 // El código lo puede pedir la web, la APK o la mini-app de Telegram.
 import { QvaPayWebLinkCard } from './QvaPayWebLinkCard';
-import { useTelegram } from '@/components/providers/TelegramProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
 import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
-
-// ============================================
-// Config
-// ============================================
-const CHANGELOG = [
-  { version: 'v4.1.0', date: '07/09/2026', changes: 'Modo Offline para los contornos: catálogos y perfil del palomar editables sin conexión, onboarding 100% offline, calendario de tratamientos y baja de pacientes offline, competiciones/rankings/mercado en lectura con caché de 24 h. 158 tests automáticos.' },
-  { version: 'v4.0.0', date: '06/09/2026', changes: 'Nueva generación: flujo de alta correcto (cuenta con correo/Google/Telegram primero, configuración del palomar después, con logo elegido por el usuario), barra inferior flotante + hoja Más en web/PWA (drawer solo en APK y Telegram), landing renovado, Configuración reorganizada con color por lista y administración también por email. 136 tests automáticos.' },
-  { version: 'v3.10.0', date: '06/09/2026', changes: 'Cuentas con Google: botón "Continuar con Google" en el login (crea cuenta o entra sin contraseña; vincula tu cuenta email existente conservando la contraseña). Edición y borrado de capturas sin conexión, historial de éxitos por palomo instantáneo desde la copia local. 131 tests automáticos.' },
-  { version: 'v3.9.0', date: '06/09/2026', changes: 'Modo Offline COMPLETO: Tratamientos (alta con pacientes y cierre de ciclo), Reproducción (cruces, evolución de fases, fallidas y pichones) y Compra-Venta (compras/ventas de palomas y artículos con balance local) funcionan sin conexión. Las reglas de negocio se validan al sincronizar. 118 tests automáticos.' },
-  { version: 'v3.8.0', date: '06/09/2026', changes: 'Modo Offline: consulta de palomas y capturas sin conexión, registro de capturas en campo, edición y baja offline, sincronización bidireccional automática e idempotente al reconectar, panel de sync en Configuración.' },
-  { version: 'v3.7.0', date: '05/09/2026', changes: 'Auditoría de seguridad en 5 fases: autenticación en todas las rutas API, anti fuerza bruta en el login, sesiones revocables, 8 cabeceras de seguridad y rate limit global. Monitorización Sentry, FIX MiniApp de Telegram, migración a Prisma 7 y 26 correcciones de renderizado.' },
-  { version: 'v3.6.2', date: '01/09/2026', changes: 'FIX Android: el botón de retroceso del sistema ahora retrocede a la pantalla anterior en vez de cerrar la app. Cierra el menú lateral si está abierto y en la pantalla principal sale con doble pulsación.' },
-  { version: 'v3.6.1', date: '01/09/2026', changes: 'FIX Android: "Registro no encontrado" al abrir capturas de un palomo (auth y URL del backend), chips de rol/estado ya no se recortan en el perfil. Icono oficial de la APK unificado en web, PWA y Telegram.' },
-  { version: 'v3.6.0', date: '31/08/2026', changes: 'Auto-actualización de la APK: comprobación contra GitHub Releases al iniciar, dialog Actualizar/Después, descarga con progreso e instalación nativa. Botón de comprobación manual en Configuración.' },
-  { version: 'v3.5.3', date: '30/08/2026', changes: 'Nuevo icono de la app, fix safe-area Android (barras del sistema), landing con descarga APK directa, migraciones Prisma formales.' },
-  { version: 'v3.5.2', date: '30/08/2026', changes: 'Endurecimiento de seguridad: auth en rutas expuestas, rate limiting, cron protegidos. FIX subida de fotos y licencias Stars. Código muerto eliminado.' },
-  { version: 'v3.5.1', date: '17/08/2026', changes: 'Mercado: vinculación de palomas del palomar, baja automática al vender. Dialog de actualización en cada release. Progreso mensual rediseñado. Podio adaptativo.' },
-  { version: 'v3.5.0', date: '16/08/2026', changes: 'Plataforma Social: Competiciones globales, Rankings de capturas, Mercado común, Sistema de puntos canjeables por licencia. Dialog de actualización automática.' },
-  { version: 'v3.4.0', date: '15/08/2026', changes: 'Bottom Navigation Bar, Pull-to-refresh, Haptic feedback APK, Búsqueda global de palomas (Ctrl+K), Cola offline, Skeletons premium.' },
-  { version: 'v3.3.0', date: '15/08/2026', changes: 'Aurora Synthwave completo en todas las pantallas. Cards holográficas, Drawer con color por módulo, Charts neón, Toasts premium.' },
-  { version: 'v3.2.0', date: '14/08/2026', changes: 'Rediseño Aurora Synthwave: paleta neón magenta/cian/violeta, fondos aurora boreal, efectos holo-border y glow neón.' },
-  { version: 'v3.1.0', date: '14/08/2026', changes: 'Command Palette (Ctrl+K), Responsive desktop/tablet, 18 efectos CSS premium, contadores animados.' },
-  { version: 'v3.0.0', date: '13/08/2026', changes: 'Migración a PWA, Landing ultramoderna, Notificaciones automáticas, Pago Telegram Stars, Rate limiting, Testing Vitest, Capacitor APK.' },
-  { version: 'v2.1.0', date: '12/04/2026', changes: 'App original con Tauri: 9 módulos, genealogía, reproducción, tratamientos, capturas, finanzas, estadísticas, licencias.' },
-];
 
 // ============================================
 // Config de listas configurables (v4.0.0)
@@ -115,6 +91,15 @@ const CONFIG_LIST_TYPES = [
   { key: 'categories', label: 'Categorías', icon: Package, color: 'oklch(0.70 0.17 160)', bg: 'bg-emerald-500/10' },
 ];
 
+type SettingsTab = 'profile' | 'lists' | 'appearance' | 'system';
+
+const TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType; color: string; bg: string }> = [
+  { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+  { id: 'lists', label: 'Listas', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+  { id: 'appearance', label: 'Diseño', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
+  { id: 'system', label: 'Sistema', icon: Database, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+];
+
 // ============================================
 // Componente Principal
 // ============================================
@@ -122,7 +107,6 @@ export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
   const { setTipsCompleted, setUserData, userData, setRegistered, setLicenseStatus, navigate } = useAppStore();
   const { user } = useAuth();
-  const telegram = useTelegram();
 
   // ============================================
   // Verificación de admin via backend (segura)
@@ -198,11 +182,15 @@ export function ConfiguracionScreen() {
   const [loadingLists, setLoadingLists] = useState<Record<string, boolean>>({});
 
   // Nav interna
-  const [activeTab, setActiveTab] = useState<'profile' | 'lists' | 'appearance' | 'system'>('profile');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
 
   // Diálogos
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importFileName, setImportFileName] = useState<string | null>(null);
+  const importFileRef = useRef<File | null>(null);
 
   // Sincronización offline (v3.8.0): estado y disparo manual
   const { online, pendingCount, syncing, lastSyncAt } = useOfflineSync();
@@ -390,112 +378,156 @@ export function ConfiguracionScreen() {
     }
   };
 
+  // Restaurar (sesión 23): ANTES este botón era decorativo (sin
+  // onClick). Ahora abre el selector de archivos, valida que sea
+  // JSON y pide confirmación en diálogo antes del POST real.
+  const handleImportFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.endsWith('.json') && file.type !== 'application/json') {
+      toast.error('El respaldo debe ser un archivo .json');
+      return;
+    }
+    importFileRef.current = file;
+    setImportFileName(file.name);
+    setImportDialogOpen(true);
+    // permitir re-seleccionar el mismo archivo
+    e.target.value = '';
+  };
+
+  const handleImportConfirm = async () => {
+    const file = importFileRef.current;
+    if (!file) return;
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text); // JSON inválido → catch abajo
+      const res = await apiFetch('/api/settings/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.success('Respaldo restaurado', {
+          description: data.message || 'Tus datos vuelven a estar en el palomar.',
+        });
+        setImportDialogOpen(false);
+        importFileRef.current = null;
+        setImportFileName(null);
+        // Recargar para reflejar los datos importados
+        window.location.reload();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'No se pudo restaurar el respaldo');
+      }
+    } catch {
+      toast.error('El archivo no es un respaldo válido (JSON corrupto)');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const isDark = theme === 'dark';
 
   return (
     <div className="min-h-screen relative pb-32">
       {/* Fondo aurora boreal */}
       <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
-      {/* Header Premium */}
-      <div className="relative px-5 pt-8 pb-12 overflow-hidden">
+      {/* Header compacto (sesión 23): mismo peso visual que el resto
+          de pantallas, sin consumir media pantalla */}
+      <div className="relative px-5 sm:px-8 lg:px-12 pt-8 pb-6 overflow-hidden">
         <div className="absolute top-0 right-0 size-64 bg-primary/5 rounded-full blur-3xl -mr-32 -mt-32" />
-        <div className="relative z-10 flex items-center justify-between mb-8">
+        <div className="relative z-10 flex items-center justify-between gap-3">
            <div className="flex items-center gap-3">
-              <div className="size-12 rounded-2xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
-                 <Settings className="size-6 text-white" />
+              <div className="size-11 rounded-2xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+                 <Settings className="size-5 text-white" />
               </div>
               <div>
-                 <h1 className="text-2xl font-black tracking-tighter uppercase">Panel Control</h1>
-                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Configuración Global</p>
+                 <h1 className="text-xl font-black tracking-tighter uppercase leading-tight">Configuración</h1>
+                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-50">
+                    {userData?.loftName || 'Mi Palomar'} · {userData?.username || 'Usuario'}
+                 </p>
               </div>
            </div>
-           <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[8px] font-black tracking-widest uppercase border-primary/20 text-primary">v2.1 Prime</Badge>
-           </div>
+           {/* Badge dinámico: ANTES decía "v2.1 Prime" fijo con la app
+               en 4.3.0 — una mentira en pantalla */}
+           <Badge variant="outline" className="text-[8px] font-black tracking-widest uppercase border-primary/20 text-primary whitespace-nowrap">v{APP_VERSION}</Badge>
         </div>
+      </div>
 
-        {/* User Card */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-          className="glass-card p-5 rounded-[2.5rem] flex items-center gap-5 border border-white/10 shadow-2xl"
-        >
-           <div className="size-20 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg">
-              {userData?.loftPhoto ? (
-                <img src={optimizedImageUrl(userData.loftPhoto, 200) ?? undefined} className="size-full object-cover rounded-[1.4rem]" alt="" />
-              ) : (
-                <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
-                   <User className="size-8 text-white/50" />
-                </div>
-              )}
-           </div>
-           <div className="flex-1 min-w-0">
-              <h2 className="text-lg font-black tracking-tight truncate leading-tight uppercase">{userData?.loftName || 'Mi Palomar'}</h2>
-              <p className="text-xs font-bold text-muted-foreground truncate">{userData?.username || 'Usuario'}</p>
-              <div className="flex items-center gap-2 mt-2">
-                 <div className="flex items-center gap-1 bg-primary/10 px-2 py-0.5 rounded-full transform scale-90 origin-left">
-                    <div className="size-1.5 bg-primary rounded-full" />
-                    <span className="text-[9px] font-black text-primary uppercase tracking-widest">Cuenta Activa</span>
+      {/* Tabs (sesión 23): pill-nav horizontal compacta. En móvil se
+          mantiene el grid 2×2 con iconos grandes (hit-area táctil);
+          en web, fila de pills de ~40px — adiós a los botones gigantes. */}
+      <div className="px-5 sm:px-8 lg:px-12 mb-6">
+         {/* Web: pills compactas */}
+         <div className="hidden sm:flex glass-card rounded-2xl p-1 gap-1 overflow-x-auto no-scrollbar">
+           {TABS.map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 flex items-center justify-center gap-2 h-10 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                  activeTab === tab.id ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                }`}
+              >
+                 <tab.icon className={`size-4 ${activeTab === tab.id ? '' : tab.color}`} />
+                 {tab.label}
+              </button>
+           ))}
+         </div>
+         {/* Móvil: grid 2×2 táctil (se mantiene el patrón original) */}
+         <div className="sm:hidden grid grid-cols-2 gap-2">
+           {TABS.map(tab => (
+              <motion.button
+                key={tab.id}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all ${
+                  activeTab === tab.id ? 'border-primary bg-primary/5' : 'glass-card border-transparent'
+                }`}
+              >
+                 <div className={`size-9 rounded-xl ${tab.bg} flex items-center justify-center flex-shrink-0 ${tab.color}`}>
+                    <tab.icon className="size-4.5" />
                  </div>
-              </div>
-           </div>
-        </motion.div>
+                 <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === tab.id ? 'text-primary' : 'text-muted-foreground'}`}>
+                   {tab.label}
+                 </span>
+              </motion.button>
+           ))}
+         </div>
       </div>
 
-      {/* Grid de Secciones */}
-      <div className="px-5 grid grid-cols-2 gap-3 mb-8">
-         {[
-           { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
-           { id: 'lists', label: 'Listas', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
-           { id: 'appearance', label: 'Diseño', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
-           { id: 'system', label: 'Sistema', icon: Zap, color: 'text-amber-500', bg: 'bg-amber-500/10' }
-         ].map(tab => (
-           <motion.button
-             key={tab.id}
-             whileTap={{ scale: 0.95 }}
-             onClick={() => setActiveTab(tab.id as any)}
-             className={`flex flex-col items-center justify-center p-6 rounded-[2rem] border-2 transition-all gap-3 ${
-               activeTab === tab.id ? 'border-primary bg-primary/5 shadow-inner' : 'glass-card border-transparent'
-             }`}
-           >
-              <div className={`size-12 rounded-2xl ${tab.bg} flex items-center justify-center ${tab.color}`}>
-                 <tab.icon className="size-6" />
-              </div>
-              <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === tab.id ? 'text-primary' : 'text-muted-foreground'}`}>
-                {tab.label}
-              </span>
-           </motion.button>
-         ))}
-      </div>
-
-      {/* Contenido Dinámico */}
-      <div className="px-5">
+      {/* Contenido Dinámico — en escritorio, ancho contenido para que
+          las tarjetas no se estiren a 1200px */}
+      <div className="px-5 sm:px-8 lg:px-12">
+         <div className="max-w-2xl mx-auto lg:mx-0">
          <AnimatePresence mode="wait">
             {activeTab === 'profile' && (
               <motion.div key="profile" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                 <div className="glass-card p-6 rounded-[2rem] space-y-6">
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-5">
                     {/* Logo del palomar (v4.0.0): elegido por el usuario */}
-                    <div className="flex flex-col items-center gap-3 pb-2">
-                      <label className="relative group cursor-pointer" aria-label="Cambiar logo del palomar">
+                    <div className="flex items-center gap-4">
+                      <label className="relative group cursor-pointer flex-shrink-0" aria-label="Cambiar logo del palomar">
                         <input type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
-                        <div className="size-24 rounded-3xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg shadow-primary/20 transition-transform group-hover:scale-105">
+                        <div className="size-16 sm:size-20 rounded-2xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg shadow-primary/20 transition-transform group-hover:scale-105">
                           {(logoPreview || logoUrl) ? (
-                            <img src={optimizedImageUrl(logoPreview || logoUrl, 200) ?? undefined} alt="Logo" className="size-full object-cover rounded-[1.4rem]" />
+                            <img src={optimizedImageUrl(logoPreview || logoUrl, 200) ?? undefined} alt="Logo" className="size-full object-cover rounded-[1.1rem]" />
                           ) : uploadingLogo ? (
-                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
-                              <Loader2 className="size-7 animate-spin text-white/70" />
+                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.1rem] flex items-center justify-center">
+                              <Loader2 className="size-6 animate-spin text-white/70" />
                             </div>
                           ) : (
-                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.4rem] flex items-center justify-center">
-                              <Camera className="size-7 text-white/60" />
+                            <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.1rem] flex items-center justify-center">
+                              <Camera className="size-6 text-white/60" />
                             </div>
                           )}
                         </div>
-                        <div className="absolute bottom-0 right-0 size-7 rounded-xl bg-primary text-white flex items-center justify-center shadow-lg border-2 border-background">
-                          <Camera className="size-3.5" />
+                        <div className="absolute bottom-0 right-0 size-6 rounded-lg bg-primary text-white flex items-center justify-center shadow-lg border-2 border-background">
+                          <Camera className="size-3" />
                         </div>
                       </label>
-                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground text-center">
-                        {uploadingLogo ? 'Subiendo logo…' : 'Toca para cambiar el logo de tu palomar'}
+                      <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground leading-relaxed">
+                        {uploadingLogo ? 'Subiendo logo…' : 'Toca la imagen para cambiar el logo de tu palomar'}
                       </p>
                     </div>
 
@@ -504,25 +536,25 @@ export function ConfiguracionScreen() {
                           <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre Palomar</Label>
                           <div className="relative group">
                              <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
-                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={loftName} onChange={e => setLoftName(e.target.value)} />
+                             <Input className="h-12 sm:h-11 pl-12 rounded-xl bg-background/50 border-none shadow-sm font-bold" value={loftName} onChange={e => setLoftName(e.target.value)} />
                           </div>
                        </div>
                        <div className="space-y-2">
                           <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Tu Nombre</Label>
                           <div className="relative group">
                              <User className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
-                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={username} onChange={e => setUsername(e.target.value)} />
+                             <Input className="h-12 sm:h-11 pl-12 rounded-xl bg-background/50 border-none shadow-sm font-bold" value={username} onChange={e => setUsername(e.target.value)} />
                           </div>
                        </div>
                        <div className="space-y-2">
                           <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Ubicación</Label>
                           <div className="relative group">
                              <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground opacity-50 group-focus-within:text-primary transition-colors" />
-                             <Input className="h-14 pl-12 rounded-2xl bg-background/50 border-none shadow-sm font-bold" value={location} onChange={e => setLocation(e.target.value)} />
+                             <Input className="h-12 sm:h-11 pl-12 rounded-xl bg-background/50 border-none shadow-sm font-bold" value={location} onChange={e => setLocation(e.target.value)} />
                           </div>
                        </div>
                     </div>
-                    <Button className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20 group" onClick={handleSaveProfile} disabled={saving}>
+                    <Button className="w-full btn-auto h-12 sm:h-11 rounded-xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20 group" onClick={handleSaveProfile} disabled={saving}>
                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4 mr-2 group-hover:scale-110 transition-transform" />}
                        Guardar Perfil
                     </Button>
@@ -535,7 +567,7 @@ export function ConfiguracionScreen() {
                  {CONFIG_LIST_TYPES.map(lt => {
                    const LtIcon = lt.icon;
                    return (
-                   <div key={lt.key} className="glass-card p-6 rounded-[2rem] space-y-4"
+                   <div key={lt.key} className="glass-card p-5 sm:p-6 rounded-3xl space-y-4"
                      style={{ boxShadow: `0 0 24px -12px ${lt.color.replace(')', ' / 0.5)')}` }}>
                       <div className="flex items-center gap-3">
                          <div className="size-10 rounded-xl flex items-center justify-center"
@@ -570,14 +602,15 @@ export function ConfiguracionScreen() {
                          ))}
                       </div>
                       <div className="flex gap-2">
-                         <Input 
-                           className="h-12 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold" 
+                         <Input
+                           className="h-11 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold"
                            placeholder={`Nuevo ${lt.label.toLowerCase()}...`}
                            value={newItemTexts[lt.key] || ''}
                            onChange={e => setNewItemTexts(prev => ({ ...prev, [lt.key]: e.target.value }))}
+                           onKeyDown={e => { if (e.key === 'Enter') handleAddListItem(lt.key); }}
                            style={{ color: 'var(--foreground)' }}
                          />
-                         <Button size="icon" className="size-12 rounded-xl"
+                         <Button size="icon" className="size-11 rounded-xl flex-shrink-0"
                            style={{ background: `${lt.color.replace(')', ' / 0.9)')}`, color: '#fff' }}
                            onClick={() => handleAddListItem(lt.key)}>
                             <Plus className="size-5" />
@@ -591,8 +624,8 @@ export function ConfiguracionScreen() {
 
             {activeTab === 'appearance' && (
               <motion.div key="appearance" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                 <div className="glass-card p-6 rounded-[2.5rem] space-y-6">
-                    <div className="flex items-center justify-between p-4 rounded-2xl bg-muted/10 border border-white/5">
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-3">
+                    <div className="flex items-center justify-between p-3 rounded-2xl bg-muted/10 border border-white/5">
                        <div className="flex items-center gap-3">
                           <div className={`size-10 rounded-xl flex items-center justify-center ${isDark ? 'bg-violet-500/10 text-violet-500' : 'bg-amber-500/10 text-amber-500'}`}>
                              {isDark ? <Moon className="size-5" /> : <Sun className="size-5" />}
@@ -604,7 +637,7 @@ export function ConfiguracionScreen() {
                        </div>
                        <Switch checked={isDark} onCheckedChange={checked => setTheme(checked ? 'dark' : 'light')} className="data-[state=checked]:bg-primary" />
                     </div>
-                    <div className="flex items-center justify-between p-4 rounded-2xl bg-muted/10 border border-white/5 opacity-50">
+                    <div className="flex items-center justify-between p-3 rounded-2xl bg-muted/10 border border-white/5 opacity-50">
                        <div className="flex items-center gap-3">
                           <div className="size-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
                              <Monitor className="size-5" />
@@ -618,17 +651,29 @@ export function ConfiguracionScreen() {
                     </div>
                  </div>
 
-                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
-                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Historial Cambios</h3>
-                    <div className="space-y-3">
-                       {CHANGELOG.map(entry => (
-                         <div key={entry.version} className="p-3 rounded-2xl bg-muted/10 flex items-start gap-3">
-                            <Badge className="bg-primary/10 text-primary border-none text-[8px] font-black tracking-widest uppercase">{entry.version}</Badge>
-                            <div className="min-w-0">
-                               <p className="text-[11px] font-bold leading-tight">{entry.changes}</p>
-                               <p className="text-[8px] font-black uppercase opacity-30 mt-1">{entry.date}</p>
-                            </div>
-                         </div>
+                 {/* Changelog (sesión 23): UNA sola fuente de verdad —
+                     src/lib/version.ts. Antes había aquí una copia local
+                     de 20 entradas desfasada (decía v4.1.0 cuando la app
+                     iba por 4.3.0). Acordeón: colapsado por defecto. */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-1 flex items-center gap-2">
+                      <History className="size-3.5" /> Historial de Cambios ({CHANGELOG.length} versiones)
+                    </h3>
+                    <div className="space-y-2">
+                       {CHANGELOG.slice(0, 8).map((entry, idx) => (
+                         <details key={entry.version} open={idx === 0} className="group p-3 rounded-2xl bg-muted/10">
+                           <summary className="flex items-center gap-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                             <Badge className="bg-primary/10 text-primary border-none text-[8px] font-black tracking-widest uppercase">{entry.version}</Badge>
+                             <span className="text-[11px] font-bold leading-tight flex-1 min-w-0 truncate">{entry.title}</span>
+                             <span className="text-[8px] font-black uppercase opacity-30 whitespace-nowrap">{entry.date}</span>
+                             <ChevronDown className="size-3.5 opacity-40 group-open:rotate-180 transition-transform flex-shrink-0" />
+                           </summary>
+                           <ul className="mt-2 space-y-1.5 pl-1">
+                             {entry.changes.map((change, i) => (
+                               <li key={i} className="text-[10px] font-bold leading-relaxed text-muted-foreground">{change}</li>
+                             ))}
+                           </ul>
+                         </details>
                        ))}
                     </div>
                  </div>
@@ -636,22 +681,36 @@ export function ConfiguracionScreen() {
             )}
 
             {activeTab === 'system' && (
-              <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+              <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                  {/* F5: canjear códigos de vinculación web/APK (solo mini-app) */}
                  <QvaPayWebLinkCard />
 
-                 <div className="grid grid-cols-2 gap-3">
-                    <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2" onClick={handleExport}>
-                       <CloudDownload className="size-6 text-primary" />
-                       <span className="text-[10px] font-black uppercase">Respaldo</span>
-                    </Button>
-                    <Button variant="outline" className="h-32 rounded-[2rem] flex flex-col gap-2">
-                       <CloudUpload className="size-6 text-cyan-500" />
-                       <span className="text-[10px] font-black uppercase">Restaurar</span>
-                    </Button>
+                 {/* Respaldo / Restaurar (sesión 23): ANTES dos botones
+                     gigantes h-32 (128px cada uno). Ahora botones normales
+                     y "Restaurar" FUNCIONA (file picker + confirmación). */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-1 flex items-center gap-2">
+                      <Database className="size-3.5" /> Respaldo de Datos
+                    </h3>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                      Descarga un respaldo JSON completo de tu palomar o restaura uno anterior. La restauración combina los datos del respaldo con los actuales.
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Button variant="outline" className="flex-1 h-11 rounded-xl text-[10px] font-black uppercase tracking-widest" onClick={handleExport}>
+                        <CloudDownload className="size-4 mr-2 text-primary" />
+                        Exportar respaldo
+                      </Button>
+                      <label className="flex-1">
+                        <input type="file" accept=".json,application/json" className="hidden" onChange={handleImportFilePick} />
+                        <Button variant="outline" className="w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest pointer-events-none" asChild={false} onClick={undefined} tabIndex={-1}>
+                          <CloudUpload className="size-4 mr-2 text-cyan-500" />
+                          Restaurar respaldo
+                        </Button>
+                      </label>
+                    </div>
                  </div>
 
-                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
                     <div className="flex items-center gap-3">
                        <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                           <Sparkles className="size-5" />
@@ -668,7 +727,7 @@ export function ConfiguracionScreen() {
                     <Button
                       onClick={handleCheckUpdate}
                       disabled={checkingUpdate}
-                      className="w-full btn-auto h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                      className="w-full btn-auto h-11 rounded-xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
                     >
                       {checkingUpdate ? (
                         <><Loader2 className="size-4 mr-2 animate-spin" /> Comprobando...</>
@@ -678,7 +737,7 @@ export function ConfiguracionScreen() {
                     </Button>
                  </div>
 
-                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
                     <div className="flex items-center justify-between">
                        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Sincronización</h3>
                        <Badge className={online ? 'bg-emerald-500/10 text-emerald-400 border-none text-[8px] font-black tracking-widest uppercase' : 'bg-amber-500/10 text-amber-400 border-none text-[8px] font-black tracking-widest uppercase'}>
@@ -695,7 +754,7 @@ export function ConfiguracionScreen() {
                     <Button
                       onClick={handleSyncNow}
                       disabled={!online || syncing || syncNow}
-                      className="w-full btn-auto h-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
+                      className="w-full btn-auto h-11 rounded-xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-white font-black uppercase tracking-widest text-[10px] transition-all"
                     >
                       {(syncing || syncNow) ? (
                         <><Loader2 className="size-4 mr-2 animate-spin" /> Sincronizando...</>
@@ -705,45 +764,51 @@ export function ConfiguracionScreen() {
                     </Button>
                  </div>
 
-                 <div className="glass-card p-6 rounded-[2.5rem] space-y-4">
-                    <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-2">Desarrollador</h3>
-                    <div className="flex items-center gap-4 p-4 rounded-[1.5rem] bg-background/40">
-                       <div className="size-12 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-white font-black text-xl">R</div>
-                       <div className="flex-1">
-                          <p className="text-sm font-black tracking-tight leading-none uppercase">Reidell Alcantara</p>
-                          <p className="text-[9px] font-bold text-muted-foreground uppercase mt-1 opacity-70">Project Architect</p>
-                       </div>
-                       <motion.button whileTap={{ scale: 0.9 }} className="size-10 rounded-xl bg-muted/50 flex items-center justify-center">
-                          <Github className="size-5" />
-                       </motion.button>
-                    </div>
-                 </div>
-
                  {isAdmin && (
-                    <div className="glass-card p-6 rounded-[2.5rem] border-primary/20 space-y-4">
-                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-2">Modo Dios</h3>
-                       <Button onClick={() => navigate('admin')} className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
+                    <div className="glass-card p-5 sm:p-6 rounded-3xl border-primary/20 space-y-4">
+                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-1">Administración</h3>
+                       <Button onClick={() => navigate('admin')} className="w-full btn-auto h-11 rounded-xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
                           Acceder al Panel Admin
                        </Button>
                     </div>
                  )}
 
-                 <div className="p-6 rounded-[2.5rem] bg-destructive/5 border border-destructive/10 space-y-4">
+                 <div className="p-5 rounded-3xl bg-destructive/5 border border-destructive/10 space-y-4">
                     <div className="flex items-center gap-3">
                        <div className="size-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center">
                           <ShieldAlert className="size-5" />
                        </div>
-                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-destructive">Nivel de Seguridad</h3>
+                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-destructive">Zona Peligrosa</h3>
                     </div>
                     <p className="text-[10px] font-bold text-destructive/60 italic">Cuidado: Las acciones de esta sección eliminan datos de forma permanente en el ecosistema PalomaGest.</p>
-                    <Button variant="destructive" className="w-full h-12 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-destructive/10 border-none text-destructive hover:bg-destructive hover:text-white transition-all shadow-none" onClick={() => setResetDialogOpen(true)}>
+                    <Button variant="destructive" className="w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest bg-destructive/10 border-none text-destructive hover:bg-destructive hover:text-white transition-all shadow-none" onClick={() => setResetDialogOpen(true)}>
                        Borrar Todo el Palomar
                     </Button>
                  </div>
               </motion.div>
             )}
          </AnimatePresence>
+         </div>
       </div>
+
+      {/* Diálogo Import — confirmación de restauración (sesión 23) */}
+      <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="uppercase tracking-tight">Restaurar respaldo</DialogTitle>
+            <DialogDescription>
+              Se combinarán los datos del archivo <span className="text-foreground font-bold">{importFileName}</span> con los de tu palomar actual. Los registros existentes con el mismo ID se actualizarán.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="h-11 rounded-xl font-black uppercase text-[10px]" onClick={() => setImportDialogOpen(false)} disabled={importing}>Cancelar</Button>
+            <Button className="h-11 rounded-xl font-black uppercase text-[10px] shadow-xl shadow-primary/20" disabled={importing} onClick={handleImportConfirm}>
+              {importing ? <Loader2 className="size-4 animate-spin" /> : <CloudUpload className="size-4 mr-2" />}
+              {importing ? 'Restaurando…' : 'Restaurar ahora'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialogo Reset — z-[100] para garantizarse por ENCIMA de la
           barra inferior (z-30) y de la hoja "Más" (z-90) */}

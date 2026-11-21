@@ -183,7 +183,9 @@ function AnimatedCounter({ value, loading }: { value: number; loading: boolean }
   );
 }
 
-/** Chip de estado para los KPI (eclosiones próximas / atrasadas). */
+/** Chip de estado para los KPI (eclosiones próximas / atrasadas).
+    FIX (sesión 23): max-width + truncate — "12 eclosiones" ya no
+    ensancha la tarjeta más allá de su ancho disponible. */
 function StatBadge({ tone, children, title }: {
   tone: 'info' | 'warning';
   children: React.ReactNode;
@@ -195,7 +197,7 @@ function StatBadge({ tone, children, title }: {
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider ${toneClass}`}
+      className={`inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider max-w-full ${toneClass}`}
     >
       {children}
     </span>
@@ -224,10 +226,18 @@ function StatCard({ label, value, icon: Icon, colorClass, onClick, badge, badgeT
       whileHover={{ y: -4 }}
       onClick={onClick}
       disabled={!onClick}
-      className={`glass-card-premium p-4 min-w-[150px] relative overflow-hidden group text-left flex-shrink-0 ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
+      className={`glass-card-premium p-4 min-w-[150px] max-w-full relative group text-left flex-shrink-0 ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
     >
-      {/* Glow decorativo que aparece en hover */}
-      <div className={`absolute -top-4 -right-4 size-20 ${colorClass.replace('text-', 'bg-')}/20 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
+      {/* Glow decorativo que aparece en hover.
+          FIX (sesión 23): antes -top-4 -right-4 + overflow interno →
+          scrollW 164 en una tarjeta de 150 (contenido "recortado"
+          aunque no se viera). Ahora el glow vive en un wrapper con
+          inset-0 y pointer-events-none: decora sin empujar el
+          scrollWidth del botón. */}
+      <div className="absolute inset-0 overflow-hidden rounded-[inherit] pointer-events-none">
+        <div className={`absolute -top-4 -right-4 size-20 ${colorClass.replace('text-', 'bg-')}/20 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
+        <div className={`absolute -bottom-2 -right-2 size-16 opacity-5 blur-2xl bg-current`} />
+      </div>
 
       <div className="flex items-start justify-between">
         <div className={`size-10 rounded-xl bg-background/50 flex items-center justify-center mb-3 shadow-inner group-hover:scale-110 transition-transform duration-300`}>
@@ -242,13 +252,12 @@ function StatCard({ label, value, icon: Icon, colorClass, onClick, badge, badgeT
         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{label}</p>
         {badge && (
           <StatBadge tone={badgeTone} title={badgeTitle}>
-            {badgeTone === 'warning' && <AlertTriangle className="size-2.5" />}
-            {badgeTone === 'info' && <Egg className="size-2.5" />}
-            {badge}
+            {badgeTone === 'warning' && <AlertTriangle className="size-2.5 flex-shrink-0" />}
+            {badgeTone === 'info' && <Egg className="size-2.5 flex-shrink-0" />}
+            <span className="truncate">{badge}</span>
           </StatBadge>
         )}
       </div>
-      <div className={`absolute -bottom-2 -right-2 size-16 opacity-5 blur-2xl bg-current`} />
     </motion.button>
   );
 }
@@ -295,6 +304,26 @@ export function DashboardScreen() {
   const [activities, setActivities] = useState<RecentActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statsError, setStatsError] = useState(false);
+
+  // FIX (sesión 23): hint "desliza" — visible solo si la fila de KPIs
+  // tiene overflow real (móvil). En escritorio la fila es grid sin
+  // scroll, así que nunca aparece. Se re-evalúa al redimensionar.
+  useEffect(() => {
+    const kpi = document.querySelector('.kpi-scroll');
+    const hint = document.querySelector('.kpi-scroll-hint');
+    if (!kpi || !hint) return;
+    const update = () => {
+      const hasOverflow = kpi.scrollWidth > kpi.clientWidth + 1;
+      hint.classList.toggle('opacity-100', hasOverflow && kpi.scrollLeft < 8);
+    };
+    update();
+    kpi.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      kpi.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [loading]);
 
   // Lógica de Saludo
   const greetingData = useMemo(() => {
@@ -548,6 +577,15 @@ export function DashboardScreen() {
                   loading={kpiLoading}
                   onClick={() => navigate('capturas')}
                 />
+              </div>
+              {/* FIX (sesión 23): guía de scroll en móvil — 4 KPIs no caben
+                  en 375px y la fila corta "Capturas" a la mitad sin aviso.
+                  El fade + "desliza" solo aparece si realmente hay overflow
+                  (JS abajo mide y añade la clase). En escritorio la fila es
+                  grid y nunca se muestra. */}
+              <div className="kpi-scroll-hint px-5 sm:px-8 lg:px-12 flex items-center justify-end gap-1 -mt-3 mb-1 opacity-0 transition-opacity pointer-events-none">
+                <span className="text-[8px] font-black uppercase tracking-widest text-muted-foreground/60">desliza</span>
+                <ChevronRight className="size-3 text-muted-foreground/60" />
               </div>
             </section>
 

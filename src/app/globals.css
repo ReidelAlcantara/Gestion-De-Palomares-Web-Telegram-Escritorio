@@ -607,15 +607,29 @@ html.in-qvapay .bottomsheet-safe {
   }
 
   /* KPIs del dashboard: fila con scroll horizontal en móvil →
-     grid que fluye en escritorio */
+     grid que fluye en escritorio.
+     FIX (sesión 23): grid auto-fit en vez de repeat(4,1fr) — con la
+     columna lateral de 380-420px, 4 columnas fijas dejaban tarjetas
+     de 72px (badge "3 atrasadas" sobresalía 37px). auto-fit con
+     minmax deja que el navegador ponga tantas columnas como quepan
+     SIN comprimir por debajo del mínimo. */
   html.platform-web .kpi-scroll {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     overflow-x: visible;
   }
   html.platform-web .kpi-scroll > * {
     min-width: 0;
   }
+  /* Hint "desliza": nunca en escritorio (la fila es grid) */
+  html.platform-web .kpi-scroll-hint {
+    display: none;
+  }
+}
+/* Fade decorativo del hint de scroll de KPIs (solo móvil con overflow) */
+.kpi-scroll-hint {
+  mask-image: linear-gradient(to right, transparent, black 60%);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 60%);
 }
 
 /* --- Rail lateral de escritorio (web-shell-rail) ---
@@ -690,17 +704,23 @@ html.platform-web .app-container.bottomnav-web .screen-bottom-pad,
   color: var(--foreground);
 }
 
-/* --- Contenedor de 2 zonas del dashboard (escritorio) --- */
+/* --- Contenedor de 2 zonas del dashboard (escritorio) ---
+   FIX (sesión 23): el order:-1 de .dashboard-col-side estaba DENTRO
+   del media query de escritorio, así que en ≥1024px invertía las
+   columnas — los KPIs quedaban aplastados a la derecha (72px por
+   tarjeta, badges sobresaliendo 37px) y "Actividad Reciente" ocupaba
+   la columna principal. El comentario decía "viaja arriba en móvil"
+   pero la regla vivía en el bloque de escritorio.
+   Reordenación honesta (sesión 23, petición del usuario): en móvil
+   el orden natural del DOM es KPIs → acciones → actividad, que es
+   lo que un criador consulta primero. Se elimina el order:-1 de
+   cualquier breakpoint. */
 @media (min-width: 1024px) {
   html.platform-web .dashboard-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
     gap: 1.75rem;
     align-items: start;
-  }
-  /* La columna derecha (actividad + insight) viaja arriba en móvil */
-  html.platform-web .dashboard-col-side {
-    order: -1;
   }
 }
 
