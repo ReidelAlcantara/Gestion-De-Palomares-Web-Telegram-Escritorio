@@ -124,6 +124,16 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     fullUrl = `${API_BASE_URL}${url}`;
   }
 
+  // Contexto de plataforma para soporte/diagnóstico (2026-11-21, lo
+  // consume /api/feedback): valor NO crítico — si un cliente viejo
+  // no lo envía, el servidor asume 'web'. Capacitor se reporta como
+  // 'android' porque la APK es el único shell nativo del proyecto.
+  if (capacitor) {
+    headers.set('X-Palomagest-Platform', 'android');
+  } else {
+    headers.set('X-Palomagest-Platform', platform === 'browser' ? 'web' : platform);
+  }
+
   // P0-I3 (auditoría 2026-11-10): timeout por defecto de 30 s.
   // Antes un fetch colgado (red a medias, proxy muerto) dejaba la UI
   // esperando para siempre. Un AbortSignal.timeout corta y el caller

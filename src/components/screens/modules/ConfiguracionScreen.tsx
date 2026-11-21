@@ -48,6 +48,8 @@ import {
   Package,
   ShieldAlert,
   History,
+  Send,
+  MessageCircleHeart,
   Save,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,6 +57,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
   DialogContent,
@@ -92,6 +95,29 @@ const CONFIG_LIST_TYPES = [
 ];
 
 type SettingsTab = 'profile' | 'lists' | 'appearance' | 'system';
+
+// ============================================
+// Soporte y Sugerencias (2026-11-21)
+// Canal de feedback vía bot de Telegram: POST /api/feedback
+// reenvía al chat del admin. Los límites aquí son UX (el server
+// valida de nuevo con los mismos números).
+// ============================================
+type FeedbackCategory = 'sugerencia' | 'bug' | 'otro';
+
+const FEEDBACK_CATEGORIES: Array<{ id: FeedbackCategory; label: string; emoji: string }> = [
+  { id: 'sugerencia', label: 'Idea', emoji: '💡' },
+  { id: 'bug', label: 'Error', emoji: '🐞' },
+  { id: 'otro', label: 'Otro', emoji: '💬' },
+];
+
+const FEEDBACK_PLACEHOLDERS: Record<FeedbackCategory, string> = {
+  sugerencia: '¿Qué te gustaría ver en PalomaGest? Cuéntanos tu idea…',
+  bug: '¿Qué pasó y qué esperabas que ocurriera? Incluye la pantalla si puedes…',
+  otro: 'Escríbenos lo que quieras contarnos…',
+};
+
+const FEEDBACK_MIN_LEN = 10;
+const FEEDBACK_MAX_LEN = 2000;
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType; color: string; bg: string }> = [
   { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
@@ -191,6 +217,47 @@ export function ConfiguracionScreen() {
   const [importing, setImporting] = useState(false);
   const [importFileName, setImportFileName] = useState<string | null>(null);
   const importFileRef = useRef<File | null>(null);
+
+  // Soporte y Sugerencias (2026-11-21): estado del formulario de
+  // feedback → POST /api/feedback → Telegram del admin
+  const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('sugerencia');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
+  const handleSendFeedback = async () => {
+    const text = feedbackMessage.trim();
+    if (text.length < FEEDBACK_MIN_LEN) {
+      setFeedbackError(`Cuéntanos un poco más (mínimo ${FEEDBACK_MIN_LEN} caracteres).`);
+      return;
+    }
+    setSendingFeedback(true);
+    setFeedbackError(null);
+    setFeedbackSent(false);
+    try {
+      const res = await apiFetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: feedbackCategory, message: text }),
+      });
+      if (res.ok) {
+        setFeedbackSent(true);
+        setFeedbackMessage('');
+        // El mensaje de éxito se auto-oculta a los 6 s (queda limpio
+        // sin que el usuario tenga que descartarlo)
+        setTimeout(() => setFeedbackSent(false), 6000);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        // 429 con Retry-After: el server ya trae el mensaje humano
+        setFeedbackError(data.error || 'No se pudo enviar el mensaje. Inténtalo de nuevo.');
+      }
+    } catch {
+      setFeedbackError('Sin conexión — revisa tu red e inténtalo de nuevo.');
+    } finally {
+      setSendingFeedback(false);
+    }
+  };
 
   // Sincronización offline (v3.8.0): estado y disparo manual
   const { online, pendingCount, syncing, lastSyncAt } = useOfflineSync();
@@ -684,6 +751,75 @@ export function ConfiguracionScreen() {
               <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                  {/* F5: canjear códigos de vinculación web/APK (solo mini-app) */}
                  <QvaPayWebLinkCard />
+
+                 {/* Soporte y Sugerencias (2026-11-21): canal directo con
+                     el desarrollador vía bot de Telegram — llega al teléfono
+                     del admin al instante, con el contexto del remitente. */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                          <MessageCircleHeart className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Soporte y Sugerencias</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">Llega directo al desarrollador</p>
+                       </div>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                      ¿Una idea para mejorar PalomaGest, un error que encontraste o simplemente saludar? Escríbenos: tu mensaje llega al instante, con tu usuario y plataforma, para poder responderte sin preguntar más.
+                    </p>
+                    {/* Categoría: chips de selección única */}
+                    <div className="flex gap-2">
+                       {FEEDBACK_CATEGORIES.map(cat => (
+                         <button
+                           key={cat.id}
+                           onClick={() => setFeedbackCategory(cat.id)}
+                           className={`flex-1 h-9 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
+                             feedbackCategory === cat.id
+                               ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-500'
+                               : 'border-white/5 bg-muted/10 text-muted-foreground hover:text-foreground'
+                           }`}
+                         >
+                           {cat.emoji} {cat.label}
+                         </button>
+                       ))}
+                    </div>
+                    <div className="space-y-2">
+                       <div className="flex items-center justify-between">
+                          <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Tu mensaje</Label>
+                          <span className={`text-[9px] font-black ${feedbackMessage.length > FEEDBACK_MAX_LEN ? 'text-destructive' : 'text-muted-foreground/50'}`}>
+                            {feedbackMessage.length}/{FEEDBACK_MAX_LEN}
+                          </span>
+                       </div>
+                       <Textarea
+                         className="min-h-24 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold resize-none"
+                         placeholder={FEEDBACK_PLACEHOLDERS[feedbackCategory]}
+                         value={feedbackMessage}
+                         maxLength={FEEDBACK_MAX_LEN}
+                         onChange={e => setFeedbackMessage(e.target.value)}
+                         disabled={sendingFeedback}
+                       />
+                       {feedbackError && (
+                         <p className="text-[10px] font-bold text-destructive">{feedbackError}</p>
+                       )}
+                    </div>
+                    <Button
+                      className="w-full btn-auto h-11 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-cyan-500/20 transition-all"
+                      onClick={handleSendFeedback}
+                      disabled={sendingFeedback || feedbackMessage.trim().length < FEEDBACK_MIN_LEN}
+                    >
+                       {sendingFeedback ? (
+                         <><Loader2 className="size-4 mr-2 animate-spin" /> Enviando...</>
+                       ) : (
+                         <><Send className="size-4 mr-2" /> Enviar mensaje</>
+                       )}
+                    </Button>
+                    {feedbackSent && (
+                      <p className="text-[10px] font-black uppercase tracking-widest text-emerald-500 text-center">
+                        ✓ Mensaje enviado — ¡gracias por ayudar a mejorar PalomaGest!
+                      </p>
+                    )}
+                 </div>
 
                  {/* Respaldo / Restaurar (sesión 23): ANTES dos botones
                      gigantes h-32 (128px cada uno). Ahora botones normales
