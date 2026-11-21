@@ -117,8 +117,14 @@
     "tailwindcss": "^4",
     "tw-animate-css": "^1.3.5",
     "typescript": "^5",
-    "vite": "8.2.2",
-    "vitest": "5.0.0"
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
   },
-  "allowScripts": {}
+  "allowScripts": {},
+  "overrides": {
+    "effect": "3.22.5",
+    "glob": "14.0.6",
+    "minimatch": "11.0.9",
+    "serialize-javascript": "7.1.4"
+  }
 }
