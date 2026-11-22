@@ -51,6 +51,9 @@ import {
   Send,
   MessageCircleHeart,
   Save,
+  BookOpen,
+  LogOut,
+  BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -77,6 +80,18 @@ import { QvaPayWebLinkCard } from './QvaPayWebLinkCard';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
+// Guía de la app (2026-11-22): manual completo embebido — se carga
+// bajo demanda porque trae ~10 capturas de pantalla.
+import dynamic from 'next/dynamic';
+const GuiaAyudaScreen = dynamic(() => import('./GuiaAyudaScreen').then(m => m.GuiaAyudaScreen), {
+  ssr: false,
+  loading: () => (
+    <div className="glass-card p-8 rounded-3xl flex items-center justify-center">
+      <Loader2 className="size-6 animate-spin text-primary" />
+    </div>
+  ),
+});
+import { detectPlatform } from '@/lib/platform';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
 import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
@@ -94,7 +109,7 @@ const CONFIG_LIST_TYPES = [
   { key: 'categories', label: 'Categorías', icon: Package, color: 'oklch(0.70 0.17 160)', bg: 'bg-emerald-500/10' },
 ];
 
-type SettingsTab = 'profile' | 'lists' | 'appearance' | 'system';
+type SettingsTab = 'profile' | 'lists' | 'appearance' | 'system' | 'help';
 
 // ============================================
 // Soporte y Sugerencias (2026-11-21)
@@ -120,6 +135,7 @@ const FEEDBACK_MIN_LEN = 10;
 const FEEDBACK_MAX_LEN = 2000;
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType; color: string; bg: string }> = [
+  { id: 'help', label: 'Ayuda', icon: BookOpen, color: 'text-primary', bg: 'bg-primary/10' },
   { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
   { id: 'lists', label: 'Listas', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
   { id: 'appearance', label: 'Diseño', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
@@ -216,6 +232,10 @@ export function ConfiguracionScreen() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importFileName, setImportFileName] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false); // feedback del botón exportar
+  // Sesiones / Notificaciones (2026-11-22, auditoría Configuración)
+  const [revoking, setRevoking] = useState(false);
+  const [testingNotif, setTestingNotif] = useState(false);
   const importFileRef = useRef<File | null>(null);
 
   // Soporte y Sugerencias (2026-11-21): estado del formulario de
@@ -431,17 +451,111 @@ export function ConfiguracionScreen() {
     }
   };
 
+  // Exportar (sesión 2026-11-22): ANTES el <a>.click() sin appendChild
+  // es no-op en varios WebViews y en la mini-app de Telegram las
+  // descargas programáticas están bloqueadas — el botón «no hacía
+  // nada». Ahora: manejo de errores visible, <a> en el DOM, blob URL
+  // revocado y shareFile nativo en Telegram.
   const handleExport = async () => {
-    const res = await apiFetch('/api/settings/export', { method: 'POST' });
-    if (res.ok) {
+    if (exporting) return; // doble clic → doble descarga
+    setExporting(true);
+    try {
+      const res = await apiFetch('/api/settings/export', { method: 'POST' });
+      if (!res.ok) {
+        // Antes: un 401/500 dejaba el botón «haciendo nada».
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'No se pudo generar el respaldo', {
+          description: res.status === 401
+            ? 'Tu sesión expiró — inicia sesión de nuevo.'
+            : 'Revisa tu conexión e inténtalo otra vez.',
+        });
+        return;
+      }
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const nombre = `palomagest-backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+      // Descarga según plataforma: el truco del <a download> con blob
+      // NO funciona dentro de la mini-app de Telegram (el WebView
+      // bloquea descargas programáticas — causa raíz del reporte
+      // «exportar no funciona»). En Telegram compartimos el archivo
+      // al chat con la API nativa del WebApp.
+      const platform = detectPlatform();
+      if (platform === 'telegram' && window.Telegram?.WebApp?.shareFile) {
+        const buf = await blob.arrayBuffer();
+        const file = new File([buf], nombre, { type: 'application/json' });
+        window.Telegram.WebApp.shareFile(file);
+        toast.success('Respaldo listo', {
+          description: 'Elige un chat para guardar el archivo del respaldo.',
+        });
+        return;
+      }
+
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `palomagest-backup.json`;
+      a.download = nombre;
+      // Safari/iOS y varios WebViews exigen que el <a> viva en el
+      // DOM para disparar la descarga (sin appendChild: no-op)
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
+      // liberar el blob URL (antes: fuga por cada export)
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
       toast.success('Exportación completada');
+    } catch {
+      toast.error('Error de conexión al exportar', {
+        description: 'No se pudo contactar el servidor. Revisa tu red.',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Cerrar todas las sesiones (2026-11-22): expone /api/auth/revoke-tokens
+  // (existía desde Fase 2 sin UI). Bump de tokenVersion → los JWT previos
+  // dejan de validar en <60 s (latencia del cache de autorización).
+  const handleRevokeSessions = async () => {
+    if (revoking) return;
+    setRevoking(true);
+    try {
+      const res = await apiFetch('/api/auth/revoke-tokens', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.success('Sesiones cerradas', {
+          description: data.message || 'Los otros dispositivos pierden el acceso en menos de un minuto.',
+        });
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'No se pudieron cerrar las sesiones');
+      }
+    } catch {
+      toast.error('Error de conexión al cerrar sesiones');
+    } finally {
+      setRevoking(false);
+    }
+  };
+
+  // Notificación de prueba (2026-11-22): encola una notificación GENERAL
+  // inmediata — llega a la campana y (con cuenta Telegram) al chat del bot,
+  // verificando de punta a punta el canal de avisos del palomar.
+  const handleTestNotification = async () => {
+    if (testingNotif) return;
+    setTestingNotif(true);
+    try {
+      const res = await apiFetch('/api/settings/test-notification', { method: 'POST' });
+      if (res.ok) {
+        toast.success('Notificación enviada', {
+          description: 'Mira la campana (y tu chat de Telegram si lo tienes vinculado).',
+        });
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'No se pudo enviar la notificación');
+      }
+    } catch {
+      toast.error('Error de conexión al enviar la prueba');
+    } finally {
+      setTestingNotif(false);
     }
   };
 
@@ -689,6 +803,12 @@ export function ConfiguracionScreen() {
               </motion.div>
             )}
 
+            {activeTab === 'help' && (
+              <motion.div key="help" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                <GuiaAyudaScreen />
+              </motion.div>
+            )}
+
             {activeTab === 'appearance' && (
               <motion.div key="appearance" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
                  <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-3">
@@ -823,18 +943,24 @@ export function ConfiguracionScreen() {
 
                  {/* Respaldo / Restaurar (sesión 23): ANTES dos botones
                      gigantes h-32 (128px cada uno). Ahora botones normales
-                     y "Restaurar" FUNCIONA (file picker + confirmación). */}
+                     y "Restaurar" FUNCIONA (file picker + confirmación).
+                     2026-11-22: "Exportar" reescrito — en Telegram comparte
+                     el archivo al chat (los WebViews bloquean descargas
+                     programáticas) y en web hace appendChild del <a>. */}
                  <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
                     <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-30 ml-1 flex items-center gap-2">
                       <Database className="size-3.5" /> Respaldo de Datos
                     </h3>
                     <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
                       Descarga un respaldo JSON completo de tu palomar o restaura uno anterior. La restauración combina los datos del respaldo con los actuales.
+                      {detectPlatform() === 'telegram' && ' En Telegram el respaldo se comparte a un chat — guárdalo en «Mensajes guardados» para tenerlo siempre a mano.'}
                     </p>
                     <div className="flex flex-col sm:flex-row gap-2">
-                      <Button variant="outline" className="flex-1 h-11 rounded-xl text-[10px] font-black uppercase tracking-widest" onClick={handleExport}>
-                        <CloudDownload className="size-4 mr-2 text-primary" />
-                        Exportar respaldo
+                      <Button variant="outline" className="flex-1 h-11 rounded-xl text-[10px] font-black uppercase tracking-widest" onClick={handleExport} disabled={exporting}>
+                        {exporting
+                          ? <Loader2 className="size-4 mr-2 animate-spin text-primary" />
+                          : <CloudDownload className="size-4 mr-2 text-primary" />}
+                        {exporting ? 'Generando…' : 'Exportar respaldo'}
                       </Button>
                       <label className="flex-1">
                         <input type="file" accept=".json,application/json" className="hidden" onChange={handleImportFilePick} />
@@ -908,6 +1034,69 @@ export function ConfiguracionScreen() {
                        </Button>
                     </div>
                  )}
+
+                 {/* Sesiones (2026-11-22, auditoría Configuración): el
+                     endpoint /api/auth/revoke-tokens existía desde Fase 2
+                     pero no estaba expuesto en la UI. */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-violet-500/10 text-violet-500 flex items-center justify-center">
+                          <LogOut className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Sesiones y Seguridad</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">Cierra los accesos de otros dispositivos</p>
+                       </div>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                      ¿Perdiste un dispositivo o prestaste tu cuenta? «Cerrar todas las sesiones» invalida los
+                      accesos web (incluida la APK) en menos de un minuto. Telegram no se ve afectado: su
+                      sesión se valida al momento en cada uso.
+                    </p>
+                    <Button
+                      variant="outline"
+                      className="w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest border-destructive/30 text-destructive hover:bg-destructive/10"
+                      disabled={revoking}
+                      onClick={handleRevokeSessions}
+                    >
+                      {revoking
+                        ? <Loader2 className="size-4 mr-2 animate-spin" />
+                        : <LogOut className="size-4 mr-2" />}
+                      {revoking ? 'Cerrando…' : 'Cerrar todas las sesiones'}
+                    </Button>
+                 </div>
+
+                 {/* Notificaciones (2026-11-22, auditoría Configuración):
+                     prueba del canal Telegram del feed — el botón envía un
+                     mensaje real al chat del usuario para verificar que el
+                     canal funciona (avisos de cría, salud y capturas). */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                          <BellRing className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Notificaciones</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">Avisos de cría, salud y capturas</p>
+                       </div>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                      Los avisos de tu palomar llegan a la campana de la app y, si tienes cuenta Telegram,
+                      también como mensaje del bot. Envía una notificación de prueba para comprobar que el
+                      canal llega bien a tu chat.
+                    </p>
+                    <Button
+                      variant="outline"
+                      className="w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest"
+                      disabled={testingNotif}
+                      onClick={handleTestNotification}
+                    >
+                      {testingNotif
+                        ? <Loader2 className="size-4 mr-2 animate-spin" />
+                        : <BellRing className="size-4 mr-2 text-cyan-500" />}
+                      {testingNotif ? 'Enviando…' : 'Enviar notificación de prueba'}
+                    </Button>
+                 </div>
 
                  <div className="p-5 rounded-3xl bg-destructive/5 border border-destructive/10 space-y-4">
                     <div className="flex items-center gap-3">

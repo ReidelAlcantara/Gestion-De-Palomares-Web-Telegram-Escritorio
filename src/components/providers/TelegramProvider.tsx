@@ -177,6 +177,9 @@ declare global {
         setBackgroundColor: (color: string) => void;
         colorScheme: 'light' | 'dark';
         close: () => void;
+        // Botón 2026-11-22 (exportar respaldo en Telegram): comparte un
+        // File al chat activo. Opcional — solo existe en WebApp >= 8.0.
+        shareFile?: (file: File, options?: { file_name?: string }) => void;
       };
     };
   }
