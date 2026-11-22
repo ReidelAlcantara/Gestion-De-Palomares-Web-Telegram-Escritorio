@@ -438,10 +438,10 @@ export function CaptureDetailScreen() {
                 <div className="mt-4 pt-3 border-t border-border/20 flex items-center justify-between">
                    <div className="flex items-center gap-1.5">
                       <Trophy className="size-3 text-amber-500" />
-                      <span className="text-[9px] font-bold text-amber-500 uppercase tracking-widest">100 pts por captura</span>
+                      <span className="text-[9px] font-bold text-amber-500 uppercase tracking-widest">50 pts por captura</span>
                    </div>
                    <span className="text-[9px] font-black text-foreground">
-                      {stats.monthlyCounts.reduce((sum, m) => sum + m.count, 0) * 100} pts totales
+                      {stats.monthlyCounts.reduce((sum, m) => sum + m.count, 0) * 50} pts totales
                    </span>
                 </div>
              </motion.div>

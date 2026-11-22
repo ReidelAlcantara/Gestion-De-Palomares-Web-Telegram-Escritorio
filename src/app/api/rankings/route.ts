@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 
-const POINTS_PER_CAPTURE = 100;
+const POINTS_PER_CAPTURE = 50; // 2026-11-22: bajado de 100 a 50 pts por captura (decisión del dueño)
 
 export async function GET(request: NextRequest) {
   try {

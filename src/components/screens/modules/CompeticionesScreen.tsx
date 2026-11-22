@@ -117,7 +117,7 @@ export function CompeticionesScreen() {
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
   const [palomoRankings, setPalomoRankings] = useState<PigeonRankingEntry[]>([]);
   const [topPigeon, setTopPigeon] = useState<PigeonRankingEntry | null>(null);
-  const [pointsPerCapture, setPointsPerCapture] = useState(100);
+  const [pointsPerCapture, setPointsPerCapture] = useState(50);
   const [pointsData, setPointsData] = useState<UserPointsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [rankPeriod, setRankPeriod] = useState<'week' | 'month' | 'year' | 'all'>('month');
@@ -163,7 +163,7 @@ export function CompeticionesScreen() {
         setRankings(d.criadorRankings || d.rankings || []);
         setPalomoRankings(d.palomoRankings || []);
         setTopPigeon(d.topPigeon || null);
-        setPointsPerCapture(d.pointsPerCapture || 100);
+        setPointsPerCapture(d.pointsPerCapture || 50);
         setCacheAges((prev) => ({ ...prev, rankings: cached.ageMs }));
       }
     } catch { /* sin caché */ }
@@ -174,13 +174,13 @@ export function CompeticionesScreen() {
         setRankings(data.criadorRankings || data.rankings || []);
         setPalomoRankings(data.palomoRankings || []);
         setTopPigeon(data.topPigeon || null);
-        setPointsPerCapture(data.pointsPerCapture || 100);
+        setPointsPerCapture(data.pointsPerCapture || 50);
         setCacheAges((prev) => ({ ...prev, rankings: null }));
         void writeGlobalCache(cacheKey, {
           criadorRankings: data.criadorRankings || data.rankings || [],
           palomoRankings: data.palomoRankings || [],
           topPigeon: data.topPigeon || null,
-          pointsPerCapture: data.pointsPerCapture || 100,
+          pointsPerCapture: data.pointsPerCapture || 50,
         });
       }
     } catch { /* silent */ }

@@ -53,3 +53,4 @@ src/generated/
 
 # APKs compiladas (se publican como assets de release, no en el tree)
 *.apk
+core
