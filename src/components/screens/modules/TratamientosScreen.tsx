@@ -120,7 +120,14 @@ export function TratamientosScreen() {
   // KPIs
   const stats = useMemo(() => {
     const active = treatments.filter(t => t.isActive).length;
-    const completed = treatments.filter(t => !t.isActive).length;
+    // v4.3.3 (P2-03 del informe): "Éxito" solo cuenta tratamientos
+    // TERMINADOS (endDate ya pasó). Antes contaba todo lo no activo —
+    // incluidos los programados para el futuro, que aún no pueden
+    // haber tenido éxito.
+    const now = Date.now();
+    const completed = treatments.filter(
+      t => !t.isActive && t.endDate && new Date(t.endDate).getTime() < now
+    ).length;
     return { active, completed, total: treatments.length };
   }, [treatments]);
 
@@ -289,7 +296,7 @@ export function TratamientosScreen() {
                     <div className="space-y-3">
                        {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
                     </div>
-                  ) : breedingsCount(filtered.filter(t => t.isActive)) === 0 ? (
+                  ) : filtered.filter(t => t.isActive).length === 0 ? (
                     <EmptyState text="Sin tratamientos activos" icon={Zap} />
                   ) : (
                     <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
@@ -305,7 +312,7 @@ export function TratamientosScreen() {
                      <div className="space-y-3">
                         {[1,2,3].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
                      </div>
-                  ) : breedingsCount(filtered.filter(t => !t.isActive)) === 0 ? (
+                  ) : filtered.filter(t => !t.isActive).length === 0 ? (
                      <EmptyState text="Sin historial" icon={History} />
                   ) : (
                     <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
@@ -337,7 +344,6 @@ export function TratamientosScreen() {
   );
 }
 
-function breedingsCount(list: any[]) { return list.length; }
 
 function EmptyState({ text, icon: Icon }: any) {
   return (

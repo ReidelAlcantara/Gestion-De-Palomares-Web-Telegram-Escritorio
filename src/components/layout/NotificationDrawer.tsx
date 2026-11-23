@@ -11,7 +11,9 @@ import {
   Egg,
   Heart,
   Syringe,
-  Info
+  Info,
+  WifiOff,
+  RefreshCw
 } from 'lucide-react';
 import {
   Drawer,
@@ -55,6 +57,9 @@ export function NotificationDrawer({
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
   const [isClearing, setIsClearing] = React.useState(false);
+  // v4.3.3 (P2-10 del informe): un fallo de red ya no se disfraza de
+  // "Silencio Absoluto" — estado de error explícito con Reintentar
+  const [loadError, setLoadError] = React.useState(false);
   // v4.3.1 (auditoría): navegación desde el drawer (engranaje + actionUrl)
   const navigate = useAppStore((s) => s.navigate);
 
@@ -80,14 +85,20 @@ export function NotificationDrawer({
 
   const fetchNotifications = React.useCallback(async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const res = await apiFetch('/api/notifications?limit=20');
       if (res.ok) {
         const data = await res.json();
         setNotifications(data);
+      } else {
+        // v4.3.3 (P2-10): respuesta de error del servidor → estado de error
+        setLoadError(true);
       }
     } catch (error) {
+      // v4.3.3 (P2-10): fallo de red → estado de error con Reintentar
       console.error('Error fetching notifications:', error);
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -200,6 +211,25 @@ export function NotificationDrawer({
                   </div>
                 </div>
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center justify-center py-24 text-center space-y-6">
+              <div className="p-8 rounded-[2.5rem] bg-destructive/10 relative">
+                <WifiOff className="h-14 w-14 text-destructive/50" />
+              </div>
+              <div className="space-y-2">
+                <p className="font-black text-lg uppercase tracking-tight italic">Sin Conexión</p>
+                <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 max-w-[220px]">
+                  No se pudieron cargar las notificaciones. Revisa tu conexión.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                className="h-12 rounded-2xl font-black uppercase tracking-widest text-[10px] border-white/10 bg-muted/30 hover:bg-muted/50"
+                onClick={fetchNotifications}
+              >
+                <RefreshCw className="size-4 mr-2" /> Reintentar
+              </Button>
             </div>
           ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 text-center space-y-6">

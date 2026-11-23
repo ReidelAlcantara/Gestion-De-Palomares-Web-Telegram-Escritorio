@@ -126,8 +126,11 @@ export function ReproduccionScreen() {
          </div>
          <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
             <Egg className="size-3.5 text-amber-500 mb-1" />
-            <span className="text-lg font-black text-foreground">{stats.eggs}</span>
-            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Huevos</span>
+            {/* v4.3.3 (P2-06 del informe): es una ESTIMACIÓN (2 huevos por
+                nidada en puesta/incubación), no un conteo registrado —
+                etiquetarlo evita que el criador lo tome como dato real */}
+            <span className="text-lg font-black text-foreground">≈{stats.eggs}</span>
+            <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest">Huevos (est.)</span>
          </div>
          <div className="flex flex-col items-center justify-center p-3 glass-card text-center">
             <Baby className="size-3.5 text-green-500 mb-1" />

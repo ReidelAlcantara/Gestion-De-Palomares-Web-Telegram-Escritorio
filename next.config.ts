@@ -152,15 +152,13 @@ const nextConfig: NextConfig = {
           { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
         ],
       },
-      {
-        // v4.3.3 (P1-13 del informe): el CORS estático con origen '*'
-        // se MOVIÓ a src/proxy.ts — ahora es dinámico por allowlist
-        // (APK Capacitor, dominio propio, previews, dev) y rechaza
-        // orígenes desconocidos. Los headers estáticos sobreescribían
-        // a los del proxy, así que aquí no debe quedar ninguno.
-        source: '/api/:path*',
-        headers: [],
-      },
+      // v4.3.3 (P1-13 del informe): el CORS estático con origen '*' que
+      // vivía aquí se MOVIÓ a src/proxy.ts — ahora es dinámico por
+      // allowlist (APK Capacitor, dominio propio, previews, dev) y
+      // rechaza orígenes desconocidos. Los headers estáticos
+      // sobreescribían a los del proxy, así que esta entrada /api/:path*
+      // se eliminó por completo (Next no admite una entrada con headers
+      // vacíos).
       {
         // Manifest con MIME correcto (necesario para PWA installable)
         source: '/manifest.json',

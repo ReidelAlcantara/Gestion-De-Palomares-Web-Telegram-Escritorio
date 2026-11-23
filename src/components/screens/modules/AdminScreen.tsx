@@ -334,16 +334,26 @@ export function AdminScreen() {
 
   const handleForceSync = async () => {
     try {
+      // 1) Vaciar la cola offline local (como antes)
       const result = await offlineQueue.processQueue();
-      const res = await apiFetch('/api/notifications?limit=20');
-      let unread = 0;
-      if (res.ok) {
-        const notifications = await res.json();
-        unread = Array.isArray(notifications)
-          ? notifications.filter((n: { status: string }) => n.status !== 'SENT').length
-          : 0;
-      }
-      toast.success(`Sync completado: ${result.success} operaciones sincronizadas (${result.failed} pendientes), ${unread} notificaciones activas.`);
+
+      // v4.3.3 (P1-20/P3-05 del informe): el botón AHORA llama de
+      // verdad al procesador del servidor — antes solo procesaba la
+      // cola offline local y NUNCA disparaba el envío de notificaciones
+      // (el endpoint quedaba exclusivamente para el cron).
+      const processRes = await apiFetch('/api/notifications/process-pending');
+      const procData = processRes.ok ? await processRes.json().catch(() => null) : null;
+      const pr = procData?.results ?? null;
+
+      // v4.3.3 (P2-19): contador real desde el servidor (antes contaba
+      // status !== 'SENT' sobre 20 filas y lo llamaba "activas")
+      const unreadRes = await apiFetch('/api/notifications/unread-count');
+      const unread = unreadRes.ok ? ((await unreadRes.json())?.count ?? 0) : 0;
+
+      const notifPart = pr
+        ? `Notificaciones: ${pr.sent ?? 0} enviadas${pr.failed ? `, ${pr.failed} fallidas` : ''}${pr.stoppedEarly ? ' (lote parcial)' : ''}. `
+        : '';
+      toast.success(`Sync completado: ${result.success} operaciones sincronizadas (${result.failed} pendientes). ${notifPart}Quedan ${unread} pendientes de entrega.`);
     } catch {
       toast.error('No se pudo forzar la sincronización');
     }

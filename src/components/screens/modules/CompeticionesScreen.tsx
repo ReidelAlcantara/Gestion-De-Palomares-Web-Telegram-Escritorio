@@ -4,7 +4,7 @@
 // ============================================
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Plus, Calendar, MapPin, ChevronRight, Loader2,
@@ -153,7 +153,13 @@ export function CompeticionesScreen() {
     finally { setLoading(false); }
   }, []);
 
+  // v4.3.3 (P2-07 del informe): secuencia de carga de rankings — al
+  // cambiar de período rápido, una respuesta LENTA del período anterior
+  // podía llegar después y sobrescribir la del período actual.
+  const rankingsSeqRef = useRef(0);
+
   const loadRankings = useCallback(async (period: string) => {
+    const seq = ++rankingsSeqRef.current;
     // Fase C4: caché por periodo (TTL 24 h)
     const cacheKey = `rankings:${period}`;
     try {
@@ -162,7 +168,7 @@ export function CompeticionesScreen() {
         palomoRankings?: PigeonRankingEntry[]; topPigeon?: PigeonRankingEntry | null;
         pointsPerCapture?: number;
       }>(cacheKey);
-      if (cached) {
+      if (cached && seq === rankingsSeqRef.current) {
         const d = cached.data;
         setRankings(d.criadorRankings || d.rankings || []);
         setPalomoRankings(d.palomoRankings || []);
@@ -173,12 +179,14 @@ export function CompeticionesScreen() {
     } catch { /* sin caché */ }
     // v4.3.1 (auditoría): el fetch de clasificaciones ahora expone loading
     // y error — la pestaña Rankings muestra spinner y botón Reintentar
+    if (seq !== rankingsSeqRef.current) return;
     setRankingsLoading(true);
     setRankingsError(false);
     try {
       const res = await apiFetch(`/api/rankings?period=${period}`);
       if (res.ok) {
         const data = await res.json();
+        if (seq !== rankingsSeqRef.current) return; // período cambió: descartar
         setRankings(data.criadorRankings || data.rankings || []);
         setPalomoRankings(data.palomoRankings || []);
         setTopPigeon(data.topPigeon || null);
@@ -193,14 +201,14 @@ export function CompeticionesScreen() {
       } else {
         // Respuesta no-ok: si la caché ya pintó datos siguen en pantalla
         // (con su banner de antigüedad); el error solo se señaliza
-        setRankingsError(true);
+        if (seq === rankingsSeqRef.current) setRankingsError(true);
       }
     } catch {
       // Error de red: misma política — el estado de error se renderiza
       // solo cuando no hay datos cacheados que mostrar
-      setRankingsError(true);
+      if (seq === rankingsSeqRef.current) setRankingsError(true);
     } finally {
-      setRankingsLoading(false);
+      if (seq === rankingsSeqRef.current) setRankingsLoading(false);
     }
   }, []);
 

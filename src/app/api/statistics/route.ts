@@ -179,10 +179,20 @@ export async function GET(request: NextRequest) {
     // 4. Estadísticas de Capturas
     // ============================================
     const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    // v4.3.3 (P1-17 del informe): mes anterior para la tendencia REAL
+    // del KPI "Capturas Mes" (antes el badge mostraba +25% hardcodeado)
+    const firstOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    const [totalCaptures, capturesThisMonth, allCaptures] = await Promise.all([
+    const [totalCaptures, capturesThisMonth, capturesLastMonth, allCaptures] = await Promise.all([
       db.capture.count({ where: { deletedAt: null, userId: user.id } }),
       db.capture.count({ where: { deletedAt: null, userId: user.id, captureDate: { gte: firstOfMonth } } }),
+      db.capture.count({
+        where: {
+          deletedAt: null,
+          userId: user.id,
+          captureDate: { gte: firstOfPrevMonth, lt: firstOfMonth },
+        },
+      }),
       db.capture.findMany({
         where: { deletedAt: null, userId: user.id },
         select: {
@@ -219,6 +229,7 @@ export async function GET(request: NextRequest) {
     const captureStats = {
       total: totalCaptures,
       thisMonth: capturesThisMonth,
+      lastMonth: capturesLastMonth, // v4.3.3 (P1-17): tendencia real mes vs mes
       topCaptors,
       byWeather: weatherCount,
       byCapturedSex: sexCount,

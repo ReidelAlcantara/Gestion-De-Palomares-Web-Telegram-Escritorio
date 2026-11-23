@@ -4,6 +4,51 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.4] — 2026-11-23: Bloque 2 de auditoría — UI honesta y notificaciones que dicen la verdad
+
+#### 📊 P1-17 · Tendencias reales (o ninguna) en Estadísticas
+- `captureStats.lastMonth` nuevo en `/api/statistics`: el KPI "Capturas Mes" compara
+  este mes contra el anterior (real). "Balance Neto" usa la serie REAL `monthlyTrend`
+  (mes actual vs anterior). "Población Activa" y "Tasa Éxito Cría" no tienen serie
+  histórica: se muestran sin badge — antes +12%, +3%, -2% y +25% hardcodeados.
+
+#### 🔔 P1-20/P3-05/P2-19 · "Forzar Sync de Notificaciones" cumple su promesa
+- `process-pending` acepta además del cron la sesión de un admin (JWT/initData).
+  El botón del Panel Admin llama al endpoint REAL: procesa la cola offline local,
+  dispara el envío por Telegram y reporta "X enviadas, Y fallidas, Z pendientes"
+  (antes solo vaciaba la cola local y contaba mal "notificaciones activas").
+
+#### 🔔 P2-20 · Contador ligero + polling consciente
+- Nueva ruta `GET /api/notifications/unread-count` (`{ count }`, índice userId+status):
+  el Header deja de traer 50 notificaciones completas cada 60 s. El polling se pausa
+  con la pestaña oculta y refresca al volver a primer plano.
+
+#### 🔔 P2-10 · El feed de notificaciones no miente con la red caída
+- Un fallo de fetch/respuesta no-ok muestra "Sin Conexión" + Reintentar; "Silencio
+  Absoluto" queda solo para el caso real de lista vacía.
+
+#### 🎟️ P2-01 · Regalo activado con la expiración real
+- `handleGiftActivation` usa `data.license.expiresAt` del servidor (renovaciones,
+  regalos de otra duración y re-validaciones muestran la fecha correcta).
+
+#### 💊 P2-03 · "Éxito" de tratamientos = ciclos terminados
+- Solo cuenta tratamientos con `endDate` ya vencido (antes incluía los programados
+  a futuro, que aún no pueden haber tenido éxito).
+
+#### 🧹 P2-04/P2-06/P2-07 · Limpieza honesta
+- Eliminado el helper `breedingsCount` (era `list.length`); KPI de huevos etiquetado
+  "≈ Huevos (est.)" (es 2× nidadas en puesta/incubación, no un conteo registrado);
+  `loadRankings` descarta respuestas de períodos anteriores (secuencia por carga).
+
+#### 🛠️ CI arreglado
+- `react-hooks/set-state-in-effect` en EstadisticasScreen (introducido en v4.3.1,
+  rompía el lint bloqueante del CI): arranque diferido con `queueMicrotask` (mismo
+  patrón del resto de pantallas). Nota: v4.3.3 quedó en ERROR en Vercel por una
+  entrada `headers: []` vacía en next.config.ts (Next la rechaza) — corregido:
+  la entrada /api/:path* se eliminó (el CORS vive en src/proxy.ts).
+
+---
+
 ## [4.3.3] — 2026-11-23: Bloque 1 de auditoría — integridad offline, export seguro, CORS y rate limiting real
 
 #### 📴 P0-4b · Sin almacenamiento local, la app ya no miente

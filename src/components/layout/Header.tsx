@@ -73,23 +73,38 @@ export function Header() {
   }, []);
 
   // Cargar contador de notificaciones
+  // v4.3.3 (P2-20 del informe): endpoint LIGERO /api/notifications/
+  // unread-count (un número, sin traer 50 filas completas) + pausa
+  // cuando la pestaña está oculta (antes: polling fijo cada 60 s
+  // multiplicado por usuarios/dispositivos aunque nadie mirara).
   useEffect(() => {
+    let cancelled = false;
     async function checkNotifications() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
-        const res = await apiFetch('/api/notifications?limit=50');
-        if (res.ok) {
+        const res = await apiFetch('/api/notifications/unread-count');
+        if (!cancelled && res.ok) {
           const data = await res.json();
-          // v4.2.0 (auditoría B5): el punto rojo debe encenderse solo
-          // con notificaciones NO leídas (antes: cualquier notificación)
-          setUnreadCount(Array.isArray(data) ? data.filter((n: { status?: string }) => n?.status === 'PENDING').length : 0);
+          setUnreadCount(typeof data?.count === 'number' ? data.count : 0);
         }
       } catch (e) {
         console.error('Error fetching notifications count:', e);
       }
     }
     checkNotifications();
-    const interval = setInterval(checkNotifications, 60000); // Cada minuto
-    return () => clearInterval(interval);
+    const interval = setInterval(checkNotifications, 60000); // Cada minuto (solo en primer plano)
+
+    // Al volver a la pestaña: refrescar ya (pudo pasar un ciclo entero oculto)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkNotifications();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // v4.0.0: la hamburguesa solo existe donde existe el drawer

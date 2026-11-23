@@ -20,6 +20,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { extractUserId, isAdminUser } from "@/lib/auth";
 import {
   escapeTelegramMarkdown,
   sendTelegramMessage,
@@ -31,17 +32,33 @@ import {
 const CRON_SECRET = process.env.CRON_SECRET || "";
 
 // ============================================
-// GET - Procesar notificaciones pendientes (protegido por secret)
+// GET - Procesar notificaciones pendientes
+// Protegido por: Bearer <CRON_SECRET> (cron) O usuario admin (JWT/
+// initData). v4.3.3 (P1-20 del informe): el botón "Forzar Sync de
+// Notificaciones" del Panel Admin llama a este endpoint con la sesión
+// del admin — antes el botón solo procesaba la cola offline local y
+// NUNCA disparaba el envío real de notificaciones.
 // ============================================
 export async function GET(request: NextRequest) {
   // Verificar autorización (FAIL-CLOSED):
-  // Si CRON_SECRET no está configurada, el endpoint queda bloqueado.
-  // Vercel Cron Jobs envía automáticamente el header
-  // `Authorization: Bearer $CRON_SECRET` cuando la variable existe.
+  // 1) Cron: Authorization: Bearer $CRON_SECRET (Vercel Cron lo envía
+  //    automáticamente cuando la variable existe)
+  // 2) Admin: sesión válida con rol de administrador
   const authHeader = request.headers.get("Authorization");
   const expectedAuth = `Bearer ${CRON_SECRET}`;
+  const isCron = !!CRON_SECRET && authHeader === expectedAuth;
 
-  if (!CRON_SECRET || authHeader !== expectedAuth) {
+  let isAdmin = false;
+  if (!isCron) {
+    try {
+      const uid = await extractUserId(request);
+      isAdmin = !!uid && (await isAdminUser(uid));
+    } catch {
+      isAdmin = false;
+    }
+  }
+
+  if (!isCron && !isAdmin) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 

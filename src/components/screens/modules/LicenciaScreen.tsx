@@ -285,14 +285,18 @@ export function LicenciaScreen() {
         body: JSON.stringify({ licenseKey: clean }),
       });
       if (res.ok) {
-        toast.success('¡Activación Exitosa! 🎉');
-        // Actualizar estado en lugar de recargar la página
-        const expiresAt = new Date();
-        expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+        const data = await res.json().catch(() => null);
+        toast.success(data?.message || '¡Activación Exitosa! 🎉');
+        // v4.3.3 (P2-01 del informe): usar la expiración REAL que
+        // responde el servidor (data.license.expiresAt). Antes se
+        // asumía siempre "ahora + 1 año": una clave de renovación
+        // (hereda el saldo vencido), un regalo de otra duración o una
+        // re-validación mostraban la fecha equivocada hasta el próximo
+        // refresco de /api/license/status.
         setLicenseStatus(
           true, // isPremium = true
           new Date().toISOString(),
-          expiresAt.toISOString(),
+          data?.license?.expiresAt ?? null,
           false, // hasPendingRequest = false
           trialInfo || undefined
         );

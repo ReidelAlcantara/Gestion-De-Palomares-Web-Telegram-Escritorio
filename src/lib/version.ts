@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.3';
+export const APP_VERSION = '4.3.4';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,21 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.4',
+    date: '2026-11-23',
+    title: 'Bloque 2 de auditoría: UI honesta y notificaciones que dicen la verdad',
+    changes: [
+      '📊 Tendencias REALES en estadísticas: "Capturas Mes" compara contra el mes anterior (nuevo dato del servidor) y "Balance Neto" usa la serie mensual real; "Población" y "Tasa de Éxito" muestran su valor sin badge inventado (antes: +12%, +3%, -2% y +25% hardcodeados)',
+      '🔔 "Forzar Sync de Notificaciones" del Panel Admin ahora llama de verdad al procesador del servidor (antes solo vaciaba la cola offline local y jamás enviaba nada por Telegram) y el resumen reporta enviadas/fallidas/pendientes reales',
+      '🔔 Notificaciones: el Header consulta un endpoint ligero de contador (antes traía 50 notificaciones completas para pintar un punto) y pausa el polling con la pestaña oculta; un fallo de red en el feed muestra error con botón Reintentar en vez de "Silencio Absoluto"',
+      '🎟️ Activar una clave de regalo usa la fecha de expiración REAL del servidor (antes asumía siempre "hoy + 1 año": renovaciones y regalos mostraban la fecha equivocada)',
+      '💊 El KPI "Éxito" de tratamientos solo cuenta ciclos TERMINADOS (antes contaba también los programados a futuro)',
+      '🥚 El contador de huevos se etiqueta como estimación (≈2 por nidada en puesta/incubación)',
+      '🏆 Cambiar rápido de período en rankings ya no puede pintar la clasificación del período anterior (descarte de respuestas vencidas)',
+      '🛠️ Corregido el error de lint que rompía el CI desde v4.3.1 (setState síncrono en el arranque de Estadísticas)',
+    ],
+  },
   {
     version: '4.3.3',
     date: '2026-11-23',

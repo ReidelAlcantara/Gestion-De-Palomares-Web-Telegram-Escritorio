@@ -129,6 +129,7 @@ interface StatisticsData {
   captureStats: {
     total: number;
     thisMonth: number;
+    lastMonth: number; // v4.3.3 (P1-17): para la tendencia real del KPI
     topCaptors: { name: string; count: number }[];
     byWeather: Record<string, number>;
     byCapturedSex: Record<string, number>;
@@ -225,7 +226,13 @@ export function EstadisticasScreen() {
   };
 
   useEffect(() => {
-    fetchData();
+    // v4.3.3: diferir el setLoading síncrono del arranque fuera del
+    // cuerpo del effect (patrón queueMicrotask del resto de pantallas —
+    // evita el render en cascada y el error react-hooks/set-state-in-effect
+    // que rompía el lint bloqueante del CI desde v4.3.1)
+    queueMicrotask(() => {
+      void fetchData();
+    });
   }, []);
 
   // Gráfico de finanzas: tendencia mensual REAL de los últimos 6 meses
@@ -236,6 +243,37 @@ export function EstadisticasScreen() {
     }
     // Fallback: 6 meses en 0 mientras no haya transacciones
     return [];
+  }, [data]);
+
+  // v4.3.3 (P1-17 del informe): tendencias REALES — solo donde existe
+  // período anterior comparable: capturas (este mes vs el anterior,
+  // nuevo campo captureStats.lastMonth) y balance del mes (serie REAL
+  // monthlyTrend del gráfico). "Población Activa" y "Tasa de Éxito"
+  // no tienen serie histórica en la API: sin badge — mejor sin
+  // tendencia que un número inventado (antes: +12%, +3%, -2%, +25%).
+  const trends = useMemo(() => {
+    const pct = (curr: number, prev: number): number | undefined => {
+      if (prev > 0) return Math.round(((curr - prev) / prev) * 100);
+      if (curr > 0) return 100; // actividad nueva donde no había
+      return undefined; // sin datos comparables → sin badge
+    };
+    const captureTrend = data?.captureStats
+      ? pct(data.captureStats.thisMonth, data.captureStats.lastMonth ?? 0)
+      : undefined;
+    let balanceTrend: number | undefined;
+    const mt = data?.financialStats?.monthlyTrend;
+    if (Array.isArray(mt) && mt.length > 0) {
+      const now = new Date();
+      const find = (y: number, m: number) =>
+        mt.find((e: { year: number; month: number }) => e.year === y && e.month === m);
+      const cur = find(now.getFullYear(), now.getMonth() + 1);
+      const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const prev = find(prevDate.getFullYear(), prevDate.getMonth() + 1);
+      if (cur && prev) {
+        balanceTrend = pct(cur.income - cur.expense, prev.income - prev.expense);
+      }
+    }
+    return { captureTrend, balanceTrend };
   }, [data]);
 
   if (loading) {
@@ -317,28 +355,26 @@ export function EstadisticasScreen() {
           label="Población Activa" 
           value={data.pigeonStats.active} 
           icon={Bird} 
-          trend={+12} 
           colorClass="border-blue-500" 
         />
         <KPICard 
           label="Tasa Éxito Cría" 
           value={`${data.breedingStats.successRate}%`} 
           icon={Heart} 
-          trend={+3} 
           colorClass="border-pink-500" 
         />
         <KPICard 
           label="Balance Neto" 
           value={`$${data.financialStats.netBalance.toFixed(0)}`} 
           icon={DollarSign} 
-          trend={-2} 
+          trend={trends.balanceTrend} 
           colorClass="border-emerald-500" 
         />
         <KPICard 
           label="Capturas Mes" 
           value={data.captureStats.thisMonth} 
           icon={Target} 
-          trend={+25} 
+          trend={trends.captureTrend} 
           colorClass="border-cyan-500" 
         />
       </motion.div>
