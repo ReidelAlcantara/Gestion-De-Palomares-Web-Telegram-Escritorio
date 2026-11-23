@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.5';
+export const APP_VERSION = '4.3.6';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.6',
+    date: '2026-11-23',
+    title: 'Landing ajustado a cada plataforma',
+    changes: [
+      '📱 El landing se adapta a dónde corre: en las mini-apps de Telegram y QvaPay ya no se ofrece descargar el APK (no es aplicable ahí) ni el login de escritorio — «Ya tengo cuenta» lleva directo al alta, que la propia plataforma autentica',
+      '📐 Tipografía y espaciado responsivos: título del héroe y encabezados de sección más pequeños en pantallas de 360–390px, secciones con padding compacto en móvil y estadísticas con separación adaptativa',
+      '🧭 La detección de plataforma usa el mismo patrón sin-parpadeo del resto de la app (useSyncExternalStore), sin estados duplicados ni desfases de hidratación',
+    ],
+  },
   {
     version: '4.3.5',
     date: '2026-11-23',

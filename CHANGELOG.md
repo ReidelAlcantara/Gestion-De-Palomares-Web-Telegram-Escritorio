@@ -4,6 +4,27 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.6] — 2026-11-23: Landing ajustado a cada plataforma
+
+#### 📱 Adaptación por plataforma (v4.3.6)
+- Detección de plataforma en el landing con `useSyncExternalStore` (mismo
+  patrón anti-parpadeo de usePlatformLayout; sin setState síncrono en
+  effects): web/PWA, Telegram, QvaPay y APK.
+- Dentro de las mini-apps (Telegram/QvaPay) se oculta el botón «Descargar
+  APK» del héroe (no es aplicable en un webview embebido) y «Ya tengo
+  cuenta» navega al alta en vez del login de escritorio (la mini-app
+  autentica con su propia identidad).
+
+#### 📐 Responsivo
+- Héroe: título `text-4xl` base (antes `text-5xl` se desbordaba en
+  360–390px), mantiene `sm:text-7xl`.
+- Encabezados de sección: `text-3xl` base → `sm:text-5xl` (4 secciones).
+- Paddings verticales de sección compactos en móvil (`py-14 sm:py-20`,
+  `py-12 sm:py-16`, cierre `py-16 sm:py-24`).
+- Grid de estadísticas: `gap-4 sm:gap-6`.
+
+---
+
 ## [4.3.5] — 2026-11-23: Bloque 3 de auditoría — canje de puntos real, glow neón arreglado y menos peso
 
 #### 🎁 P2-08 · El canje "500 puntos = 1 año de licencia" existe de verdad

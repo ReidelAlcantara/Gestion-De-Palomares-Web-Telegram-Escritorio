@@ -14,7 +14,9 @@
 // ============================================
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+// v4.3.6: ajuste del landing por plataforma — en las mini-apps no se
+// ofrecen descargas de APK ni login de escritorio
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bird,
@@ -47,6 +49,19 @@ import {
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
 import { APP_VERSION } from '@/lib/version';
+import { detectPlatform } from '@/lib/platform';
+
+// Plataforma real sin setState síncrono en effects (patrón del repo en
+// usePlatformLayout): la plataforma no cambia durante la vida de la pestaña
+const subscribeNoop = () => () => {};
+function currentLandingPlatform(): 'web' | 'telegram' | 'qvapay' | 'apk' {
+  const p = detectPlatform();
+  const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+  if (typeof w.Capacitor?.isNativePlatform === 'function' && w.Capacitor.isNativePlatform()) return 'apk';
+  if (p === 'telegram') return 'telegram';
+  if (p === 'qvapay') return 'qvapay';
+  return 'web';
+}
 
 // ============================================
 // URL de descarga del APK (release más reciente
@@ -330,6 +345,15 @@ export function LandingScreen() {
   const setTipsCompleted = useAppStore((s) => s.setTipsCompleted);
   const [expandedFaq, setExpandedFaq] = useState<number | null>(0);
   const [scrolled, setScrolled] = useState(false);
+  // v4.3.6: plataforma real — el landing se adapta a dónde corre:
+  // en las mini-apps (Telegram/QvaPay) el login lo resuelve la
+  // plataforma y descargar un APK no es aplicable.
+  const platform = useSyncExternalStore(
+    subscribeNoop,
+    currentLandingPlatform,
+    () => 'web' as const
+  );
+  const inMiniApp = platform === 'telegram' || platform === 'qvapay';
 
   // Detectar scroll para cambiar el estilo del header fijo
   useEffect(() => {
@@ -377,7 +401,9 @@ export function LandingScreen() {
   // ============================================
   const handleLogin = () => {
     markLandingSeen();
-    navigate('desktop-login');
+    // v4.3.6: dentro de Telegram/QvaPay el login de escritorio no
+    // aplica (la mini-app ya trae la identidad) — ir al alta
+    navigate(inMiniApp ? 'register' : 'desktop-login');
   };
 
   // ============================================
@@ -537,7 +563,7 @@ export function LandingScreen() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
-            className="text-5xl sm:text-7xl font-black tracking-[-0.04em] uppercase leading-[0.9] mb-6"
+            className="text-4xl sm:text-7xl font-black tracking-[-0.04em] uppercase leading-[0.9] mb-6"
           >
             <span className="text-foreground">Gestiona tu</span>
             <br />
@@ -582,7 +608,9 @@ export function LandingScreen() {
             >
               Ya tengo cuenta
             </Button>
-            {/* Descarga directa del APK para Android */}
+            {/* Descarga directa del APK para Android (solo web — en
+                las mini-apps no es aplicable) */}
+            {!inMiniApp && (
             <a
               href={APK_DOWNLOAD_URL}
               target="_blank"
@@ -598,6 +626,7 @@ export function LandingScreen() {
                 Descargar APK
               </Button>
             </a>
+            )}
           </motion.div>
 
           {/* v4.0.0: métodos de creación de cuenta — el flujo nuevo
@@ -641,8 +670,8 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* STATS SECTION */}
       {/* ============================================ */}
-      <section className="py-16 px-5 border-y border-border/50 bg-muted/20">
-        <div className="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-6">
+      <section className="py-12 sm:py-16 px-5 border-y border-border/50 bg-muted/20">
+        <div className="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
           {STATS.map((stat, i) => (
             <motion.div
               key={stat.label}
@@ -667,7 +696,7 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* MODULES SECTION */}
       {/* ============================================ */}
-      <section className="py-20 px-5">
+      <section className="py-14 sm:py-20 px-5">
         <div className="max-w-6xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -675,7 +704,7 @@ export function LandingScreen() {
             viewport={{ once: true }}
             className="text-center mb-16"
           >
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+            <h2 className="text-3xl sm:text-5xl font-black tracking-tight uppercase mb-4">
               9 Módulos,{' '}
               <span className="text-primary italic">Una Solución</span>
             </h2>
@@ -730,7 +759,7 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* TECH FEATURES SECTION */}
       {/* ============================================ */}
-      <section className="py-20 px-5 bg-muted/20 border-y border-border/50">
+      <section className="py-14 sm:py-20 px-5 bg-muted/20 border-y border-border/50">
         <div className="max-w-6xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -738,7 +767,7 @@ export function LandingScreen() {
             viewport={{ once: true }}
             className="text-center mb-16"
           >
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+            <h2 className="text-3xl sm:text-5xl font-black tracking-tight uppercase mb-4">
               Tecnología{' '}
               <span className="text-primary italic">de Punta</span>
             </h2>
@@ -772,7 +801,7 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* PRICING SECTION */}
       {/* ============================================ */}
-      <section className="py-20 px-5">
+      <section className="py-14 sm:py-20 px-5">
         <div className="max-w-6xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -780,7 +809,7 @@ export function LandingScreen() {
             viewport={{ once: true }}
             className="text-center mb-16"
           >
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+            <h2 className="text-3xl sm:text-5xl font-black tracking-tight uppercase mb-4">
               Planes{' '}
               <span className="text-primary italic">Simples</span>
             </h2>
@@ -848,7 +877,7 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* FAQ SECTION */}
       {/* ============================================ */}
-      <section className="py-20 px-5 bg-muted/20 border-y border-border/50">
+      <section className="py-14 sm:py-20 px-5 bg-muted/20 border-y border-border/50">
         <div className="max-w-3xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -856,7 +885,7 @@ export function LandingScreen() {
             viewport={{ once: true }}
             className="text-center mb-12"
           >
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tight uppercase mb-4">
+            <h2 className="text-3xl sm:text-5xl font-black tracking-tight uppercase mb-4">
               Preguntas{' '}
               <span className="text-primary italic">Frecuentes</span>
             </h2>
@@ -906,7 +935,7 @@ export function LandingScreen() {
       {/* ============================================ */}
       {/* FINAL CTA SECTION */}
       {/* ============================================ */}
-      <section className="py-24 px-5 relative overflow-hidden">
+      <section className="py-16 sm:py-24 px-5 relative overflow-hidden">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[600px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
 
         <div className="relative max-w-3xl mx-auto text-center">
