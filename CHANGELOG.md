@@ -4,6 +4,42 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.7] — 2026-11-23: Adiós al bucle de autenticación en la mini-app de Telegram
+
+#### 🔁 Bug reportado por el dueño: «tras el registro, la app sigue mostrando la pantalla de autenticación en vez de ir a inicio»
+
+**Causa raíz (tres piezas encadenadas):** en webviews de Telegram donde el script
+del puente nativo no carga (CDN de telegram.org bloqueado/intermitente — común en
+Cuba), la mini-app recibe la identidad por URL (`#tgWebAppData=…`). En ese modo:
+
+1. `detectPlatform()` no reconocía el canal (devolvía 'browser'/'web') — solo
+   miraba `window.Telegram.WebApp`.
+2. `TelegramProvider` exponía `user: null` (no parseaba el usuario embebido en
+   la initData) → `isAuthenticated` false.
+3. `apiFetch` no enviaba `X-Telegram-Init-Data` (leía solo el puente nativo) →
+   todas las llamadas salían como anónimas (401).
+
+Resultado: el splash (`isRegistered && !isAuthenticated && platform telegram →
+register`) mandaba a usuarios YA registrados a la pantalla de identidad en CADA
+apertura, y con plataforma degradada a 'web' directamente al login de escritorio.
+
+**Fix (v4.3.7):**
+- `telegram-identity.ts`: helpers `getTelegramInitData()` (puente nativo O
+  parámetro tgWebAppData de URL, hash/search) y `parseTelegramUserFromInitData()`
+  (usuario embebido en `user=…` JSON).
+- `TelegramProvider`: el usuario se parsea de la initData firmada cuando
+  `initDataUnsafe` no está disponible (métodos puente-incompleto y URL).
+- `platform.ts`: el canal Telegram se detecta también por `tgWebAppData` en URL.
+- `api.ts`: la cabecera `X-Telegram-Init-Data` sale del helper robusto.
+- La cadena que llega al servidor es la EXACTA que Telegram firmó con HMAC (un
+  solo decode de URLSearchParams sobre el doble-encoding real del parámetro).
+
+Flujos verificados sin regresión: puente nativo normal (initDataUnsafe manda),
+mini-app QvaPay, web Google (GIS y redirect), código QvaPay de escritorio.
+Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
+
+---
+
 ## [4.3.6] — 2026-11-23: Landing ajustado a cada plataforma
 
 #### 📱 Adaptación por plataforma (v4.3.6)

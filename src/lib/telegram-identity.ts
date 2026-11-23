@@ -73,6 +73,49 @@ export function clearTelegramIdentityChoice(): void {
  * - null/'telegram' → con initData presente (comportamiento histórico,
  *                  también el de los usuarios existentes del canal)
  */
+// ============================================
+// v4.3.7 (bug reportado por el dueño): lectura robusta de initData
+// ============================================
+// En webviews de Telegram donde el puente nativo (script de
+// telegram.org) no carga — CDN bloqueado/intermitente, clientes de
+// escritorio, primer pintado — la mini-app recibe tgWebAppData por
+// URL (hash o query). Antes solo se miraba window.Telegram.WebApp:
+// sin puente, el canal Telegram se degradaba a 'browser', las llamadas
+// salían sin X-Telegram-Init-Data (401) y el splash mandaba a usuarios
+// YA REGISTRADOS a la pantalla de autenticación en cada apertura.
+
+/** La initData del canal, del puente nativo o del parámetro de URL. */
+export function getTelegramInitData(): string | null {
+  if (typeof window === 'undefined') return null;
+  const native = (window as unknown as {
+    Telegram?: { WebApp?: { initData?: string } };
+  }).Telegram?.WebApp?.initData;
+  if (native) return native;
+  try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    return hashParams.get('tgWebAppData') || searchParams.get('tgWebAppData') || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Usuario crudo de Telegram embebido en la initData (parámetro user=…). */
+export function parseTelegramUserFromInitData(
+  initData: string
+): { id: number; first_name?: string; last_name?: string; username?: string; language_code?: string; is_premium?: boolean; photo_url?: string } | null {
+  try {
+    const params = new URLSearchParams(initData);
+    const rawUser = params.get('user');
+    if (!rawUser) return null;
+    const u = JSON.parse(rawUser) as { id?: unknown };
+    if (typeof u?.id !== 'number') return null;
+    return u as { id: number };
+  } catch {
+    return null;
+  }
+}
+
 export function isTelegramAuthenticated(params: {
   choice: TelegramIdentityChoice | null;
   hasTelegramUser: boolean;

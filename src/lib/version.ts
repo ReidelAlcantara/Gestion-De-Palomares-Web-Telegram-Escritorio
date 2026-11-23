@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.6';
+export const APP_VERSION = '4.3.7';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.7',
+    date: '2026-11-23',
+    title: 'Adiós al bucle de autenticación en la mini-app de Telegram',
+    changes: [
+      '🔁 Corregido el bucle de autenticación tras el registro: un usuario YA registrado que abriera la mini-app en un webview sin el puente nativo de Telegram (CDN de telegram.org bloqueado o intermitente) caía SIEMPRE a la pantalla de identidad en vez del inicio — ahora el usuario se lee de la propia initData firmada',
+      '📡 En esos webviews las llamadas a la API tampoco llevaban la cabecera de Telegram (salían como navegador anónimo y devolvían 401): el canal se detecta por la initData de la URL y la cabecera se envía siempre',
+      '🧪 6 tests de regresión para la lectura robusta de initData',
+    ],
+  },
   {
     version: '4.3.6',
     date: '2026-11-23',

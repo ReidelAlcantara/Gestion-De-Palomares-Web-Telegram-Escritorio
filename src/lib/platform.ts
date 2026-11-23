@@ -55,6 +55,24 @@ export function detectPlatform(): Platform {
     return 'telegram';
   }
 
+  // v4.3.7 (bug del dueño: auth en bucle tras el registro): webviews de
+  // Telegram donde el puente nativo no cargó (CDN de telegram.org
+  // bloqueado/intermitente) reciben tgWebAppData por URL — el canal ES
+  // Telegram aunque window.Telegram no exista. Sin esto, la plataforma
+  // se detectaba como 'browser'/'web': las llamadas salían sin
+  // X-Telegram-Init-Data (401) y el splash mandaba a usuarios ya
+  // registrados a la pantalla de autenticación en CADA apertura.
+  try {
+    const urlInitData =
+      new URLSearchParams(window.location.hash.replace(/^#/, '')).get('tgWebAppData') ||
+      new URLSearchParams(window.location.search).get('tgWebAppData');
+    if (urlInitData) {
+      return 'telegram';
+    }
+  } catch {
+    /* URL malformada: seguir con la detección normal */
+  }
+
   // Detectar si la app está instalada como PWA (standalone)
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches ||

@@ -10,7 +10,7 @@
 
 import { detectPlatform } from './platform';
 import { clearOnboardingFlags } from './flow';
-import { getTelegramIdentityChoice, telegramIdentityUsesJwt } from './telegram-identity';
+import { getTelegramIdentityChoice, telegramIdentityUsesJwt, getTelegramInitData } from './telegram-identity';
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
@@ -108,7 +108,9 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
         sentBearer = true;
       }
     } else {
-      const initData = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : null;
+      // v4.3.7: helper robusto — puente nativo O tgWebAppData por URL
+      // (webviews sin el script de telegram.org cargado)
+      const initData = getTelegramInitData();
       if (initData) {
         headers.set('X-Telegram-Init-Data', initData);
       }

@@ -10,6 +10,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useSyncExternalStore, ReactNode } from 'react';
+import { parseTelegramUserFromInitData } from '@/lib/telegram-identity';
 
 // ============================================
 // Tipo de datos del usuario de Telegram
@@ -65,16 +66,23 @@ function readTelegramSnapshot(): TelegramContextType {
     const tg = window.Telegram?.WebApp;
 
     if (tg && tg.initData) {
-      const tgUser = tg.initDataUnsafe?.user;
+      // v4.3.7: initDataUnsafe puede llegar vacío en algunos clientes
+      // aunque la initData (firmada) trae el usuario — parsearlo de la
+      // propia initData como respaldo. Sin esto, telegram.user era null
+      // → isAuthenticated false → el splash mandaba a usuarios YA
+      // registrados a la pantalla de autenticación en cada apertura.
+      const tgUser = tg.initDataUnsafe?.user
+        ?? parseTelegramUserFromInitData(tg.initData)
+        ?? null;
       return {
         user: tgUser ? {
           id: tgUser.id,
-          firstName: tgUser.first_name,
-          lastName: tgUser.last_name,
-          username: tgUser.username,
-          languageCode: tgUser.language_code,
-          isPremium: tgUser.is_premium,
-          photoUrl: tgUser.photo_url,
+          firstName: tgUser.first_name ?? '',
+          lastName: tgUser.last_name ?? '',
+          username: tgUser.username ?? '',
+          languageCode: tgUser.language_code ?? '',
+          isPremium: tgUser.is_premium ?? false,
+          photoUrl: tgUser.photo_url ?? '',
         } : null,
         initData: tg.initData,
         isReady: true,
@@ -89,8 +97,22 @@ function readTelegramSnapshot(): TelegramContextType {
     const tgWebAppData = hashParams.get('tgWebAppData') || searchParams.get('tgWebAppData');
 
     if (tgWebAppData) {
+      // v4.3.7: el usuario viene DENTRO de la initData (user=… JSON) —
+      // parsearlo aquí. Antes user:null → el canal sin puente nativo
+      // (CDN de telegram.org bloqueado) nunca se autenticaba aunque la
+      // initData firmada era válida: pantalla de auth en bucle para
+      // usuarios registrados.
+      const tgUser = parseTelegramUserFromInitData(tgWebAppData);
       return {
-        user: null, // Parsear datos del usuario desde initData en el backend
+        user: tgUser ? {
+          id: tgUser.id,
+          firstName: tgUser.first_name ?? '',
+          lastName: tgUser.last_name ?? '',
+          username: tgUser.username ?? '',
+          languageCode: tgUser.language_code ?? '',
+          isPremium: tgUser.is_premium ?? false,
+          photoUrl: tgUser.photo_url ?? '',
+        } : null,
         initData: tgWebAppData,
         isReady: true,
         platform:

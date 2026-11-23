@@ -17,6 +17,8 @@ import {
   clearTelegramIdentityChoice,
   isTelegramAuthenticated,
   telegramIdentityUsesJwt,
+  getTelegramInitData,
+  parseTelegramUserFromInitData,
 } from '@/lib/telegram-identity';
 
 describe('get/set/clearTelegramIdentityChoice', () => {
@@ -103,5 +105,67 @@ describe('telegramIdentityUsesJwt', () => {
     expect(telegramIdentityUsesJwt('telegram')).toBe(false);
     expect(telegramIdentityUsesJwt('logged-out')).toBe(false);
     expect(telegramIdentityUsesJwt(null)).toBe(false);
+  });
+});
+
+
+// ============================================
+// v4.3.7 — initData robusta (bug: auth en bucle tras el registro en
+// webviews sin el puente nativo de telegram.org)
+// ============================================
+describe('getTelegramInitData / parseTelegramUserFromInitData (v4.3.7)', () => {
+  const realLocation = window.location;
+
+  afterEach(() => {
+    // restaurar window.Telegram y la URL
+    delete (window as unknown as { Telegram?: unknown }).Telegram;
+    vi.stubGlobal('location', realLocation);
+    vi.unstubAllGlobals();
+  });
+
+  function stubUrl(url: string) {
+    vi.stubGlobal('location', new URL(url));
+  }
+
+  it('sin puente nativo: lee tgWebAppData del hash de la URL', () => {
+    // Telegram codifica la initData ENTERA como valor de tgWebAppData con
+    // DOBLE %-encoding (el JSON interno ya venía urlencoded: %22 → %2522).
+    // Un solo decode de URLSearchParams revive la cadena EXACTA que fue
+    // firmada con HMAC — la que el servidor valida.
+    stubUrl('https://gestiondepalomares.cu/#tgWebAppData=query%3D1%26user%3D%257B%2522id%2522%253A42%257D');
+    expect(getTelegramInitData()).toBe('query=1&user=%7B%22id%22%3A42%7D');
+  });
+
+  it('sin puente nativo: lee tgWebAppData del search si no está en el hash', () => {
+    stubUrl('https://gestiondepalomares.cu/?tgWebAppData=query%3D1');
+    expect(getTelegramInitData()).toBe('query=1');
+  });
+
+  it('el puente nativo manda sobre la URL', () => {
+    stubUrl('https://gestiondepalomares.cu/#tgWebAppData=url-data');
+    (window as unknown as { Telegram: unknown }).Telegram = {
+      WebApp: { initData: 'bridge-data' },
+    };
+    expect(getTelegramInitData()).toBe('bridge-data');
+  });
+
+  it('sin initData de ningún tipo → null', () => {
+    stubUrl('https://gestiondepalomares.cu/');
+    expect(getTelegramInitData()).toBeNull();
+  });
+
+  it('parsea el usuario embebido en la initData (user=… JSON urlencoded)', () => {
+    const initData = 'query_id=AA&user=' + encodeURIComponent(JSON.stringify({ id: 777, first_name: 'Reidel', username: 'reidel' })) + '&auth_date=1&hash=x';
+    const u = parseTelegramUserFromInitData(initData);
+    expect(u).not.toBeNull();
+    expect(u?.id).toBe(777);
+    expect(u?.first_name).toBe('Reidel');
+    expect(u?.username).toBe('reidel');
+  });
+
+  it('initData sin user o con user corrupto → null (sin lanzar)', () => {
+    expect(parseTelegramUserFromInitData('query_id=AA&hash=x')).toBeNull();
+    expect(parseTelegramUserFromInitData('user=no-es-json')).toBeNull();
+    expect(parseTelegramUserFromInitData('user=' + encodeURIComponent(JSON.stringify({ sin: 'id' })))).toBeNull();
   });
 });
