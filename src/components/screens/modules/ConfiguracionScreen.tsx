@@ -47,6 +47,7 @@ import {
   CloudSun,
   Package,
   ShieldAlert,
+  ShieldCheck,
   History,
   Send,
   MessageCircleHeart,
@@ -154,8 +155,12 @@ export function ConfiguracionScreen() {
   // Verificación de admin via backend (segura)
   // El ID del admin está en la variable de entorno ADMIN_TELEGRAM_ID
   // de Vercel y nunca se expone al cliente.
+  // 2026-11-23 (panel admin v2): mini-resumen global que se muestra
+  // en la tarjeta "Administración" del tab Sistema — el dueño ve sus
+  // números clave SIN entrar al panel completo.
   // ============================================
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminTeaser, setAdminTeaser] = useState<{ users: number; pigeons: number; pendingLicenses: number; dbOk: boolean } | null>(null);
 
   useEffect(() => {
     async function checkAdmin() {
@@ -163,7 +168,23 @@ export function ConfiguracionScreen() {
         const res = await apiFetch('/api/auth/admin-check');
         if (res.ok) {
           const data = await res.json();
-          setIsAdmin(data.isAdmin === true);
+          const admin = data.isAdmin === true;
+          setIsAdmin(admin);
+          // Solo el dueño paga el segundo fetch del teaser
+          if (admin) {
+            try {
+              const s = await apiFetch('/api/admin/stats');
+              if (s.ok) {
+                const d = await s.json();
+                setAdminTeaser({
+                  users: d.stats?.totalUsers ?? 0,
+                  pigeons: d.stats?.totalPigeons ?? 0,
+                  pendingLicenses: d.stats?.pendingLicenseRequests ?? 0,
+                  dbOk: d.stats?.dbOk !== false,
+                });
+              }
+            } catch { /* teaser opcional */ }
+          }
         }
       } catch (err) {
         console.error('Error verificando admin:', err);
@@ -1028,7 +1049,46 @@ export function ConfiguracionScreen() {
 
                  {isAdmin && (
                     <div className="glass-card p-5 sm:p-6 rounded-3xl border-primary/20 space-y-4">
-                       <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary ml-1">Administración</h3>
+                       <div className="flex items-center gap-3">
+                          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                             <ShieldCheck className="size-5" />
+                          </div>
+                          <div className="flex-1">
+                             <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Administración</h3>
+                             <p className="text-[9px] font-bold text-muted-foreground opacity-70">Panel del dueño: estadísticas y configuración global</p>
+                          </div>
+                          {adminTeaser && (
+                            <Badge className={adminTeaser.dbOk ? 'bg-emerald-500/10 text-emerald-400 border-none text-[8px] font-black tracking-widest uppercase' : 'bg-destructive/10 text-destructive border-none text-[8px] font-black tracking-widest uppercase'}>
+                              {adminTeaser.dbOk ? 'Sano' : 'Alerta'}
+                            </Badge>
+                          )}
+                       </div>
+
+                       {/* Mini-resumen global (2026-11-23): los números
+                           clave visibles sin entrar al panel. */}
+                       {adminTeaser ? (
+                          <div className="grid grid-cols-3 gap-2">
+                             <div className="p-2.5 rounded-2xl bg-muted/10 text-center">
+                                <p className="text-lg font-black tracking-tighter leading-none">{adminTeaser.users}</p>
+                                <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-70 mt-1">Usuarios</p>
+                             </div>
+                             <div className="p-2.5 rounded-2xl bg-muted/10 text-center">
+                                <p className="text-lg font-black tracking-tighter leading-none">{adminTeaser.pigeons}</p>
+                                <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-70 mt-1">Palomas</p>
+                             </div>
+                             <div className="p-2.5 rounded-2xl bg-muted/10 text-center">
+                                <p className={`text-lg font-black tracking-tighter leading-none ${adminTeaser.pendingLicenses > 0 ? 'text-amber-500' : ''}`}>{adminTeaser.pendingLicenses}</p>
+                                <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-70 mt-1">Solicitudes</p>
+                             </div>
+                          </div>
+                       ) : (
+                          <div className="grid grid-cols-3 gap-2">
+                             <div className="p-2.5 rounded-2xl bg-muted/10"><div className="size-3 rounded bg-muted-foreground/20 animate-pulse mx-auto" /></div>
+                             <div className="p-2.5 rounded-2xl bg-muted/10"><div className="size-3 rounded bg-muted-foreground/20 animate-pulse mx-auto" /></div>
+                             <div className="p-2.5 rounded-2xl bg-muted/10"><div className="size-3 rounded bg-muted-foreground/20 animate-pulse mx-auto" /></div>
+                          </div>
+                       )}
+
                        <Button onClick={() => navigate('admin')} className="w-full btn-auto h-11 rounded-xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/20">
                           Acceder al Panel Admin
                        </Button>
