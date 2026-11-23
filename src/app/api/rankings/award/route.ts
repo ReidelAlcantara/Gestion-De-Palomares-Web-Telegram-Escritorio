@@ -68,8 +68,18 @@ export async function POST(request: NextRequest) {
     // v4.2.0 (auditoría A5/B8): idempotencia — si este período ya fue
     // premiado, rechazar en vez de re-premiar (cada llamada del admin
     // re-otorgaba los puntos completos). La marca es la reason de las
-    // pointTransactions: "ranking_month_1st" / "ranking_year_1st".
-    const periodKey = `ranking_${period}_`;
+    // pointTransactions: "ranking_month_YYYY-MM_1st" / "ranking_year_YYYY_1st".
+    //
+    // v4.3.1 (hallazgo #7 del informe): la clave de periodo omitía
+    // mes/año — tras el primer premio mensual, TODOS los meses
+    // posteriores devolvían 409 (la marca "ranking_month_" matcheaba
+    // cualquier mes). Ahora la clave incluye el periodo CONCRETO
+    // (año-mes o año), igual que la reason que se escribe abajo.
+    const periodId =
+      period === 'month'
+        ? `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}`
+        : `${now.getFullYear() - 1}`;
+    const periodKey = `ranking_${period}_${periodId}`;
     const alreadyAwarded = await db.pointTransaction.findFirst({
       where: { reason: { startsWith: periodKey } },
       select: { id: true },
@@ -133,7 +143,7 @@ export async function POST(request: NextRequest) {
           data: {
             userId: targetUserId,
             amount: points,
-            reason: `ranking_${period}_${rank === 1 ? '1st' : rank === 2 ? '2nd' : '3rd'}`,
+            reason: `ranking_${period}_${periodId}_${rank === 1 ? '1st' : rank === 2 ? '2nd' : '3rd'}`,
             description: `${rank}º lugar en ${periodLabel} (${captures} capturas)`,
           },
         });

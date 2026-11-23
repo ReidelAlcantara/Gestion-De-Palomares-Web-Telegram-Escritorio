@@ -3,194 +3,259 @@
 // ============================================
 // POST - Importa datos desde un respaldo JSON.
 //
-// Valida la estructura del JSON y realiza upsert
-// de registros para cada módulo. Si un registro
-// ya existe por ID, se actualiza; si no, se crea.
-//
-// Precaución: los IDs se importan directamente, lo
-// que puede causar conflictos si el palomar ya tiene datos.
+// v4.3.1 (hallazgos #1/#2 del informe): REESCRITO por tres defectos:
+//   (a) Las crías importaban maleId/femaleId en NULL (campos
+//       requeridos) → el create lanzaba, el catch silencioso lo
+//       contaba como "skipped" y la respuesta era 200 "exitoso" con
+//       TODA la sección de crías descartada. Ahora: mapa
+//       {oldId → newId} de las palomas importadas y REMAPEO de los
+//       padres biológicos y adoptivos.
+//   (b) Sin transacción: un fallo a mitad dejaba medio respaldo
+//       aplicado. Ahora TODO va en un único db.$transaction.
+//   (c) Sin límites ni señal de fallo: ahora hay límite total
+//       (5000), whitelist por entidad (paridad con sync/push) y el
+//       skipped se devuelve con los primeros errores concretos (207).
 // ============================================
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireActiveLicense } from "@/lib/license-guard";
 
+const MAX_TOTAL_RECORDS = 5000;
+
+// Whitelists por entidad (mass-assignment seguro — paridad con las
+// WHITELISTS de /api/sync/push)
+const WHITELISTS: Record<
+  string,
+  { fields: string[]; dates: string[]; required: string[] }
+> = {
+  pigeons: {
+    fields: ["name", "color", "breed", "sex", "birthDate", "role", "photo", "observations", "bajaType", "bajaDate", "bajaReason", "status"],
+    dates: ["birthDate", "bajaDate"],
+    required: ["name", "color", "sex", "role"],
+  },
+  breedings: {
+    fields: ["useFosters", "firstEggDate", "secondEggDate", "notes", "state", "failedReason"],
+    dates: ["firstEggDate", "secondEggDate"],
+    required: [],
+  },
+  treatments: {
+    fields: ["disease", "medication", "dosage", "frequency", "startDate", "endDate", "veterinarian", "observations", "isAllLoft"],
+    dates: ["startDate", "endDate"],
+    required: ["disease", "medication", "dosage", "frequency", "startDate", "endDate"],
+  },
+  captures: {
+    fields: ["capturedName", "ringNumber", "capturedColor", "capturedSex", "capturedBreed", "captureDate", "captureTime", "weatherConditions", "observations"],
+    dates: ["captureDate"],
+    required: ["capturedName", "capturedColor", "captureDate"],
+  },
+  transactions: {
+    fields: ["type", "itemType", "pigeonName", "pigeonColor", "pigeonSex", "pigeonRole", "pigeonObservations", "articleName", "articleCategory", "articleDescription", "value", "contact", "observations"],
+    dates: [],
+    required: ["type", "itemType", "value"],
+  },
+};
+
+function pickImportFields(
+  row: Record<string, unknown>,
+  entity: string,
+): Record<string, unknown> {
+  const wl = WHITELISTS[entity];
+  const out: Record<string, unknown> = {};
+  for (const key of wl.fields) {
+    if (key in row && row[key] !== undefined) {
+      out[key] =
+        wl.dates.includes(key) && typeof row[key] === "string" && row[key] !== null
+          ? new Date(row[key] as string)
+          : row[key];
+    }
+  }
+  return out;
+}
+
+interface ImportIssue {
+  entity: string;
+  index: number;
+  error: string;
+}
+
 export async function POST(request: NextRequest) {
   try {
-    // SEGURIDAD: autenticación y licencia ANTES de tocar el
-    // body — un llamador sin sesión recibe 401 fail-fast y no
-    // feedback de validación (mismo orden que los GET)
-    // Extraer userId de los headers
     const userId = await extractUserId(request);
-
-    // Rechazar si no hay autenticación válida
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
     const licenseDeny = await requireActiveLicense(userId);
     if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
 
-    // Validar que el cuerpo tiene la estructura básica
     if (!body || typeof body !== "object") {
       return NextResponse.json(
-        {
-          error:
-            "El formato del archivo es inválido. Se esperaba un objeto JSON.",
-        },
-        { status: 400 },
+        { error: "El formato del archivo es inválido. Se esperaba un objeto JSON." },
+        { status: 400 }
       );
     }
 
     if (body.appName !== "PalomaGest") {
       return NextResponse.json(
         { error: "El archivo no parece ser un respaldo de PalomaGest." },
-        { status: 400 },
+        { status: 400 }
       );
     }
 
-    // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });
-
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
+    const sections = (["pigeons", "breedings", "treatments", "captures", "transactions", "configurableLists"] as const)
+      .map((k) => ({ k, rows: Array.isArray(body[k]) ? (body[k] as Record<string, unknown>[]) : [] }));
+    const totalRecords = sections.reduce((acc, s) => acc + s.rows.length, 0);
+    if (totalRecords > MAX_TOTAL_RECORDS) {
+      return NextResponse.json(
+        {
+          error: `El respaldo trae ${totalRecords} registros y el límite por importación es ${MAX_TOTAL_RECORDS}. Exporta en partes más pequeñas.`,
+        },
+        { status: 413 }
+      );
+    }
+
     let importedCount = 0;
     let skippedCount = 0;
+    const issues: ImportIssue[] = [];
+    const pigeonIdMap = new Map<string, string>();
 
-    // ============================================
-    // Importar Palomas
-    // ============================================
-    if (Array.isArray(body.pigeons)) {
-      for (const p of body.pigeons) {
+    await db.$transaction(async (tx) => {
+      const pigeonsSection = sections.find((s) => s.k === "pigeons")!;
+      for (let i = 0; i < pigeonsSection.rows.length; i++) {
+        const p = pigeonsSection.rows[i];
         try {
-          // Eliminar campos que no se deben importar (incluyendo IDs para prevenir IDOR)
-          const { id, createdAt, updatedAt, ...data } = p;
-          // Asignar al usuario actual y limpiar IDs de relaciones
-          data.userId = user.id;
-          // v4.2.0 (auditoría M6): anular referencias relacionales del
-          // backup — los IDs viejos apuntan a registros ajenos (o ya
-          // re-creados con otros IDs); un backup manipulado no puede
-          // crear referencias cross-usuario
-          data.motherId = null;
-          data.fatherId = null;
-          data.birthBreedingId = null;
-          // Crear nuevo registro con ID generado automáticamente
-          await db.pigeon.create({ data: data as never });
+          const data = pickImportFields(p, "pigeons");
+          for (const req of WHITELISTS.pigeons.required) {
+            if (!data[req]) throw new Error(`campo requerido "${req}" ausente`);
+          }
+          if (!data.status) data.status = "ACTIVE";
+          const created = await tx.pigeon.create({
+            data: { ...(data as Record<string, unknown>), userId: user.id } as never,
+            select: { id: true },
+          });
+          if (typeof p.id === "string") pigeonIdMap.set(p.id, created.id);
           importedCount++;
-        } catch {
+        } catch (err) {
           skippedCount++;
+          if (issues.length < 5) {
+            issues.push({ entity: "pigeons", index: i, error: err instanceof Error ? err.message : String(err) });
+          }
         }
       }
-    }
 
-    // ============================================
-    // Importar Reproducciones
-    // ============================================
-    if (Array.isArray(body.breedings)) {
-      for (const b of body.breedings) {
-        try {
-          const { id, createdAt, updatedAt, ...data } = b;
-          data.userId = user.id;
-          // v4.2.0 (auditoría M6): ídem — anular referencias relacionales
-          data.maleId = null;
-          data.femaleId = null;
-          data.fosterMaleId = null;
-          data.fosterFemaleId = null;
-          await db.breeding.create({ data: data as never });
-          importedCount++;
-        } catch {
-          skippedCount++;
-        }
-      }
-    }
+      const mapPigeonRef = (oldId: unknown): string | null => {
+        if (typeof oldId !== "string" || !oldId) return null;
+        return pigeonIdMap.get(oldId) ?? null;
+      };
 
-    // ============================================
-    // Importar Tratamientos
-    // ============================================
-    if (Array.isArray(body.treatments)) {
-      for (const t of body.treatments) {
+      const breedingsSection = sections.find((s) => s.k === "breedings")!;
+      for (let i = 0; i < breedingsSection.rows.length; i++) {
+        const b = breedingsSection.rows[i];
         try {
-          const { id, createdAt, updatedAt, ...data } = t;
-          data.userId = user.id;
-          await db.treatment.create({ data: data as never });
-          importedCount++;
-        } catch {
-          skippedCount++;
-        }
-      }
-    }
-
-    // ============================================
-    // Importar Capturas
-    // ============================================
-    if (Array.isArray(body.captures)) {
-      for (const c of body.captures) {
-        try {
-          const { id, createdAt, updatedAt, ...data } = c;
-          data.userId = user.id;
-          await db.capture.create({ data: data as never });
-          importedCount++;
-        } catch {
-          skippedCount++;
-        }
-      }
-    }
-
-    // ============================================
-    // Importar Transacciones
-    // ============================================
-    if (Array.isArray(body.transactions)) {
-      for (const t of body.transactions) {
-        try {
-          const { id, createdAt, updatedAt, ...data } = t;
-          data.userId = user.id;
-          await db.transaction.create({ data: data as never });
-          importedCount++;
-        } catch {
-          skippedCount++;
-        }
-      }
-    }
-
-    // ============================================
-    // Importar Listas Configurables
-    // ============================================
-    if (Array.isArray(body.configurableLists)) {
-      for (const cl of body.configurableLists) {
-        try {
-          const { id, createdAt, updatedAt, ...data } = cl;
-          data.userId = user.id;
-          await db.configurableList.upsert({
-            where: {
-              userId_listType_value: {
-                userId: user.id,
-                listType: data.listType,
-                value: data.value,
-              },
-            },
-            update: { sortOrder: data.sortOrder },
-            create: data as never,
+          const data = pickImportFields(b, "breedings");
+          const maleId = mapPigeonRef(b.maleId);
+          const femaleId = mapPigeonRef(b.femaleId);
+          if (!maleId || !femaleId) {
+            throw new Error("padre/madre no encontrados en las palomas importadas");
+          }
+          const fosterMaleId = mapPigeonRef(b.fosterMaleId);
+          const fosterFemaleId = mapPigeonRef(b.fosterFemaleId);
+          const useFosters = data.useFosters === true && !!fosterMaleId && !!fosterFemaleId;
+          await tx.breeding.create({
+            data: {
+              ...(data as Record<string, unknown>),
+              maleId,
+              femaleId,
+              fosterMaleId: useFosters ? fosterMaleId : null,
+              fosterFemaleId: useFosters ? fosterFemaleId : null,
+              useFosters,
+              userId: user.id,
+            } as never,
           });
           importedCount++;
-        } catch {
+        } catch (err) {
           skippedCount++;
+          if (issues.length < 5) {
+            issues.push({ entity: "breedings", index: i, error: err instanceof Error ? err.message : String(err) });
+          }
         }
       }
-    }
 
-    return NextResponse.json({
-      message: "Datos importados exitosamente",
-      imported: importedCount,
-      skipped: skippedCount,
-      exportDate: body.exportDate || "Desconocida",
-      appVersion: body.appVersion || "Desconocida",
+      for (const key of ["treatments", "captures", "transactions"] as const) {
+        const section = sections.find((s) => s.k === key)!;
+        for (let i = 0; i < section.rows.length; i++) {
+          const row = section.rows[i];
+          try {
+            const data = pickImportFields(row, key);
+            for (const req of WHITELISTS[key].required) {
+              if (!data[req]) throw new Error(`campo requerido "${req}" ausente`);
+            }
+            if (key === "transactions") {
+              const value = Number(data.value);
+              if (!Number.isFinite(value) || value <= 0) {
+                throw new Error("value debe ser un número > 0");
+              }
+              data.value = value;
+            }
+            await tx[key].create({ data: { ...(data as Record<string, unknown>), userId: user.id } as never });
+            importedCount++;
+          } catch (err) {
+            skippedCount++;
+            if (issues.length < 5) {
+              issues.push({ entity: key, index: i, error: err instanceof Error ? err.message : String(err) });
+            }
+          }
+        }
+      }
+
+      const listsSection = sections.find((s) => s.k === "configurableLists")!;
+      for (let i = 0; i < listsSection.rows.length; i++) {
+        const cl = listsSection.rows[i];
+        try {
+          const listType = typeof cl.listType === "string" ? cl.listType : null;
+          const value = typeof cl.value === "string" ? cl.value : null;
+          if (!listType || !value) throw new Error("listType/value ausentes");
+          const sortOrder = Number.isFinite(Number(cl.sortOrder)) ? Number(cl.sortOrder) : 0;
+          await tx.configurableList.upsert({
+            where: {
+              userId_listType_value: { userId: user.id, listType: listType as never, value },
+            },
+            update: { sortOrder },
+            create: { listType: listType as never, value, sortOrder, userId: user.id },
+          });
+          importedCount++;
+        } catch (err) {
+          skippedCount++;
+          if (issues.length < 5) {
+            issues.push({ entity: "configurableLists", index: i, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+      }
     });
+
+    const success = skippedCount === 0;
+    return NextResponse.json(
+      {
+        message: success
+          ? "Datos importados exitosamente"
+          : `Importación parcial: ${importedCount} registros importados, ${skippedCount} omitidos.`,
+        success,
+        imported: importedCount,
+        skipped: skippedCount,
+        issues,
+        exportDate: body.exportDate || "Desconocida",
+        appVersion: body.appVersion || "Desconocida",
+      },
+      { status: success ? 200 : 207 }
+    );
   } catch (error) {
     console.error("Error al importar datos:", error);
     return NextResponse.json(
@@ -198,7 +263,7 @@ export async function POST(request: NextRequest) {
         error:
           "Error interno del servidor al importar los datos. Verifica que el formato sea correcto.",
       },
-      { status: 500 },
+      { status: 500 }
     );
   }
 }

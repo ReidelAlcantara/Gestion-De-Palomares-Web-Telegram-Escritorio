@@ -125,44 +125,62 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Activar la licencia por 1 año
-      const activatedAt = new Date();
-      const expiresAt = new Date();
-      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+      // v4.3.1 (hallazgo #4 del informe): la aprobación es ahora
+      // TRANSACCIONAL y con gate atómico — antes: (a) licencia y
+      // solicitud se actualizaban por separado (un crash entre ambas
+      // dejaba la solicitud PENDING → re-aprobar otorgaba OTRO año);
+      // (b) dos aprobaciones concurrentes pasaban ambas el check
+      // status PENDING (check-then-act); (c) expiresAt se reseteaba
+      // desde ahora en vez de HEREDAR la expiración pendiente.
+      // Ahora: updateMany con gate status PENDING decide la carrera
+      // (count=0 → ya procesada), la licencia hereda su expiración
+      // futura, y todo va en una $transaction.
+      const claim = await db.$transaction(async (tx) => {
+        // Gate atómico: solo esta request pasa si sigue PENDING
+        const claimed = await tx.licenseRequest.updateMany({
+          where: { id: requestId, status: 'PENDING' },
+          data: { status: 'APPROVED' },
+        });
+        if (claimed.count === 0) {
+          throw new Error('REQUEST_ALREADY_PROCESSED');
+        }
 
-      const updatedLicense = await db.license.update({
-        where: { id: license.id },
-        data: {
-          userId: licenseRequest.userId,
-          activatedAt,
-          expiresAt,
-          isActive: true,
-          type: 'MANUAL',
-        },
+        // Activar la licencia: hereda la expiración futura si la clave
+        // ya traía una (regalo/admin fijó fecha), si no +1 año desde hoy
+        const now = new Date();
+        const base = license.expiresAt && license.expiresAt > now ? license.expiresAt : now;
+        const expiresAt = new Date(base.getTime());
+        expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+
+        const updatedLicense = await tx.license.update({
+          where: { id: license.id },
+          data: {
+            userId: licenseRequest.userId,
+            activatedAt: now,
+            expiresAt,
+            isActive: true,
+            type: 'MANUAL',
+          },
+        });
+
+        return { updatedLicense, expiresAt };
       });
 
-      // P0-C3: licencia activa → invalidar la caché del guard de escrituras
       invalidateLicenseGuardCache(licenseRequest.userId);
-
-      // Actualizar la solicitud
-      const updatedRequest = await db.licenseRequest.update({
-        where: { id: requestId },
-        data: { status: 'APPROVED' },
-      });
 
       // Notificar al usuario via Telegram
       if (BOT_TOKEN && licenseRequest.user.telegramId) {
         await sendTelegramMessage(
           licenseRequest.user.telegramId,
-          `✅ *Solicitud de Licencia Aprobada*\n\n¡Felicidades! Tu licencia ha sido activada exitosamente.\n\n*Fecha de expiración:* ${expiresAt.toLocaleDateString('es-ES')}\n\nDisfruta de todas las funciones premium de PalomaGest.`
+          `✅ *Solicitud de Licencia Aprobada*\n\n¡Felicidades! Tu licencia ha sido activada exitosamente.\n\n*Fecha de expiración:* ${claim.expiresAt.toLocaleDateString('es-ES')}\n\nDisfruta de todas las funciones premium de PalomaGest.`
         );
       }
 
       return NextResponse.json({
         success: true,
         message: 'Solicitud aprobada y licencia activada exitosamente.',
-        license: updatedLicense,
-        request: updatedRequest,
+        license: claim.updatedLicense,
+        request: { ...licenseRequest, status: 'APPROVED' },
       });
     }
 
@@ -171,6 +189,13 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    // Gate atómico: otra aprobación concurrente ganó la carrera
+    if (error instanceof Error && error.message === 'REQUEST_ALREADY_PROCESSED') {
+      return NextResponse.json(
+        { error: 'Esta solicitud ya ha sido procesada.' },
+        { status: 400 }
+      );
+    }
     console.error('Error al procesar solicitud de licencia:', error);
     return NextResponse.json(
       { error: 'Error interno del servidor al procesar la solicitud' },

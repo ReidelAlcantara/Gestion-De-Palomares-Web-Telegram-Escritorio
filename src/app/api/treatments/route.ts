@@ -52,6 +52,8 @@ export async function GET(request: NextRequest) {
     // Filtrar por estado activo/completado
     if (active === "true") {
       where.endDate = { gte: new Date() };
+      // v4.3.1: activo = startDate <= hoy <= endDate
+      where.startDate = { lte: new Date() };
     } else if (active === "false") {
       where.endDate = { lt: new Date() };
     }

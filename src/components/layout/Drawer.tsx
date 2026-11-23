@@ -190,7 +190,7 @@ export function Drawer() {
                         : 'text-muted-foreground hover:text-foreground'
                   )}
                   style={isActive ? {
-                    background: `${module.color} / 0.2)`,
+                    background: `${module.color.replace(')', ' / 0.2)')}`,
                     boxShadow: `0 0 20px -5px ${module.color} / 0.5), inset 0 0 0 1px ${module.color} / 0.3)`,
                   } : !isLocked ? {
                     // Hover con tinte del color del módulo

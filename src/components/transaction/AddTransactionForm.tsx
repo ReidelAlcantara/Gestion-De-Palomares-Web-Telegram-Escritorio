@@ -191,7 +191,8 @@ export function AddTransactionForm() {
     if (!isPurchase && isPigeon && !selectedPigeonId) {
       toast.error('Selecciona la paloma a vender'); return;
     }
-    if (!value || isNaN(Number(value))) {
+    const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) {
       toast.error('Valor monetario inválido'); return;
     }
 

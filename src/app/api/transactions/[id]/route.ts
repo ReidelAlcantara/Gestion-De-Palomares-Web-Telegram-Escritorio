@@ -51,7 +51,7 @@ export async function GET(
       },
     });
 
-    if (!transaction || (transaction.userId !== userId)) {
+    if (!transaction || (transaction.userId !== userId) || transaction.deletedAt) { // v4.3.1: tumba → 404
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para verla' },
         { status: 404 }

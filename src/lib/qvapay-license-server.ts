@@ -162,24 +162,66 @@ export async function activateQvaPayLicense(
   if (!claimed) {
     const current = await db.license.findFirst({
       where: { userId },
+      orderBy: { expiresAt: 'desc' },
       select: { expiresAt: true },
     });
     return current?.expiresAt ?? null;
   }
 
+  // v4.3.1 (hallazgo #2 del informe — pago cobrado sin licencia): ANTES
+  // el reclamo vivía ANTES del update/create de la licencia sin trans-
+  // acción: si el grant fallaba (BD caída, timeout) tras el claim, el
+  // reintento del webhook veía isQvaPayChargeProcessed=true y saltaba
+  // la activación PARA SIEMPRE — pago marcado como procesado sin
+  // licencia otorgada. Ahora: compensación — si el grant falla, se
+  // libera el reclamo (delete del claim) para que el reintento pueda
+  // otorgar la licencia de verdad.
   const notes = qvaPayChargeNotes(transactionUuid);
+  const existingLicense = await db.license.findFirst({
+    where: { userId },
+    orderBy: { expiresAt: 'desc' }, // v4.3.1: la más vigente, no una fila arbitraria
+  });
 
-  const existingLicense = await db.license.findFirst({ where: { userId } });
+  try {
+    if (existingLicense) {
+      const base =
+        existingLicense.expiresAt > new Date() ? existingLicense.expiresAt : new Date();
+      const expiresAt = new Date(base);
+      expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
 
-  if (existingLicense) {
-    const base =
-      existingLicense.expiresAt > new Date() ? existingLicense.expiresAt : new Date();
-    const expiresAt = new Date(base);
+      await db.license.update({
+        where: { id: existingLicense.id },
+        data: {
+          type: 'QVAPAY',
+          isActive: true,
+          activatedAt: new Date(),
+          expiresAt,
+          notes,
+        },
+      });
+      // P0-C3: el usuario ya es Pro → fuera de la caché del guard de
+      // escrituras (si venía bloqueado por trial vencido, escribe YA)
+      invalidateLicenseGuardCache(userId);
+      return expiresAt;
+    }
+
+    // Clave generada con PRNG criptográfico (mismo formato que Stars:
+    // XXXX-XXXX-XXXX-XXXX)
+    const randomKey = Array.from({ length: 16 }, () =>
+      randomInt(0, 32).toString(32).padStart(1, '0')
+    )
+      .join('')
+      .slice(0, 16)
+      .replace(/(.{4})(?=.)/g, '$1-')
+      .toUpperCase();
+
+    const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
 
-    await db.license.update({
-      where: { id: existingLicense.id },
+    await db.license.create({
       data: {
+        userId,
+        licenseKey: randomKey,
         type: 'QVAPAY',
         isActive: true,
         activatedAt: new Date(),
@@ -187,43 +229,18 @@ export async function activateQvaPayLicense(
         notes,
       },
     });
-    // P0-C3: el usuario ya es Pro → fuera de la caché del guard de
-    // escrituras (si venía bloqueado por trial vencido, escribe YA)
+    // P0-C3: ídem — nueva licencia creada
     invalidateLicenseGuardCache(userId);
     return expiresAt;
+  } catch (grantError) {
+    // Compensación: liberar el reclamo para que el reintento del
+    // webhook pueda otorgar la licencia (sin esto, el pago quedaba
+    // procesado sin licencia para siempre)
+    await db.qvaPayCharge
+      .delete({ where: { transactionUuid } })
+      .catch(() => { /* el claim no existe — nada que liberar */ });
+    throw grantError;
   }
-
-  // Clave generada con PRNG criptográfico (mismo formato que Stars:
-  // XXXX-XXXX-XXXX-XXXX)
-  const randomKey = Array.from({ length: 16 }, () =>
-    randomInt(0, 32).toString(32).padStart(1, '0')
-  )
-    .join('')
-    .slice(0, 16)
-    .replace(/(.{4})(?=.)/g, '$1-')
-    .toUpperCase();
-
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
-
-  await db.license.create({
-    data: {
-      userId,
-      licenseKey: randomKey,
-      type: 'QVAPAY',
-      isActive: true,
-      activatedAt: new Date(),
-      expiresAt,
-      notes,
-    },
-  });
-  // P0-C3: ídem — nueva licencia creada
-  invalidateLicenseGuardCache(userId);
-  return expiresAt;
-
-  // Marcar solicitudes manuales pendientes como aprobadas: se hace en
-  // cada ruta tras activar (ver webhook/status) — intencionalmente
-  // fuera de esta función para mantenerla enfocada en la licencia.
 }
 
 /** Aprueba las solicitudes manuales pendientes tras un pago online. */

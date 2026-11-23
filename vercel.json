@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/notifications/process-pending",
-      "schedule": "0 12 * * *"
+      "schedule": "*/15 * * * *"
     },
     {
       "path": "/api/statistics/monthly-snapshot",
@@ -12,6 +12,12 @@
   "functions": {
     "src/app/api/**/*.ts": {
       "maxDuration": 30
+    },
+    "src/app/api/settings/export/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/sync/push/route.ts": {
+      "maxDuration": 60
     }
   }
 }

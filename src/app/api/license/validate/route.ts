@@ -85,21 +85,53 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Activar la licencia por 1 año
-    const activatedAt = new Date();
-    const expiresAt = new Date();
+    // v4.3.1 (hallazgo #1 — renovación gratuita perpetua): ANTES cada
+    // re-validación de la MISMA clave por el MISMO usuario recalculaba
+    // expiresAt = ahora + 1 año. Ahora: si ya está activada por este
+    // usuario, se devuelve el estado VIGENTE sin tocar expiresAt. La
+    // expiración solo se fija en la PRIMERA activación, atómica vía
+    // updateMany con gate userId: null (una carrera no puede activar
+    // dos veces ni resetear la fecha mutuamente).
+    if (license.userId === userId && license.activatedAt) {
+      const current = license.deviceFingerprint
+        ? license
+        : await db.license.update({ where: { id: license.id }, data: { deviceFingerprint } });
+      invalidateLicenseGuardCache(userId);
+      return NextResponse.json({
+        success: true,
+        message: 'Esta clave ya está activada en tu cuenta.',
+        license: current,
+        alreadyActivated: true,
+      });
+    }
+
+    const now = new Date();
+    const base = license.expiresAt && license.expiresAt > now ? license.expiresAt : now;
+    const expiresAt = new Date(base.getTime());
     expiresAt.setFullYear(expiresAt.getFullYear() + 1);
 
-    const updatedLicense = await db.license.update({
-      where: { id: license.id },
+    const claim = await db.license.updateMany({
+      where: { id: license.id, userId: null },
       data: {
         userId,
-        activatedAt,
+        activatedAt: now,
         expiresAt,
         isActive: true,
         deviceFingerprint,
       },
     });
+    if (claim.count === 0) {
+      const fresh = await db.license.findUnique({ where: { id: license.id } });
+      invalidateLicenseGuardCache(userId);
+      return NextResponse.json({
+        success: true,
+        message: 'Esta clave ya está activada en tu cuenta.',
+        license: fresh ?? license,
+        alreadyActivated: true,
+      });
+    }
+
+    const updatedLicense = await db.license.findUnique({ where: { id: license.id } });
 
     // P0-C3: licencia activa → invalidar la caché del guard de escrituras
     invalidateLicenseGuardCache(userId);

@@ -182,6 +182,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setToken(null);
     setUser(null);
     clearWebSession();
+    // v4.3.1: wipe del espejo local — dispositivo compartido: el
+    // siguiente usuario no debe leer los datos del anterior
+    void (async () => {
+      try {
+        const { getLocalDb } = await import('@/lib/sync/local-db');
+        const db = getLocalDb();
+        if (db) {
+          await Promise.all([db.pigeons.clear(), db.breedings.clear(), db.captures.clear(), db.treatments.clear(), db.transactions.clear(), db.catalog.clear(), db.profile.clear(), db.outbox.clear(), db.meta.clear()]);
+        }
+      } catch { /* no romper el logout */ }
+    })();
     // F6 (mini-app de Telegram): cerrar sesión marca la elección como
     // 'logged-out' — la initData del webview SIGUE presente, pero no
     // cuenta como sesión: la próxima entrada pasa por la pantalla de

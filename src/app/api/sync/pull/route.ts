@@ -110,7 +110,33 @@ export async function GET(request: NextRequest) {
       (acc, r) => (!acc || r.updatedAt > acc ? r.updatedAt : acc),
       null
     );
-    const cursor = maxUpdated ? maxUpdated.toISOString() : (since ? since.toISOString() : new Date().toISOString());
+    // v4.3.1 (hallazgo #3): ANTES el cursor era el max global de TODAS las
+    // filas devueltas. Si una entidad se truncaba en su take y otra devolvía
+    // filas más nuevas, el cursor saltaba y las filas no entregadas de la
+    // entidad truncada quedaban excluidas PARA SIEMPRE (el cliente pagina
+    // con since=P y el where es updatedAt > since).
+    // Corrección: el cursor solo avanza hasta el mínimo de los máximos de
+    // las entidades TRUNCADAS (las que llegaron al límite del lote). Si
+    // ninguna se truncó, el max global es seguro.
+    const truncatedMax: Date[] = [];
+    if (pigeons.length === BATCH_LIMIT) truncatedMax.push(pigeons[pigeons.length - 1].updatedAt);
+    if (breedings.length === BATCH_LIMIT) truncatedMax.push(breedings[breedings.length - 1].updatedAt);
+    if (captures.length === BATCH_LIMIT) truncatedMax.push(captures[captures.length - 1].updatedAt);
+    if (treatments.length === BATCH_LIMIT) truncatedMax.push(treatments[treatments.length - 1].updatedAt);
+    if (transactions.length === BATCH_LIMIT) truncatedMax.push(transactions[transactions.length - 1].updatedAt);
+
+    let cursorIso: string;
+    if (truncatedMax.length > 0 && maxUpdated) {
+      const safeCursor = truncatedMax.reduce((min, d) => (d < min ? d : min));
+      const floor = since ?? safeCursor;
+      const bounded = safeCursor < floor ? floor : safeCursor;
+      cursorIso = bounded.toISOString();
+    } else {
+      cursorIso = maxUpdated
+        ? maxUpdated.toISOString()
+        : (since ? since.toISOString() : new Date().toISOString());
+    }
+    const cursor = cursorIso;
 
     const hasMore =
       pigeons.length === BATCH_LIMIT ||

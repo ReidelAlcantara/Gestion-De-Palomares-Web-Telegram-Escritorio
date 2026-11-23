@@ -60,7 +60,7 @@ export async function GET(
     });
 
     // Verificar que la paloma exista y pertenezca al usuario (o compatibilidad findFirst)
-    if (!pigeon || (pigeon.userId !== userId)) {
+    if (!pigeon || (pigeon.userId !== userId) || pigeon.deletedAt) { // v4.3.1: tumba → 404 (antes quedaba legible)
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso para verla' },
         { status: 404 }
@@ -202,10 +202,24 @@ export async function PUT(
     if (body.name !== undefined) updateData.name = body.name.trim();
     if (body.color !== undefined) updateData.color = body.color.trim();
     if (body.breed !== undefined) updateData.breed = body.breed?.trim() || null;
-    if (body.sex !== undefined) {
+    // v4.3.1 (ciclos genealógicos): una paloma no puede ser su propio
+  // padre/madre, y padre=madre rompe el pedigrí — rechazar ambos.
+  if ((body.motherId && body.motherId === id) || (body.fatherId && body.fatherId === id)) {
+    return NextResponse.json(
+      { error: 'Una paloma no puede ser su propio padre o madre' },
+      { status: 400 }
+    );
+  }
+  if (body.motherId && body.motherId === body.fatherId) {
+    return NextResponse.json(
+      { error: 'El padre y la madre no pueden ser la misma paloma' },
+      { status: 400 }
+    );
+  }
+  if (body.sex !== undefined) {
       // v4.2.0 (auditoría B12): validar enum (el POST ya lo hacía;
       // sin esto un valor inválido producía error Prisma 500)
-      if (!['MALE', 'FEMALE', 'UNKNOWN'].includes(body.sex)) {
+      if (!['MALE', 'FEMALE', 'UNDEFINED'].includes(body.sex)) {
         return NextResponse.json({ error: 'Sexo inválido (MALE, FEMALE o UNKNOWN)' }, { status: 400 });
       }
       updateData.sex = body.sex;

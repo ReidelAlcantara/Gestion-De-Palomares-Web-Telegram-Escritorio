@@ -76,7 +76,7 @@ export function Header() {
   useEffect(() => {
     async function checkNotifications() {
       try {
-        const res = await apiFetch('/api/notifications?limit=5');
+        const res = await apiFetch('/api/notifications?limit=50');
         if (res.ok) {
           const data = await res.json();
           // v4.2.0 (auditoría B5): el punto rojo debe encenderse solo

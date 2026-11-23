@@ -52,8 +52,8 @@ export async function GET(request: NextRequest) {
     if (search && search.trim()) {
       // Búsqueda por nombre de la capturada o número de anilla
       where.OR = [
-        { capturedName: { contains: search.trim() } },
-        { ringNumber: { contains: search.trim() } },
+        { capturedName: { contains: search, mode: 'insensitive'  } },
+        { ringNumber: { contains: search, mode: 'insensitive'  } },
       ];
     }
 

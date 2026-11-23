@@ -55,8 +55,8 @@ export interface TrialInfo {
 export function computeTrialInfo(userCreatedAt: Date): TrialInfo {
   const registrationDate =
     userCreatedAt < TRIAL_FEATURE_DEPLOY_DATE ? TRIAL_FEATURE_DEPLOY_DATE : userCreatedAt;
-  const trialExpiresAt = new Date(registrationDate);
-  trialExpiresAt.setDate(trialExpiresAt.getDate() + TRIAL_DAYS);
+  let trialExpiresAt = new Date(registrationDate);
+  trialExpiresAt = new Date(trialExpiresAt.getTime() + TRIAL_DAYS * 86400000); // v4.3.1: ms (fix DST)
   return { trialExpiresAt, isTrialActive: new Date() < trialExpiresAt };
 }
 

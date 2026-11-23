@@ -49,7 +49,7 @@ export async function GET(
       },
     });
 
-    if (!capture || (capture.userId !== userId)) {
+    if (!capture || (capture.userId !== userId) || capture.deletedAt) { // v4.3.1: tumba → 404
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para verla' },
         { status: 404 }

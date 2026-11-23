@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       where,
       include: {
         seller: {
-          select: { id: true, username: true, loftName: true, loftPhoto: true, location: true, telegramId: true },
+          select: { id: true, username: true, loftName: true, loftPhoto: true, location: true },
         },
         pigeon: {
           select: { id: true, name: true, color: true, breed: true, sex: true, role: true, photo: true },

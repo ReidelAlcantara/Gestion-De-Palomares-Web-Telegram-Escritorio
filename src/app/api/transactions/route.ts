@@ -73,8 +73,8 @@ export async function GET(request: NextRequest) {
     // Búsqueda por nombre de artículo o paloma
     if (search && search.trim()) {
       where.OR = [
-        { pigeonName: { contains: search.trim() } },
-        { articleName: { contains: search.trim() } },
+        { pigeonName: { contains: search, mode: 'insensitive'  } },
+        { articleName: { contains: search, mode: 'insensitive'  } },
       ];
     }
 
@@ -234,38 +234,68 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Crear la paloma comprada
-      const newPigeon = await db.pigeon.create({
-        data: {
-          userId: user.id,
-          name: body.pigeonName.trim(),
-          color: body.pigeonColor.trim(),
-          breed: body.pigeonBreed?.trim() || null,
-          sex: body.pigeonSex,
-          role: body.pigeonRole.trim(),
-          birthDate: null, // Las palomas compradas tienen fecha de nacimiento desconocida por defecto (evita edad incorrecta)
-          photo: body.pigeonPhoto || null,
-          observations: body.pigeonObservations?.trim() || null,
-          status: "ACTIVE",
-        },
-      });
-
-      pigeonId = newPigeon.id;
-
-      // Historial permanente: la paloma fue adquirida por compra
-      await db.pigeonProfileHistory.create({
-        data: {
-          pigeonId: newPigeon.id,
-          module: "PURCHASE",
-          action: "CREATED",
-          summary: `Paloma "${newPigeon.name}" adquirida por compra ($${Number(value).toFixed(2)})`,
-          metadata: JSON.stringify({
-            transactionType: "PURCHASE",
+      // v4.3.1 (hallazgo #6): paloma + historial + transacción en UNA
+      // transacción de BD — antes un fallo tras crear la paloma dejaba
+      // una paloma huérfana sin registro económico. Ahora: todo-atómico.
+      const purchase = await db.$transaction(async (tx) => {
+        const pigeon = await tx.pigeon.create({
+          data: {
+            userId: user.id,
+            name: body.pigeonName.trim(),
+            color: body.pigeonColor.trim(),
+            breed: body.pigeonBreed?.trim() || null,
+            sex: body.pigeonSex,
+            role: body.pigeonRole.trim(),
+            birthDate: null, // Las palomas compradas tienen fecha de nacimiento desconocida por defecto (evita edad incorrecta)
+            photo: body.pigeonPhoto || null,
+            observations: body.pigeonObservations?.trim() || null,
+            status: "ACTIVE",
+          },
+        });
+        await tx.pigeonProfileHistory.create({
+          data: {
+            pigeonId: pigeon.id,
+            module: "PURCHASE",
+            action: "CREATED",
+            summary: `Paloma "${pigeon.name}" adquirida por compra ($${Number(value).toFixed(2)})`,
+            metadata: JSON.stringify({
+              transactionType: "PURCHASE",
+              value: Number(value),
+              contact: body.contact || null,
+            }),
+          },
+        });
+        return tx.transaction.create({
+          data: {
+            userId: user.id,
+            type,
+            itemType,
+            pigeonId: pigeon.id,
+            pigeonName: body.pigeonName?.trim(),
+            pigeonColor: body.pigeonColor?.trim(),
+            pigeonSex: body.pigeonSex,
+            pigeonRole: body.pigeonRole?.trim(),
+            pigeonBirthDate: null,
+            pigeonPhoto: body.pigeonPhoto || null,
+            pigeonObservations: body.pigeonObservations?.trim() || null,
+            articleName: null,
+            articleCategory: null,
+            articleDescription: null,
             value: Number(value),
-            contact: body.contact || null,
-          }),
-        },
+            contact: body.contact?.trim() || null,
+            observations: body.observations?.trim() || null,
+          },
+        });
       });
+      pigeonId = purchase.pigeonId;
+      return NextResponse.json(
+        {
+          ...purchase,
+          createdAt: purchase.createdAt.toISOString(),
+          updatedAt: purchase.updatedAt.toISOString(),
+        },
+        { status: 201 }
+      );
     }
 
     // ============================================
@@ -298,34 +328,64 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Marcar como INACTIVA con baja por venta
-      await db.pigeon.update({
-        where: { id: body.pigeonId },
-        data: {
-          status: "INACTIVE",
-          bajaType: "SALE",
-          bajaDate: new Date(),
-          bajaReason: body.observations?.trim() || "Venta registrada",
-        },
-      });
-
-      pigeonId = body.pigeonId;
-
-      // Historial permanente: la paloma fue vendida
-      await db.pigeonProfileHistory.create({
-        data: {
-          pigeonId: body.pigeonId,
-          module: "SALE",
-          action: "BAJA_SALE",
-          summary: `Paloma "${existingPigeon.name}" vendida por $${Number(value).toFixed(2)}`,
-          metadata: JSON.stringify({
-            transactionType: "SALE",
+      // v4.3.1 (hallazgo #6): baja + historial + transacción en UNA
+      // transacción de BD — antes un fallo tras la baja dejaba la
+      // paloma INACTIVE sin registro de la venta. Ahora: todo-atómico.
+      const sale = await db.$transaction(async (tx) => {
+        await tx.pigeon.update({
+          where: { id: body.pigeonId },
+          data: {
+            status: "INACTIVE",
+            bajaType: "SALE",
+            bajaDate: new Date(),
+            bajaReason: body.observations?.trim() || "Venta registrada",
+          },
+        });
+        await tx.pigeonProfileHistory.create({
+          data: {
+            pigeonId: body.pigeonId,
+            module: "SALE",
+            action: "BAJA_SALE",
+            summary: `Paloma "${existingPigeon.name}" vendida por $${Number(value).toFixed(2)}`,
+            metadata: JSON.stringify({
+              transactionType: "SALE",
+              value: Number(value),
+              contact: body.contact || null,
+              buyerContact: body.contact || null,
+            }),
+          },
+        });
+        return tx.transaction.create({
+          data: {
+            userId: user.id,
+            type,
+            itemType,
+            pigeonId: body.pigeonId,
+            pigeonName: null,
+            pigeonColor: null,
+            pigeonSex: null,
+            pigeonRole: null,
+            pigeonBirthDate: null,
+            pigeonPhoto: null,
+            pigeonObservations: null,
+            articleName: null,
+            articleCategory: null,
+            articleDescription: null,
             value: Number(value),
-            contact: body.contact || null,
-            buyerContact: body.contact || null,
-          }),
-        },
+            contact: body.contact?.trim() || null,
+            observations: body.observations?.trim() || null,
+          },
+        });
       });
+      pigeonId = body.pigeonId;
+      return NextResponse.json(
+        {
+          ...sale,
+          createdAt: sale.createdAt.toISOString(),
+          updatedAt: sale.updatedAt.toISOString(),
+        },
+        { status: 201 }
+      );
     }
 
     // ============================================

@@ -81,7 +81,11 @@ export async function GET(request: NextRequest) {
     });
     if (!user) {
       // Cuenta borrada tras confirmar (caso extremo): el código muere
-      await db.qvaPayLinkCode.delete({ where: { code } }).catch(() => {});
+      const del = await db.qvaPayLinkCode.deleteMany({ where: { code } }); // v4.3.1: gate atómico
+    if (del.count === 0) {
+      // Otro poll concurrente consumió el código: NO emitir un segundo JWT
+      return NextResponse.json({ status: 'pending' }, { status: 200 });
+    }
       return NextResponse.json({ status: 'invalid' });
     }
 

@@ -50,15 +50,15 @@ export async function POST(request: NextRequest) {
       profileHistory,
     ] = await Promise.all([
       db.pigeon.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
         orderBy: { createdAt: 'asc' },
       }),
       db.breeding.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
         orderBy: { createdAt: 'asc' },
       }),
       db.treatment.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
         orderBy: { createdAt: 'asc' },
       }),
       db.treatmentPigeon.findMany({
@@ -66,11 +66,11 @@ export async function POST(request: NextRequest) {
         orderBy: { createdAt: 'asc' },
       }),
       db.capture.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
         orderBy: { captureDate: 'desc' },
       }),
       db.transaction.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, deletedAt: null },
         orderBy: { createdAt: 'desc' },
       }),
       db.configurableList.findMany({

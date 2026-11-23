@@ -128,27 +128,27 @@ export async function GET(request: NextRequest) {
       db.user.count({ where: { NOT: { qvaPayUuid: null } } }),
       db.emailAccount.count(),
       // Palomas
-      db.pigeon.count(),
-      db.pigeon.count({ where: { status: 'ACTIVE' } }),
-      db.pigeon.count({ where: { status: 'INACTIVE' } }),
-      db.pigeon.count({ where: { sex: 'MALE' } }),
-      db.pigeon.count({ where: { sex: 'FEMALE' } }),
+      db.pigeon.count({ where: { deletedAt: null } }),
+      db.pigeon.count({ where: { deletedAt: null, status: 'ACTIVE' } }),
+      db.pigeon.count({ where: { deletedAt: null, status: 'INACTIVE' } }),
+      db.pigeon.count({ where: { deletedAt: null, sex: 'MALE' } }),
+      db.pigeon.count({ where: { deletedAt: null, sex: 'FEMALE' } }),
       // Reproducciones
-      db.breeding.count(),
+      db.breeding.count({ where: { deletedAt: null } }),
       db.breeding.count({ where: { state: { in: ['CROSS_REGISTERED', 'EGGS_LAID', 'INCUBATING', 'CHICKS_BORN'] } } }),
       db.breeding.count({ where: { state: 'COMPLETED' } }),
       db.breeding.count({ where: { state: 'FAILED' } }),
-      db.pigeon.count({ where: { role: 'CHICK' } }),
+      db.pigeon.count({ where: { deletedAt: null, role: 'CHICK' } }),
       // Tratamientos
-      db.treatment.count(),
-      db.treatment.count({ where: { startDate: { lte: now }, endDate: { gte: now } } }),
+      db.treatment.count({ where: { deletedAt: null } }),
+      db.treatment.count({ where: { deletedAt: null, startDate: { lte: now }, endDate: { gte: now } } }),
       // Capturas
-      db.capture.count(),
-      db.capture.count({ where: { captureDate: { gte: monthStart } } }),
+      db.capture.count({ where: { deletedAt: null } }),
+      db.capture.count({ where: { deletedAt: null, captureDate: { gte: monthStart } } }),
       // Transacciones
-      db.transaction.count(),
-      db.transaction.count({ where: { type: 'PURCHASE' } }),
-      db.transaction.count({ where: { type: 'SALE' } }),
+      db.transaction.count({ where: { deletedAt: null } }),
+      db.transaction.count({ where: { deletedAt: null, type: 'PURCHASE' } }),
+      db.transaction.count({ where: { deletedAt: null, type: 'SALE' } }),
       // Licencias
       db.license.count({ where: { isActive: true, expiresAt: { gte: now } } }),
       db.license.count({ where: { OR: [{ isActive: false }, { expiresAt: { lt: now } }] } }),
@@ -179,8 +179,8 @@ export async function GET(request: NextRequest) {
     // 5. Agregados económicos (aggregate: sum de Decimal)
     // ============================================
     const [purchaseVolume, salesVolume, marketVolume, pointsAgg] = await Promise.all([
-      db.transaction.aggregate({ _sum: { value: true }, where: { type: 'PURCHASE' } }),
-      db.transaction.aggregate({ _sum: { value: true }, where: { type: 'SALE' } }),
+      db.transaction.aggregate({ _sum: { value: true }, where: { deletedAt: null, type: 'PURCHASE' } }),
+      db.transaction.aggregate({ _sum: { value: true }, where: { deletedAt: null, type: 'SALE' } }),
       db.marketListing.aggregate({ _sum: { price: true }, where: { status: 'SOLD' } }),
       db.userPoints.aggregate({ _sum: { totalPoints: true, pointsRedeemed: true } }),
     ]);

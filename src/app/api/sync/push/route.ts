@@ -201,18 +201,25 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
-    const pigeon = existing
-      ? await db.pigeon.update({ where: { id: existing.id }, data })
-      : await db.pigeon.create({ data: { ...(data as any), id: op.id, userId } });
+    // v4.3.1 (hallazgo #4 del informe — estado parcial en sync push):
+    // la paloma y su historial iban como DOS escrituras sueltas; un
+    // fallo tras la primera dejaba la paloma sin historial (o vice-
+    // versa). Ahora van en UNA $transaction: todo-atómico.
+    const pigeon = await db.$transaction(async (tx) => {
+      const p = existing
+        ? await tx.pigeon.update({ where: { id: existing.id }, data })
+        : await tx.pigeon.create({ data: { ...(data as any), id: op.id, userId } });
 
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: pigeon.id,
-        module: 'GENERAL',
-        action: 'CREATED',
-        summary: `Paloma "${pigeon.name}" registrada (sincronización)`,
-        metadata: JSON.stringify({ name: pigeon.name, color: pigeon.color, sex: pigeon.sex, role: pigeon.role }),
-      },
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: p.id,
+          module: 'GENERAL',
+          action: 'CREATED',
+          summary: `Paloma "${p.name}" registrada (sincronización)`,
+          metadata: JSON.stringify({ name: p.name, color: p.color, sex: p.sex, role: p.role }),
+        },
+      });
+      return p;
     });
     return { clientOpId: op.clientOpId, status: 'applied', record: pigeon };
   }

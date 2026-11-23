@@ -753,7 +753,23 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                   Registrar Baja de Ejemplar
                 </Button>
               ) : pigeon.bajaType === 'LOSS' ? (
-                <Button className="w-full h-14 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-success text-white" onClick={() => loadPigeonData()}>
+                <Button className="w-full h-14 rounded-2xl text-[10px] font-black uppercase tracking-widest bg-success text-white" onClick={async () => {
+            try {
+              setIsRecovering(true);
+              const res = await apiFetch(`/api/pigeons/${pigeon.id}/recover`, { method: 'POST' });
+              if (res.ok) {
+                toast.success('Paloma recuperada — vuelve a estar activa');
+                await loadPigeonData();
+              } else {
+                const d = await res.json().catch(() => ({}));
+                toast.error(d.error || 'No se pudo recuperar la paloma');
+              }
+            } catch {
+              toast.error('Error de red al recuperar');
+            } finally {
+              setIsRecovering(false);
+            }
+          }}>
                    <RotateCcw className="size-4 mr-2" /> Recuperar Paloma
                 </Button>
               ) : (

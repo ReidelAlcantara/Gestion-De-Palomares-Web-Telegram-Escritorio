@@ -282,7 +282,7 @@ export function CompraVentaScreen() {
         // 2. Si es tipo PIGEON y tiene pigeonId vinculado, dar de baja
         if (listing.type === 'PIGEON' && listing.pigeonId) {
           try {
-            await apiFetch(`/api/pigeons/${listing.pigeonId}/baja`, {
+            const bajaRes = await apiFetch(`/api/pigeons/${listing.pigeonId}/baja`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -290,6 +290,11 @@ export function CompraVentaScreen() {
                 reason: `Vendida vía mercado: ${listing.title}`,
               }),
             });
+            if (bajaRes.ok) {
+              toast.success('Vendida y dada de baja del palomar');
+            } else {
+              toast.warning('Vendida — la baja falló: revísala en Mi Palomar');
+            }
             toast.success('Vendida y dada de baja del palomar');
           } catch {
             toast.success('Vendida (no se pudo dar de baja automáticamente)');

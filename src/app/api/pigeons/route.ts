@@ -106,7 +106,8 @@ export async function GET(request: NextRequest) {
 
     // Búsqueda por nombre (case-insensitive, parcial)
     if (search && search.trim()) {
-      where.name = { contains: search.trim() };
+      where.name = { contains: search.trim(), mode: 'insensitive', // v4.3.1: case-insensitive real
+      }
     }
 
     // Consultar palomas con sus relaciones (madre y padre)
@@ -257,6 +258,14 @@ export async function POST(request: NextRequest) {
     // PROPIOS — sin esto se podían crear genealogías apuntando a
     // palomas de otros usuarios (fuga de datos por los include)
     const parentIds = [body.motherId, body.fatherId].filter(Boolean);
+    // v4.3.1 (ciclos genealógicos): padre=madre no tiene sentido
+    // biológico y rompe el pedigrí (dos IDs iguales).
+    if (body.motherId && body.motherId === body.fatherId) {
+      return NextResponse.json(
+        { error: "El padre y la madre no pueden ser la misma paloma" },
+        { status: 400 },
+      );
+    }
     if (parentIds.length > 0) {
       const own = await db.pigeon.count({
         where: { id: { in: parentIds as string[] }, userId: user.id },

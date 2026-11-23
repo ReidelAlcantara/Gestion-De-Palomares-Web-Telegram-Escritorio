@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     const { image } = body;
 
     // Validar que sea un data URL de imagen
-    if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
+    if (!image || typeof image !== 'string' || !/^data:image\/(jpeg|png|webp|gif|heic|avif);base64,/i.test(image)) {
       return NextResponse.json(
         { error: 'Imagen inválida: se requiere un data URL de imagen (data:image/...)' },
         { status: 400 }

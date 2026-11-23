@@ -41,9 +41,20 @@ export async function GET(request: NextRequest) {
     const year = parseInt(yearStr, 10);
     const monthNum = parseInt(monthStr, 10);
 
-    // Primer y último día del mes
-    const monthStart = new Date(year, monthNum - 1, 1);
-    const monthEnd = new Date(year, monthNum, 0, 23, 59, 59, 999);
+    // v4.3.1 (hallazgo del informe): "2025-99" pasaba la regex y
+    // new Date(2025, 98, 1) rueda a 2033 — el calendario saltaba a
+    // otro año. Rechazar mes/año fuera de rango explícitamente.
+    if (!(monthNum >= 1 && monthNum <= 12) || !(year >= 1900 && year <= 2200)) {
+      return NextResponse.json(
+        { error: 'Mes inválido (formato YYYY-MM con mes 01-12)' },
+        { status: 400 }
+      );
+    }
+
+    // Primer y último día del mes (UTC para no depender de la hora
+    // local del server — hallazgo de límites de mes)
+    const monthStart = new Date(Date.UTC(year, monthNum - 1, 1));
+    const monthEnd = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59, 999));
 
     // Buscar tratamientos que se superpongan con este mes
     const treatments = await db.treatment.findMany({

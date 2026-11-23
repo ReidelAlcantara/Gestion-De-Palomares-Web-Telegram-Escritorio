@@ -368,6 +368,28 @@ export async function syncMutate(
   // Snapshot previo para revertir si el servidor rechaza (4xx)
   const prevRow = id ? await store.get(entity, id) : undefined;
 
+  // v4.3.1 (hallazgo #7 del informe — pérdida de operación offline):
+  // ANTES se aplicaba la mutación local (mirror) y DESPUÉS se encolaba
+  // en el outbox como DOS operaciones separadas de IndexedDB; un
+  // crash entre ambas dejaba el mirror modificado PERO la op sin
+  // encolar → la operación se perdía para siempre. Ahora la op se
+  // encola PRIMERO (source of truth del reintento); luego se aplica
+  // el mirror optimista. Un crash intermedio deja la op en el outbox
+  // (se reintenta al reconectar) y a lo sumo un mirror desactualizado
+  // — el pull lo reconcilia —, nunca una operación perdida.
+  // Nota: en el camino online la op se des-encola tras aplicarse en
+  // el servidor (abajo), así que el outbox queda limpio como antes.
+  const op: Omit<OutboxRow, 'seq'> = {
+    clientOpId,
+    entity,
+    action,
+    id,
+    data,
+    enqueuedAt: Date.now(),
+    attempts: 0,
+  };
+  await store.outboxAdd(op);
+
   // 1. Aplicación local optimista
   if (action === 'create' && id) {
     const row = {
@@ -425,11 +447,19 @@ export async function syncMutate(
           if (r.record && typeof r.record === 'object') {
             await applyServerRecord(entity, r.record);
           }
+          // Aplicada en el servidor: des-encolar la op (se encoló
+          // al inicio de syncMutate — v4.3.1)
+          await store.outboxRemove([clientOpId]);
+          await refreshPending();
           return { ok: true, queued: false, record: r.record as SyncRow | undefined };
         }
         // conflict/error de VALIDACIÓN: revertir el optimismo local (el
         // estado del servidor es la verdad; la próxima pantalla lo refleja)
         await revertLocal(entity, action, id, prevRow);
+        // La op fue rechazada por el servidor: fuera del outbox
+        // (estaba encolada desde el inicio — v4.3.1)
+        await store.outboxRemove([clientOpId]);
+        await refreshPending();
         return { ok: false, queued: false, error: r?.error ?? 'Operación rechazada' };
       }
       // v4.2.0 (auditoría A-3): 401 (sesión), 429 (rate limit) y 5xx
@@ -449,25 +479,21 @@ export async function syncMutate(
         } catch {
           /* cuerpo no JSON: mantener el mensaje genérico */
         }
+        await store.outboxRemove([clientOpId]);
+        await refreshPending();
         return { ok: false, queued: false, error: errorMsg };
       }
-      /* transitorio → caer al outbox (abajo) sin revertir */
+      /* transitorio → la op SIGUE en el outbox (encolada al inicio):
+         se reintenta en el próximo ciclo sin pérdida */
     } catch {
-      // Red caída en el intento → caer al outbox (abajo), la op local queda
+      // Red caída en el intento → la op SIGUE en el outbox (encolada
+      // al inicio — v4.3.1): se reintenta al reconectar
     }
   }
 
-  // 3. Sin red (o intento fallido por red) → outbox FIFO
-  const op: Omit<OutboxRow, 'seq'> = {
-    clientOpId,
-    entity,
-    action,
-    id,
-    data,
-    enqueuedAt: Date.now(),
-    attempts: 0,
-  };
-  await store.outboxAdd(op);
+  // 3. Sin red (o intento fallido por red) → la op YA está en el outbox
+  // (se encoló al inicio de syncMutate — v4.3.1). Solo refrescar el
+  // badge de pendientes y reportar.
   await refreshPending();
   return { ok: true, queued: true };
 }

@@ -46,7 +46,15 @@ export async function POST(request: NextRequest) {
 
     // 1. Manejar Pagos con Stars (Pre-Checkout)
     if (update.pre_checkout_query) {
-      // Validar el pago (aquí podrías verificar stock o condiciones)
+      const pcq = update.pre_checkout_query;
+      // v4.3.1 (hallazgo #5 del informe — pre-checkout ciego): ANTES
+      // respondía ok:true SIEMPRE; el importe solo se validaba tras el
+      // pago (successful_payment), así que una factura con importe
+      // incorrecto COBRABA al usuario y luego no activaba nada. Ahora
+      // se valida el importe ANTES de aprobar el checkout: si no
+      // coincide con el precio real, se rechaza y Telegram NO cobra.
+      const amountOk =
+        pcq.currency === 'XTR' && pcq.total_amount === STARS_PRICE;
       await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerPreCheckoutQuery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -55,10 +63,16 @@ export async function POST(request: NextRequest) {
         // colgado hasta maxDuration
         signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
-          pre_checkout_query_id: update.pre_checkout_query.id,
-          ok: true,
+          pre_checkout_query_id: pcq.id,
+          ok: amountOk,
+          ...(amountOk ? {} : {
+            error_message: 'El importe de esta factura no coincide con el precio vigente de la licencia. Vuelve a generar la compra desde la app.',
+          }),
         }),
       });
+      if (!amountOk) {
+        console.error(`[TELEGRAM WEBHOOK] Pre-checkout rechazado por importe: ${pcq.total_amount} ${pcq.currency} (esperado: ${STARS_PRICE} XTR)`);
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -137,7 +151,20 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ ok: true });
           }
 
-          await activateLicense(userId, 'STARS', chargeId);
+          // v4.3.1 (hallazgo #3 del informe — pago sin licencia): si el
+          // otorgamiento falla tras el reclamo, se LIBERA el claim para
+          // que el reintento del webhook pueda otorgar la licencia. Sin
+          // esta compensación, el reintento veía isStarsChargeProcessed
+          // → true y el pago quedaba cobrado sin licencia para siempre.
+          try {
+            await activateLicense(userId, 'STARS', chargeId);
+          } catch (grantError) {
+            await db.qvaPayCharge
+              .delete({ where: { transactionUuid: `stars:${chargeId}` } })
+              .catch(() => { /* el claim no existe — nada que liberar */ });
+            console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (claim liberado para reintento):', chargeId);
+            throw grantError;
+          }
 
           // Notificar al usuario
           await sendTelegramMessage(telegramId, '✅ *¡Pago exitoso!* Tu licencia de 1 año ha sido activada automáticamente. Reinicia la aplicación para ver los cambios.');
@@ -200,6 +227,7 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
   // Intentar encontrar una licencia existente para actualizarla o crear una nueva
   const existingLicense = await db.license.findFirst({
     where: { userId },
+    orderBy: { expiresAt: 'desc' }, // v4.3.1: licencia más vigente
   });
 
   if (existingLicense) {
