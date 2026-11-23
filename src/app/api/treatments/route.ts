@@ -289,50 +289,72 @@ export async function POST(request: NextRequest) {
     );
 
     // Verificar duplicados si se seleccionan palomas específicas
-    if (!isAllLoft && pigeonIds) {
-      // Buscar tratamientos activos que se superpongan con las mismas enfermedad+medicamento
-      const overlappingTreatments = await db.treatment.findMany({
-        where: {
-          deletedAt: null,
-          userId: user.id,
-          disease: disease.trim(),
-          medication: medication.trim(),
-          // El rango de fechas se superpone
-          startDate: { lte: end },
-          endDate: { gte: start },
-          isAllLoft: false,
-          treatmentPigeons: {
-            some: {
-              pigeonId: { in: pigeonIds },
-            },
-          },
-        },
-        include: {
-          treatmentPigeons: {
-            where: { pigeonId: { in: pigeonIds } },
-            include: { pigeon: { select: { id: true, name: true } } },
-          },
-        },
-      });
-
-      if (overlappingTreatments.length > 0) {
-        const duplicateNames = overlappingTreatments
-          .flatMap((t) => t.treatmentPigeons)
-          .map((tp) => tp.pigeon.name);
-        return NextResponse.json(
-          {
-            error: `Las siguientes palomas ya tienen un tratamiento activo de ${disease} con ${medication}: ${duplicateNames.join(", ")}`,
-          },
-          { status: 400 },
-        );
-      }
-    }
-
+    // v4.3.1 (hallazgo del informe): el check de duplicados corría
+    // FUERA de la $transaction — dos POST concurrentes con las mismas
+    // palomas pasaban ambos el check y ambos insertaban. Ahora el
+    // check vive DENTRO de la transacción (misma unidad de escritura:
+    // la carrera se cierra). Además se cubre isAllLoft: dos tratamientos
+    // de TODO el palomar con la misma enfermedad+medicina solapadas
+    // también son duplicado (antes ni se miraba).
     // ============================================
     // Crear el tratamiento + relaciones + historial en una transacción
     // Garantiza atomicidad: si falla cualquier paso, se hace rollback
     // ============================================
     const treatment = await db.$transaction(async (tx) => {
+      // Duplicados para el TODO el palomar (isAllLoft): misma
+      // enfermedad+medicina con fechas solapadas
+      if (isAllLoft) {
+        const dupAllLoft = await tx.treatment.findFirst({
+          where: {
+            deletedAt: null,
+            userId: user.id,
+            disease: disease.trim(),
+            medication: medication.trim(),
+            isAllLoft: true,
+            startDate: { lte: end },
+            endDate: { gte: start },
+          },
+          select: { id: true },
+        });
+        if (dupAllLoft) {
+          throw new Error(
+            `DUPLICATE:Ya existe un tratamiento de todo el palomar de ${disease} con ${medication} solapado con esas fechas`
+          );
+        }
+      } else if (pigeonIds) {
+        // Duplicados para palomas específicas (check DENTRO de la tx)
+        const overlappingTreatments = await tx.treatment.findMany({
+          where: {
+            deletedAt: null,
+            userId: user.id,
+            disease: disease.trim(),
+            medication: medication.trim(),
+            // El rango de fechas se superpone
+            startDate: { lte: end },
+            endDate: { gte: start },
+            treatmentPigeons: {
+              some: {
+                pigeonId: { in: pigeonIds },
+              },
+            },
+          },
+          include: {
+            treatmentPigeons: {
+              where: { pigeonId: { in: pigeonIds } },
+              include: { pigeon: { select: { id: true, name: true } } },
+            },
+          },
+        });
+        if (overlappingTreatments.length > 0) {
+          const duplicateNames = overlappingTreatments
+            .flatMap((t) => t.treatmentPigeons)
+            .map((tp) => tp.pigeon.name);
+          throw new Error(
+            `DUPLICATE:Las siguientes palomas ya tienen un tratamiento activo de ${disease} con ${medication}: ${duplicateNames.join(", ")}`
+          );
+        }
+      }
+
       const created = await tx.treatment.create({
         data: {
           userId: user.id,
@@ -433,6 +455,14 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    // v4.3.1: duplicado detectado DENTRO de la transacción — aborta la
+    // tx sin escrito parcial y se responde como 400 de validación
+    if (error instanceof Error && error.message.startsWith("DUPLICATE:")) {
+      return NextResponse.json(
+        { error: error.message.slice("DUPLICATE:".length) },
+        { status: 400 },
+      );
+    }
     console.error("Error al crear tratamiento:", error);
     return NextResponse.json(
       { error: "Error interno del servidor al crear el tratamiento" },

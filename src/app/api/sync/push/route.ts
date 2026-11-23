@@ -845,6 +845,20 @@ async function applyGenericOp(
         return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
       }
     }
+    // v4.3.1 (hallazgo del informe — ownership de capturer): una
+    // captura creada offline puede traer capturerPigeonId apuntando
+    // a una paloma AJENA — el whitelist lo dejaba pasar crudo y la
+    // captura quedaba vinculada a datos de otro usuario. Validar
+    // propiedad (y existencia) de la paloma cazadora.
+    if (op.entity === 'captures' && typeof data.capturerPigeonId === 'string' && data.capturerPigeonId) {
+      const hunter = await db.pigeon.findFirst({
+        where: { id: data.capturerPigeonId, userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!hunter) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'La paloma cazadora no existe en tu palomar' };
+      }
+    }
     const existing = op.id ? await model.findUnique({ where: { id: op.id } }) : null;
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };

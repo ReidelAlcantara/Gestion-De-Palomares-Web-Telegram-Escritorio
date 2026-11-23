@@ -152,16 +152,21 @@ export async function PUT(
     }
     if (body.useFosters !== undefined) {
       updateData.useFosters = !!body.useFosters;
-      if (!body.useFosters) {
-        // Si se desactivan corredores, limpiar sus IDs
-        updateData.fosterMaleId = null;
-        updateData.fosterFemaleId = null;
-      }
     }
+    // v4.3.1 (hallazgo del informe): el orden de estos handlers
+    // permitía (a) IDs de adoptivos IGUALES a los biológicos o entre
+    // sí, (b) adoptivos INACTIVOS, y (c) que un body {useFosters:false,
+    // fosterMaleId:'x'} re-seteara los IDs DESPUÉS de la limpieza,
+    // dejando useFosters:false con IDs activos. Ahora: validación
+    // completa de cada adoptivo (propiedad + sexo + ACTIVE) y la
+    // limpieza de IDs se aplica al FINAL si useFosters termina false.
     if (body.fosterMaleId !== undefined) {
       if (body.fosterMaleId) {
         const fm = await db.pigeon.findUnique({ where: { id: body.fosterMaleId } });
         if (!fm || (fm.userId !== userId)) return NextResponse.json({ error: 'Macho corredor no encontrado o sin permiso' }, { status: 404 });
+        // v4.3.1: corredor debe ser macho y estar activo (paridad con POST)
+        if (fm.sex !== 'MALE') return NextResponse.json({ error: 'El padre adoptivo debe ser un macho' }, { status: 400 });
+        if (fm.status !== 'ACTIVE' || fm.deletedAt) return NextResponse.json({ error: 'El padre adoptivo no está activo' }, { status: 400 });
       }
       updateData.fosterMaleId = body.fosterMaleId || null;
     }
@@ -169,8 +174,37 @@ export async function PUT(
       if (body.fosterFemaleId) {
         const ff = await db.pigeon.findUnique({ where: { id: body.fosterFemaleId } });
         if (!ff || (ff.userId !== userId)) return NextResponse.json({ error: 'Hembra corredora no encontrada o sin permiso' }, { status: 404 });
+        // v4.3.1: corredora debe ser hembra y estar activa (paridad con POST)
+        if (ff.sex !== 'FEMALE') return NextResponse.json({ error: 'La madre adoptiva debe ser una hembra' }, { status: 400 });
+        if (ff.status !== 'ACTIVE' || ff.deletedAt) return NextResponse.json({ error: 'La madre adoptiva no está activa' }, { status: 400 });
       }
       updateData.fosterFemaleId = body.fosterFemaleId || null;
+    }
+    // v4.3.1: adoptivos ≠ biológicos y ≠ entre sí (sin ciclos de
+    // parentesco sin sentido biológico)
+    {
+      const finalFosterMale = updateData.fosterMaleId !== undefined ? updateData.fosterMaleId : existing.fosterMaleId;
+      const finalFosterFemale = updateData.fosterFemaleId !== undefined ? updateData.fosterFemaleId : existing.fosterFemaleId;
+      if (finalFosterMale && (finalFosterMale === existing.maleId || finalFosterMale === existing.femaleId)) {
+        return NextResponse.json({ error: 'El padre adoptivo no puede ser un padre biológico' }, { status: 400 });
+      }
+      if (finalFosterFemale && (finalFosterFemale === existing.maleId || finalFosterFemale === existing.femaleId)) {
+        return NextResponse.json({ error: 'La madre adoptiva no puede ser una madre biológica' }, { status: 400 });
+      }
+      if (finalFosterMale && finalFosterFemale && finalFosterMale === finalFosterFemale) {
+        return NextResponse.json({ error: 'El padre y la madre adoptiva no pueden ser la misma paloma' }, { status: 400 });
+      }
+      // useFosters final en false → limpiar los IDs de adoptivos (la
+      // limpieza vive AQUÍ, después de que los handlers hayan podido
+      // setearlos: antes un {useFosters:false, fosterMaleId} dejaba
+      // useFosters:false CON IDs establecidos)
+      const finalUseFosters = updateData.useFosters !== undefined ? updateData.useFosters : existing.useFosters;
+      if (finalUseFosters === false || finalUseFosters === undefined) {
+        if (finalUseFosters === false) {
+          updateData.fosterMaleId = null;
+          updateData.fosterFemaleId = null;
+        }
+      }
     }
 
     // Recalcular fecha esperada de eclosión si se actualizan las fechas

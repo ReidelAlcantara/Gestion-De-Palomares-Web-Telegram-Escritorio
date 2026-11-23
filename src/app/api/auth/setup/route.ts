@@ -81,13 +81,29 @@ export async function POST(request: NextRequest) {
 
     // El telegramId SIEMPRE es el del usuario autenticado
     // (el del body se ignora por seguridad)
+    //
+    // v4.3.1 (hallazgo del informe): antes `|| existing` trataba la
+    // cadena VACÍA como "ausente" — un usuario no podía BORRAR su
+    // loftName/location/loftPhoto desde el form (la cadena vacía
+    // se descartaba y el valor viejo volvía a guardarse). Ahora el
+    // merge distingue null (no tocar) de '' (limpiar): solo se
+    // conserva el valor previo cuando el campo NO viene en el body.
     const user = await db.user.update({
       where: { id: authenticatedUser.id },
       data: {
         username: username.trim(),
-        loftName: body.loftName?.trim() || authenticatedUser.loftName,
-        location: body.location?.trim() || authenticatedUser.location,
-        loftPhoto: body.loftPhoto || authenticatedUser.loftPhoto,
+        loftName:
+          body.loftName === undefined
+            ? authenticatedUser.loftName
+            : body.loftName?.trim() || null,
+        location:
+          body.location === undefined
+            ? authenticatedUser.location
+            : body.location?.trim() || null,
+        loftPhoto:
+          body.loftPhoto === undefined
+            ? authenticatedUser.loftPhoto
+            : body.loftPhoto || null,
         tipsCompleted: true,
       },
     });
