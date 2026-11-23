@@ -8,7 +8,7 @@
 //   del canal Telegram (initData vs JWT vs sesión cerrada)
 // - telegramIdentityUsesJwt: solo 'qvapay' usa Bearer
 // ============================================
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   TELEGRAM_IDENTITY_KEY,
   TELEGRAM_IDENTITY_EVENT,
