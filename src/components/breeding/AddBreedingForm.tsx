@@ -132,8 +132,12 @@ export function AddBreedingForm() {
     loadEligible();
   }, []);
 
-  const fosterMaleOptions = allPigeons.filter((p) => p.id !== maleId && p.id !== femaleId);
-  const fosterFemaleOptions = allPigeons.filter((p) => p.id !== maleId && p.id !== femaleId);
+  // v4.3.1 (auditoría): los selectores de nodrizas filtran por SEXO (antes
+  // listaban todas las activas) y excluyen a los progenitores biológicos
+  // actuales — además la validación del submit impide la misma ave como
+  // padre y madre adoptiva
+  const fosterMaleOptions = allPigeons.filter((p) => p.sex === 'MALE' && p.id !== maleId && p.id !== femaleId);
+  const fosterFemaleOptions = allPigeons.filter((p) => p.sex === 'FEMALE' && p.id !== maleId && p.id !== femaleId);
 
   const getPigeonName = useCallback((id: string) => {
     const p = [...eligibleMales, ...eligibleFemales, ...allPigeons].find((x) => x.id === id);
@@ -155,6 +159,11 @@ export function AddBreedingForm() {
     }
     if (useFosters && !fosterMaleId && !fosterFemaleId) {
       toast.error('Define al menos un corredor nodriza');
+      return;
+    }
+    // v4.3.1 (auditoría): la misma ave no puede ser padre Y madre adoptiva
+    if (useFosters && fosterMaleId && fosterMaleId === fosterFemaleId) {
+      toast.error('El padre y la madre adoptiva no pueden ser la misma paloma');
       return;
     }
 

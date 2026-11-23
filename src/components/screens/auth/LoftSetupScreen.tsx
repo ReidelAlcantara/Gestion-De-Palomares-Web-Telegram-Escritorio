@@ -53,11 +53,17 @@ export function LoftSetupScreen() {
   const setUserData = useAppStore((s) => s.setUserData);
   const setRegistered = useAppStore((s) => s.setRegistered);
   const navigate = useAppStore((s) => s.navigate);
+  // v4.3.1 (auditoría): espejo del store para el loftPhoto ya guardado
+  // (fallback si el GET del perfil falla sin conexión)
+  const existingLoftPhoto = useAppStore((s) => s.userData?.loftPhoto) ?? null;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Pre-rellenar desde el perfil autenticado (cuenta creada en paso 1
   // o datos existentes del servidor). El logo NO se hereda de Telegram:
   // el usuario elige el suyo.
+  // v4.3.1 (auditoría): también se carga el loftPhoto existente — antes,
+  // guardar sin subir imagen nueva enviaba loftPhoto ausente → el backend
+  // lo ponía a null y el usuario perdía su logo en un simple re-guardado.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -68,12 +74,22 @@ export function LoftSetupScreen() {
           setLoftName((prev) => prev || data.loftName || '');
           setUsername((prev) => prev || data.username || '');
           setLocation((prev) => prev || data.location || '');
+          // Preservar el logo existente si el usuario no elige uno nuevo
+          if (data.loftPhoto) {
+            setLogoUrl((prev) => prev || data.loftPhoto);
+          }
         }
       } catch {
         // Sin conexión: seguimos con lo que haya en el store local
+        if (existingLoftPhoto) {
+          setLogoUrl((prev) => prev || existingLoftPhoto);
+        }
       }
     })();
     return () => { cancelled = true; };
+    // existingLoftPhoto: solo se lee una vez al montar (fallback offline);
+    // se omite de las deps para no re-disparar el efecto con el store
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ============================================
@@ -140,6 +156,10 @@ export function LoftSetupScreen() {
         username: username.trim(),
         loftName: loftName.trim() || null,
         location: location.trim() || null,
+        // v4.3.1 (auditoría): sin imagen nueva se envía el loftPhoto
+        // EXISTENTE (logoUrl se inicializa con el del perfil) — antes,
+        // al omitir el campo, el PUT no lo tocaba pero el store local
+        // quedaba con loftPhoto: null tras guardar
         ...(logoUrl ? { loftPhoto: logoUrl } : {}),
       };
       const res = await apiFetch('/api/settings/profile', {

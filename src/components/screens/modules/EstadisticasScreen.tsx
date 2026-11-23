@@ -45,6 +45,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
@@ -200,21 +201,30 @@ function DashboardSection({ title, icon: Icon, children, gradientClass }: any) {
 export function EstadisticasScreen() {
   const [data, setData] = useState<StatisticsData | null>(null);
   const [loading, setLoading] = useState(true);
+  // v4.3.1 (auditoría): estado de error con reintento — antes un fallo dejaba
+  // data en null y la pantalla en blanco sin forma de reintentar
+  const [error, setError] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
 
-  useEffect(() => {
-    async function fetchData() {
-      try {
-        const res = await apiFetch('/api/statistics');
-        if (res.ok) {
-          setData(await res.json());
-        }
-      } catch (err) {
-        console.error('Error stats:', err);
-      } finally {
-        setLoading(false);
+  const fetchData = async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      const res = await apiFetch('/api/statistics');
+      if (res.ok) {
+        setData(await res.json());
+      } else {
+        setError(true);
       }
+    } catch (err) {
+      console.error('Error stats:', err);
+      setError(true);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
     fetchData();
   }, []);
 
@@ -239,6 +249,30 @@ export function EstadisticasScreen() {
           <Zap className="size-6 text-white" />
         </motion.div>
         <p className="mt-4 text-sm font-medium text-muted-foreground animate-pulse">Analizando Inteligencia del Palomar...</p>
+      </div>
+    );
+  }
+
+  // v4.3.1 (auditoría): fallo de carga → mensaje + Reintentar (antes: null
+  // y pantalla en blanco, sin reintento). Las tendencias hardcodeadas del
+  // dashboard no se tocan (son parte del diseño).
+  if (error && !data) {
+    return (
+      <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="size-16 rounded-3xl bg-destructive/10 flex items-center justify-center">
+          <BarChart3 className="size-8 text-destructive" />
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-black uppercase tracking-tight">No se pudieron cargar las estadísticas</p>
+          <p className="text-[11px] font-bold text-muted-foreground/70">Revisa tu conexión e inténtalo de nuevo</p>
+        </div>
+        <Button
+          className="h-12 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-primary/20"
+          onClick={fetchData}
+          disabled={loading}
+        >
+          {loading ? 'Reintentando...' : 'Reintentar'}
+        </Button>
       </div>
     );
   }

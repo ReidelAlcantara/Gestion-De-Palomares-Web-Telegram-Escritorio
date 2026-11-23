@@ -49,6 +49,9 @@ export function CommandPalette() {
   const [pigeonResults, setPigeonResults] = useState<any[]>([]);
   const [searchingPigeons, setSearchingPigeons] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // v4.3.1 (auditoría): guard de secuencia — una respuesta asíncrona obsoleta
+  // no puede sobrescribir los resultados de una búsqueda más reciente
+  const searchSeqRef = useRef(0);
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
 
@@ -66,17 +69,21 @@ export function CommandPalette() {
     }
 
     const timeout = setTimeout(async () => {
+      // v4.3.1 (auditoría): secuencia del fetch — si el usuario vuelve a
+      // escribir antes de que responda, la respuesta vieja se descarta
+      const seq = ++searchSeqRef.current;
       setSearchingPigeons(true);
       try {
         const res = await apiFetch(`/api/pigeons?search=${encodeURIComponent(query.trim())}&limit=5`);
+        if (seq !== searchSeqRef.current) return;
         if (res.ok) {
           const data = await res.json();
           setPigeonResults(data);
         }
       } catch {
-        setPigeonResults([]);
+        if (seq === searchSeqRef.current) setPigeonResults([]);
       } finally {
-        setSearchingPigeons(false);
+        if (seq === searchSeqRef.current) setSearchingPigeons(false);
       }
     }, 300);
 
@@ -163,19 +170,33 @@ export function CommandPalette() {
 
   // ============================================
   // Navegación con teclado
+  // (v4.3.1 auditoría: el índice cubre TAMBIÉN los resultados de palomas,
+  //  en el mismo orden en que se renderizan — palomas primero, luego los
+  //  comandos agrupados, igual que calcula globalIndex en el render)
   // ============================================
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Lista plana combinada en orden de render (palomas + comandos filtrados)
+    const combined: Array<{ kind: 'pigeon'; id: string } | { kind: 'command'; cmd: Command }> = [
+      ...visiblePigeonResults.map((p) => ({ kind: 'pigeon' as const, id: p.id as string })),
+      ...filteredCommands.map((cmd) => ({ kind: 'command' as const, cmd })),
+    ];
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, filteredCommands.length - 1));
+      setSelectedIndex(prev => Math.min(prev + 1, combined.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedIndex(prev => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const cmd = filteredCommands[selectedIndex];
-      if (cmd) {
-        cmd.action();
+      const item = combined[selectedIndex];
+      if (item) {
+        if (item.kind === 'pigeon') {
+          // Enter sobre una paloma: misma acción que su onClick (perfil)
+          setSelectedPigeonId(item.id);
+          navigate('mi-palomar-profile');
+        } else {
+          item.cmd.action();
+        }
         setIsOpen(false);
       }
     }

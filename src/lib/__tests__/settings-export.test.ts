@@ -86,9 +86,10 @@ describe('POST /api/settings/export', () => {
   it('filtra TODAS las consultas por el userId del usuario autenticado', async () => {
     await exportPOST(req('/api/settings/export', { method: 'POST' }));
 
-    // Consultas directas: where.userId
-    expect((db.pigeon.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toEqual({ userId: 'user-1' });
-    expect((db.capture.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toEqual({ userId: 'user-1' });
+    // Consultas directas: where.userId (+ deletedAt: null — v4.3.1:
+    // el respaldo ya no incluye tombstones de limpieza del sync)
+    expect((db.pigeon.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toEqual({ userId: 'user-1', deletedAt: null });
+    expect((db.capture.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toEqual({ userId: 'user-1', deletedAt: null });
 
     // Consultas con where anidado (relación al treatment/pigeon)
     expect((db.treatmentPigeon.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where)

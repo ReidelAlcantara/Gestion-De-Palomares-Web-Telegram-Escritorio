@@ -49,9 +49,17 @@ vi.mock('@/lib/db', () => ({
       findUnique: vi.fn(async ({ where }: { where: { code: string } }) =>
         linkRows.find((r) => r.code === where.code) || null
       ),
-      delete: vi.fn(async ({ where }: { where: { code: string } }) => {
+      // v4.3.1: la ruta entrega la sesión con un gate deleteMany
+      // (atómico — decide carreras entre polls concurrentes). El mock
+      // replica el contrato real: devuelve { count } y solo el
+      // primero que borra la fila la elimina.
+      deleteMany: vi.fn(async ({ where }: { where: { code: string } }) => {
         const idx = linkRows.findIndex((r) => r.code === where.code);
-        if (idx >= 0) linkRows.splice(idx, 1);
+        if (idx >= 0) {
+          linkRows.splice(idx, 1);
+          return { count: 1 };
+        }
+        return { count: 0 };
       }),
     },
     user: {

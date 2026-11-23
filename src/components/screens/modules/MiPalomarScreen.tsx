@@ -118,6 +118,10 @@ export function MiPalomarScreen() {
 
   // --- Estado ---
   const [pigeons, setPigeons] = useState<PigeonCardData[]>([]);
+  // v4.3.1 (auditoría): conjunto COMPLETO (pre-filtrado) para los KPIs —
+  // antes los contadores se calculaban sobre el resultado filtrado pero
+  // seguían etiquetados como totales ("Total", "Activas"...)
+  const [allPigeons, setAllPigeons] = useState<PigeonCardData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -149,6 +153,9 @@ export function MiPalomarScreen() {
         setPigeons(rows);
         // Espejo local (sync offline v3.8.0): alimentado por cada lectura online
         void cacheRows('pigeons', rows);
+        // v4.3.1 (auditoría): sin filtros, la respuesta YA es el conjunto
+        // completo → los KPIs de población usan esos datos reales
+        if (!searchQuery.trim() && !activeFilter) setAllPigeons(rows);
       } else {
         const data = await res.json();
         setError(data.error || 'Error al cargar');
@@ -158,6 +165,8 @@ export function MiPalomarScreen() {
       const cached = await getCachedRows('pigeons');
       if (cached.length > 0) {
         setPigeons(toPigeonCards(applyLocalFilters(cached, searchQuery, activeFilter)));
+        // v4.3.1 (auditoría): KPIs sobre el espejo completo (sin filtros)
+        setAllPigeons(toPigeonCards(cached));
       } else {
         setError('Sin conexión y sin datos locales');
       }
@@ -187,6 +196,8 @@ export function MiPalomarScreen() {
         const cached = await getCachedRows('pigeons');
         if (!cancelled && cached.length > 0) {
           setPigeons(toPigeonCards(applyLocalFilters(cached, '', '')));
+          // v4.3.1 (auditoría): KPIs completos desde el espejo al instante
+          setAllPigeons(toPigeonCards(cached));
         }
       })();
     });
@@ -196,15 +207,22 @@ export function MiPalomarScreen() {
   }, []);
 
   // Stats para el Dashboard superior
+  // v4.3.1 (auditoría): KPIs sobre el conjunto COMPLETO (allPigeons); si hay
+  // filtro/búsqueda activo se añade la etiqueta "Filtrados" (el subconjunto
+  // visible se sigue listando debajo con sus propias cabeceras)
+  const hasActiveFilter = Boolean(searchQuery.trim() || activeFilter);
   const stats = useMemo(() => {
+    // Con filtro activo el conjunto completo puede no estar cargado aún:
+    // fallback al último conjunto completo conocido
+    const source = hasActiveFilter && allPigeons.length === 0 ? pigeons : allPigeons;
     return {
-      total: pigeons.length,
-      active: pigeons.filter(p => p.status === 'ACTIVE').length,
-      inactive: pigeons.filter(p => p.status === 'INACTIVE').length,
-      males: pigeons.filter(p => p.sex === 'MALE').length,
-      females: pigeons.filter(p => p.sex === 'FEMALE').length
+      total: source.length,
+      active: source.filter(p => p.status === 'ACTIVE').length,
+      inactive: source.filter(p => p.status === 'INACTIVE').length,
+      males: source.filter(p => p.sex === 'MALE').length,
+      females: source.filter(p => p.sex === 'FEMALE').length
     };
-  }, [pigeons]);
+  }, [allPigeons, pigeons, hasActiveFilter]);
 
   if (isLoading && pigeons.length === 0) {
     return (
@@ -255,7 +273,10 @@ export function MiPalomarScreen() {
         </div>
       </div>
 
-      {/* KPI Dashboard - Mini */}
+      {/* KPI Dashboard - Mini
+          v4.3.1 (auditoría): KPIs del conjunto COMPLETO (allPigeons) —
+          antes se calculaban sobre el resultado filtrado aunque se
+          etiquetaban como totales */}
       <div className="px-5 sm:px-8 lg:px-12 mb-6 flex gap-2 overflow-x-auto no-scrollbar pb-2">
          <MiniKPI label="Total" value={stats.total} colorClass="text-foreground" />
          <MiniKPI label="Activas" value={stats.active} colorClass="text-blue-500" />

@@ -96,6 +96,8 @@ import { detectPlatform } from '@/lib/platform';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
 import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
+// v4.3.1 (auditoría): wipe del espejo local al resetear (getLocalDb)
+import { getLocalDb } from '@/lib/sync/local-db';
 
 // ============================================
 // Config de listas configurables (v4.0.0)
@@ -385,13 +387,17 @@ export function ConfiguracionScreen() {
       if (mirror.length > 0) setLists(prev => ({ ...prev, [key]: mirror }));
     } catch { /* espejo no disponible */ }
     // Refresco online
-    try {
-      const res = await apiFetch(`/api/configurable-lists?type=${key}`);
-      if (res.ok) {
-        const data = await res.json();
-        setLists(prev => ({ ...prev, [key]: data }));
-      }
-    } finally { setLoadingLists(prev => ({ ...prev, [key]: false })); }
+    // v4.3.1 (auditoría): .catch silencioso — sin conexión el fetch rechazaba
+    // sin manejador (unhandled rejection); el espejo ya se mostró arriba
+    apiFetch(`/api/configurable-lists?type=${key}`)
+      .then(async res => {
+        if (res.ok) {
+          const data = await res.json();
+          setLists(prev => ({ ...prev, [key]: data }));
+        }
+      })
+      .catch(() => { /* sin conexión: se conserva el espejo local */ })
+      .finally(() => setLoadingLists(prev => ({ ...prev, [key]: false })));
   }, []);
 
   useEffect(() => { CONFIG_LIST_TYPES.forEach(lt => loadList(lt.key)); }, [loadList]);
@@ -447,6 +453,27 @@ export function ConfiguracionScreen() {
   };
 
   const handleReset = async () => {
+    // v4.3.1 (auditoría): ANTES del POST se limpia el espejo local
+    // (IndexedDB) — si el reset del servidor borraba la cuenta pero aquí
+    // quedaban las filas, el usuario veía datos fantasma offline.
+    // NOTA: el POST /api/settings/reset borra TODA la cuenta (documentado);
+    // tras el éxito se redirige como antes (navigate('splash')).
+    try {
+      const db = getLocalDb();
+      if (db) {
+        await Promise.all([
+          db.pigeons.clear(),
+          db.breedings.clear(),
+          db.captures.clear(),
+          db.treatments.clear(),
+          db.transactions.clear(),
+          db.catalog.clear(),
+          db.profile.clear(),
+          db.outbox.clear(),
+          db.meta.clear(),
+        ]);
+      }
+    } catch { /* la limpieza local no debe romper el reset */ }
     try {
       const res = await apiFetch('/api/settings/reset', {
         method: 'POST',

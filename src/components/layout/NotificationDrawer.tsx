@@ -28,6 +28,9 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
+// v4.3.1 (auditoría): el engranaje y actionUrl navegan con el navigate
+// del store (mismo mecanismo que el resto de la app)
+import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 
 interface Notification {
@@ -52,6 +55,28 @@ export function NotificationDrawer({
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
   const [isClearing, setIsClearing] = React.useState(false);
+  // v4.3.1 (auditoría): navegación desde el drawer (engranaje + actionUrl)
+  const navigate = useAppStore((s) => s.navigate);
+
+  // v4.3.1 (auditoría): actionUrl → pantalla interna de la app. Las URLs
+  // vienen como /treatment/<id> y /breeding/<id> (src/lib/notifications.ts);
+  // se mapean a las pantallas de detalle existentes con su id seleccionado.
+  const openActionUrl = React.useCallback((actionUrl: string) => {
+    const setIdFor = (setter: (id: string | null) => void) => {
+      const id = actionUrl.split('/')[2];
+      if (id) setter(id);
+    };
+    if (actionUrl.startsWith('/treatment/')) {
+      setIdFor(useAppStore.getState().setSelectedTreatmentId);
+      navigate('tratamientos-detail');
+    } else if (actionUrl.startsWith('/breeding/')) {
+      setIdFor(useAppStore.getState().setSelectedBreedingId);
+      navigate('reproduccion-detail');
+    } else if (actionUrl.startsWith('/capture/')) {
+      setIdFor(useAppStore.getState().setSelectedCaptureId);
+      navigate('capturas-detail');
+    }
+  }, [navigate]);
 
   const fetchNotifications = React.useCallback(async () => {
     setIsLoading(true);
@@ -146,7 +171,17 @@ export function NotificationDrawer({
                 <DrawerDescription className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40 mt-1.5">Intelligence Feed</DrawerDescription>
               </div>
             </div>
-            <Button variant="ghost" size="icon" className="size-12 rounded-2xl bg-muted/30 hover:bg-muted/50 transition-colors">
+            {/* v4.3.1 (auditoría): el engranaje abre la Configuración
+                (antes era decorativo, sin handler) */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-12 rounded-2xl bg-muted/30 hover:bg-muted/50 transition-colors"
+              onClick={() => {
+                onOpenChange(false);
+                navigate('configuracion');
+              }}
+            >
               <Settings className="h-5 w-5 opacity-40" />
             </Button>
           </div>
@@ -184,7 +219,15 @@ export function NotificationDrawer({
                   key={notif.id}
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="flex gap-5 p-6 rounded-[2.5rem] bg-card/40 border border-white/5 hover:bg-primary/5 transition-all relative group overflow-hidden"
+                  // v4.3.1 (auditoría): actionUrl navega al detalle al hacer
+                  // clic en la notificación (antes no se usaba)
+                  onClick={() => {
+                    if (notif.actionUrl) {
+                      onOpenChange(false);
+                      openActionUrl(notif.actionUrl);
+                    }
+                  }}
+                  className={`flex gap-5 p-6 rounded-[2.5rem] bg-card/40 border border-white/5 hover:bg-primary/5 transition-all relative group overflow-hidden ${notif.actionUrl ? 'cursor-pointer' : ''}`}
                 >
                   <div className={cn(
                     "size-14 rounded-[1.5rem] flex items-center justify-center shrink-0 shadow-inner",
@@ -195,7 +238,9 @@ export function NotificationDrawer({
                   <div className="flex-1 min-w-0 flex flex-col justify-center">
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <Badge variant="secondary" className="bg-primary/10 text-primary border-none text-[8px] font-black uppercase px-2 py-0.5 tracking-widest">
-                        {notif.type.replace('_', ' ')}
+                      {/* v4.3.1 (auditoría): /g — reemplaza TODOS los guiones
+                          bajos (TREATMENT_START → "TREATMENT START") */}
+                        {notif.type.replace(/_/g, ' ')}
                       </Badge>
                       <span className="text-[9px] text-muted-foreground font-black uppercase opacity-30">
                         {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

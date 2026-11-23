@@ -71,6 +71,17 @@ const BASE_ROLES = [
   { value: 'UNDEFINED', needsGender: false },
 ];
 
+// v4.3.1 (auditoría): etiquetas legibles para el selector de rol del
+// formulario de edición (BASE_ROLES antes estaba declarado sin uso)
+const ROLE_LABELS: Record<string, string> = {
+  SEDUCTOR: 'Seductor/a',
+  REPRODUCTOR: 'Reproductor/a',
+  CORREDOR: 'Corredor/a',
+  CAPTURE: 'Captura',
+  CHICK: 'Pichón',
+  UNDEFINED: 'Sin Definir',
+};
+
 export interface PigeonData {
   id: string;
   name: string;
@@ -158,7 +169,6 @@ export function PigeonProfileScreen() {
   const [breedOptions, setBreedOptions] = useState<string[]>([]);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showBreedDropdown, setShowBreedDropdown] = useState(false);
-  const [showRoleDropdown, setShowRoleDropdown] = useState(false);
   const [colorSearch, setColorSearch] = useState('');
   const [breedSearch, setBreedSearch] = useState('');
 
@@ -644,6 +654,29 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                                 ))}
                              </div>
                           </div>
+                          {/* v4.3.1 (auditoría): selector de Rol visible cuando
+                              canEditRole — editRole ya se enviaba en saveEdits
+                              pero no había forma de cambiarlo (BASE_ROLES,
+                              showRoleDropdown y canEditRole quedaban sin uso) */}
+                          {canEditRole && (
+                          <div className="space-y-1.5">
+                             <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Rol Operativo</Label>
+                             <div className="grid grid-cols-3 gap-2">
+                                {BASE_ROLES.map(role => (
+                                  <button
+                                    key={role.value}
+                                    disabled={!canEditRole}
+                                    onClick={() => setEditRole(role.value)}
+                                    className={`h-11 rounded-xl text-[10px] font-black uppercase tracking-widest border border-transparent transition-all ${
+                                      editRole === role.value ? 'bg-primary text-white' : 'glass-card text-muted-foreground'
+                                    } ${!canEditRole ? 'opacity-30' : ''}`}
+                                  >
+                                    {ROLE_LABELS[role.value] || role.value}
+                                  </button>
+                                ))}
+                             </div>
+                          </div>
+                          )}
                           <div className="space-y-1.5">
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Nacimiento</Label>
                              <Input type="date" className="h-12 rounded-2xl glass-card border-none" value={editBirthDate} onChange={e => setEditBirthDate(e.target.value)} />

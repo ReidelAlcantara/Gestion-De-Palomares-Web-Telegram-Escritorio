@@ -121,6 +121,10 @@ export function CompeticionesScreen() {
   const [pointsData, setPointsData] = useState<UserPointsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [rankPeriod, setRankPeriod] = useState<'week' | 'month' | 'year' | 'all'>('month');
+  // v4.3.1 (auditoría): estados de carga y error para las clasificaciones
+  // (antes un fallo de red dejaba la pestaña Rankings vacía y sin reintento)
+  const [rankingsLoading, setRankingsLoading] = useState(false);
+  const [rankingsError, setRankingsError] = useState(false);
   // Fase C4 (v4.1.0): edad de la caché global por fuente (null = fresco)
   const [cacheAges, setCacheAges] = useState<Record<string, number | null>>({});
 
@@ -167,6 +171,10 @@ export function CompeticionesScreen() {
         setCacheAges((prev) => ({ ...prev, rankings: cached.ageMs }));
       }
     } catch { /* sin caché */ }
+    // v4.3.1 (auditoría): el fetch de clasificaciones ahora expone loading
+    // y error — la pestaña Rankings muestra spinner y botón Reintentar
+    setRankingsLoading(true);
+    setRankingsError(false);
     try {
       const res = await apiFetch(`/api/rankings?period=${period}`);
       if (res.ok) {
@@ -182,8 +190,18 @@ export function CompeticionesScreen() {
           topPigeon: data.topPigeon || null,
           pointsPerCapture: data.pointsPerCapture || 50,
         });
+      } else {
+        // Respuesta no-ok: si la caché ya pintó datos siguen en pantalla
+        // (con su banner de antigüedad); el error solo se señaliza
+        setRankingsError(true);
       }
-    } catch { /* silent */ }
+    } catch {
+      // Error de red: misma política — el estado de error se renderiza
+      // solo cuando no hay datos cacheados que mostrar
+      setRankingsError(true);
+    } finally {
+      setRankingsLoading(false);
+    }
   }, []);
 
   const loadPoints = useCallback(async () => {
@@ -284,7 +302,9 @@ export function CompeticionesScreen() {
                       transition={{ delay: i * 0.05, type: 'spring' as const, stiffness: 100, damping: 15 }}
                       whileTap={{ scale: 0.97 }}
                       whileHover={{ y: -4 }}
-                      className="glass-card-premium group cursor-pointer overflow-hidden holo-border"
+                      // v4.3.1 (auditoría): sin onClick de detalle — se quita el
+                      // cursor-pointer engañoso (la card no navega a ningún lado)
+                      className="glass-card-premium group overflow-hidden holo-border"
                     >
                       <div className="p-4 relative z-10">
                         <div className="flex items-start justify-between mb-3">
@@ -364,7 +384,22 @@ export function CompeticionesScreen() {
               ))}
             </div>
 
-            {rankings.length === 0 ? (
+            {/* v4.3.1 (auditoría): estado de carga/error de las clasificaciones */}
+            {rankingsLoading && (
+              <div className="flex justify-center py-16"><Loader2 className="size-8 text-primary animate-spin" /></div>
+            )}
+            {!rankingsLoading && rankingsError && rankings.length === 0 && (
+              <div className="glass-card-premium rounded-2xl p-6 text-center space-y-3">
+                <TrendingUp className="size-8 text-muted-foreground/50 mx-auto" />
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">No se pudieron cargar las clasificaciones</p>
+                <p className="text-[10px] text-muted-foreground/60">Revisa tu conexión e inténtalo de nuevo</p>
+                <Button size="sm" className="rounded-xl font-black uppercase tracking-widest text-[10px]" onClick={() => { haptic.tick(); void loadRankings(rankPeriod); }}>
+                  Reintentar
+                </Button>
+              </div>
+            )}
+
+            {!rankingsLoading && !rankingsError && rankings.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 text-center">
                 <div className="size-20 rounded-3xl bg-primary/10 flex items-center justify-center mb-4">
                   <TrendingUp className="size-10 text-primary/50" />
@@ -629,9 +664,12 @@ export function CompeticionesScreen() {
                       />
                     </div>
                     <p className="text-[9px] text-muted-foreground text-center">
-                      {pointsData.licenseProgress.canRedeem
-                        ? '¡Ya puedes canjear 1 año de licencia gratis! 🎉'
-                        : `Te faltan ${pointsData.licenseProgress.pointsRemaining} pts para 1 año gratis`}
+                    {pointsData.licenseProgress.canRedeem
+                      ? '¡Ya puedes canjear 1 año de licencia gratis! 🎉'
+                      : `Te faltan ${pointsData.licenseProgress.pointsRemaining} pts para 1 año gratis`}
+                    {/* v4.3.1 (auditoría): TODO — falta handler/botón de canje de
+                        licencia; el backend aún no expone el endpoint de canje
+                        (los puntos se gestionan vía admin en /api/license/request) */}
                     </p>
                   </div>
                 </motion.div>

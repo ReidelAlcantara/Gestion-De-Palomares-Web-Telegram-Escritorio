@@ -81,20 +81,23 @@ export async function GET(request: NextRequest) {
     });
     if (!user) {
       // Cuenta borrada tras confirmar (caso extremo): el código muere
-      const del = await db.qvaPayLinkCode.deleteMany({ where: { code } }); // v4.3.1: gate atómico
-    if (del.count === 0) {
-      // Otro poll concurrente consumió el código: NO emitir un segundo JWT
-      return NextResponse.json({ status: 'pending' }, { status: 200 });
-    }
+      await db.qvaPayLinkCode.deleteMany({ where: { code } }).catch(() => {});
       return NextResponse.json({ status: 'invalid' });
     }
 
     const token = createJWT({ userId: user.id, tv: user.tokenVersion ?? 0 }, 30);
 
-    // Entrega de UNA sola vez: la fila desaparece tras este response.
-    // Si el response se pierde en tránsito, el flujo se reinicia con
-    // un código nuevo (raro; el polling es cada pocos segundos).
-    await db.qvaPayLinkCode.delete({ where: { code } }).catch(() => {});
+    // v4.3.1 (hallazgo del informe — dos JWT): la entrega de la sesión
+    // usa un GATE atómico — deleteMany decide la carrera entre polls
+    // concurrentes: SOLO el que borra la fila (count=1) emite el JWT;
+    // los demás reciben 'pending' (y el siguiente ciclo ya no ve la
+    // fila). Antes: find→JWT→delete permitía que DOS polls leyeran la
+    // fila confirmada y cada uno emitiera un JWT válido distinto.
+    const claimed = await db.qvaPayLinkCode.deleteMany({ where: { code } });
+    if (claimed.count === 0) {
+      // Otro poll concurrente ganó la entrega: sin segundo JWT
+      return NextResponse.json({ status: 'pending' });
+    }
 
     return NextResponse.json({
       status: 'linked',
