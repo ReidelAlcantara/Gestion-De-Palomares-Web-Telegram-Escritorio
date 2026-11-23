@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.0';
+export const APP_VERSION = '4.3.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,23 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.1',
+    date: '2026-11-23',
+    title: 'Auditoría externa: integridad de datos, pagos atómicos y honestidad de la UI',
+    changes: [
+      '💾 Importación de respaldos arreglada: las crías se importan con sus padres REMAPEADOS (antes todas fallaban en silencio y el respaldo decía "exitoso"); import transaccional, con límite de tamaño y reporte de errores real',
+      '🔄 Sync: el cursor de descarga ya no salta filas cuando un lote se corta; las operaciones offline se encolan ANTES de tocar el espejo local (un crash ya no pierde la operación)',
+      '💳 Pagos: la re-validación de una clave ya no "renueva" la licencia gratis; los webhooks de QvaPay/Stars otorgan la licencia o liberan el reclamo (nunca cobran sin activar); el pre-checkout de Stars valida el importe ANTES de cobrar',
+      '🐣 Registro de pichones y compra/venta atómicos (transacciones de BD): sin palomas huérfanas ni bajas sin registro contable por fallos a mitad',
+      '🏅 Rankings: el premio mensual/anual ya no colisiona entre periodos (todos los meses devolvían "ya premiado")',
+      '🩺 Tratamientos: chequeo de duplicados dentro de la transacción (sin carreras) y tratamientos de todo el palomar también controlados',
+      '🛡️ Seguridad: el mercado ya no expone el Telegram del vendedor; las capturas offline validan la propiedad de la paloma cazadora; las tumbas de limpieza ya no se leen/editan; el logout borra el espejo local',
+      '🖥️ UI honesta: "Recuperar Paloma" ahora llama de verdad al servidor; insignia de notificaciones real; CSS roto del menú (oklch) corregido; KPIs del palomar sobre el total real; validación de padres adoptivos por sexo',
+      '⚙️ Calendario con meses válidos, búsqueda case-insensitive real, cron de notificaciones cada 15 min como se documenta',
+      '🧪 Suite ampliada a 515 tests automáticos (+34: gate de entrega QvaPay, export sin tumbas, pre-checkout)',
+    ],
+  },
   {
     version: '4.3.0',
     date: '2026-11-16',
