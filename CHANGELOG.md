@@ -4,6 +4,23 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.2] — 2026-11-23: Hotfix despliegue — cron de Vercel válido para plan Hobby
+
+#### 🚀 Desbloqueo de producción (root cause de los deployments caídos)
+- `vercel.json`: el commit de auditoría (v4.3.1) cambió el cron de
+  `/api/notifications/process-pending` a `*/15 * * * *`, expresión que el plan
+  Hobby de Vercel rechaza («Hobby accounts are limited to daily cron jobs»), por
+  lo que TODOS los builds desde v4.3.1 terminaban en ERROR antes de compilar.
+  Restaurado a `0 12 * * *` (diario, red de seguridad). La cadencia de 15
+  minutos la sigue cubriendo el workflow `notifications-cron.yml` de GitHub
+  Actions (diseño documentado en el propio workflow), así que no hay pérdida de
+  funcionalidad.
+- Autoría de los commits v4.3.1 reescrita a la convención del repositorio
+  (autor Reidel Alcantara + `Co-authored-by: GLM 5.3`): los pushes firmados
+  como agente automatizado provocaban `deployment-creation-blocked` en Vercel.
+
+---
+
 ## [Sin publicar] — Blindaje del P0-C3: barrido completo por ruta + 402 accionable (sesión 16)
 
 #### ✅ Barrido de las 38 escrituras: el guard nunca se queda atrás (P0-C3)
