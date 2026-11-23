@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.4';
+export const APP_VERSION = '4.3.5';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,21 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.5',
+    date: '2026-11-23',
+    title: 'Bloque 3 de auditoría: el canje de puntos existe de verdad, glow neón arreglado y menos peso',
+    changes: [
+      '🎁 EL canje de puntos por licencia ya funciona: el botón "Canjear 1 año de licencia" (500 pts) está en la pestaña Puntos y el descuento + activación son atómicos en una transacción (dos canjes simultáneos no pueden gastar el mismo saldo). Prometido desde v3.5.0, hoy es real',
+      '✨ Arreglado el glow neón "invisible": 18 estilos con oklch mal formado (paréntesis extra) que el navegador descartaba silenciosamente — menú lateral, tarjetas de paloma, tratamientos, perfil y onboarding recuperan sus efectos de color',
+      '📊 El resumen financiero se calcula con agregados SQL en vez de cargar todo el historial en memoria (grupos por tipo/categoría, no filas)',
+      '🖼️ Borrar imágenes acepta el publicId directo (las URLs transformadas de Cloudinary no siempre casaban con el parser)',
+      '🏆 Los resultados de competiciones validan que el usuario y la paloma existen y que la paloma pertenece a ese usuario (antes los puntos podían premiar IDs huérfanos)',
+      '⚙️ reactStrictMode activado en desarrollo (detecta efectos duplicados; producción no cambia) y pool de conexiones a la BD reducido de 10 a 5 por instancia serverless',
+      '🧹 Dependencias muertas eliminadas: next-intl, bcryptjs, input-otp, @tanstack/react-query y el wrapper inerte de Statsig (instalación más ligera)',
+      '🏛️ El logo del palomar se guarda en el perfil en la misma acción de subirlo (antes quedaba huérfano hasta pulsar Guardar)',
+    ],
+  },
   {
     version: '4.3.4',
     date: '2026-11-23',

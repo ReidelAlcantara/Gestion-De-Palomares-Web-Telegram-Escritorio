@@ -53,47 +53,55 @@ export async function GET(request: NextRequest) {
       where.createdAt = { gte: startDate };
     }
 
-    // Obtener todas las transacciones del período
-    const transactions = await db.transaction.findMany({
-      where,
-      select: {
-        type: true,
-        itemType: true,
-        value: true,
-        articleCategory: true,
-      },
-    });
+    // v4.3.3 (P2-21 del informe): agregados en SQL en vez de findMany de
+    // TODAS las filas — el resumen cargaba el historial completo en
+    // memoria para calcular 6 números. groupBy devuelve solo los grupos
+    // distintos (tipos y categorías), O(1) respecto al volumen.
+    const [typeAgg, categoryAgg] = await Promise.all([
+      // Por tipo (SALE/PURCHASE): suma, conteo y máximo
+      db.transaction.groupBy({
+        by: ['type'],
+        where,
+        _count: { _all: true },
+        _sum: { value: true },
+        _max: { value: true },
+      }),
+      // Por type+categoría: para el desglose con signo (ventas +, compras −)
+      db.transaction.groupBy({
+        by: ['type', 'itemType', 'articleCategory'],
+        where,
+        _sum: { value: true },
+      }),
+    ]);
 
-    // Calcular totales
     let totalIncome = 0;
     let totalExpenses = 0;
+    let purchaseCount = 0;
+    let saleCount = 0;
+    let maxPurchase = 0;
+    let maxSale = 0;
 
-    // Desglose por categoría
+    for (const g of typeAgg) {
+      const sum = Number(g._sum.value ?? 0);
+      const max = Number(g._max.value ?? 0);
+      if (g.type === 'SALE') {
+        totalIncome = sum;
+        saleCount = g._count._all;
+        maxSale = max;
+      } else {
+        totalExpenses = sum;
+        purchaseCount = g._count._all;
+        maxPurchase = max;
+      }
+    }
+
+    // Desglose por categoría: neto con signo por grupo type+categoría
     const categoryBreakdown: Record<string, number> = {};
-
-    for (const t of transactions) {
-      const val = Number(t.value); // Convertir Decimal a number
-      if (t.type === 'SALE') {
-        totalIncome += val;
-      } else {
-        totalExpenses += val;
-      }
-
-      // Clave de categoría para el desglose
-      const categoryKey = t.itemType === 'PIGEON'
-        ? `Paloma`
-        : (t.articleCategory || 'Otros artículos');
-
-      if (!categoryBreakdown[categoryKey]) {
-        categoryBreakdown[categoryKey] = 0;
-      }
-
-      // Ingreso o gasto por categoría
-      if (t.type === 'SALE') {
-        categoryBreakdown[categoryKey] += val;
-      } else {
-        categoryBreakdown[categoryKey] -= val;
-      }
+    for (const g of categoryAgg) {
+      const val = Number(g._sum.value ?? 0);
+      const categoryKey =
+        g.itemType === 'PIGEON' ? 'Paloma' : (g.articleCategory || 'Otros artículos');
+      categoryBreakdown[categoryKey] = (categoryBreakdown[categoryKey] ?? 0) + (g.type === 'SALE' ? val : -val);
     }
 
     // Formatear desglose por categoría como array
@@ -104,21 +112,6 @@ export async function GET(request: NextRequest) {
         type: amount >= 0 ? 'income' : 'expense',
       })
     ).sort((a, b) => b.amount - a.amount);
-
-    // Contar transacciones por tipo
-    const purchaseCount = transactions.filter(t => t.type === 'PURCHASE').length;
-    const saleCount = transactions.filter(t => t.type === 'SALE').length;
-
-    // Mayor compra y mayor venta
-    const purchases = transactions.filter(t => t.type === 'PURCHASE');
-    const sales = transactions.filter(t => t.type === 'SALE');
-
-    const maxPurchase = purchases.length > 0
-      ? Math.max(...purchases.map(t => Number(t.value)))
-      : 0;
-    const maxSale = sales.length > 0
-      ? Math.max(...sales.map(t => Number(t.value)))
-      : 0;
 
     return NextResponse.json({
       totalIncome: Math.round(totalIncome * 100) / 100,

@@ -65,8 +65,8 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
           <div className="flex items-center gap-3 min-w-0">
              <div className="size-10 rounded-xl flex items-center justify-center shrink-0 shadow-inner"
                style={{
-                 background: `${treatmentColor} / 0.15)`,
-                 boxShadow: `0 0 16px -4px ${treatmentColor} / 0.5)`,
+                 background: `${treatmentColor.replace(')', ' / 0.15)')}`,
+                 boxShadow: `0 0 16px -4px ${treatmentColor.replace(')', ' / 0.5)')}`,
                }}
              >
                 <Pill className="size-5" style={{ color: treatmentColor }} />
@@ -84,7 +84,7 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
             treatment.isActive ? '' : 'opacity-70'
           }`}
             style={{
-              background: `${treatmentColor} / 0.15)`,
+              background: `${treatmentColor.replace(')', ' / 0.15)')}`,
               color: treatmentColor,
             }}
           >
@@ -106,7 +106,7 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
                 className="h-full rounded-full"
                 style={{
                   background: `linear-gradient(90deg, ${treatmentColor}, oklch(0.78 0.18 200))`,
-                  boxShadow: `0 0 8px ${treatmentColor} / 0.6)`,
+                  boxShadow: `0 0 8px ${treatmentColor.replace(')', ' / 0.6)')}`,
                 }}
               />
            </div>
@@ -144,7 +144,7 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
 
       {/* Glow del color del tratamiento en hover */}
       <div className="absolute -bottom-4 -left-4 size-28 rounded-full blur-3xl opacity-30 group-hover:opacity-60 transition-opacity duration-500 pointer-events-none"
-        style={{ background: `radial-gradient(circle, ${treatmentColor} / 0.4), transparent 70%)` }}
+        style={{ background: `radial-gradient(circle, ${treatmentColor.replace(')', ' / 0.4)')}, transparent 70%)` }}
       />
     </motion.div>
   );

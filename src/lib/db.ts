@@ -18,8 +18,12 @@ const connectionString = process.env.DATABASE_URL
 // Crear pool de conexiones PostgreSQL
 const pool = new Pool({
   connectionString,
-  // Configuración para serverless (Vercel)
-  max: 10, // Máximo de conexiones en el pool
+  // v4.3.3 (P2-22 del informe): max 10→5. En serverless cada instancia
+  // de la función abre SU PROPIO pool: N instancias concurrentes × 10
+  // conexiones agotan el límite de Neon (plan gratuito). Con 5 el
+  // techo por instancia se reduce a la mitad sin afectar el throughput
+  // real de esta app (consultas cortas, concurrencia baja por instancia).
+  max: 5,
   idleTimeoutMillis: 30000, // Cerrar conexiones inactivas después de 30s
   connectionTimeoutMillis: 5000, // Timeout de conexión 5s
 })

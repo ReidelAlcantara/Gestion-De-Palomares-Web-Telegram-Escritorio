@@ -189,15 +189,21 @@ export function Drawer() {
                         ? 'opacity-30 grayscale cursor-not-allowed'
                         : 'text-muted-foreground hover:text-foreground'
                   )}
+                  // v4.3.3 (P1-18a del informe): los colores oklch(...) se
+                  // convierten a oklch(... / alpha) con .replace(')', ' / X)')
+                  // — las plantillas `${color} / 0.5)` producían
+                  // "oklch(0.65 0.29 350) / 0.5)" (paréntesis extra) y el
+                  // navegador descartaba la declaración completa: sin glow
+                  // ni hover en el menú desde siempre.
                   style={isActive ? {
                     background: `${module.color.replace(')', ' / 0.2)')}`,
-                    boxShadow: `0 0 20px -5px ${module.color} / 0.5), inset 0 0 0 1px ${module.color} / 0.3)`,
+                    boxShadow: `0 0 20px -5px ${module.color.replace(')', ' / 0.5)')}, inset 0 0 0 1px ${module.color.replace(')', ' / 0.3)')}`,
                   } : !isLocked ? {
                     // Hover con tinte del color del módulo
                   } : undefined}
                   onMouseEnter={(e) => {
                     if (!isActive && !isLocked) {
-                      e.currentTarget.style.background = `${module.color} / 0.1)`;
+                      e.currentTarget.style.background = `${module.color.replace(')', ' / 0.1)')}`;
                       e.currentTarget.style.color = module.color;
                     }
                   }}
@@ -211,7 +217,7 @@ export function Drawer() {
                   {/* Icono del módulo con color aurora */}
                   <Icon
                     className="size-4 shrink-0 transition-colors"
-                    style={isActive ? { color: '#fff' } : { color: `${module.color} / 0.8)` }}
+                    style={isActive ? { color: '#fff' } : { color: `${module.color.replace(')', ' / 0.8)')}` }}
                   />
 
                   {/* Nombre del módulo */}
@@ -224,7 +230,7 @@ export function Drawer() {
                     <Badge
                       variant="outline"
                       className="text-[7px] px-1.5 py-0 h-3.5 font-black uppercase tracking-tighter"
-                      style={{ borderColor: `${module.color} / 0.4)`, color: module.color }}
+                      style={{ borderColor: `${module.color.replace(')', ' / 0.4)')}`, color: module.color }}
                     >
                       {module.badge}
                     </Badge>

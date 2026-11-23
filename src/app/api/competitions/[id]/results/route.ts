@@ -53,6 +53,53 @@ export async function POST(
       return NextResponse.json({ error: 'Se requiere un array de resultados' }, { status: 400 });
     }
 
+    // v4.3.3 (P2-27 del informe): validar referencias ANTES de escribir.
+    // Es ruta de admin, pero IDs huérfanos apuntaban puntos a usuarios
+    // inexistentes y palomas ajenas: el ranking premiado quedaba roto.
+    const ownerIds = [...new Set(results.map((r: { ownerId?: string }) => r.ownerId).filter(Boolean))] as string[];
+    if (ownerIds.length > 0) {
+      const existingOwners = await db.user.findMany({
+        where: { id: { in: ownerIds } },
+        select: { id: true },
+      });
+      const existing = new Set(existingOwners.map((u) => u.id));
+      const missing = ownerIds.filter((oid) => !existing.has(oid));
+      if (missing.length > 0) {
+        return NextResponse.json(
+          { error: `Los siguientes usuarios (ownerId) no existen: ${missing.join(', ')}` },
+          { status: 400 }
+        );
+      }
+    }
+    // Si se indica pigeonId, la paloma debe existir y pertenecer al
+    // ownerId del resultado (o no indicar ownerId)
+    const pigeonRefs = results.filter(
+      (r: { pigeonId?: string }) => typeof r.pigeonId === 'string' && r.pigeonId
+    ) as { pigeonId: string; ownerId?: string }[];
+    if (pigeonRefs.length > 0) {
+      const pigeonIds = [...new Set(pigeonRefs.map((r) => r.pigeonId))];
+      const pigeons = await db.pigeon.findMany({
+        where: { id: { in: pigeonIds } },
+        select: { id: true, userId: true },
+      });
+      const pigeonMap = new Map(pigeons.map((p) => [p.id, p.userId]));
+      for (const r of pigeonRefs) {
+        const owner = pigeonMap.get(r.pigeonId);
+        if (owner === undefined) {
+          return NextResponse.json(
+            { error: `La paloma ${r.pigeonId} no existe` },
+            { status: 400 }
+          );
+        }
+        if (r.ownerId && owner !== r.ownerId) {
+          return NextResponse.json(
+            { error: `La paloma ${r.pigeonId} no pertenece al usuario ${r.ownerId}` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
     // Crear nuevos resultados + otorgar puntos.
     // v4.2.0 (auditoría A5): todo dentro de UNA transacción que primero
     // COMPENSA los puntos del envío anterior de resultados para esta

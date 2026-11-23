@@ -31,7 +31,10 @@ const mobileConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
-  reactStrictMode: false,
+  // v4.3.3 (P2-24 del informe): activado — solo afecta al modo DEV
+  // (doble invocación de efectos para detectar bugs); producción no
+  // cambia. Estaba en false y ocultaba efectos duplicados/fugas.
+  reactStrictMode: true,
 };
 
 const nextConfig: NextConfig = {
@@ -58,7 +61,10 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
-  reactStrictMode: false,
+  // v4.3.3 (P2-24 del informe): activado — solo afecta al modo DEV
+  // (doble invocación de efectos para detectar bugs); producción no
+  // cambia. Estaba en false y ocultaba efectos duplicados/fugas.
+  reactStrictMode: true,
 
   // ============================================
   // HEADERS DE SEGURIDAD (Fase 1 → ampliado en Fase 3)

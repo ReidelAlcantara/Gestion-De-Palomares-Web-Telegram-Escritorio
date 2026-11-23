@@ -177,26 +177,34 @@ export async function DELETE(request: NextRequest) {
     if (licenseDeny) return licenseDeny;
 
     const { searchParams } = new URL(request.url);
-    const url = searchParams.get('url');
+    // v4.3.3 (P2-23 del informe): publicId directo (el POST ya lo
+    // devuelve) — preferido sobre parsear la URL, porque las URLs
+    // transformadas de Cloudinary (f_auto, w_…, encadenadas) pueden
+    // no casar con la regex y el DELETE fallaba con 400.
+    const publicIdParam = searchParams.get('publicId');
+    let publicId: string | null = null;
 
-    if (!url) {
-      return NextResponse.json(
-        { error: 'Parámetro url requerido' },
-        { status: 400 }
-      );
+    if (publicIdParam) {
+      publicId = publicIdParam;
+    } else {
+      const url = searchParams.get('url');
+      if (!url) {
+        return NextResponse.json(
+          { error: 'Parámetro requerido: publicId (o url como compatibilidad)' },
+          { status: 400 }
+        );
+      }
+      // Extraer el public_id de la URL de Cloudinary (compatibilidad):
+      // https://res.cloudinary.com/<cloud>/image/upload/v<version>/<public_id>.<ext>
+      const match = url.match(/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z]+$/);
+      if (!match) {
+        return NextResponse.json(
+          { error: 'URL de imagen no válida (debe ser de Cloudinary)' },
+          { status: 400 }
+        );
+      }
+      publicId = match[1];
     }
-
-    // Extraer el public_id de la URL de Cloudinary:
-    // https://res.cloudinary.com/<cloud>/image/upload/v<version>/<public_id>.<ext>
-    const match = url.match(/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z]+$/);
-    if (!match) {
-      return NextResponse.json(
-        { error: 'URL de imagen no válida (debe ser de Cloudinary)' },
-        { status: 400 }
-      );
-    }
-
-    const publicId = match[1];
 
     // v4.2.0 (auditoría C1 — CRÍTICO): solo se pueden eliminar imágenes
     // PROPIAS (carpeta del usuario: palomagest/<userId>/…). Antes bastaba

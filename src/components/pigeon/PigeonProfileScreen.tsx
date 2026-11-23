@@ -400,12 +400,12 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
            {pigeon.photo ? (
              <img src={optimizedImageUrl(pigeon.photo, 200) ?? undefined} className="size-full object-cover blur-2xl opacity-40 scale-110" alt="" />
            ) : (
-             <div className="size-full" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.3), oklch(0.55 0.25 295 / 0.2))` }} />
+             <div className="size-full" style={{ background: `linear-gradient(135deg, ${roleGlowColor.replace(')', ' / 0.3)')}, oklch(0.55 0.25 295 / 0.2))` }} />
            )}
            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/40 to-background" />
            {/* Glow del color del rol en la parte superior */}
            <div className="absolute top-0 left-1/2 -translate-x-1/2 size-64 rounded-full blur-[80px] opacity-40"
-             style={{ background: `radial-gradient(circle, ${roleGlowColor} / 0.5), transparent 70%)` }}
+             style={{ background: `radial-gradient(circle, ${roleGlowColor.replace(')', ' / 0.5)')}, transparent 70%)` }}
            />
         </div>
 
@@ -435,15 +435,15 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
              animate={{ scale: 1, opacity: 1 }}
              className="relative size-28 rounded-3xl overflow-hidden shadow-2xl border-2 mb-4 holo-border"
              style={{
-               borderColor: `${roleGlowColor} / 0.4)`,
-               boxShadow: `0 0 30px -5px ${roleGlowColor} / 0.6), 0 0 60px -20px oklch(0.78 0.18 200 / 0.3)`,
+               borderColor: `${roleGlowColor.replace(')', ' / 0.4)')}`,
+               boxShadow: `0 0 30px -5px ${roleGlowColor.replace(')', ' / 0.6)')}, 0 0 60px -20px oklch(0.78 0.18 200 / 0.3)`,
              }}
            >
               {pigeon.photo ? (
                 <img src={optimizedImageUrl(pigeon.photo, 400) ?? undefined} className="size-full object-cover" alt={pigeon.name} />
               ) : (
-                <div className="size-full flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.2), oklch(0.13 0.025 280))` }}>
-                   <Bird className="size-12" strokeWidth={1} style={{ color: `${roleGlowColor} / 0.6)`, filter: `drop-shadow(0 0 6px ${roleGlowColor})` }} />
+                <div className="size-full flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${roleGlowColor.replace(')', ' / 0.2)')}, oklch(0.13 0.025 280))` }}>
+                   <Bird className="size-12" strokeWidth={1} style={{ color: `${roleGlowColor.replace(')', ' / 0.6)')}`, filter: `drop-shadow(0 0 6px ${roleGlowColor})` }} />
                 </div>
               )}
               {!isActive && (
@@ -461,7 +461,7 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                pantallas estrechas en vez de desbordarse o quedar ocultos. */}
            <div className="flex flex-wrap items-center justify-center gap-2 max-w-full">
               <Badge className={`border-none text-[9px] font-black uppercase tracking-widest px-2 py-0.5 ${getRoleColor(displayRole)}`}
-                style={{ boxShadow: `0 0 12px -2px ${roleGlowColor} / 0.5)` }}
+                style={{ boxShadow: `0 0 12px -2px ${roleGlowColor.replace(')', ' / 0.5)')}` }}
               >
                  {displayRole}
               </Badge>

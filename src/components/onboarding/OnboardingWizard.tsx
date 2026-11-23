@@ -124,7 +124,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
             return (
               <div key={s.id} className="flex items-center flex-1">
                 <div className="size-8 rounded-xl flex items-center justify-center shrink-0 transition-all duration-300"
-                  style={{ background: isDone || isCurrent ? `${s.color} / 0.2)` : 'oklch(0.22 0.02 280 / 0.5)', boxShadow: isCurrent ? `0 0 15px -3px ${s.color} / 0.5)` : 'none', border: isCurrent ? `1px solid ${s.color} / 0.4)` : 'none' }}>
+                  style={{ background: isDone || isCurrent ? `${s.color.replace(')', ' / 0.2)')}` : 'oklch(0.22 0.02 280 / 0.5)', boxShadow: isCurrent ? `0 0 15px -3px ${s.color.replace(')', ' / 0.5)')}` : 'none', border: isCurrent ? `1px solid ${s.color.replace(')', ' / 0.4)')}` : 'none' }}>
                   {isDone ? <CheckCircle2 className="size-4" style={{ color: s.color }} /> : <StepIcon className="size-4" style={{ color: isCurrent ? s.color : 'oklch(0.65 0.04 280 / 0.5)' }} />}
                 </div>
                 {i < STEPS.length - 1 && <div className="flex-1 h-0.5 mx-1 rounded-full transition-all duration-300" style={{ background: isDone ? s.color : 'oklch(0.22 0.02 280 / 0.3)' }} />}

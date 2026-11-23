@@ -139,6 +139,8 @@ enum LicenseType {
   QVAPAY
   MANUAL
   GIFT
+  // v4.3.3 (P2-08): licencia obtenida canjeando 500 puntos
+  POINTS
 }
 
 enum LicenseStatus {

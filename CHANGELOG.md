@@ -4,6 +4,62 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.5] — 2026-11-23: Bloque 3 de auditoría — canje de puntos real, glow neón arreglado y menos peso
+
+#### 🎁 P2-08 · El canje "500 puntos = 1 año de licencia" existe de verdad
+- Nueva ruta `POST /api/license/redeem-points`: descuenta 500 puntos con un
+  UPDATE condicional en SQL (`totalPoints - pointsRedeemed >= 500`) DENTRO de
+  la transacción — dos canjes concurrentes no pueden gastar el mismo saldo —
+  extiende/crea la licencia (enum nuevo `LicenseType.POINTS` + migración,
+  herencia de expiración como los pagos) y registra el PointTransaction
+  negativo. Rate limit 3/hora. Botón "Canjear 1 año de licencia" en la
+  pestaña Puntos (el mensaje "¡ya puedes canjear!" existía desde v3.5.0 sin
+  botón ni endpoint; el FAQ de la landing lo prometía).
+
+#### ✨ P1-18a/P3-04 · Glow neón "invisible" arreglado (18 estilos)
+- Todas las plantillas `${color} / 0.N)` (oklch + paréntesis extra → CSS
+  inválido que el navegador descartaba) convertidas a
+  `color.replace(')', ' / 0.N)')`: Drawer (boxShadow + hover + subitems),
+  Competiciones (iconos de tarjeta), PigeonCard, PigeonProfileScreen
+  (gradientes, glow del avatar, bordes), TreatmentCard y OnboardingWizard.
+
+#### 📊 P2-21 · Resumen financiero con agregados SQL
+- `/api/transactions/summary`: dos `groupBy` (por tipo con sum/count/max y
+  por type+categoría) en vez de `findMany` de todas las filas — el resultado
+  es idéntico y el coste es O(grupos) en vez de O(filas).
+
+#### 🖼️ P2-23 · Borrado de imágenes por publicId
+- `DELETE /api/upload` acepta `?publicId=` (el POST ya lo devolvía); la URL
+  parseada queda como compatibilidad. Las URLs transformadas de Cloudinary
+  (f_auto, w_…) hacían fallar el parser con 400.
+
+#### 🏆 P2-27 · Resultados de competiciones validan referencias
+- `POST /api/competitions/[id]/results` comprueba antes de escribir: los
+  ownerId existen como usuarios y cada pigeonId existe y pertenece a su
+  ownerId (puntos premiaban IDs huérfanos / palomas ajenas).
+
+#### ⚙️ P2-24/P2-22 · Modo dev honesto y pool ajustado
+- `reactStrictMode: true` en la config web y móvil (solo DEV: detecta
+  efectos duplicados y fugas; producción no cambia). Pool `pg` de 10 → 5
+  conexiones por instancia serverless (N instancias × 10 agotaba Neon).
+
+#### 🧹 P2-25/P2-26 · Dependencias muertas fuera
+- Eliminadas: `next-intl`, `bcryptjs` (+`@types/bcryptjs`), `input-otp`
+  (+ componente ui/input-otp.tsx sin uso) y `@tanstack/react-query`
+  (ninguna importada en src/). `StatsigProviderWrapper` (passthrough inerte
+  desde que Statsig se retiró) desenvuelto del layout y borrado.
+
+#### 🏛️ P2-15 · Logo del palomar persiste al subirlo
+- Configuración: subir el logo ahora guarda el perfil (syncMutate) en la
+  misma acción — antes se veía "actualizado" pero quedaba huérfano hasta
+  pulsar Guardar (al recargar reaparecía el logo viejo).
+
+#### ✅ Verificados como ya corregidos en v4.3.1
+- P2-17 (dropdown de rol renderiza), P2-16 (loadList con catch), P2-02
+  (Loader2), P3-02 (engranaje navega), P3-03 (cursor-pointer quitado).
+
+---
+
 ## [4.3.4] — 2026-11-23: Bloque 2 de auditoría — UI honesta y notificaciones que dicen la verdad
 
 #### 📊 P1-17 · Tendencias reales (o ninguna) en Estadísticas

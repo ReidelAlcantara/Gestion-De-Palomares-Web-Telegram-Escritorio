@@ -233,6 +233,31 @@ export function CompeticionesScreen() {
     } catch { /* silent */ }
   }, []);
 
+  // v4.3.3 (P2-08 del informe): canje REAL de puntos por licencia —
+  // el mensaje "ya puedes canjear" existía desde v3.5.0 sin botón ni
+  // endpoint. 500 pts = 1 año (paridad con /api/points y el FAQ).
+  const [redeeming, setRedeeming] = useState(false);
+  const handleRedeem = useCallback(async () => {
+    if (redeeming) return;
+    setRedeeming(true);
+    try {
+      const res = await apiFetch('/api/license/redeem-points', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(data.message || '¡Licencia Pro activada por 1 año! 🎉', {
+          description: 'Los puntos fueron descontados de tu saldo.',
+        });
+        void loadPoints();
+      } else {
+        toast.error(data.error || 'No se pudo completar el canje');
+      }
+    } catch {
+      toast.error('Error de conexión. Revisa tu Internet.');
+    } finally {
+      setRedeeming(false);
+    }
+  }, [redeeming, loadPoints]);
+
   const { pullDistance, isRefreshing, pullProps } = usePullToRefresh(loadAll);
 
   // Microtask: difiere el setLoading síncrono del arranque de cada carga
@@ -318,7 +343,11 @@ export function CompeticionesScreen() {
                         <div className="flex items-start justify-between mb-3">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="size-10 rounded-xl flex items-center justify-center shrink-0"
-                              style={{ background: `${typeCfg.color} / 0.15)`, boxShadow: `0 0 12px -3px ${typeCfg.color} / 0.4)` }}
+                              // v4.3.3 (P1-18a del informe): oklch → oklch(/alpha)
+                              // con .replace(')', ' / X)') — las plantillas
+                              // `${color} / 0.15)` generaban un paréntesis
+                              // extra y el navegador descartaba el estilo
+                              style={{ background: `${typeCfg.color.replace(')', ' / 0.15)')}`, boxShadow: `0 0 12px -3px ${typeCfg.color.replace(')', ' / 0.4)')}` }}
                             >
                               <TypeIcon className="size-5" style={{ color: typeCfg.color }} />
                             </div>
@@ -675,10 +704,22 @@ export function CompeticionesScreen() {
                     {pointsData.licenseProgress.canRedeem
                       ? '¡Ya puedes canjear 1 año de licencia gratis! 🎉'
                       : `Te faltan ${pointsData.licenseProgress.pointsRemaining} pts para 1 año gratis`}
-                    {/* v4.3.1 (auditoría): TODO — falta handler/botón de canje de
-                        licencia; el backend aún no expone el endpoint de canje
-                        (los puntos se gestionan vía admin en /api/license/request) */}
                     </p>
+                    {pointsData.licenseProgress.canRedeem && (
+                      <Button
+                        className="w-full h-11 rounded-xl font-black uppercase tracking-widest text-[10px] text-white shadow-lg border-none"
+                        style={{
+                          background: 'linear-gradient(90deg, oklch(0.82 0.20 85), oklch(0.65 0.29 350))',
+                        }}
+                        onClick={handleRedeem}
+                        disabled={redeeming}
+                      >
+                        {redeeming
+                          ? <Loader2 className="size-4 mr-2 animate-spin" />
+                          : <Gift className="size-4 mr-2" />}
+                        {redeeming ? 'Canjeando...' : 'Canjear 1 año de licencia'}
+                      </Button>
+                    )}
                   </div>
                 </motion.div>
 

@@ -16,7 +16,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { TelegramProvider } from "@/components/providers/TelegramProvider";
 import { AuthProvider } from "@/components/providers/AuthProvider";
-import { StatsigProviderWrapper } from "@/components/providers/StatsigProviderWrapper";
 import { SyncProvider } from "@/lib/sync/provider";
 import { Analytics } from "@vercel/analytics/next";
 
@@ -99,11 +98,7 @@ export default function RootLayout({
       >
         <TelegramProvider>
           <AuthProvider>
-            <SyncProvider>
-              <StatsigProviderWrapper>
-                {children}
-              </StatsigProviderWrapper>
-            </SyncProvider>
+            <SyncProvider>{children}</SyncProvider>
           </AuthProvider>
         </TelegramProvider>
         <Toaster />

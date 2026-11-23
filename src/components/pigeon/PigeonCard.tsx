@@ -102,7 +102,7 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
           {/* Avatar Premium con Gradiente de color del rol */}
           <div className="relative shrink-0">
              <div className="size-16 rounded-2xl p-1 shadow-inner group-hover:scale-105 group-hover:rotate-3 transition-transform duration-300"
-               style={{ background: `linear-gradient(135deg, ${roleGlowColor} / 0.4), oklch(0.55 0.25 295 / 0.3))` }}
+               style={{ background: `linear-gradient(135deg, ${roleGlowColor.replace(')', ' / 0.4)')}, oklch(0.55 0.25 295 / 0.3))` }}
              >
                <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
                  {pigeon.photo ? (
@@ -116,7 +116,7 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
                    />
                  ) : (
                    <Bird className="size-8 transition-colors duration-300" strokeWidth={1}
-                     style={{ color: `${roleGlowColor} / 0.6)` }}
+                     style={{ color: `${roleGlowColor.replace(')', ' / 0.6)')}` }}
                    />
                  )}
                </div>
@@ -181,7 +181,7 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
 
       {/* Glow del color del rol que aparece en hover */}
       <div className="absolute top-0 right-0 size-24 rounded-full blur-3xl opacity-0 group-hover:opacity-60 transition-opacity duration-500 pointer-events-none"
-        style={{ background: `radial-gradient(circle, ${roleGlowColor} / 0.4), transparent 70%)` }}
+        style={{ background: `radial-gradient(circle, ${roleGlowColor.replace(')', ' / 0.4)')}, transparent 70%)` }}
       />
       {/* Línea inferior neón del color del rol */}
       <div className="absolute bottom-0 left-0 h-[2px] transition-all duration-500 group-hover:w-full w-0"

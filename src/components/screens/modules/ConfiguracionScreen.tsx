@@ -227,8 +227,24 @@ export function ConfiguracionScreen() {
       if (res.ok) {
         const data = await res.json();
         setLogoUrl(data.url);
-        setUserData({ loftPhoto: data.url });
-        toast.success('Logo del palomar actualizado');
+        // v4.3.3 (P2-15 del informe): persistir el perfil EN LA MISMA
+        // acción — antes el logo se subía y la UI lo mostraba con
+        // "actualizado", pero el cambio solo vivía en Cloudinary hasta
+        // pulsar Guardar (si el usuario no lo hacía, al recargar
+        // reaparecía el logo viejo).
+        const persist = await syncMutate('profile', 'update', {
+          id: 'me',
+          data: { loftName, username, location, loftPhoto: data.url },
+        });
+        if (persist.ok) {
+          setUserData({ loftPhoto: data.url });
+          toast.success(persist.queued
+            ? 'Logo subido — el perfil se guardará al reconectar'
+            : 'Logo del palomar actualizado');
+        } else {
+          setLogoPreview(null);
+          toast.error(persist.error || 'El logo se subió pero no se pudo guardar el perfil');
+        }
       } else {
         setLogoPreview(null);
         toast.error('Error al subir el logo');
