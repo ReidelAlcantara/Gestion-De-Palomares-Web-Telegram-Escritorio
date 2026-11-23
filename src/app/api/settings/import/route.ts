@@ -105,13 +105,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // v4.3.3 (P1-22 del informe): versión del ESQUEMA de respaldo. Los
+    // respaldos pre-v4.3.3 no traen schemaVersion → se tratan como 1.
+    // Un respaldo de una versión FUTURA no se importa a ciegas: el
+    // formato puede ser incompatible y fallar a mitad con estado parcial.
+    const IMPORT_SCHEMA_VERSION = 2;
+    const schemaVersion = typeof body.schemaVersion === "number" ? body.schemaVersion : 1;
+    if (schemaVersion > IMPORT_SCHEMA_VERSION) {
+      return NextResponse.json(
+        {
+          error: `El respaldo usa el esquema v${schemaVersion}, más nuevo que el soportado (v${IMPORT_SCHEMA_VERSION}). Actualiza la app e inténtalo de nuevo.`,
+        },
+        { status: 422 }
+      );
+    }
+
     const user = await db.user.findUnique({ where: { id: userId } });
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     const sections = (["pigeons", "breedings", "treatments", "captures", "transactions", "configurableLists"] as const)
-      .map((k) => ({ k, rows: Array.isArray(body[k]) ? (body[k] as Record<string, unknown>[]) : [] }));
+      .map((k) => ({
+        k,
+        rows: Array.isArray(body[k])
+          ? (body[k] as unknown[]).filter(
+              (r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r)
+            )
+          : [],
+      }));
     const totalRecords = sections.reduce((acc, s) => acc + s.rows.length, 0);
     if (totalRecords > MAX_TOTAL_RECORDS) {
       return NextResponse.json(

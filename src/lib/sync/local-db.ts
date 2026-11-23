@@ -66,6 +66,22 @@ class PalomaLocalDb extends Dexie {
 
 let _db: PalomaLocalDb | null = null;
 
+/**
+ * v4.3.3 (P0-4b del informe de auditoría): el outbox es la única copia
+ * durable de una operación offline. Si IndexedDB no está disponible
+ * (modo privado, cuota agotada, navegador restringido), encolar debe
+ * FALLAR ruido — un no-op silencioso hacía que syncMutate reportara
+ * "guardado offline" (queued: true) de una operación que jamás se
+ * envió. El espejo (put/patch/remove) sigue siendo best-effort: es
+ * caché, perderlo no pierde datos.
+ */
+export class StoreUnavailableError extends Error {
+  constructor(message = 'El almacenamiento local (IndexedDB) no está disponible en este dispositivo/navegador') {
+    super(message);
+    this.name = 'StoreUnavailableError';
+  }
+}
+
 /** BD local (singleton perezoso). null en servidor o si IndexedDB falla. */
 export function getLocalDb(): PalomaLocalDb | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
@@ -159,7 +175,10 @@ export class DexieStore implements LocalStore {
 
   async outboxAdd(op: Omit<OutboxRow, 'seq'>): Promise<void> {
     const db = this.db();
-    if (!db) return;
+    // v4.3.3 (P0-4b): sin IndexedDB NO se puede garantizar la entrega
+    // diferida — lanzar para que syncMutate lo reporte como error y no
+    // como "guardado offline" (antes: return silencioso = op perdida).
+    if (!db) throw new StoreUnavailableError();
     await db.outbox.add(op);
   }
 

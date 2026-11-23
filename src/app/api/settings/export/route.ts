@@ -81,17 +81,35 @@ export async function POST(request: NextRequest) {
         where: { userId: user.id },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
       }),
+      // v4.3.3 (P1-07 del informe): límites en las secciones de historial
+      // que crecen sin techo — el resto (palomas, crías, tratamientos…)
+      // son los datos que el usuario necesita restaurar y van completos.
       db.notification.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: 'desc' },
+        take: 500,
       }),
+      // v4.3.3 (P1-07): SIN licenseKey ni notes — el licenseKey es un
+      // secreto (compartir el respaldo no debe regalar la clave) y notes
+      // guarda referencias internas de cobros ('qvapay_charge:…'). El
+      // import no restaura licencias, así que no se pierde nada útil.
       db.license.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          type: true,
+          isActive: true,
+          activatedAt: true,
+          expiresAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
       }),
       db.pigeonProfileHistory.findMany({
         where: { pigeon: { userId: user.id } },
         orderBy: { createdAt: 'desc' },
+        take: 1000,
       }),
     ]);
 
@@ -101,6 +119,10 @@ export async function POST(request: NextRequest) {
       exportDate: new Date().toISOString(),
       appVersion: APP_VERSION, // v4.2.0 (auditoría B16): versión real de la app
       appName: 'PalomaGest',
+      // v4.3.3 (P1-22): versión del ESQUEMA de respaldo — el import la
+      // valida para rechazar formatos incompatibles con un mensaje claro
+      // (1 = respaldos pre-v4.3.3 sin schemaVersion, 2 = actual)
+      schemaVersion: 2,
       // Datos del usuario
       user: {
         username: user.username,

@@ -911,6 +911,23 @@ model QvaPayCharge {
 }
 
 // ============================================
+// RATE LIMITING PERSISTENTE (v4.3.3 — P1-14 del informe de auditoría)
+// ============================================
+// Contador deslizante en BD para los endpoints sensibles por IP
+// (auth/setup, google, qvapay, qvapay-link/*). El limitador en memoria
+// (src/lib/rate-limit.ts) es por instancia de Vercel: N instancias =
+// N presupuestos independientes (bypass trivial). Con esta tabla el
+// conteo es global. Limpieza oportunista: filas > 1h se borran.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String                                         // p. ej. "auth-setup:1.2.3.4"
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+  @@map("rate_limit_hits")
+}
+
+// ============================================
 // MODELOS DE SINCRONIZACIÓN OFFLINE (v3.8.0)
 // ============================================
 

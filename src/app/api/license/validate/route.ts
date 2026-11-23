@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     // se podía intentar combinaciones sin control.
     // Máximo 10 intentos por 15 minutos por usuario.
     // ============================================
-    const rateLimit = checkLicenseValidateRateLimit(userId);
+    const rateLimit = await checkLicenseValidateRateLimit(userId);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {

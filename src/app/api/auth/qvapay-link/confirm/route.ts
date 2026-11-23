@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     // Rate limit por usuario: la fuerza bruta del código de 31^6 es
     // inaccesible con este tope.
-    const rateLimit = checkQvaPayLinkConfirmRateLimit(userId);
+    const rateLimit = await checkQvaPayLinkConfirmRateLimit(userId);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {

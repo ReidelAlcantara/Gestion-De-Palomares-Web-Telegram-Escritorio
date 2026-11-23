@@ -388,10 +388,32 @@ export async function syncMutate(
     enqueuedAt: Date.now(),
     attempts: 0,
   };
-  await store.outboxAdd(op);
+  // v4.3.3 (P0-4b del informe): si IndexedDB no está disponible (modo
+  // privado, cuota, restricciones del navegador), el outboxAdd lanza
+  // StoreUnavailableError. Offline sin almacenamiento = la operación NO
+  // puede garantizarse → error explícito al usuario (antes: no-op
+  // silencioso y "queued: true" falso — la op se perdía para siempre).
+  // Online sin almacenamiento: se intenta la entrega directa; si falla,
+  // también error explícito (nunca un falso encolado).
+  let opQueued = false;
+  try {
+    await store.outboxAdd(op);
+    opQueued = true;
+  } catch {
+    if (!isOnline()) {
+      return {
+        ok: false,
+        queued: false,
+        error: 'No se pudo guardar: el almacenamiento local del dispositivo no está disponible y no hay conexión.',
+      };
+    }
+    // Sin outbox pero con red: seguir directo al push (abajo). El
+    // espejo no existe en este modo — no hay optimismo que aplicar.
+  }
 
-  // 1. Aplicación local optimista
-  if (action === 'create' && id) {
+  // 1. Aplicación local optimista (solo si la op quedó encolada: sin
+  //    outbox no hay espejo operativo en el que aplicar optimismo)
+  if (opQueued && action === 'create' && id) {
     const row = {
       ...(data ?? {}),
       id,
@@ -399,11 +421,24 @@ export async function syncMutate(
       deletedAt: null,
     } as SyncRow;
     await store.put(entity, [row]);
-  } else if (action === 'update' && id) {
+  } else if (opQueued && action === 'update' && id) {
     await store.patch(entity, id, { ...(data ?? {}), updatedAt: new Date().toISOString() });
-  } else if (action === 'delete' && id) {
-    await store.remove(entity, id);
-  } else if (action === 'remove_patient' && id) {
+  } else if (opQueued && action === 'delete' && id) {
+    // v4.3.3 (P1-06 del informe): para PALOMAS el delete del sync es
+    // BAJA (el servidor marca status INACTIVE y devuelve la fila —
+    // paridad con DELETE /api/pigeons/[id]). Antes el espejo borraba
+    // la fila y el applyServerRecord del push la "resucitaba": la
+    // paloma desaparecía de la lista y volvía a aparecer como baja.
+    // Ahora el espejo aplica la baja optimista: la fila queda INACTIVE
+    // (consistente con el flujo online y con lo que devolverá el
+    // servidor). El resto de entidades (tratamientos, reproducciones)
+    // sí usan tombstone deletedAt: quitar la fila local es correcto.
+    if (entity === 'pigeons') {
+      await store.patch(entity, id, { status: 'INACTIVE', updatedAt: new Date().toISOString() });
+    } else {
+      await store.remove(entity, id);
+    }
+  } else if (opQueued && action === 'remove_patient' && id) {
     // Fase C3: quitar el paciente del espejo del tratamiento (pigeonIds
     // y/o el array pigeons cacheado del GET online)
     const pigeonId = String(data?.pigeonId ?? '');
@@ -491,9 +526,18 @@ export async function syncMutate(
     }
   }
 
-  // 3. Sin red (o intento fallido por red) → la op YA está en el outbox
-  // (se encoló al inicio de syncMutate — v4.3.1). Solo refrescar el
-  // badge de pendientes y reportar.
+  // 3. Sin red (o intento fallido por red): si la op quedó en el outbox
+  // (se encoló al inicio de syncMutate — v4.3.1), refrescar el badge de
+  // pendientes y reportar encolado. Si NO hay outbox (almacenamiento no
+  // disponible y el push directo también falló), la operación NO se
+  // guardó — error explícito, nunca un falso "queued" (P0-4b).
+  if (!opQueued) {
+    return {
+      ok: false,
+      queued: false,
+      error: 'No se pudo guardar la operación: sin conexión y sin almacenamiento local disponible.',
+    };
+  }
   await refreshPending();
   return { ok: true, queued: true };
 }

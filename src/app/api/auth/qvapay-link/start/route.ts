@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     // expone nada — el canje exige sesión válida — pero no tiene
     // sentido permitir ráfagas).
     const clientIP = getClientIP(request);
-    const rateLimit = checkQvaPayLinkStartRateLimit(clientIP);
+    const rateLimit = await checkQvaPayLinkStartRateLimit(clientIP);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {

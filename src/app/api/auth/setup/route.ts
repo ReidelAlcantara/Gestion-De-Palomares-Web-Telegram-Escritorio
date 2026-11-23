@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     // Evita abuso del endpoint de configuración inicial
     // ============================================
     const clientIP = getClientIP(request);
-    const rateLimit = checkAuthSetupRateLimit(clientIP);
+    const rateLimit = await checkAuthSetupRateLimit(clientIP);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {

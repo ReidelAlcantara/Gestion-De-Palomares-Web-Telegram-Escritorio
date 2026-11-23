@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
     // Rate limiting por IP (mismo presupuesto que el resto de auth)
     const clientIP = getClientIP(request);
-    const rateLimit = checkQvaPayLoginRateLimit(clientIP);
+    const rateLimit = await checkQvaPayLoginRateLimit(clientIP);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {

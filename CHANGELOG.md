@@ -4,6 +4,65 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.3] — 2026-11-23: Bloque 1 de auditoría — integridad offline, export seguro, CORS y rate limiting real
+
+#### 📴 P0-4b · Sin almacenamiento local, la app ya no miente
+- `syncMutate`: si IndexedDB no está disponible (modo privado, cuota agotada,
+  restricciones del navegador), `outboxAdd` lanza `StoreUnavailableError`.
+  Offline sin almacenamiento → error explícito al usuario (antes: no-op
+  silencioso y `queued: true` falso — la operación se perdía para siempre).
+  Online sin almacenamiento → entrega directa al servidor; si el push también
+  falla, error explícito (nunca un falso encolado).
+
+#### 🐦 P1-06 · La baja offline de una paloma ya no la "resucita"
+- El delete del sync para palomas es BAJA (el servidor marca `status INACTIVE`
+  y devuelve la fila — paridad con `DELETE /api/pigeons/[id]`). El espejo
+  ahora aplica la baja optimista (patch INACTIVE) en vez de borrar la fila:
+  antes la paloma desaparecía de la lista y `applyServerRecord` la volvía a
+  insertar como baja en el siguiente ciclo.
+
+#### 💾 P1-07/P1-22 · Export minimizado y con versión de esquema
+- El export YA NO incluye `licenseKey` ni `notes` de las licencias (la clave
+  es un secreto: compartir un respaldo no debe regalarla; el import no
+  restaura licencias, no se pierde nada útil). Notificaciones limitadas a
+  500 e historial de perfil a 1000 (las secciones que crecen sin techo).
+- `schemaVersion: 2` en el export; el import valida la versión y rechaza
+  (422) respaldos de esquemas más nuevos con mensaje accionable. Filas no
+  objeto se descartan antes del conteo.
+
+#### 🖼️ P1-12 · Upload: magic bytes + bombas de descompresión
+- El MIME declarado en el data URL lo controla el cliente; el contenido ya
+  se verifica por magic bytes (JPEG/PNG/GIF/WEBP/HEIC/AVIF): un SVG o un
+  archivo arbitrario renombrado no pasa. Tras subir, si las dimensiones
+  reales superan 40MP el asset se destruye y se rechaza (413→400).
+
+#### 🛡️ P1-13 · CORS restrictivo (adiós al `*`)
+- El CORS estático `Access-Control-Allow-Origin: *` de `next.config.ts` se
+  movió a `src/proxy.ts` como allowlist dinámica: APK Capacitor
+  (https://localhost), dominio propio (+www), previews *.vercel.app,
+  Telegram, QvaPay, dev local (cualquier puerto). Ampliable sin código con
+  la env `CORS_EXTRA_ORIGINS` (admite `*.dominio.com`). Orígenes
+  desconocidos: sin headers CORS + `console.warn` para detectar plataformas
+  que falten. El origen `null` (iframes sandboxed) se rechaza. Preflight de
+  origen no permitido → 403 inmediato.
+
+#### ⏱️ P1-14 · Rate limiting persistido en BD
+- Nueva tabla `rate_limit_hits` (+ migración): contador deslizante GLOBAL
+  para los endpoints sensibles (auth/setup, google, qvapay, qvapay-link
+  start/confirm, license/validate) — el limitador en memoria era por
+  instancia de Vercel y se bypasseaba trivialmente. Circuit breaker: si la
+  BD no responde (cold start de Neon), 30 s en modo memoria — nunca se
+  penaliza cada request con un intento de conexión condenado. Los endpoints
+  autenticados de bajo riesgo (upload, feedback, broadcast, test-notif)
+  siguen en memoria: su key ya lleva el userId.
+
+#### 🧪 Tests
+- Suite: 517 tests (antes 506). rate-limit.test.ts ejercita el camino
+  persistente con mock de BD (conteo real, no inserción al bloquear) y el
+  fallback a memoria con circuit breaker.
+
+---
+
 ## [4.3.2] — 2026-11-23: Hotfix despliegue — cron de Vercel válido para plan Hobby
 
 #### 🚀 Desbloqueo de producción (root cause de los deployments caídos)

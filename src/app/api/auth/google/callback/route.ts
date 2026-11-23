@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
   try {
     // Rate limiting por IP antes de tocar el form
     const clientIP = getClientIP(request);
-    const rateLimit = checkGoogleLoginRateLimit(clientIP);
+    const rateLimit = await checkGoogleLoginRateLimit(clientIP);
     if (!rateLimit.allowed) {
       return redirectError(
         request,

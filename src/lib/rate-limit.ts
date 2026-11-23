@@ -1,15 +1,20 @@
 // ============================================
 // RATE LIMITING - PalomaGest
-// Rate limiting simple en memoria para proteger
-// endpoints sensibles (/auth/setup, /auth/qvapay*).
+// Dos niveles (v4.3.3 — P1-14 del informe de auditoría 2026-11-23):
 //
-// En Vercel serverless Functions, este limitador es por
-// instancia. Para producción a alta escala, considera usar
-// Upstash Ratelimit (Redis-based) o Vercel KV.
+// 1) checkRateLimit(): limitador en memoria, por instancia. Se mantiene
+//    para los endpoints autenticados de bajo riesgo (upload, feedback,
+//    broadcast, test-notification): el key ya lleva el userId, así que
+//    el bypass multi-instancia solo relaja el tope de un usuario
+//    identificado, no abre fuerza bruta anónima.
 //
-// Para el volumen actual de PalomaGest (usuarios Telegram
-// individuales, no tráfico masivo público), este limitador
-// en memoria es suficiente y no requiere infraexterna.
+// 2) dbCheckRateLimit(): contador deslizante PERSISTIDO en la tabla
+//    rate_limit_hits — el conteo es GLOBAL (todas las instancias de
+//    Vercel ven los mismos hits). Se usa en los endpoints sensibles
+//    por IP (auth/setup, google, qvapay, qvapay-link/*) y en
+//    license/validate (fuerza bruta de claves). Si la BD no responde
+//    (cold start, timeout), degrada al limitador en memoria: mejor un
+//    límite relajado que bloquear el login de todos.
 // ============================================
 
 interface RateLimitEntry {
@@ -79,16 +84,99 @@ export function checkRateLimit(
 // Helpers para casos comunes
 // ============================================
 
+// Limpieza oportunista de la tabla rate_limit_hits: como máximo un
+// DELETE por minuto por instancia (las filas viven ~1h, el DELETE es
+// barato y se amortiza entre todas las requests del proceso).
+const DB_CLEANUP_INTERVAL_MS = 60 * 1000;
+const DB_ROW_TTL_MS = 60 * 60 * 1000; // 1h: ventana máxima usada es 1h
+let lastDbCleanup = 0;
+
+export interface RateLimitResult {
+  allowed: boolean;
+  retryAfter?: number;
+  remaining: number;
+}
+
+/**
+ * Contador deslizante persistido en BD (tabla rate_limit_hits).
+ * Degrada a checkRateLimit (memoria) si la BD no está accesible.
+ * Import dinámico: evita arrastrar Prisma/pg a los bundles cliente
+ * (rate-limit.ts solo lo usan rutas API, pero el import estático
+ * rompería los tests jsdom que no mockean '@/lib/db').
+ */
+/**
+ * Circuit breaker: si la BD no responde (cold start de Neon, timeout),
+ * las siguientes llamadas van directas a memoria durante 30 s — no
+ * penalizamos CADA request con un intento de conexión condenado.
+ */
+const DB_DEGRADE_MS = 30 * 1000;
+let dbDegradedUntil = 0;
+
+export async function dbCheckRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<RateLimitResult> {
+  if (Date.now() < dbDegradedUntil) {
+    return checkRateLimit(key, maxRequests, windowMs);
+  }
+  try {
+    const { db } = await import('@/lib/db');
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - windowMs);
+
+    const count = await db.rateLimitHit.count({
+      where: { key, createdAt: { gte: windowStart } },
+    });
+
+    if (count >= maxRequests) {
+      // Ya está al tope: NO insertar otra fila (el contador no crece
+      // sin necesidad y el bloqueo dura exactamente la ventana)
+      return {
+        allowed: false,
+        retryAfter: Math.ceil(windowMs / 1000),
+        remaining: 0,
+      };
+    }
+
+    // Registrar el hit dentro de una microtransacción best-effort:
+    // si dos instancias insertan a la vez, el conteo puede superar el
+    // tope por ±1–2 — aceptable para un limitador anti-flood.
+    await db.rateLimitHit.create({ data: { key } });
+
+    // Limpieza oportunista (sin bloquear la respuesta: se lanza y se
+    // olvida; un fallo aquí no afecta el flujo)
+    if (Date.now() - lastDbCleanup > DB_CLEANUP_INTERVAL_MS) {
+      lastDbCleanup = Date.now();
+      const ttl = new Date(Date.now() - DB_ROW_TTL_MS);
+      void db.rateLimitHit
+        .deleteMany({ where: { createdAt: { lt: ttl } } })
+        .catch(() => { /* limpieza best-effort */ });
+    }
+
+    return { allowed: true, remaining: Math.max(0, maxRequests - count - 1) };
+  } catch {
+    // BD no accesible (cold start, timeout): degradar al limitador en
+    // memoria por instancia durante 30 s — mejor un límite relajado
+    // que penalizar cada request con un intento de conexión fallido
+    dbDegradedUntil = Date.now() + DB_DEGRADE_MS;
+    return checkRateLimit(key, maxRequests, windowMs);
+  }
+}
+
 // /auth/setup: máximo 5 setups por hora por IP
 // (suficiente para desarrollo, evita abuso en producción)
+// v4.3.3 (P1-14): persistido en BD — el bypass multi-instancia del
+// limitador en memoria permitía crear cuentas basura a ritmo N×5/h.
 export function checkAuthSetupRateLimit(ip: string) {
-  return checkRateLimit(`auth-setup:${ip}`, 5, 60 * 60 * 1000);
+  return dbCheckRateLimit(`auth-setup:${ip}`, 5, 60 * 60 * 1000);
 }
 
 // /license/validate: máximo 10 intentos por 15 minutos por userId
 // (evita fuerza bruta de claves de licencia de 16 caracteres)
+// v4.3.3 (P1-14): persistido — el conteo cruza instancias.
 export function checkLicenseValidateRateLimit(userId: string) {
-  return checkRateLimit(`license-validate:${userId}`, 10, 15 * 60 * 1000);
+  return dbCheckRateLimit(`license-validate:${userId}`, 10, 15 * 60 * 1000);
 }
 
 // /api/upload: máximo 30 subidas por 10 minutos por userId
@@ -103,8 +191,9 @@ export function checkUploadRateLimit(userId: string) {
 // credentials robados a otras apps).
 // v4.2.0: los límites de email login/register se retiraron junto con
 // las rutas de email (login ahora solo Telegram/Google).
+// v4.3.3 (P1-14): persistido en BD.
 export function checkGoogleLoginRateLimit(ip: string) {
-  return checkRateLimit(`google-login:${ip}`, 10, 15 * 60 * 1000);
+  return dbCheckRateLimit(`google-login:${ip}`, 10, 15 * 60 * 1000);
 }
 
 // /auth/qvapay (mini-app, F3): mismo presupuesto que Google — 10
@@ -112,8 +201,9 @@ export function checkGoogleLoginRateLimit(ip: string) {
 // del init_data), pero limitamos igual el sondeo repetido: el
 // verify es CPU-bound y no hay razón para ráfagas desde un cliente.
 // El flujo normal son 1-2 llamadas por login (sondeo + definitiva).
+// v4.3.3 (P1-14): persistido en BD.
 export function checkQvaPayLoginRateLimit(ip: string) {
-  return checkRateLimit(`qvapay-login:${ip}`, 10, 15 * 60 * 1000);
+  return dbCheckRateLimit(`qvapay-login:${ip}`, 10, 15 * 60 * 1000);
 }
 
 // ============================================
@@ -124,15 +214,17 @@ export function checkQvaPayLoginRateLimit(ip: string) {
 // un código no expone nada (solo quien CONFIRMA con sesión válida lo
 // consume), pero frenamos el flood a la tabla qvapay_link_codes.
 // El "Reenviar código" de la UI cabe de sobra en este presupuesto.
+// v4.3.3 (P1-14): persistido en BD.
 export function checkQvaPayLinkStartRateLimit(ip: string) {
-  return checkRateLimit(`qvapay-link-start:${ip}`, 5, 10 * 60 * 1000);
+  return dbCheckRateLimit(`qvapay-link-start:${ip}`, 5, 10 * 60 * 1000);
 }
 
 // /auth/qvapay-link/status: polling ligero del navegador — 240 por
 // 10 minutos por IP. Con el intervalo de 3.5 s de la UI son ~171
 // llamadas en los 10 min de vida del código, MUY por debajo del
 // rate limit global del proxy (300/60 s): el flujo completo no lo
-// dispara (criterio de aceptación de F5).
+// dispara (criterio de aceptación de F5). Sigue en memoria: es una
+// lectura barata por IP, no un vector de abuso.
 export function checkQvaPayLinkStatusRateLimit(ip: string) {
   return checkRateLimit(`qvapay-link-status:${ip}`, 240, 10 * 60 * 1000);
 }
@@ -141,8 +233,9 @@ export function checkQvaPayLinkStatusRateLimit(ip: string) {
 // autenticado. El código tiene 31^6 ≈ 887 M combinaciones: con este
 // tope la fuerza bruta es inaccesible incluso para una cuenta
 // legítima que intente adivinar códigos ajenos.
+// v4.3.3 (P1-14): persistido en BD.
 export function checkQvaPayLinkConfirmRateLimit(userId: string) {
-  return checkRateLimit(`qvapay-link-confirm:${userId}`, 10, 10 * 60 * 1000);
+  return dbCheckRateLimit(`qvapay-link-confirm:${userId}`, 10, 10 * 60 * 1000);
 }
 
 // ============================================

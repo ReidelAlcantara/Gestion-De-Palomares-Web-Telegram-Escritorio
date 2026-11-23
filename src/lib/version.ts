@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.1';
+export const APP_VERSION = '4.3.3';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.3',
+    date: '2026-11-23',
+    title: 'Bloque 1 de auditoría: integridad offline, export seguro, CORS y rate limiting real',
+    changes: [
+      '📴 Sin IndexedDB (modo privado, cuota llena) la app ya NO miente con "guardado offline": encolar una operación ahora falla con un error visible y online intenta la entrega directa (antes la operación se perdía en silencio)',
+      '🐦 Dar de baja una paloma sin conexión ya no la hace "desaparecer y reaparecer": el espejo local marca la baja como el servidor (INACTIVE), consistente con el flujo online',
+      '💾 Respaldos más seguros y con versión de esquema: el export ya no incluye la clave de licencia ni referencias de cobros, limita notificaciones (500) e historial (1000), y marca schemaVersion; el import rechaza respaldos de esquemas futuros con mensaje claro',
+      '🖼️ Subida de imágenes endurecida: se verifican los magic bytes del contenido (un SVG o archivo renombrado ya no pasa por "jpeg") y las dimensiones reales (máx. 40MP contra bombas de descompresión)',
+      '🛡️ CORS restrictivo: la API ya no responde Access-Control-Allow-Origin * a cualquier web — allowlist de las plataformas reales (APK, dominio propio, previews, Telegram, QvaPay, dev), ampliable con la variable CORS_EXTRA_ORIGINS',
+      '⏱️ Rate limiting persistido en base de datos para los endpoints sensibles (login Google/QvaPay, setup, vinculación de escritorio, validación de licencias): el conteo ya no se bypassea con varias instancias del servidor; si la BD no responde, degrada a memoria (nunca bloquea de más)',
+      '🚀 v4.3.2 (hotfix, incluido): cron de notificaciones de Vercel vuelto a diario — el cada-15-min rompía el plan Hobby y dejó todos los builds en ERROR; GitHub Actions mantiene la cadencia de 15 min',
+    ],
+  },
   {
     version: '4.3.1',
     date: '2026-11-23',

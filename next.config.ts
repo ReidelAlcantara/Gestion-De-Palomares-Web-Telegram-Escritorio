@@ -153,17 +153,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // v4.3.3 (P1-13 del informe): el CORS estático con origen '*'
+        // se MOVIÓ a src/proxy.ts — ahora es dinámico por allowlist
+        // (APK Capacitor, dominio propio, previews, dev) y rechaza
+        // orígenes desconocidos. Los headers estáticos sobreescribían
+        // a los del proxy, así que aquí no debe quedar ninguno.
         source: '/api/:path*',
-        headers: [
-          // NOTA: se eliminó 'Access-Control-Allow-Credentials' porque la
-          // combinación credenciales + origen '*' es inválida según la spec
-          // CORS. La autenticación viaja en headers (Authorization /
-          // X-Telegram-Init-Data), que ya están permitidos abajo, y así el
-          // APK de Capacitor y la web PWA pueden llamar a la API sin problema.
-          { key: 'Access-Control-Allow-Origin', value: '*' },
-          { key: 'Access-Control-Allow-Methods', value: 'GET,POST,PUT,DELETE,PATCH,OPTIONS' },
-          { key: 'Access-Control-Allow-Headers', value: 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Telegram-Init-Data' },
-        ],
+        headers: [],
       },
       {
         // Manifest con MIME correcto (necesario para PWA installable)

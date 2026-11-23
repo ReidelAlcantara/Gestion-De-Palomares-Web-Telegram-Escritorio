@@ -9,14 +9,41 @@
 // (F6: los límites de los códigos de escritorio se retiraron junto
 //  con las rutas que los usaban)
 // ============================================
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   checkRateLimit,
+  dbCheckRateLimit,
   checkAuthSetupRateLimit,
   checkLicenseValidateRateLimit,
   checkUploadRateLimit,
   getClientIP,
 } from '@/lib/rate-limit';
+
+// v4.3.3 (P1-14): los helpers sensibles son ASYNC y persisten en la
+// tabla rate_limit_hits (dbCheckRateLimit). Mock de la BD con un
+// contador real por key para ejercitar el camino persistente.
+const dbHits = vi.hoisted(() => new Map<string, number>());
+const dbFailing = vi.hoisted(() => ({ failing: false }));
+vi.mock('@/lib/db', () => ({
+  db: {
+    rateLimitHit: {
+      count: vi.fn(async (args: { where: { key: string } }) => {
+        if (dbFailing.failing) throw new Error('BD caída (test)');
+        return dbHits.get(args.where.key) ?? 0;
+      }),
+      create: vi.fn(async (args: { data: { key: string } }) => {
+        if (dbFailing.failing) throw new Error('BD caída (test)');
+        dbHits.set(args.data.key, (dbHits.get(args.data.key) ?? 0) + 1);
+      }),
+      deleteMany: vi.fn(async () => { /* limpieza: irrelevante aquí */ }),
+    },
+  },
+}));
+
+beforeEach(() => {
+  dbHits.clear();
+  dbFailing.failing = false;
+});
 
 describe('checkRateLimit', () => {
   it('debe permitir la primera request', () => {
@@ -55,63 +82,92 @@ describe('checkRateLimit', () => {
   });
 });
 
-describe('checkAuthSetupRateLimit', () => {
-  it('debe permitir hasta 5 requests por IP', () => {
+describe('checkAuthSetupRateLimit (persistido en BD — v4.3.3)', () => {
+  it('debe permitir hasta 5 requests por IP', async () => {
     for (let i = 0; i < 5; i++) {
-      const result = checkAuthSetupRateLimit('192.168.1.100');
+      const result = await checkAuthSetupRateLimit('192.168.1.100');
       expect(result.allowed).toBe(true);
     }
   });
 
-  it('debe bloquear la 6ª request', () => {
+  it('debe bloquear la 6ª request', async () => {
     const ip = '192.168.1.101';
     for (let i = 0; i < 5; i++) {
-      checkAuthSetupRateLimit(ip);
+      await checkAuthSetupRateLimit(ip);
     }
-    const result = checkAuthSetupRateLimit(ip);
+    const result = await checkAuthSetupRateLimit(ip);
     expect(result.allowed).toBe(false);
     expect(result.retryAfter).toBeGreaterThan(0);
   });
 
-  it('debe aislar por IP', () => {
+  it('debe aislar por IP', async () => {
     for (let i = 0; i < 5; i++) {
-      checkAuthSetupRateLimit('10.0.0.1');
+      await checkAuthSetupRateLimit('10.0.0.1');
     }
-    const blocked = checkAuthSetupRateLimit('10.0.0.1');
-    const allowed = checkAuthSetupRateLimit('10.0.0.2');
+    const blocked = await checkAuthSetupRateLimit('10.0.0.1');
+    const allowed = await checkAuthSetupRateLimit('10.0.0.2');
 
     expect(blocked.allowed).toBe(false);
     expect(allowed.allowed).toBe(true);
   });
 });
 
-describe('checkLicenseValidateRateLimit', () => {
-  it('debe permitir hasta 10 intentos por userId', () => {
+describe('checkLicenseValidateRateLimit (persistido en BD — v4.3.3)', () => {
+  it('debe permitir hasta 10 intentos por userId', async () => {
     for (let i = 0; i < 10; i++) {
-      const result = checkLicenseValidateRateLimit('user-test-1');
+      const result = await checkLicenseValidateRateLimit('user-test-1');
       expect(result.allowed).toBe(true);
     }
   });
 
-  it('debe bloquear el 11º intento', () => {
+  it('debe bloquear el 11º intento', async () => {
     const userId = 'user-test-2';
     for (let i = 0; i < 10; i++) {
-      checkLicenseValidateRateLimit(userId);
+      await checkLicenseValidateRateLimit(userId);
     }
-    const result = checkLicenseValidateRateLimit(userId);
+    const result = await checkLicenseValidateRateLimit(userId);
     expect(result.allowed).toBe(false);
     expect(result.retryAfter).toBeGreaterThan(0);
   });
 
-  it('debe aislar por userId', () => {
+  it('debe aislar por userId', async () => {
     for (let i = 0; i < 10; i++) {
-      checkLicenseValidateRateLimit('user-test-3');
+      await checkLicenseValidateRateLimit('user-test-3');
     }
-    const blocked = checkLicenseValidateRateLimit('user-test-3');
-    const allowed = checkLicenseValidateRateLimit('user-test-4');
+    const blocked = await checkLicenseValidateRateLimit('user-test-3');
+    const allowed = await checkLicenseValidateRateLimit('user-test-4');
 
     expect(blocked.allowed).toBe(false);
     expect(allowed.allowed).toBe(true);
+  });
+});
+
+describe('dbCheckRateLimit (v4.3.3 — P1-14)', () => {
+  it('cuenta en la BD: registra hits y bloquea al llegar al tope', async () => {
+    const key = 'db-test-1';
+    for (let i = 0; i < 3; i++) {
+      const r = await dbCheckRateLimit(key, 3, 60_000);
+      expect(r.allowed).toBe(true);
+    }
+    expect(dbHits.get(key)).toBe(3);
+    const blocked = await dbCheckRateLimit(key, 3, 60_000);
+    expect(blocked.allowed).toBe(false);
+    // Bloqueado: NO se registra otro hit (el contador no crece de más)
+    expect(dbHits.get(key)).toBe(3);
+  });
+
+  it('degrada a memoria cuando la BD falla (nunca bloquea de más)', async () => {
+    dbFailing.failing = true;
+    const key = 'db-test-fallback';
+    // La 1ª llamada falla contra la BD → circuit breaker + memoria
+    const a = await dbCheckRateLimit(key, 2, 60_000);
+    expect(a.allowed).toBe(true);
+    // Las siguientes van directas a memoria (circuit breaker abierto)
+    const b = await dbCheckRateLimit(key, 2, 60_000);
+    expect(b.allowed).toBe(true);
+    const c = await dbCheckRateLimit(key, 2, 60_000);
+    expect(c.allowed).toBe(false);
+    dbFailing.failing = false;
   });
 });
 

@@ -25,6 +25,40 @@ import { checkUploadRateLimit } from '@/lib/rate-limit';
 // Tamaño máximo aceptado del payload base64 (~4MB de imagen)
 const MAX_BASE64_LENGTH = 4 * 1024 * 1024 * 1.4;
 
+// v4.3.3 (P1-12 del informe): límite de dimensiones tras subir — una
+// "bomba de descompresión" de pocos MB puede declarar 30.000×30.000 px.
+const MAX_PIXELS = 40_000_000; // 40 MP
+
+/**
+ * v4.3.3 (P1-12): lee los magic bytes del base64 y devuelve el MIME
+ * REAL del contenido (null si no coincide con ningún formato aceptado).
+ * El header del data URL lo controla el cliente; el contenido, no.
+ */
+function sniffImageMime(base64Head: string): string | null {
+  try {
+    // 24 chars base64 = 18 bytes (múltiplo de 4: sin padding intermedio)
+    const bin = atob(base64Head.slice(0, 24));
+    const b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    const ascii = (s: string, off = 0) => {
+      for (let i = 0; i < s.length; i++) if (b[off + i] !== s.charCodeAt(i)) return false;
+      return true;
+    };
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+    if (b[0] === 0x89 && ascii('PNG\r\n\x1a\n')) return 'image/png';
+    if (ascii('GIF8')) return 'image/gif';
+    if (ascii('RIFF') && ascii('WEBP', 8)) return 'image/webp';
+    if (ascii('ftyp', 4)) {
+      const brand = String.fromCharCode(b[8], b[9], b[10], b[11]);
+      if (['heic', 'heix', 'hevc', 'mif1', 'msf1'].includes(brand)) return 'image/heic';
+      if (['avif', 'avis'].includes(brand)) return 'image/avif';
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     // Exigir autenticación
@@ -57,9 +91,26 @@ export async function POST(request: NextRequest) {
     const { image } = body;
 
     // Validar que sea un data URL de imagen
-    if (!image || typeof image !== 'string' || !/^data:image\/(jpeg|png|webp|gif|heic|avif);base64,/i.test(image)) {
+    const mimeMatch = image && typeof image === 'string'
+      ? image.match(/^data:(image\/(?:jpeg|png|webp|gif|heic|avif));base64,/i)
+      : null;
+    if (!mimeMatch) {
       return NextResponse.json(
         { error: 'Imagen inválida: se requiere un data URL de imagen (data:image/...)' },
+        { status: 400 }
+      );
+    }
+
+    // v4.3.3 (P1-12): el MIME declarado en el data URL lo controla el
+    // cliente — verificar el contenido REAL (magic bytes). Un SVG o un
+    // HTML polyglot renombrado a "image/jpeg" no pasa; tampoco un
+    // ejecutable o un archivo arbitrario.
+    const declaredMime = mimeMatch[1].toLowerCase();
+    const base64Head = image.slice(mimeMatch[0].length);
+    const sniffedMime = sniffImageMime(base64Head);
+    if (!sniffedMime || sniffedMime !== declaredMime) {
+      return NextResponse.json(
+        { error: 'El contenido del archivo no coincide con el formato declarado.' },
         { status: 400 }
       );
     }
@@ -79,6 +130,19 @@ export async function POST(request: NextRequest) {
       folder: `palomagest/${userId}`,
       resource_type: 'image',
     });
+
+    // v4.3.3 (P1-12): bombas de descompresión — un archivo de pocos MB
+    // puede declarar decenas de MP. Cloudinary informa las dimensiones
+    // reales: si superan el tope, se destruye el asset y se rechaza.
+    if ((result.width || 0) * (result.height || 0) > MAX_PIXELS) {
+      await cloudinary.uploader.destroy(result.public_id).catch(() => {
+        /* best-effort: el asset queda huérfano pero no se sirve */
+      });
+      return NextResponse.json(
+        { error: 'La imagen supera las dimensiones permitidas (máximo 40 MP).' },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({
       url: result.secure_url,
