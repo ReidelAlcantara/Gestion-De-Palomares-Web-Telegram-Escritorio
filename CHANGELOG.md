@@ -4,6 +4,32 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.8] — 2026-11-24: Landing centrado y a todo el ancho en escritorio
+
+#### 🖥️ Bug reportado por el dueño: «el landing en navegador no aprovecha todo el espacio de la pantalla, la información no está centrada y quedan espacios a los lados»
+
+**Causa raíz (medida en producción a 1920px):** el contenedor del landing heredaba
+el `padding-left: 220px` reservado al rail lateral de escritorio (regla
+`html.platform-web .app-container` del rediseño de la sesión 22) — pero en el
+landing ese rail NO se monta (pantalla pública de marketing; en navegador sin
+sesión la plataforma es 'browser' y sin rail). Resultado: 220px muertos a la
+izquierda, contenido descentrado ~100px y contenedor además limitado a 1200px
+con secciones internas de 1152px (max-w-6xl) — ni siquiera llenaba el
+contenedor.
+
+**Fix (v4.3.8):**
+- `AppShell`: nueva clase `landing-shell` en el contenedor cuando la pantalla
+  es el landing; el rail lateral ya no se monta en el landing.
+- `globals.css`: `.app-container.landing-shell` — contenedor simétrico (sin
+  hueco de rail), paddings 24px, max-width 1400px.
+- `LandingScreen`: header 6xl→7xl, hero 4xl→5xl, stats 5xl→7xl, secciones
+  6xl→7xl, FAQ/CTA final 3xl→4xl.
+
+Medido tras el deploy (1920px): contenedor 1400px centrado (márgenes 260px
+simétricos), contenido centrado, sin hueco muerto a la izquierda.
+
+---
+
 ## [4.3.7] — 2026-11-23: Adiós al bucle de autenticación en la mini-app de Telegram
 
 #### 🔁 Bug reportado por el dueño: «tras el registro, la app sigue mostrando la pantalla de autenticación en vez de ir a inicio»

@@ -429,7 +429,7 @@ export function LandingScreen() {
             : 'bg-transparent'
         }`}
       >
-        <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             {/* Icono oficial de la app — el mismo que la APK Android */}
             <img src="/icons/icon-192.png" alt="PalomaGest" className="size-9 rounded-xl object-cover shadow-lg shadow-primary/20 border border-white/10" draggable={false} />
@@ -505,7 +505,7 @@ export function LandingScreen() {
         <div className="absolute bottom-1/4 right-0 size-[400px] rounded-full blur-[100px] opacity-50 pointer-events-none"
           style={{ background: 'radial-gradient(circle, oklch(0.78 0.18 200 / 0.3), transparent 70%)' }} />
 
-        <div className="relative max-w-4xl mx-auto text-center">
+        <div className="relative max-w-5xl mx-auto text-center">
           {/* Logo de la app — CENTRADO y encima del badge de versión
               (v4.0.0: el usuario pidió icono arriba, diálogo debajo) */}
           <motion.div
@@ -671,7 +671,7 @@ export function LandingScreen() {
       {/* STATS SECTION */}
       {/* ============================================ */}
       <section className="py-12 sm:py-16 px-5 border-y border-border/50 bg-muted/20">
-        <div className="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
+        <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6">
           {STATS.map((stat, i) => (
             <motion.div
               key={stat.label}
@@ -697,7 +697,7 @@ export function LandingScreen() {
       {/* MODULES SECTION */}
       {/* ============================================ */}
       <section className="py-14 sm:py-20 px-5">
-        <div className="max-w-6xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -760,7 +760,7 @@ export function LandingScreen() {
       {/* TECH FEATURES SECTION */}
       {/* ============================================ */}
       <section className="py-14 sm:py-20 px-5 bg-muted/20 border-y border-border/50">
-        <div className="max-w-6xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -802,7 +802,7 @@ export function LandingScreen() {
       {/* PRICING SECTION */}
       {/* ============================================ */}
       <section className="py-14 sm:py-20 px-5">
-        <div className="max-w-6xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -878,7 +878,7 @@ export function LandingScreen() {
       {/* FAQ SECTION */}
       {/* ============================================ */}
       <section className="py-14 sm:py-20 px-5 bg-muted/20 border-y border-border/50">
-        <div className="max-w-3xl mx-auto">
+        <div className="max-w-4xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -1000,7 +1000,7 @@ export function LandingScreen() {
       {/* FOOTER */}
       {/* ============================================ */}
       <footer className="py-12 px-5 border-t border-border/50">
-        <div className="max-w-6xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
             <div className="flex items-center gap-2.5">
               <div className="size-8 rounded-lg bg-gradient-to-br from-primary to-secondary flex items-center justify-center">

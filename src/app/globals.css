@@ -585,6 +585,21 @@ html.in-qvapay .bottomsheet-safe {
     padding-right: 24px;
   }
 
+  /* v4.3.8 (bug del dueño: landing descentrado en escritorio): el landing
+     es una página pública de marketing SIN rail lateral — pero heredaba el
+     hueco de 220px de la regla base (html.platform-web .app-container),
+     reservado a un rail que en el landing no se monta (plataforma browser
+     sin sesión). Contenedor simétrico (sin hueco) y más ancho: el landing
+     debe aprovechar todo el ancho de la pantalla y quedar centrado. */
+  html.platform-web .app-container.landing-shell,
+  .app-container.landing-shell {
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
   /* Pantallas interiores ya no necesitan tanto colchón inferior:
      sin barra flotante, solo el margen natural del contenido */
   html.platform-web .screen-bottom-pad {

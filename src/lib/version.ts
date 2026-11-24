@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.7';
+export const APP_VERSION = '4.3.8';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.8',
+    date: '2026-11-24',
+    title: 'Landing centrado y a todo el ancho en escritorio',
+    changes: [
+      '🖥️ Corregido el landing en navegador/escritorio: heredaba el hueco de 220px del rail lateral de escritorio aunque en esa pantalla no se monta ningún rail — el contenido quedaba descentrado ~100px y con huecos laterales enormes',
+      '📐 El contenedor del landing ahora es simétrico (sin hueco de rail) y llega a 1400px de ancho; las secciones internas (features, capturas, precios, FAQ, CTA) ensanchadas para aprovechar el espacio',
+      '🧭 El rail lateral de escritorio ya no se monta en el landing (página pública de marketing, no el shell de la app)',
+    ],
+  },
   {
     version: '4.3.7',
     date: '2026-11-23',

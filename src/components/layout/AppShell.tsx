@@ -314,6 +314,8 @@ export function AppShell() {
 
   // Determinar si se debe mostrar el header
   const showHeader = !noHeaderScreens.includes(currentScreen);
+  // v4.3.8: el landing usa su propio contenedor simétrico (landing-shell)
+  const isLandingScreen = currentScreen === 'landing';
 
   // Componente de la pantalla actual
   const CurrentScreenComponent = screenComponents[currentScreen];
@@ -364,9 +366,12 @@ export function AppShell() {
     // Contenedor principal con ancho máximo de 480px
     // Rediseño web (sesión 22): `bottomnav-web` permite ocultar la barra
     // flotante en CSS cuando el rail de escritorio está montado.
+    // v4.3.8: el landing es una página pública de marketing — NO usa el
+    // shell de escritorio (rail + hueco de 220px): `landing-shell` lo
+    // centra simétrico y le da todo el ancho disponible (ver globals.css).
     <div
       ref={containerRef}
-      className={`app-container bg-background${showHeader ? '' : ' safe-top'}${webShell ? ' bottomnav-web' : ''}`}
+      className={`app-container bg-background${showHeader ? '' : ' safe-top'}${webShell && !isLandingScreen ? ' bottomnav-web' : ''}${isLandingScreen ? ' landing-shell' : ''}`}
     >
       {/* Header: se muestra en todas las pantallas excepto splash/tips/register/desktop-login y modales full-screen */}
       {showHeader && <Header />}
@@ -378,8 +383,9 @@ export function AppShell() {
 
       {/* Rail lateral de escritorio (rediseño web, sesión 22): solo
           plataforma web con viewport ≥1024px. Sustituye a la barra
-          flotante en escritorio. */}
-      {webShell && <WebShellRail />}
+          flotante en escritorio. v4.3.8: NO en el landing (página
+          pública de marketing: sin rail ni su hueco). */}
+      {webShell && !isLandingScreen && <WebShellRail />}
 
       {/* Command Palette (Ctrl+K / Cmd+K) */}
       <CommandPalette />
