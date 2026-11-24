@@ -1,0 +1,81 @@
+// ============================================
+// WARM-UP DE NEON ANTES DE prisma migrate deploy
+// ============================================
+// (v4.3.11, incidente recurrente P1002 en los builds de Vercel)
+//
+// Síntoma: "Error: P1002 — Timed out trying to acquire a postgres
+// advisory lock (SELECT pg_advisory_lock(72707369)). Timeout: 10000ms".
+//
+// Causa (diagnosticada con acceso directo a la BD): el advisory lock
+// NO está retenido por nadie (pg_locks vacío) — el migrate falla
+// porque el COMPUTE de Neon está suspendido (auto-suspend ~5 min sin
+// tráfico) y su reactivación (cold-start) tarda más que el timeout de
+// 10 s con el que prisma migrate intenta adquirir el lock. El build
+// de Vercel corre ~2 min de "prisma generate" + "next build" antes de
+// la fase de migrate: para entonces el compute se volvió a suspender
+// (la app en producción no recibe tráfico durante el build) y el
+// primer intento de conexión del migrate se encuentra el cold-start.
+//
+// Fix: conectar SIN prisma (pg puro) ANTES del migrate y esperar a
+// que Neon termine de despertar. Una conexión TLS simple de ~1-30 s
+// (reintentando) cuesta mucho menos que un deploy roto, y al llegar
+// el migrate el compute ya está caliente y el advisory lock se
+// adquiere en <1 s (verificado).
+//
+// No-op seguro: si DATABASE_URL no existe (build local de la APK)
+// el script termina OK sin tocar nada.
+// ============================================
+import { Client } from 'pg';
+
+const TIMEOUT_MS = 60_000; // techo total del warm-up
+const STEP_MS = 2_000; // espera entre intentos
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function warmup() {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    console.log('[db-warmup] sin DATABASE_URL — no-op (build local)');
+    return;
+  }
+
+  const started = Date.now();
+  let attempt = 0;
+  // Un solo connect() de pg despierta el compute de Neon; el ciclo de
+  // reintentos cubre el caso límite en que el despertar tarda más que
+  // el connectionTimeoutMillis del primer intento.
+  for (;;) {
+    attempt++;
+    const c = new Client({
+      connectionString: url,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 15_000,
+      statement_timeout: 10_000,
+    });
+    try {
+      await c.connect();
+      // SELECT trivial: fuerza la ruta de ejecución completa y confirma
+      // que el compute responde, no solo que el TCP/TLS se estableció.
+      await c.query('SELECT 1');
+      await c.end();
+      console.log(
+        `[db-warmup] compute de Neon listo (intento ${attempt}, ${Math.round((Date.now() - started) / 1000)} s)`,
+      );
+      return;
+    } catch (e) {
+      await c.end().catch(() => {});
+      if (Date.now() - started > TIMEOUT_MS) {
+        // No romper el build por el warm-up: migrate deploy emitirá su
+        // propio error si la BD sigue inalcanzable.
+        console.warn(`[db-warmup] no confirmado tras ${TIMEOUT_MS / 1000} s — se continúa`);
+        return;
+      }
+      console.warn(`[db-warmup] intento ${attempt} falló (${e.message}) — reintentando`);
+      await sleep(STEP_MS);
+    }
+  }
+}
+
+warmup();
