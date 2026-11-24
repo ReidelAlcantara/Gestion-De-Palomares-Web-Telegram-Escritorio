@@ -497,12 +497,17 @@ export function ConfiguracionScreen() {
         body: JSON.stringify({ confirm: 'RESET' }),
       });
       if (res.ok) {
-        toast.success('Todos los datos han sido eliminados');
-        // Limpiar store local
+        toast.success('Datos del palomar eliminados — tu cuenta y tu licencia se conservan');
+        // v4.3.10: limpiar el PERFIL del palomar en el store, pero la
+        // licencia NO se falsea a "free": el reset ya NO la borra en el
+        // servidor, y setLicenseStatus(false,…) aquí haría que el shell
+        // mandara al usuario a la puerta de licencia hasta que AppShell
+        // re-hidrate desde /api/license/status (flash de paywall para un
+        // premium legítimo). La re-hidratación la hace el propio AppShell
+        // al navegar (useEffect license/status) — aquí no la tocamos.
         setUserData({ loftName: null, username: '', loftPhoto: null, location: null });
         setRegistered(false);
         setTipsCompleted(false);
-        setLicenseStatus(false, null, null, false, undefined);
         // Cerrar diálogo y navegar
         setResetDialogOpen(false);
         navigate('splash');
@@ -1208,7 +1213,7 @@ export function ConfiguracionScreen() {
                        </div>
                        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-destructive">Zona Peligrosa</h3>
                     </div>
-                    <p className="text-[10px] font-bold text-destructive/60 italic">Cuidado: Las acciones de esta sección eliminan datos de forma permanente en el ecosistema PalomaGest.</p>
+                    <p className="text-[10px] font-bold text-destructive/60 italic">Cuidado: «Borrar Todo el Palomar» elimina los datos de forma permanente. Tu cuenta, tu licencia premium y el tiempo de prueba ya consumido se conservan.</p>
                     <Button variant="destructive" className="w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest bg-destructive/10 border-none text-destructive hover:bg-destructive hover:text-white transition-all shadow-none" onClick={() => setResetDialogOpen(true)}>
                        Borrar Todo el Palomar
                     </Button>
@@ -1250,6 +1255,9 @@ export function ConfiguracionScreen() {
                 <div className="space-y-2">
                    <h3 className="text-xl font-black uppercase tracking-tight">Acción Irreversible</h3>
                    <p className="text-xs text-muted-foreground font-bold">Escribe la palabra <span className="text-destructive">RESET</span> para confirmar la eliminación total.</p>
+                   <p className="text-[10px] text-muted-foreground/70 font-bold leading-relaxed bg-muted/30 rounded-xl p-3">
+                     Se borran las palomas, crías, capturas, tratamientos y movimientos. Tu <span className="text-foreground font-black">cuenta</span> y tu <span className="text-foreground font-black">licencia premium</span> (con su fecha de vencimiento) <span className="text-foreground font-black">NO se borran</span>, y el tiempo de prueba ya consumido se mantiene.
+                   </p>
                 </div>
                 <Input className="h-14 rounded-2xl bg-destructive/5 border-none shadow-none text-center font-black tracking-widest text-destructive" placeholder="RESET" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)} />
                 <div className="flex gap-3">

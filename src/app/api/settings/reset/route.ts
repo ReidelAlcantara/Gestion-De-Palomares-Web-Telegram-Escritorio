@@ -1,19 +1,30 @@
 // ============================================
-// API: /api/settings/reset - Reiniciar Todos los Datos
+// API: /api/settings/reset - Borrar Todo el Palomar
 // ============================================
-// POST - Elimina TODOS los datos del usuario.
+// POST - Elimina los DATOS del palomar del usuario.
 //
 // ⚠️ ESTA OPERACIÓN ES IRREVERSIBLE ⚠️
 // Se requiere el parámetro "confirm" con valor "RESET" en el cuerpo.
-// Elimina en orden correcto para respetar las restricciones FK:
+//
+// v4.3.10 (bug reportado por el dueño): ANTES borraba también la CUENTA
+// y la LICENCIA. Ahora SOBREVIVEN:
+//   - La cuenta (User): el re-login por telegramId / qvaPayUuid /
+//     Google re-encuentra el mismo usuario (upsert por identidad).
+//   - Las licencias premium activas CON su fecha de vencimiento.
+//   - El tiempo de trial TRANSCURRIDO: el trial se computa desde
+//     user.createdAt (license-guard) → borrar el palomar NO re-activa
+//     el trial una y otra vez (anti-abuso pedido por el dueño).
+// Se borra (en orden FK):
 //   1. Historial de perfil de palomas
 //   2. Planes de tratamiento y asociaciones
-//   3. Capturas, transacciones, notificaciones, licencias
+//   3. Capturas, transacciones, notificaciones
 //   4. Reproducciones, tratamientos
 //   5. Palomas
-//   6. Listas configurables
-//   7. Estadísticas mensuales
-//   8. Finalmente: el usuario
+//   6. Listas configurables y estadísticas mensuales
+//   7. Estado de sync offline y log de operaciones
+//   8. Solicitudes de licencia pendientes/históricas y avisos
+//   9. Perfil del PALOMAR (loftName/loftPhoto/location → null) y
+//      tipsCompleted → false: vuelve a pasar el onboarding
 // ============================================
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -77,12 +88,13 @@ export async function POST(request: NextRequest) {
         where: { treatment: { userId: user.id } },
       });
 
-      // 3. Capturas, transacciones, notificaciones, licencias
+      // 3. Capturas, transacciones, notificaciones.
+      //    v4.3.10: las LICENCIAS YA NO SE BORRAN — la premium activa
+      //    sobrevive con su fecha de vencimiento (bug del dueño).
       await Promise.all([
         tx.capture.deleteMany({ where: { userId: user.id } }),
         tx.transaction.deleteMany({ where: { userId: user.id } }),
         tx.notification.deleteMany({ where: { userId: user.id } }),
-        tx.license.deleteMany({ where: { userId: user.id } }),
       ]);
 
       // 4. Reproducciones y tratamientos
@@ -106,14 +118,31 @@ export async function POST(request: NextRequest) {
         tx.syncOpLog.deleteMany({ where: { userId: user.id } }),
       ]);
 
-      // 8. Eliminar el usuario
-      await tx.user.delete({ where: { id: user.id } });
+      // 8. Solicitudes de licencia (histórico de aprobaciones/rechazos)
+      //    y avisos de market. Las LICENCIAS en sí no se tocan (v4.3.10).
+      await tx.licenseRequest.deleteMany({ where: { userId: user.id } });
+
+      // 9. v4.3.10: el usuario SOBREVIVE — se conserva la cuenta, la
+      //    licencia premium activa y el trial transcurrido (createdAt).
+      //    Solo se limpia el PERFIL DEL PALOMAR: el usuario vuelve a
+      //    pasar el onboarding (Configurar Palomar) al re-entrar.
+      //    googleEmail/googleToken NO se tocan: la identidad de login
+      //    de la web es el vínculo de Google y debe seguir operativa.
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          loftName: null,
+          loftPhoto: null,
+          location: null,
+          tipsCompleted: false,
+        },
+      });
     }); // fin de la transacción de reset
 
     return NextResponse.json({
       message:
-        "Todos los datos han sido eliminados exitosamente. La aplicación ha sido reiniciada a su estado inicial.",
-      deletedUser: user.username,
+        "Todos los datos del palomar han sido eliminados. Tu cuenta y tu licencia se han conservado.",
+      resetUser: user.username,
     });
   } catch (error) {
     console.error("Error al reiniciar datos:", error);

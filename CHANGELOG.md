@@ -4,6 +4,40 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.10] — 2026-11-24: «Borrar Todo el Palomar» conserva cuenta y licencia
+
+#### 🛡️ Bug reportado por el dueño: «al eliminar el palomar… los usuarios con licencia premium activa deben conservar su licencia con su fecha vigente de vencimiento y no borrarla»
+
+**Causa raíz:** `/api/settings/reset` borraba TODO en una transacción —
+incluidas las `licenses` (`deleteMany`) y la propia cuenta (`user.delete`).
+El header de la ruta incluso lo documentaba como diseño.
+
+**Diseño implementado (v4.3.10, según indicación del dueño):**
+- La licencia premium activa **sobrevive con su fecha de vencimiento**: ya
+  no se ejecuta `license.deleteMany`.
+- El usuario **sobrevive**: el re-login por `telegramId` / `qvaPayUuid` /
+  Google re-encuentra la misma cuenta (upsert por identidad) — el flujo de
+  re-registro del palomar queda intacto.
+- El tiempo de trial **transcurrido sobrevive**: el trial se computa desde
+  `user.createdAt` (license-guard) → borrar el palomar NO re-activa el
+  trial una y otra vez. El exploit export→reset→import ya estaba bloqueado
+  (`/api/settings/import` tras `requireActiveLicense`).
+- Se borran solo los **datos del palomar**: palomas, crías, capturas,
+  tratamientos, movimientos, notificaciones, listas configurables,
+  estadísticas, estado de sync y solicitudes de licencia (histórico).
+- El perfil del palomar se limpia (`loftName`/`loftPhoto`/`location` →
+  null, `tipsCompleted` → false): el usuario vuelve a pasar el onboarding
+  de «Configurar Palomar» al re-entrar. La identidad de login
+  (`googleEmail`/`googleToken`) NO se toca.
+- UI: el diálogo de RESET ahora avisa que la cuenta y la licencia premium
+  se conservan; tras el reset el cliente ya NO falsea la licencia a "free"
+  (AppShell re-hidrata desde `/api/license/status`).
+
+**Tests:** nuevo suite `settings-reset.test.ts` — el reset NO borra
+usuario/licencia, sí borra datos del palomar, y conserva `createdAt`.
+
+---
+
 ## [4.3.9] — 2026-11-24: Login y registro centrados en escritorio
 
 #### 🖥️ Bug reportado por el dueño: «con la pantalla de autenticación sucede lo mismo, no está centrada, en web»

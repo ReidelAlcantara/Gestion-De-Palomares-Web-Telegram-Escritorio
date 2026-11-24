@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.9';
+export const APP_VERSION = '4.3.10';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.10',
+    date: '2026-11-24',
+    title: 'Borrar Todo el Palomar conserva cuenta y licencia',
+    changes: [
+      '🛡️ Al borrar todo el palomar ya NO se elimina tu cuenta ni tu licencia premium: la licencia activa se conserva con su fecha de vencimiento',
+      '⏳ El tiempo de prueba ya consumido se mantiene: borrar el palomar no re-activa el trial',
+      '🗑️ Se borran solo los datos del palomar: palomas, crías, capturas, tratamientos y movimientos',
+    ],
+  },
   {
     version: '4.3.9',
     date: '2026-11-24',
