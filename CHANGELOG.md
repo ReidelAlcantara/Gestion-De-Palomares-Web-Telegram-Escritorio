@@ -4,6 +4,27 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.11] — 2026-11-24: logo del palomar sin deformación
+
+#### 🖼️ Bug reportado por el dueño: «al subir el logo del palomar no se observa correctamente la imagen, en la versión web»
+
+**Causa raíz (verificada con el logo real del dueño, 735×558 horizontal):**
+`AvatarImage` (ui/avatar.tsx) usaba `aspect-square size-full` **sin
+`object-fit`** → el CSS por defecto es `object-fit: fill`, que **deforma**
+la imagen para llenar el cuadrado del avatar en vez de recortarla centrado.
+Máxima visibilidad en la web (WebShellRail de escritorio, Drawer, BottomNav
+comparten el componente). La subida nunca estuvo rota: la URL de
+Cloudinary se guarda bien y se sirve con 200 (jpeg/webp según navegador).
+
+**Fix:** `object-cover` en `AvatarImage` — recorte centrado, estándar de
+shadcn/ui para avatares. Afecta a todos los avatares de la app
+(loftPhoto del usuario) en cualquier plataforma.
+
+**Fotos de palomas:** no afectas — sus renders ya usaban `object-cover`
+explícito (recorte centrado, comportamiento estándar para fotos).
+
+---
+
 ## [4.3.10] — 2026-11-24: «Borrar Todo el Palomar» conserva cuenta y licencia
 
 #### 🛡️ Bug reportado por el dueño: «al eliminar el palomar… los usuarios con licencia premium activa deben conservar su licencia con su fecha vigente de vencimiento y no borrarla»

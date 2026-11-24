@@ -28,7 +28,12 @@ function AvatarImage({
   return (
     <AvatarPrimitive.Image
       data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
+      // v4.3.11 (bug del dueño): SIN object-fit el CSS por defecto es
+      // 'fill' — un logo horizontal (p. ej. 735×558) se DEFORMA al
+      // cuadrado del avatar en vez de recortarse centrado. El logo del
+      // palomar se veía "aplastado" (web/Drawer/BottomNav). object-cover
+      // es el estándar de shadcn/ui para avatares.
+      className={cn("aspect-square size-full object-cover", className)}
       {...props}
     />
   )

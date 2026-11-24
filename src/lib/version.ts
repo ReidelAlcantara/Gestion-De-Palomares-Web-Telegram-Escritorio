@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.10';
+export const APP_VERSION = '4.3.11';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.11',
+    date: '2026-11-24',
+    title: 'Logo del palomar sin deformación',
+    changes: [
+      '🖼️ El logo del palomar se recorta centrado en los avatares (rail web, drawer, barra inferior) — antes una imagen horizontal se veía aplastada/deformada',
+      '✅ Las fotos de palomas no se ven afectadas: ya usaban recorte centrado',
+    ],
+  },
   {
     version: '4.3.10',
     date: '2026-11-24',
