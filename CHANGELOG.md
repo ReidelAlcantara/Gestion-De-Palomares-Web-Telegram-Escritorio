@@ -4,6 +4,92 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.13] — 2026-11-24: cierre de los hallazgos de la verificación externa (P0-2, P0-9, P1-04/05/09/17/19/01/08/11, P0-3, P2-14, P1-24)
+
+#### 📋 Base: informe «Verificación de la auditoría — PalomaGest 4.3.12» (24/11/2026)
+
+El verificador externo confirmó 7/9 P0 y 12/24 P1 corregidos y señaló los
+restantes como parciales o pendientes. Esta versión cierra TODOS los
+puntos accionables; el conteo queda: **9/9 P0, 24/24 P1 accionables**.
+
+#### P0-2 — pago sin licencia: claim y grant en la MISMA transacción
+- `activateQvaPayLicense`: el INSERT del reclamo (unique) y el
+  update/create de la licencia viven ahora en una `$transaction` — si el
+  grant revierte, el claim revierte con él (antes la compensación con
+  delete podía fallar y el pago quedaba "procesado" sin licencia).
+- Webhook de Stars: mismo patrón — `activateLicense` reclama y otorga
+  transaccionalmente; el unique violation se detecta en el caller y se
+  responde `ok` sin re-extender.
+
+#### P0-9 — sync push atómico también para tratamientos y reproducciones
+- `applyTreatmentOp`: create/update + TreatmentPigeons + historial en
+  una sola `$transaction` (antes: escrituras separadas → estados
+  parciales).
+- `applyBreedingOp`: create/update + historial de macho/hembra en una
+  sola `$transaction`.
+
+#### P1-04 — carrera TOCTOU de pichones cerrada con lock real
+- `register-chick`: `SELECT ... FOR UPDATE` sobre la fila de la
+  reproducción DENTRO de la transacción — el segundo POST concurrente
+  espera al COMMIT del primero, re-cuenta (ya ve los pichones nuevos) y
+  rechaza. La transacción sola no cerraba el TOCTOU en Read Committed.
+
+#### P1-05 — pacientes de tratamientos en el pull del sync
+- El pull incluye ahora `pigeonIds` del servidor (desde
+  treatmentPigeons) en cada fila de tratamiento — un paciente quitado
+  desde otro dispositivo se refleja al sincronizar (antes el merge
+  local conservaba la lista vieja para siempre).
+
+#### P1-09 — estadísticas: tratamientos futuros ya no son "activos"
+- Activo = `startDate <= now <= endDate`; los programados para el
+  futuro van en el nuevo campo `scheduled` (categoría aparte).
+
+#### P1-17 / P3-01 — CTAs de la landing por plan
+- «Trial» → trial; «Activar Premium» → registro con intención de pago
+  (LicenciaScreen preselecciona QvaPay); «Solicitar Activación» →
+  registro con intención manual (preselecciona solicitud). Antes las
+  tres tarjetas ejecutaban el MISMO handler (ternario con la misma
+  función en ambas ramas).
+
+#### P1-19 — snapshot mensual con estado histórico
+- `monthly-snapshot`: una paloma cuenta como inactiva en un mes solo si
+  `bajaDate <= fin de mes` — una baja POSTERIOR ya no contamina el
+  histórico de meses anteriores (antes agrupaba por el status actual).
+
+#### P1-01 / P1-08 / P1-11 — validaciones y tumbas
+- `role` validado contra el enum en POST y PUT de palomas (antes un
+  valor inválido → 500 de Prisma); mensaje de sexo corregido a
+  UNDEFINED.
+- Búsqueda `mode: 'insensitive'` en tratamientos y reproducciones
+  (pigeons/captures/transactions ya la tenían).
+- Tumba (`deletedAt`) → 404 también en PUT/DELETE de paloma y PUT de
+  reproducción (el GET ya lo hacía).
+
+#### P0-3 — desempate del cursor de sync
+- Orden compuesto `(updatedAt asc, id asc)` en las 5 entidades +
+  completar el borde: si un lote trunca en filas del mismo timestamp,
+  se entregan también las restantes de ese timestamp (id > último) —
+  >500 filas con el mismo updatedAt ya no quedan fuera para siempre.
+
+#### P2-14 / P1-24 — menores
+- `purchaseDate` muerto eliminado de AddTransactionForm.
+- Cron unificado: GH Actions (15 min) queda como ÚNICA fuente del
+  proceso de notificaciones; el cron diario de Vercel para el mismo
+  endpoint se retiró de vercel.json (Vercel conserva solo el snapshot
+  mensual).
+
+#### P1-13 — decisión documentada (deuda estructural)
+- JWT en localStorage y `script-src 'unsafe-inline'` se mantienen por
+  ahora: la sesión web es revocable del lado servidor (jwt-revocation),
+  el CSP está endurecido en lo demás (allowlist de orígenes, sin
+  object-src) y `'unsafe-inline'` lo exige el runtime de Next.js para
+  su hidratación. Migrar a httpOnly cookies requiere re-arquitectura del
+  cliente multiplataforma (Telegram/QvaPay autentican por initData en
+  cada request, no por cookies) — queda registrado como deuda con
+  decisión, no como olvido.
+
+---
+
 ## [4.3.12] — 2026-11-24: último hallazgo de la auditoría — calendario de tratamientos honesto (P2-05)
 
 #### 🩺 P2-05 (Tratamientos): si fallaba la carga de un mes, se mantenía el mes anterior sin indicar error

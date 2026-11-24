@@ -135,8 +135,11 @@ export async function PUT(
     if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma exista y pertenezca al usuario
+    // v4.3.13 (P1-11, verificación externa 2026-11-24): tumba → 404 en
+    // PUT también (el GET ya lo hacía; editar una paloma borrada
+    // "revivía" datos parciales en el espejo)
     const existing = await db.pigeon.findUnique({ where: { id } });
-    if (!existing || (existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json(
         { error: 'Paloma no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -220,11 +223,19 @@ export async function PUT(
       // v4.2.0 (auditoría B12): validar enum (el POST ya lo hacía;
       // sin esto un valor inválido producía error Prisma 500)
       if (!['MALE', 'FEMALE', 'UNDEFINED'].includes(body.sex)) {
-        return NextResponse.json({ error: 'Sexo inválido (MALE, FEMALE o UNKNOWN)' }, { status: 400 });
+        return NextResponse.json({ error: 'Sexo inválido (MALE, FEMALE o UNDEFINED)' }, { status: 400 });
       }
       updateData.sex = body.sex;
     }
-    if (body.role !== undefined) updateData.role = body.role.trim();
+    if (body.role !== undefined) {
+      // v4.3.13 (P1-01, verificación externa 2026-11-24): validar el
+      // enum del rol — sin esto un valor inválido producía error Prisma
+      // 500 en el UPDATE. Mismo mensaje estilo que el POST.
+      if (!['SEDUCTOR', 'REPRODUCTOR', 'CORREDOR', 'CAPTURE', 'CHICK', 'UNDEFINED'].includes(body.role)) {
+        return NextResponse.json({ error: 'Rol inválido (SEDUCTOR, REPRODUCTOR, CORREDOR, CAPTURE, CHICK o UNDEFINED)' }, { status: 400 });
+      }
+      updateData.role = body.role;
+    }
     if (body.photo !== undefined) updateData.photo = body.photo || null;
     if (body.observations !== undefined) updateData.observations = body.observations?.trim() || null;
     if (body.motherId !== undefined) updateData.motherId = body.motherId || null;
@@ -318,8 +329,10 @@ export async function DELETE(
     if (licenseDeny) return licenseDeny;
 
     // Verificar que la paloma exista y pertenezca al usuario
+    // v4.3.13 (P1-11): tumba → 404 en DELETE también (dar de baja una
+    // paloma ya borrada es un no-op confuso, no un 200)
     const existing = await db.pigeon.findUnique({ where: { id } });
-    if (!existing || (existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json(
         { error: 'Paloma no encontrada' },
         { status: 404 }

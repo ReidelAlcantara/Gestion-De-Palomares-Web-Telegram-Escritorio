@@ -3,7 +3,6 @@ import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 import {
-  claimStarsCharge,
   isStarsChargeProcessed,
 } from '@/lib/qvapay-license-server';
 import {
@@ -145,24 +144,24 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ ok: true });
           }
 
-          const claimed = await claimStarsCharge(chargeId, userId);
-          if (!claimed) {
-            console.log('[TELEGRAM WEBHOOK] Cargo ya reclamado (carrera concurrente):', chargeId);
-            return NextResponse.json({ ok: true });
-          }
-
-          // v4.3.1 (hallazgo #3 del informe — pago sin licencia): si el
-          // otorgamiento falla tras el reclamo, se LIBERA el claim para
-          // que el reintento del webhook pueda otorgar la licencia. Sin
-          // esta compensación, el reintento veía isStarsChargeProcessed
-          // → true y el pago quedaba cobrado sin licencia para siempre.
+          // v4.3.13 (P0-2): claim y grant en la MISMA transacción (dentro
+          // de activateLicense). El reclamo INSERT falla con unique
+          // violation si otra carrera (webhook reentrante, reintento
+          // concurrente) reclamó primero → ese error se detecta AQUÍ y
+          // se responde ok sin re-extender. Cualquier OTRO fallo revierte
+          // la transacción completa (claim incluido) y el reintento del
+          // webhook podrá otorgar de verdad.
           try {
             await activateLicense(userId, 'STARS', chargeId);
           } catch (grantError) {
-            await db.qvaPayCharge
-              .delete({ where: { transactionUuid: `stars:${chargeId}` } })
-              .catch(() => { /* el claim no existe — nada que liberar */ });
-            console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (claim liberado para reintento):', chargeId);
+            const message = grantError instanceof Error ? grantError.message : String(grantError);
+            const isUniqueViolation =
+              message.includes('Unique constraint') || message.includes('P2002');
+            if (isUniqueViolation) {
+              console.log('[TELEGRAM WEBHOOK] Cargo ya reclamado (carrera concurrente):', chargeId);
+              return NextResponse.json({ ok: true });
+            }
+            console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (transacción revertida — reintento podrá otorgar):', chargeId);
             throw grantError;
           }
 
@@ -217,58 +216,71 @@ export async function POST(request: NextRequest) {
 // `notes` — un reintento del webhook con el mismo cargo no re-extiende.
 // P1-9: notes es ahora solo TRAZABILIDAD legible; la autoridad de la
 // idempotencia es el reclamo atómico en qvapay_charges (ver arriba).
+// v4.3.13 (P0-2, verificación externa 2026-11-24): cuando hay chargeId
+// (pagos Stars), el reclamo y el grant van en la MISMA $transaction —
+// antes el claim vivía fuera y la compensación (delete) podía fallar,
+// dejando el pago cobrado sin licencia para siempre. Ahora si el grant
+// revierte, el claim revierte con él. MANUAL/GIFT (sin cargo) no
+// necesitan reclamo: solo grant.
 async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT', chargeId?: string) {
   // 2026-11-14 (auditoría S-9): HERENCIA DE EXTENSIÓN — mismo criterio
   // que activateQvaPayLicense: si el usuario ya tenía licencia vigente,
   // el año NUEVO se suma desde el vencimiento ACTUAL (antes se pisaba
   // expiresAt desde hoy y un pago con meses restantes los perdía).
   const now = new Date();
+  const claimKey = chargeId ? `stars:${chargeId}` : null;
 
-  // Intentar encontrar una licencia existente para actualizarla o crear una nueva
-  const existingLicense = await db.license.findFirst({
-    where: { userId },
-    orderBy: { expiresAt: 'desc' }, // v4.3.1: licencia más vigente
-  });
+  await db.$transaction(async (tx) => {
+    // Reclamo DENTRO de la transacción (solo pagos con cargo idempotente)
+    if (claimKey) {
+      await tx.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
+    }
 
-  if (existingLicense) {
-    const base = existingLicense.expiresAt > now ? existingLicense.expiresAt : now;
-    const expiresAt = new Date(base);
-    expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-    await db.license.update({
-      where: { id: existingLicense.id },
-      data: {
-        type,
-        isActive: true,
-        activatedAt: now,
-        expiresAt,
-        ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
-      },
+    const existingLicense = await tx.license.findFirst({
+      where: { userId },
+      orderBy: { expiresAt: 'desc' }, // v4.3.1: licencia más vigente
     });
-  } else {
-    const expiresAt = new Date(now);
-    expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-    // v4.2.0 (auditoría B3d): clave generada con PRNG criptográfico
-    // (antes Math.random() — predecible en teoría). Formato XXXX-XXXX-XXXX-XXXX.
-    const randomKey = Array.from({ length: 16 }, () =>
-      randomInt(0, 32).toString(32).padStart(1, '0')
-    ).join('').slice(0, 16).replace(/(.{4})(?=.)/g, '$1-').toUpperCase();
-    await db.license.create({
-      data: {
-        userId,
-        licenseKey: randomKey,
-        type,
-        isActive: true,
-        activatedAt: new Date(),
-        expiresAt,
-        ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
-      },
-    });
-  }
 
-  // Marcar solicitudes pendientes como aprobadas
-  await db.licenseRequest.updateMany({
-    where: { userId, status: 'PENDING' },
-    data: { status: 'APPROVED' },
+    if (existingLicense) {
+      const base = existingLicense.expiresAt > now ? existingLicense.expiresAt : now;
+      const expiresAt = new Date(base);
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+      await tx.license.update({
+        where: { id: existingLicense.id },
+        data: {
+          type,
+          isActive: true,
+          activatedAt: now,
+          expiresAt,
+          ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
+        },
+      });
+    } else {
+      const expiresAt = new Date(now);
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+      // v4.2.0 (auditoría B3d): clave generada con PRNG criptográfico
+      // (antes Math.random() — predecible en teoría). Formato XXXX-XXXX-XXXX.
+      const randomKey = Array.from({ length: 16 }, () =>
+        randomInt(0, 32).toString(32).padStart(1, '0')
+      ).join('').slice(0, 16).replace(/(.{4})(?=.)/g, '$1-').toUpperCase();
+      await tx.license.create({
+        data: {
+          userId,
+          licenseKey: randomKey,
+          type,
+          isActive: true,
+          activatedAt: new Date(),
+          expiresAt,
+          ...(chargeId ? { notes: `stars_charge:${chargeId}` } : {}),
+        },
+      });
+    }
+
+    // Marcar solicitudes pendientes como aprobadas
+    await tx.licenseRequest.updateMany({
+      where: { userId, status: 'PENDING' },
+      data: { status: 'APPROVED' },
+    });
   });
 
   // P0-C3: licencia activa → invalidar la caché del guard de escrituras

@@ -62,10 +62,12 @@ export async function GET(request: NextRequest) {
     }
 
     // Búsqueda por nombre del macho o la hembra
+    // v4.3.13 (P1-08, verificación externa 2026-11-24): mode insensitive
+    // (pigeons/captures/transactions ya lo tenían)
     if (search && search.trim()) {
       where.OR = [
-        { male: { name: { contains: search.trim() } } },
-        { female: { name: { contains: search.trim() } } },
+        { male: { name: { contains: search.trim(), mode: 'insensitive' } } },
+        { female: { name: { contains: search.trim(), mode: 'insensitive' } } },
       ];
     }
 

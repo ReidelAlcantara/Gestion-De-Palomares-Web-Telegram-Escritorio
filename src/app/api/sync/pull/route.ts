@@ -63,18 +63,38 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // v4.3.13 (P0-3, verificación externa 2026-11-24): orden compuesto
+    // (updatedAt asc, id asc) — determinista ante >500 filas con el
+    // MISMO updatedAt. Además, cuando una entidad trunca en el límite,
+    // se entregan TAMBIÉN las filas del mismo updatedAt que quedaron
+    // fuera (segunda consulta por timestamp de borde con id > último
+    // id entregado) — el cliente pagina con updatedAt > cursor y las
+    // filas de mismo timestamp pero mayor id quedaban excluidas para
+    // siempre.
     const where = {
       userId,
       ...(since ? { updatedAt: { gt: since } } : {}),
     };
 
     // Consulta delta de las 5 entidades sincronizadas (incluye tumbas)
-    const [pigeons, breedings, captures, treatments, transactions, catalog, profile] = await Promise.all([
-      db.pigeon.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
-      db.breeding.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
-      db.capture.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
-      db.treatment.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
-      db.transaction.findMany({ where, orderBy: { updatedAt: 'asc' }, take: BATCH_LIMIT }),
+    const [pigeons, breedings, captures, treatmentsRaw, transactions, catalog, profile] = await Promise.all([
+      db.pigeon.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      db.breeding.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      db.capture.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      // v4.3.13 (P1-05, verificación externa 2026-11-24): el pull de
+      // tratamientos ahora incluye treatmentPigeons (solo pigeonId) —
+      // antes el espejo local conservaba el enriquecimiento viejo y un
+      // paciente quitado desde OTRO dispositivo se quedaba visible para
+      // siempre (mergedPut preservaba claves solo-locales). Con
+      // pigeonIds DEL SERVIDOR en la fila, el merge del cliente reemplaza
+      // la lista real: la clave del server manda (mergedPut: {...prev, ...r}).
+      db.treatment.findMany({
+        where,
+        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        take: BATCH_LIMIT,
+        include: { treatmentPigeons: { select: { pigeonId: true } } },
+      }),
+      db.transaction.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
       // v4.1.0 (Fase C1): catálogo completo (sin delta — decenas de ítems)
       db.configurableList.findMany({
         where: { userId },
@@ -88,6 +108,47 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    // Desempate P0-3: completar el borde de cada entidad truncada.
+    // Si take agotó en filas del MISMO updatedAt, traer las restantes
+    // de ese timestamp con id > último entregado (mismo orden compuesto).
+    async function completeTieEdge<T extends { id: string; updatedAt: Date }>(
+      table: 'pigeon' | 'breeding' | 'capture' | 'treatment' | 'transaction',
+      rows: T[]
+    ): Promise<T[]> {
+      if (rows.length < BATCH_LIMIT) return rows;
+      const last = rows[rows.length - 1];
+      const edgeWhere = {
+        ...where,
+        updatedAt: last.updatedAt,
+        id: { gt: last.id },
+      };
+      // El include de pacientes solo aplica a treatments
+      const extra = (await (db[table] as any).findMany({
+        where: edgeWhere,
+        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        take: BATCH_LIMIT * 2,
+        ...(table === 'treatment' ? { include: { treatmentPigeons: { select: { pigeonId: true } } } } : {}),
+      })) as T[];
+      return extra.length > 0 ? [...rows, ...extra] : rows;
+    }
+
+    const [pigeonsFull, breedingsFull, capturesFull, treatmentsFull, transactionsFull] = await Promise.all([
+      completeTieEdge('pigeon', pigeons),
+      completeTieEdge('breeding', breedings),
+      completeTieEdge('capture', captures),
+      completeTieEdge('treatment', treatmentsRaw),
+      completeTieEdge('transaction', transactions),
+    ]);
+
+    // Aplanar pigeonIds del servidor dentro de la fila del tratamiento
+    // (el cliente ya sabe resolverlos vía adapters.ts toTreatmentData).
+    // Se aplana al FINAL (sobre el lote con el borde desempatado incluido).
+    const treatments = treatmentsFull.map((t) => ({
+      ...t,
+      pigeonIds: (t as { treatmentPigeons?: { pigeonId: string }[] }).treatmentPigeons?.map((tp) => tp.pigeonId) ?? [],
+      treatmentPigeons: undefined,
+    }));
+
     // Época de sync: si cambia, el cliente limpia su BD local y re-pulla
     const syncState = await db.syncState.upsert({
       where: { userId },
@@ -98,11 +159,11 @@ export async function GET(request: NextRequest) {
     // Nuevo cursor: la marca temporal más alta devuelta (incluye catálogo y
     // perfil — monotonía global del cursor)
     const all = [
-      ...pigeons,
-      ...breedings,
-      ...captures,
+      ...pigeonsFull,
+      ...breedingsFull,
+      ...capturesFull,
       ...treatments,
-      ...transactions,
+      ...transactionsFull,
       ...catalog,
       ...(profile ? [profile] : []),
     ];
@@ -118,11 +179,16 @@ export async function GET(request: NextRequest) {
     // Corrección: el cursor solo avanza hasta el mínimo de los máximos de
     // las entidades TRUNCADAS (las que llegaron al límite del lote). Si
     // ninguna se truncó, el max global es seguro.
+    // v4.3.13 (P0-3): una entidad cuenta como truncada SOLO si su lote
+    // terminó por límite ANTES del desempate (rows.length === BATCH_LIMIT
+    // en la primera consulta); tras completeTieEdge el borde del
+    // timestamp está íntegro, así que el cursor por updatedAt ya no
+    // excluye nada.
     const truncatedMax: Date[] = [];
     if (pigeons.length === BATCH_LIMIT) truncatedMax.push(pigeons[pigeons.length - 1].updatedAt);
     if (breedings.length === BATCH_LIMIT) truncatedMax.push(breedings[breedings.length - 1].updatedAt);
     if (captures.length === BATCH_LIMIT) truncatedMax.push(captures[captures.length - 1].updatedAt);
-    if (treatments.length === BATCH_LIMIT) truncatedMax.push(treatments[treatments.length - 1].updatedAt);
+    if (treatmentsRaw.length === BATCH_LIMIT) truncatedMax.push(treatmentsRaw[treatmentsRaw.length - 1].updatedAt);
     if (transactions.length === BATCH_LIMIT) truncatedMax.push(transactions[transactions.length - 1].updatedAt);
 
     let cursorIso: string;
@@ -138,11 +204,13 @@ export async function GET(request: NextRequest) {
     }
     const cursor = cursorIso;
 
+    // hasMore: página original agotada por límite (el cliente sigue
+    // paginando con since=cursor; el borde de empates ya se entregó)
     const hasMore =
       pigeons.length === BATCH_LIMIT ||
       breedings.length === BATCH_LIMIT ||
       captures.length === BATCH_LIMIT ||
-      treatments.length === BATCH_LIMIT ||
+      treatmentsRaw.length === BATCH_LIMIT ||
       transactions.length === BATCH_LIMIT;
 
     // v4.2.0 (auditoría A1): el espejo del cliente filtra por CLAVE
@@ -155,11 +223,11 @@ export async function GET(request: NextRequest) {
       epoch: syncState.epoch,
       hasMore,
       entities: {
-        pigeons,
-        breedings,
-        captures,
+        pigeons: pigeonsFull,
+        breedings: breedingsFull,
+        captures: capturesFull,
         treatments,
-        transactions,
+        transactions: transactionsFull,
         catalog: catalogShort, // v4.1.0 (Fase C1): lista completa (claves cortas)
         profile: profile ? [profile] : [], // v4.1.0 (Fase C1): registro único
       },

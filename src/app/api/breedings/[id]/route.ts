@@ -125,8 +125,10 @@ export async function PUT(
     if (licenseDeny) return licenseDeny;
 
     // Verificar que la reproducción existe y pertenece al usuario
+    // v4.3.13 (P1-11, verificación externa 2026-11-24): tumba → 404 en
+    // PUT también (el GET ya lo hacía)
     const existing = await db.breeding.findUnique({ where: { id } });
-    if (!existing || (existing.userId !== userId)) {
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para editarla' }, { status: 404 });
     }
 

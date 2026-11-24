@@ -93,9 +93,27 @@ export async function GET(request: NextRequest) {
 
           // P1-16: los 3 counts de palomas en UN groupBy (antes: 3
           // counts separados por estado)
+          // v4.3.13 (P1-19, verificación externa 2026-11-24): el estado
+          // se computa HISTÓRICO al cierre del mes. Antes el groupBy
+          // usaba el status ACTUAL de la paloma — un cambio posterior
+          // (p.ej. baja en marzo) contaminaba el snapshot de ENERO
+          // (una paloma activa en enero ya no era "activa" al reconstruir
+          // su historia). bajaDate <= monthEnd decide si la paloma YA
+          // estaba inactiva AL CIERRE del mes; una baja posterior no
+          // altera el pasado. Un snapshot ya creado NO se recalcula
+          // (upsert solo si no existía — ver abajo) para preservar la
+          // foto original.
           const pigeonGroups = await db.pigeon.groupBy({
             by: ['status'],
-            where: { userId: user.id, createdAt: { lte: monthEnd } },
+            where: {
+              userId: user.id,
+              createdAt: { lte: monthEnd },
+              deletedAt: null,
+              OR: [
+                { status: 'ACTIVE' },
+                { status: 'INACTIVE', bajaDate: { lte: monthEnd } },
+              ],
+            },
             _count: { _all: true },
           });
           const countByStatus = new Map(pigeonGroups.map((g) => [g.status, g._count._all]));

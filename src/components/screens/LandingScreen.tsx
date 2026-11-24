@@ -397,6 +397,30 @@ export function LandingScreen() {
   };
 
   // ============================================
+  // v4.3.13 (P1-17/P3-01, verificación externa 2026-11-24): los CTAs
+  // de precios van al flujo de CADA plan — antes las tres tarjetas
+  // llevaban el MISMO handler (ternario con la misma función en ambas
+  // ramas) y "Activar Premium"/"Solicitar Activación" ejecutaban el
+  // trial. Ahora: Premium → registro y (tras el onboarding) la
+  // pantalla de licencia con pago QvaPay/Stars; Manual/Gift → registro
+  // y la pantalla de licencia con la solicitud manual visible. El
+  // destino de pago se marca en sessionStorage para que AppShell/LicenciaScreen
+  // lo lean tras autenticar (el landing es pre-sesión).
+  // ============================================
+  const handlePlanCta = (planName: string) => {
+    markLandingSeen();
+    setTipsCompleted(true);
+    try {
+      if (planName === 'Premium Anual') {
+        sessionStorage.setItem('landing-premium-intent', '1');
+      } else if (planName === 'Manual / Gift') {
+        sessionStorage.setItem('landing-manual-intent', '1');
+      }
+    } catch { /* sessionStorage no disponible (modo privado) — sin intención persistida */ }
+    navigate('register');
+  };
+
+  // ============================================
   // Iniciar sesión (web/PWA)
   // ============================================
   const handleLogin = () => {
@@ -859,7 +883,11 @@ export function LandingScreen() {
                   ))}
                 </ul>
                 <Button
-                  onClick={plan.name === 'Trial' ? handleStartTrial : handleStartTrial}
+                  // v4.3.13 (P1-17/P3-01): Trial → trial; Premium/Manual
+                  // → su propio flujo (registro con intención de pago o
+                  // de solicitud manual — antes las tres ramas eran el
+                  // mismo handleStartTrial)
+                  onClick={plan.name === 'Trial' ? handleStartTrial : () => handlePlanCta(plan.name)}
                   className={`w-full h-12 rounded-2xl font-black uppercase tracking-widest text-xs ${
                     plan.highlight
                       ? 'bg-gradient-to-r from-primary to-secondary text-white shadow-lg shadow-primary/20'

@@ -231,6 +231,15 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+    // v4.3.13 (P1-01, verificación externa 2026-11-24): validar el enum
+    // del rol también en el POST — sin esto un valor inválido llegaba al
+    // create de Prisma y producía 500.
+    if (!["SEDUCTOR", "REPRODUCTOR", "CORREDOR", "CAPTURE", "CHICK", "UNDEFINED"].includes(role)) {
+      return NextResponse.json(
+        { error: "El rol debe ser SEDUCTOR, REPRODUCTOR, CORREDOR, CAPTURE, CHICK o UNDEFINED" },
+        { status: 400 },
+      );
+    }
 
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });

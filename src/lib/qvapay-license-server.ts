@@ -67,8 +67,18 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
  * false. Usada por QvaPay (uuid tal cual) y por Stars (prefijo stars:).
  */
 async function claimChargeOnce(claimKey: string, userId: string): Promise<boolean> {
+  return claimChargeOnceTx(db, claimKey, userId);
+}
+
+/**
+ * v4.3.13 (P0-2): variante con cliente de transacción — el reclamo
+ * vive DENTRO de la $transaction del grant, así el claim revierte con
+ * el grant si algo falla (atomicidad claim+licencia en un solo paso).
+ */
+type TxClient = Pick<typeof db, 'qvaPayCharge' | 'license'>;
+async function claimChargeOnceTx(tx: TxClient, claimKey: string, userId: string): Promise<boolean> {
   try {
-    await db.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
+    await tx.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -157,41 +167,74 @@ export async function activateQvaPayLicense(
   userId: string,
   transactionUuid: string
 ): Promise<Date | null> {
-  // ── Reclamo atómico (F5): unique en qvapay_charges decide ──
-  const claimed = await claimQvaPayCharge(transactionUuid, userId);
-  if (!claimed) {
-    const current = await db.license.findFirst({
-      where: { userId },
-      orderBy: { expiresAt: 'desc' },
-      select: { expiresAt: true },
-    });
-    return current?.expiresAt ?? null;
-  }
-
-  // v4.3.1 (hallazgo #2 del informe — pago cobrado sin licencia): ANTES
-  // el reclamo vivía ANTES del update/create de la licencia sin trans-
-  // acción: si el grant fallaba (BD caída, timeout) tras el claim, el
-  // reintento del webhook veía isQvaPayChargeProcessed=true y saltaba
-  // la activación PARA SIEMPRE — pago marcado como procesado sin
-  // licencia otorgada. Ahora: compensación — si el grant falla, se
-  // libera el reclamo (delete del claim) para que el reintento pueda
-  // otorgar la licencia de verdad.
+  // v4.3.13 (P0-2, verificación externa 2026-11-24): reclamo y grant
+  // en la MISMA transacción. Antes el claim (INSERT con unique) vivía
+  // FUERA: un crash del proceso entre claim y licencia, o un fallo del
+  // delete de compensación, dejaba el pago "procesado" sin licencia.
+  // Ahora: si el grant revierte, el claim revierte CON él (atomicidad
+  // real); la carrera webhook-vs-status la sigue decidiendo el unique
+  // constraint del INSERT dentro de la transacción.
   const notes = qvaPayChargeNotes(transactionUuid);
-  const existingLicense = await db.license.findFirst({
-    where: { userId },
-    orderBy: { expiresAt: 'desc' }, // v4.3.1: la más vigente, no una fila arbitraria
-  });
+  let granted: Date | null | undefined;
 
   try {
-    if (existingLicense) {
-      const base =
-        existingLicense.expiresAt > new Date() ? existingLicense.expiresAt : new Date();
-      const expiresAt = new Date(base);
+    await db.$transaction(async (tx) => {
+      // ── Reclamo atómico (F5) DENTRO de la transacción ──
+      const claimed = await claimChargeOnceTx(tx, transactionUuid, userId);
+      if (!claimed) {
+        // Ya reclamado antes: devolver la expiración VIGENTE sin tocar
+        // nada (el pago ya surtió efecto en su momento).
+        const current = await tx.license.findFirst({
+          where: { userId },
+          orderBy: { expiresAt: 'desc' },
+          select: { expiresAt: true },
+        });
+        granted = current?.expiresAt ?? null;
+        return;
+      }
+
+      const existingLicense = await tx.license.findFirst({
+        where: { userId },
+        orderBy: { expiresAt: 'desc' }, // la más vigente
+      });
+
+      if (existingLicense) {
+        const base =
+          existingLicense.expiresAt > new Date() ? existingLicense.expiresAt : new Date();
+        const expiresAt = new Date(base);
+        expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
+
+        await tx.license.update({
+          where: { id: existingLicense.id },
+          data: {
+            type: 'QVAPAY',
+            isActive: true,
+            activatedAt: new Date(),
+            expiresAt,
+            notes,
+          },
+        });
+        granted = expiresAt;
+        return;
+      }
+
+      // Clave generada con PRNG criptográfico (mismo formato que Stars:
+      // XXXX-XXXX-XXXX-XXXX)
+      const randomKey = Array.from({ length: 16 }, () =>
+        randomInt(0, 32).toString(32).padStart(1, '0')
+      )
+        .join('')
+        .slice(0, 16)
+        .replace(/(.{4})(?=.)/g, '$1-')
+        .toUpperCase();
+
+      const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
 
-      await db.license.update({
-        where: { id: existingLicense.id },
+      await tx.license.create({
         data: {
+          userId,
+          licenseKey: randomKey,
           type: 'QVAPAY',
           isActive: true,
           activatedAt: new Date(),
@@ -199,48 +242,17 @@ export async function activateQvaPayLicense(
           notes,
         },
       });
-      // P0-C3: el usuario ya es Pro → fuera de la caché del guard de
-      // escrituras (si venía bloqueado por trial vencido, escribe YA)
-      invalidateLicenseGuardCache(userId);
-      return expiresAt;
-    }
-
-    // Clave generada con PRNG criptográfico (mismo formato que Stars:
-    // XXXX-XXXX-XXXX-XXXX)
-    const randomKey = Array.from({ length: 16 }, () =>
-      randomInt(0, 32).toString(32).padStart(1, '0')
-    )
-      .join('')
-      .slice(0, 16)
-      .replace(/(.{4})(?=.)/g, '$1-')
-      .toUpperCase();
-
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + PRO_LICENSE_DAYS);
-
-    await db.license.create({
-      data: {
-        userId,
-        licenseKey: randomKey,
-        type: 'QVAPAY',
-        isActive: true,
-        activatedAt: new Date(),
-        expiresAt,
-        notes,
-      },
+      granted = expiresAt;
     });
-    // P0-C3: ídem — nueva licencia creada
+  } finally {
+    // P0-C3: el usuario ya es Pro (o la transacción confirmó) → fuera
+    // de la caché del guard de escrituras. Se ejecuta SIEMPRE que la
+    // transacción terminó (éxito o no) — si falló, el claim revirtió
+    // y el reintento podrá otorgar; la caché no debe quedarse vieja.
     invalidateLicenseGuardCache(userId);
-    return expiresAt;
-  } catch (grantError) {
-    // Compensación: liberar el reclamo para que el reintento del
-    // webhook pueda otorgar la licencia (sin esto, el pago quedaba
-    // procesado sin licencia para siempre)
-    await db.qvaPayCharge
-      .delete({ where: { transactionUuid } })
-      .catch(() => { /* el claim no existe — nada que liberar */ });
-    throw grantError;
   }
+
+  return granted ?? null;
 }
 
 /** Aprueba las solicitudes manuales pendientes tras un pago online. */

@@ -139,14 +139,24 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Contar activos (endDate > hoy) y completados (endDate <= hoy)
+    // v4.3.13 (P1-09, verificación externa 2026-11-24): un tratamiento
+    // PROGRAMADO para el futuro (startDate > hoy) ya no cuenta como
+    // "activo" — antes solo se miraba endDate > now, así que uno que
+    // empieza el mes que venía figuraba como activo HOY. Categorías:
+    // activo = startDate <= now <= endDate; programado = startDate > now
+    // (nueva, para que la UI pueda mostrarla); completado = endDate < now.
     let activeTreatments = 0;
+    let scheduledTreatments = 0;
     let completedTreatments = 0;
     const diseaseCount: Record<string, number> = {};
     const medicationCount: Record<string, number> = {};
 
     for (const t of allTreatments) {
-      if (t.endDate > now) {
+      const start = t.startDate as unknown as Date;
+      const end = t.endDate as unknown as Date;
+      if (start > now) {
+        scheduledTreatments++;
+      } else if (end >= now) {
         activeTreatments++;
       } else {
         completedTreatments++;
@@ -170,6 +180,7 @@ export async function GET(request: NextRequest) {
     const treatmentStats = {
       total: totalTreatments,
       active: activeTreatments,
+      scheduled: scheduledTreatments, // v4.3.13 (P1-09): futuros, aparte de activos
       completed: completedTreatments,
       mostCommonDiseases,
       mostUsedMedications,

@@ -105,7 +105,9 @@ export function AddTransactionForm() {
   const [pigeonSex, setPigeonSex] = useState<string>('MALE');
   const [pigeonRole, setPigeonRole] = useState('UNDEFINED');
   const [pigeonBreed, setPigeonBreed] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState('');
+  // v4.3.13 (P2-14, verificación externa 2026-11-24): purchaseDate
+  // eliminado — estado declarado sin UI ni envío (la fecha de la
+  // transacción vive en createdAt del servidor).
   const [selectedPigeonId, setSelectedPigeonId] = useState('');
   const [articleName, setArticleName] = useState('');
   const [articleDescription, setArticleDescription] = useState('');

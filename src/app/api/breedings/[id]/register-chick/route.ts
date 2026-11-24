@@ -84,10 +84,20 @@ export async function POST(
     // tx — antes el count y los create corrían sueltos: dos POST
     // concurrentes con existingChicks=2 y 2 pichones cada uno pasaban
     // ambos el check y acababan con 4 pichones (TOCTOU).
+    // v4.3.13 (P1-04, verificación externa 2026-11-24): la transacción
+    // sola NO cierra el TOCTOU en PostgreSQL Read Committed — dos tx
+    // concurrentes pueden leer el MISMO count (2) y crear 2 cada una.
+    // El candado real: SELECT ... FOR UPDATE sobre la fila de la
+    // reproducción DENTRO de la tx — el segundo POST espera a que la
+    // primera tx confirme, re-cuenta (ya ve 3+) y rechaza.
     const createdChicks: Array<{ id: string; name: string; birthDate: string | null }> = [];
     let newState = breeding.state;
 
     await db.$transaction(async (tx) => {
+      // FOR UPDATE serializa los registros concurrentes de la misma
+      // reproducción (lock de fila hasta COMMIT/ROLLBACK de esta tx).
+      await tx.$queryRaw`SELECT id FROM breedings WHERE id = ${breedingId} FOR UPDATE`;
+
       const existingChicks = await tx.pigeon.count({
         where: { birthBreedingId: breeding.id, deletedAt: null },
       });

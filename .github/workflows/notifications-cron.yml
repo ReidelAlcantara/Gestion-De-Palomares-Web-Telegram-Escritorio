@@ -1,6 +1,12 @@
 # ============================================
 # CRON JOB ALTERNATIVO - PalomaGest
 # ============================================
+# v4.3.13 (P1-24, verificación externa 2026-11-24): este workflow es la
+# ÚNICA fuente del proceso de notificaciones (cada 15 min). El cron
+# diario de Vercel para /api/notifications/process-pending se retiró de
+# vercel.json (redundante con este; el endpoint es idempotente, pero la
+# duplicidad se eliminó de raíz). Vercel conserva solo el cron mensual
+# del snapshot estadístico.
 # Vercel Hobby plan solo permite 1 cron job por dia.
 # Para mantener notificaciones cada 15 minutos sin pagar Vercel Pro,
 # usamos GitHub Actions (gratis, 2000 min/mes — suficiente para 2880 runs

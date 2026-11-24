@@ -319,42 +319,50 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
 
-    const treatment = existing
-      ? await db.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
-      : await db.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
+    // v4.3.13 (P0-9, verificación externa 2026-11-24): create + vínculos
+    // + historial en UNA $transaction — antes eran escrituras separadas y
+    // un fallo intermedio dejaba el tratamiento creado sin pacientes ni
+    // historial (estado parcial). applyPigeonOp ya iba transaccional.
+    const treatment = await db.$transaction(async (tx) => {
+      const row = existing
+        ? await tx.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
+        : await tx.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
 
-    // Vínculos con pacientes (skipDuplicates → replay idempotente)
-    if (pigeonIds.length > 0) {
-      await db.treatmentPigeon.createMany({
-        data: pigeonIds.map((pigeonId) => ({ treatmentId: treatment.id, pigeonId })),
-        skipDuplicates: true,
-      });
-      await db.pigeonProfileHistory.createMany({
-        data: pigeonIds.map((pigeonId) => ({
-          pigeonId,
-          module: 'TREATMENT',
-          action: 'CREATED',
-          summary: `Tratamiento de ${data.disease} con ${data.medication}`,
-          relatedId: treatment.id,
-        })),
-      });
-    } else if (isAllLoft) {
-      const activePigeons = await db.pigeon.findMany({
-        where: { deletedAt: null, userId, status: 'ACTIVE' },
-        select: { id: true },
-      });
-      if (activePigeons.length > 0) {
-        await db.pigeonProfileHistory.createMany({
-          data: activePigeons.map((p) => ({
-            pigeonId: p.id,
+      // Vínculos con pacientes (skipDuplicates → replay idempotente)
+      if (pigeonIds.length > 0) {
+        await tx.treatmentPigeon.createMany({
+          data: pigeonIds.map((pigeonId) => ({ treatmentId: row.id, pigeonId })),
+          skipDuplicates: true,
+        });
+        await tx.pigeonProfileHistory.createMany({
+          data: pigeonIds.map((pigeonId) => ({
+            pigeonId,
             module: 'TREATMENT',
             action: 'CREATED',
-            summary: `Tratamiento de ${data.disease} con ${data.medication} (todo el palomar)`,
-            relatedId: treatment.id,
+            summary: `Tratamiento de ${data.disease} con ${data.medication}`,
+            relatedId: row.id,
           })),
         });
+      } else if (isAllLoft) {
+        const activePigeons = await tx.pigeon.findMany({
+          where: { deletedAt: null, userId, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        if (activePigeons.length > 0) {
+          await tx.pigeonProfileHistory.createMany({
+            data: activePigeons.map((p) => ({
+              pigeonId: p.id,
+              module: 'TREATMENT',
+              action: 'CREATED',
+              summary: `Tratamiento de ${data.disease} con ${data.medication} (todo el palomar)`,
+              relatedId: row.id,
+            })),
+          });
+        }
       }
-    }
+
+      return row;
+    });
 
     return { clientOpId: op.clientOpId, status: 'applied', record: treatment };
   }
@@ -577,44 +585,52 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
 
-    const breeding = existing
-      ? await db.breeding.update({
-          where: { id: existing.id },
-          data: { ...data, useFosters, fosterMaleId, fosterFemaleId, expectedHatchDate },
-        })
-      : await db.breeding.create({
-          data: {
-            ...data,
-            useFosters,
-            fosterMaleId,
-            fosterFemaleId,
-            expectedHatchDate,
-            state: initialState,
-            id: op.id,
-            userId,
-          } as any,
-        });
+    // v4.3.13 (P0-9, verificación externa 2026-11-24): cría + historial
+    // en UNA $transaction — antes el create/update y las dos filas de
+    // historial eran escrituras separadas; un fallo intermedio dejaba la
+    // reproducción creada sin historial (estado parcial).
+    const breeding = await db.$transaction(async (tx) => {
+      const row = existing
+        ? await tx.breeding.update({
+            where: { id: existing.id },
+            data: { ...data, useFosters, fosterMaleId, fosterFemaleId, expectedHatchDate },
+          })
+        : await tx.breeding.create({
+            data: {
+              ...data,
+              useFosters,
+              fosterMaleId,
+              fosterFemaleId,
+              expectedHatchDate,
+              state: initialState,
+              id: op.id,
+              userId,
+            } as any,
+          });
 
-    if (!existing) {
-      await db.pigeonProfileHistory.create({
-        data: {
-          pigeonId: maleId,
-          module: 'BREEDING',
-          action: 'CREATED',
-          summary: `Reproducción registrada con ${female.name} (sincronización)`,
-          relatedId: breeding.id,
-        },
-      });
-      await db.pigeonProfileHistory.create({
-        data: {
-          pigeonId: femaleId,
-          module: 'BREEDING',
-          action: 'CREATED',
-          summary: `Reproducción registrada con ${male.name} (sincronización)`,
-          relatedId: breeding.id,
-        },
-      });
-    }
+      if (!existing) {
+        await tx.pigeonProfileHistory.create({
+          data: {
+            pigeonId: maleId,
+            module: 'BREEDING',
+            action: 'CREATED',
+            summary: `Reproducción registrada con ${female.name} (sincronización)`,
+            relatedId: row.id,
+          },
+        });
+        await tx.pigeonProfileHistory.create({
+          data: {
+            pigeonId: femaleId,
+            module: 'BREEDING',
+            action: 'CREATED',
+            summary: `Reproducción registrada con ${male.name} (sincronización)`,
+            relatedId: row.id,
+          },
+        });
+      }
+
+      return row;
+    });
 
     return { clientOpId: op.clientOpId, status: 'applied', record: breeding };
   }

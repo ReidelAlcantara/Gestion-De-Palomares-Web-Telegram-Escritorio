@@ -15,10 +15,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 // ── Mocks (vi.hoisted) ──
+// v4.3.13 (P0-2): $transaction interactiva — el claim + grant van en
+// una sola transacción; el mock ejecuta el callback con el mismo mock.
 const dbMock = vi.hoisted(() => ({
   license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
   licenseRequest: { updateMany: vi.fn() },
   qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
+  $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+    fn(dbMock as unknown as Parameters<typeof fn>[0])),
 }));
 
 const authMock = vi.hoisted(() => ({

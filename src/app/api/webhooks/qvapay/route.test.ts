@@ -16,11 +16,15 @@ import { createHmac } from 'crypto';
 // ── Mock de la BD: funciones espía controladas por test ──
 // (vi.hoisted: vi.mock se iza al inicio del archivo, por lo que la
 //  fábrica no puede referenciar variables declaradas después)
+// v4.3.13 (P0-2): $transaction interactiva — ejecuta el callback con
+// el MISMO mock (claim + grant ahora viven en una sola transacción).
 const dbMock = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
   licenseRequest: { updateMany: vi.fn() },
   qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
+  $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+    fn(dbMock as unknown as Parameters<typeof fn>[0])),
 }));
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));

@@ -42,6 +42,25 @@ export function LicenciaScreen() {
   const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
   
   const [method, setMethod] = useState<'qvapay' | 'stars' | 'manual' | 'gift' | null>(null);
+  // v4.3.13 (P1-17/P3-01): intención llegada del landing — el CTA
+  // "Activar Premium" preselecciona el pago QvaPay y "Solicitar
+  // Activación" abre la solicitud manual. Se lee como valor inicial
+  // del estado (ajuste durante el render, patrón de React para estado
+  // derivado — sin effect; y se consume UNA vez: el getItem + removeItem
+  // del mismo instante).
+  useState((): void => {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (sessionStorage.getItem('landing-premium-intent') === '1') {
+          sessionStorage.removeItem('landing-premium-intent');
+          setMethod('qvapay');
+        } else if (sessionStorage.getItem('landing-manual-intent') === '1') {
+          sessionStorage.removeItem('landing-manual-intent');
+          setMethod('manual');
+        }
+      }
+    } catch { /* sessionStorage no disponible — sin intención */ }
+  });
   const [giftKey, setGiftKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(true);

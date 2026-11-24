@@ -216,10 +216,12 @@ describe('P0-C3 (barrido): las 38 escrituras deniegan con 402 antes de tocar dat
       jsonReq('/api/pigeons', 'POST', { name: 'Nueva', color: 'Gris', sex: 'FEMALE', role: 'Paloma' })
     );
 
-    // El guard pasó; el handler sigue su curso (el mock no tiene
-    // db.pigeon → 500 controlado, igual que auth-guard-positive)
+    // El guard pasó; el handler sigue su curso. v4.3.13 (P1-01): el
+    // POST ahora valida el enum del rol ANTES de tocar la BD — un rol
+    // inválido responde 400 (antes llegaba al mock sin db.pigeon y
+    // respondía 500). Ambos prueban que el 402 del guard NO salió.
     expect(res.status).not.toBe(402);
-    expect([201, 500]).toContain(res.status);
+    expect([201, 400, 500]).toContain(res.status);
   });
 
   it('positivo: sync/push con licencia activa no recibe 402 del guard', async () => {

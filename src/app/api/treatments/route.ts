@@ -64,10 +64,13 @@ export async function GET(request: NextRequest) {
     }
 
     // Búsqueda por enfermedad o medicamento
+    // v4.3.13 (P1-08, verificación externa 2026-11-24): mode insensitive
+    // (pigeons/captures/transactions ya lo tenían; "Coccidiosis" y
+    // "coccidiosis" ahora coinciden)
     if (search && search.trim()) {
       where.OR = [
-        { disease: { contains: search.trim() } },
-        { medication: { contains: search.trim() } },
+        { disease: { contains: search.trim(), mode: 'insensitive' } },
+        { medication: { contains: search.trim(), mode: 'insensitive' } },
       ];
     }
 
