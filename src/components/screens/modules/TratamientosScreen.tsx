@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Pill, Plus, Search, ChevronLeft, ChevronRight, Activity, CheckCircle2, XCircle, LayoutGrid, Zap, History, Calendar } from 'lucide-react';
+import { Pill, Plus, Search, ChevronLeft, ChevronRight, Activity, CheckCircle2, XCircle, LayoutGrid, Zap, History, Calendar, AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -44,6 +44,12 @@ export function TratamientosScreen() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const [calendarTreatments, setCalendarTreatments] = useState<any>(null);
+  // v4.3.12 (P2-05 del informe): el calendario ya no calla sus fallos.
+  // Antes, si fallaba la carga de un mes (red caída o res no-ok), el
+  // catch volvía al espejo y la UI seguía mostrando los datos del mes
+  // anterior sin ningún aviso — datos obsoletos presentados como actuales.
+  const [calendarError, setCalendarError] = useState(false);
+  const [calendarRetry, setCalendarRetry] = useState(0);
 
   // Cargar datos (sync offline v3.9.0: cache-first + espejo en cada lectura)
   const loadTreatments = useCallback(async () => {
@@ -99,7 +105,9 @@ export function TratamientosScreen() {
       async function fromMirror() {
         try {
           const rows = await getCachedRows('treatments');
-          if (rows.length > 0) setCalendarTreatments(buildTreatmentCalendar(rows, calendarMonth));
+          if (rows.length > 0) {
+            setCalendarTreatments(buildTreatmentCalendar(rows, calendarMonth));
+          }
         } catch { /* espejo no disponible */ }
       }
       await fromMirror();
@@ -107,15 +115,28 @@ export function TratamientosScreen() {
       // Refresco online (reemplaza la vista local si hay red)
       try {
         const res = await apiFetch(`/api/treatments/calendar?month=${calendarMonth}`);
-        if (res.ok) setCalendarTreatments(await res.json());
+        if (res.ok) {
+          setCalendarTreatments(await res.json());
+          setCalendarError(false);
+        } else {
+          // v4.3.12 (P2-05): respuesta de error del servidor → estado de
+          // error (el espejo, si existe, queda como respaldo etiquetado)
+          setCalendarError(true);
+        }
       } catch {
         // Sin red: releer el espejo (el pull de arranque pudo terminar
-        // mientras tanto) y quedarlo como vista definitiva
+        // mientras tanto) y quedarlo como vista definitiva.
+        // v4.3.12 (P2-05): el fallo SIEMPRE se avisa — con espejo los
+        // datos quedan en pantalla pero etiquetados como sin actualizar
+        // (el espejo puede estar obsoleto); sin espejo, error pleno.
         await fromMirror();
+        setCalendarError(true);
       }
     }
     loadCalendar();
-  }, [calendarMonth]);
+    // v4.3.12 (P2-05): reintento manual del usuario — el botón dispara
+    // una nueva carga del mes (calendarRetry en deps)
+  }, [calendarMonth, calendarRetry]);
 
   // KPIs
   const stats = useMemo(() => {
@@ -259,6 +280,31 @@ export function TratamientosScreen() {
                   </div>
                 ))}
              </div>
+
+             {/* v4.3.12 (P2-05): fallo de carga del mes → aviso honesto y
+                 reintento. El aviso vive DENTRO de la tarjeta del calendario
+                 (compacto) para no desplazar el resto de la pantalla. */}
+             {calendarError && (
+               <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5">
+                 <div className="flex items-center gap-2 min-w-0">
+                   <AlertTriangle className="size-3.5 text-destructive shrink-0" />
+                   <span className="text-[9px] font-bold text-destructive/90 uppercase tracking-widest truncate">
+                     {calendarTreatments
+                       ? 'Calendario sin actualizar (mes anterior)'
+                       : 'No se pudo cargar el calendario del mes'}
+                   </span>
+                 </div>
+                 <Button
+                   variant="outline"
+                   size="sm"
+                   className="h-7 rounded-lg px-2.5 text-[9px] font-black uppercase tracking-widest shrink-0 border-destructive/20 bg-transparent hover:bg-destructive/10"
+                   onClick={() => setCalendarRetry((n) => n + 1)}
+                   disabled={loading}
+                 >
+                   <RefreshCw className="size-3 mr-1" /> Reintentar
+                 </Button>
+               </div>
+             )}
           </div>
         )}
 

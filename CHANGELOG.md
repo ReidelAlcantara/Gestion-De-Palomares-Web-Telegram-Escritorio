@@ -4,6 +4,33 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.12] — 2026-11-24: último hallazgo de la auditoría — calendario de tratamientos honesto (P2-05)
+
+#### 🩺 P2-05 (Tratamientos): si fallaba la carga de un mes, se mantenía el mes anterior sin indicar error
+
+**Problema (informe de auditoría 2026-11-23, P2-05):** el calendario de
+tratamientos cargaba cada mes con un `catch` silencioso: si la petición
+fallaba, la UI seguía mostrando los datos del mes anterior (o del espejo
+local, posiblemente obsoleto) **sin ningún aviso** — datos viejos
+presentados como actuales, y sin forma de reintentar.
+
+**Fix (v4.3.12):**
+- Estado de error explícito en `TratamientosScreen`: fallo de red o
+  respuesta no-ok → aviso visible DENTRO de la tarjeta del calendario.
+- Dos mensajes honestos: «No se pudo cargar el calendario del mes» (sin
+  datos) o «Calendario sin actualizar (mes anterior)» (el espejo local
+  queda en pantalla pero etiquetado como respaldo, no como verdad).
+- Botón **Reintentar** que vuelve a disparar la carga del mes.
+- Carga correcta → el aviso desaparece.
+
+**Verificación de auditoría (esta sesión):** P2-15 (logo persiste en la
+misma acción) y P2-17 (selector de rol renderiza en formularios y
+perfil) verificados CORREGIDOS en código; P2-05 era el ÚNICO hallazgo
+que quedaba pendiente de toda la auditoría 2026-11-23 — con esta
+versión, la auditoría queda al 100% aplicada.
+
+---
+
 ## [4.3.11] — 2026-11-24: logo del palomar sin deformación
 
 #### 🖼️ Bug reportado por el dueño: «al subir el logo del palomar no se observa correctamente la imagen, en la versión web»

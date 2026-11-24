@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.11';
+export const APP_VERSION = '4.3.12';
 
 export interface ChangelogEntry {
   version: string;
