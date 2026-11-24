@@ -4,6 +4,28 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.9] — 2026-11-24: Login y registro centrados en escritorio
+
+#### 🖥️ Bug reportado por el dueño: «con la pantalla de autenticación sucede lo mismo, no está centrada, en web»
+
+**Causa raíz (medida en producción a 1920px):** misma familia que el bug del
+landing (v4.3.8) — la regla base `html.platform-web .app-container` reservaba
+`padding-left: 220px` para el rail lateral en TODAS las pantallas web, pero en
+el login/registro/loft-setup (plataforma 'browser' sin sesión) el rail NO se
+monta. Resultado medido: tarjeta de login centrada en 1058px cuando el centro
+real del viewport es 960px — desviada ~98px a la derecha con huecos
+asimétricos.
+
+**Fix (v4.3.9):**
+- La regla base pasa a simétrica (`padding: 24px`), max-width 1200px.
+- El hueco de 220px vive SOLO en `.app-container.bottomnav-web` (clase que
+  AppShell marca cuando el rail está montado) — única fuente del hueco.
+- Pantallas sin rail (login, registro, loft-setup) quedan centradas con
+  márgenes simétricos; el contenido de la app (rail montado) sigue cediendo
+  sitio al rail exactamente igual que antes.
+
+---
+
 ## [4.3.8] — 2026-11-24: Landing centrado y a todo el ancho en escritorio
 
 #### 🖥️ Bug reportado por el dueño: «el landing en navegador no aprovecha todo el espacio de la pantalla, la información no está centrada y quedan espacios a los lados»

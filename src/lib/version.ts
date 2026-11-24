@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.8';
+export const APP_VERSION = '4.3.9';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.9',
+    date: '2026-11-24',
+    title: 'Login y registro centrados en escritorio',
+    changes: [
+      '🖥️ Corregido el mismo descentrado del v4.3.8 en la pantalla de autenticación web: la tarjeta de login quedaba ~100px a la derecha del centro real (medido a 1920px)',
+      '📐 El hueco de 220px del rail lateral ya solo existe cuando el rail está montado; login, registro y loft-setup quedan centrados con márgenes simétricos',
+    ],
+  },
   {
     version: '4.3.8',
     date: '2026-11-24',

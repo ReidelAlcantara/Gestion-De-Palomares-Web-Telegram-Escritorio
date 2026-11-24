@@ -554,12 +554,18 @@ html.in-qvapay .bottomsheet-safe {
 
 /* --- Contenedor de escritorio: centrado con max-width 1200px --- */
 @media (min-width: 1024px) {
+  /* v4.3.9 (bug del dueño: login descentrado en escritorio): la regla
+     base pasa a SIMÉTRICA — antes reservaba 220px de hueco para el rail
+     en TODAS las pantallas web, incluidas las que no montan rail (login,
+     registro, loft-setup: plataforma 'browser' sin sesión) → contenido
+     descentrado ~100px con huecos asimétricos. El hueco de 220px vive
+     ahora SOLO en .bottomnav-web (clase que AppShell marca cuando el
+     rail está montado): rail montado → hueco; sin rail → centrado. */
   html.platform-web .app-container {
     max-width: 1200px;
     margin-left: auto;
     margin-right: auto;
-    /* hueco a la izquierda del contenido: el rail lateral es fijo */
-    padding-left: 220px;
+    padding-left: 24px;
     padding-right: 24px;
   }
 
@@ -572,10 +578,11 @@ html.in-qvapay .bottomsheet-safe {
      contenedor no le cedía sitio → contenido DEBAJO de la barra
      lateral. Con esta regla rail y contenido siempre quedan en fase:
      rail montado → hueco, con o sin la clase del <html>.
-     NOTA: la regla base de arriba (html.platform-web .app-container →
-     220px) queda intacta y sigue aplicando también al login (sin
-     rail montado) — es el diseño aprobado de la sesión 22: hueco
-     izquierdo constante en escritorio, no simetrizado por pantalla. */
+     v4.3.9: esta regla es ahora la ÚNICA fuente del hueco de 220px
+     (la regla base pasó a simétrica): revierte el "hueco izquierdo
+     constante" aprobado en la sesión 22 a petición del dueño — las
+     pantallas sin rail (login/registro/loft-setup/landing) quedan
+     centradas; solo el contenido de la app (rail montado) cede sitio. */
   html.platform-web .app-container.bottomnav-web,
   .app-container.bottomnav-web {
     max-width: 1200px;
