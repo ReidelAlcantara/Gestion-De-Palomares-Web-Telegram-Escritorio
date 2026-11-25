@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.16';
+export const APP_VERSION = '4.3.17';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.17',
+    date: '2026-11-25',
+    title: 'Madre y padre editables desde el perfil de la paloma',
+    changes: [
+      '🧬 Editar Perfil (pestaña General): campos nuevos «Ascendencia Paterna (♂ Padre)» y «Ascendencia Materna (♀ Madre)» — se vinculan con búsqueda (machos activos para el padre, hembras activas para la madre) o se desvinculan con el botón ✕',
+      '🔗 Exclusiones preventivas al elegir: la propia paloma y el otro progenitor ya seleccionado (la API ya rechazaba ser su propio padre/madre y padre = madre)',
+      '📴 Guardado online y offline: sin red el cambio queda encolado y la tarjeta de Genealogía se refleja al instante; la lista de candidatos se carga cache-first',
+    ],
+  },
   {
     version: '4.3.16',
     date: '2026-11-25',
