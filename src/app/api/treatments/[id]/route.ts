@@ -117,7 +117,8 @@ export async function PUT(
     if (licenseDeny) return licenseDeny;
 
     const existing = await db.treatment.findUnique({ where: { id } });
-    if (!existing || (existing.userId !== userId)) {
+    // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en PUT
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso para editarlo' }, { status: 404 });
     }
 
@@ -191,7 +192,8 @@ export async function PATCH(
 
     if (action === 'complete') {
       const existing = await db.treatment.findUnique({ where: { id } });
-      if (!existing || (existing.userId !== userId)) {
+      // v4.3.14 (P1-11): tumba → 404 también en PATCH complete
+      if (!existing || (existing.userId !== userId) || existing.deletedAt) {
         return NextResponse.json({ error: 'Tratamiento no encontrado o no tienes permiso' }, { status: 404 });
       }
 

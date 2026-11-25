@@ -15,12 +15,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mock de db con $transaction interactiva REAL (ejecuta el callback) ──
 vi.mock('@/lib/db', () => {
+  // v4.3.14 (P0-2 salvedad): el reclamo usa INSERT ... ON CONFLICT DO
+  // NOTHING vía $executeRaw. El mock simula el CONTEO DE FILAS real de
+  // PostgreSQL (1 = insertado, 0 = ya existía) — así el test reproduce
+  // el comportamiento de la BD real: sin excepción, sin aborto de tx.
+  const claimRowsFn: () => number = vi.fn(() => 1);
   const dbMock: Record<string, unknown> = {
     qvaPayCharge: { create: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
     license: { findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
     // $transaction interactiva: ejecuta el callback con el MISMO mock
     // (suficiente para probar el ORDEN de operaciones dentro de la tx)
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(dbMock)),
+    $executeRaw: (_s: TemplateStringsArray, ..._v: unknown[]) =>
+      Promise.resolve(claimRowsFn() as unknown as number),
+    __claimRows: claimRowsFn,
   };
   return { db: dbMock };
 });
@@ -35,47 +43,50 @@ const dbMock = vi.mocked(db, true) as unknown as {
   qvaPayCharge: { create: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
   license: { findFirst: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
+  __claimRows: () => number;
 };
-
-const UNIQUE_VIOLATION = new Error('Unique constraint violation on qvapay_charges (P2002)');
 
 describe('P0-2 — activateQvaPayLicense: claim y grant en la MISMA transacción', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks restaura __claimRows a undefined: re-enganchar el
+    // valor por defecto (claim ganado) para cada test.
+    (dbMock as unknown as { $executeRaw: (s: TemplateStringsArray, ...v: unknown[]) => Promise<number> }).$executeRaw =
+      (_s: TemplateStringsArray, ..._v: unknown[]) => Promise.resolve(dbMock.__claimRows());
   });
 
-  it('ejecuta TODO dentro de $transaction: claim → findFirst → create licencia', async () => {
-    dbMock.qvaPayCharge.create.mockResolvedValueOnce({ id: 'c1' }); // claim gana
+  it('ejecuta TODO dentro de $transaction: claim (ON CONFLICT) → findFirst → create licencia', async () => {
+    (dbMock as Record<string, unknown>).__claimRows = vi.fn(() => 1);
     dbMock.license.findFirst.mockResolvedValueOnce(null); // sin licencia previa
     dbMock.license.create.mockResolvedValueOnce({ id: 'l1' });
 
     const expires = await activateQvaPayLicense('user-1', 'uuid-123');
 
     expect(dbMock.$transaction).toHaveBeenCalledTimes(1);
-    // El reclamo y el grant usan el MISMO cliente (no escrituras sueltas)
-    expect(dbMock.qvaPayCharge.create).toHaveBeenCalledTimes(1);
-    expect(dbMock.qvaPayCharge.create).toHaveBeenCalledWith({
-      data: { transactionUuid: 'uuid-123', userId: 'user-1' },
-    });
+    // El reclamo corrió (1 fila insertada = claim ganado) y el grant siguió
+    expect(dbMock.__claimRows).toHaveBeenCalled();
     expect(dbMock.license.create).toHaveBeenCalledTimes(1);
     expect(expires).toBeInstanceOf(Date);
     // La compensación con delete ya NO existe: si algo falla, la tx revierte
     expect(dbMock.qvaPayCharge.delete).not.toHaveBeenCalled();
   });
 
-  it('pago ya reclamado (carrera perdida): NO toca la licencia y devuelve la vigente', async () => {
-    dbMock.qvaPayCharge.create.mockRejectedValueOnce(UNIQUE_VIOLATION); // claim pierde
+  it('pago ya reclamado (carrera perdida, 0 filas): NO toca la licencia y devuelve la vigente SIN abortar la tx', async () => {
+    (dbMock as Record<string, unknown>).__claimRows = vi.fn(() => 0); // claim pierde
     dbMock.license.findFirst.mockResolvedValueOnce({ expiresAt: new Date('2027-01-01') });
 
     const expires = await activateQvaPayLicense('user-1', 'uuid-123');
 
+    // El findFirst posterior al claim SE EJECUTA (la tx no está abortada
+    // — ese era el bug de la 3ª verificación) y devuelve la vigente
+    expect(dbMock.license.findFirst).toHaveBeenCalledTimes(1);
     expect(dbMock.license.update).not.toHaveBeenCalled();
     expect(dbMock.license.create).not.toHaveBeenCalled();
     expect(expires?.toISOString()).toBe(new Date('2027-01-01').toISOString());
   });
 
   it('fallo del grant: la transacción revierte TODO (claim incluido) — no queda pago procesado sin licencia', async () => {
-    dbMock.qvaPayCharge.create.mockResolvedValueOnce({ id: 'c1' }); // claim gana
+    (dbMock as Record<string, unknown>).__claimRows = vi.fn(() => 1);
     dbMock.license.findFirst.mockResolvedValueOnce(null);
     dbMock.license.create.mockRejectedValueOnce(new Error('DB down')); // grant falla
 
@@ -86,7 +97,7 @@ describe('P0-2 — activateQvaPayLicense: claim y grant en la MISMA transacción
   });
 
   it('licencia vigente: el año se SUMA desde expiresAt actual (herencia)', async () => {
-    dbMock.qvaPayCharge.create.mockResolvedValueOnce({ id: 'c1' });
+    (dbMock as Record<string, unknown>).__claimRows = vi.fn(() => 1);
     const vigente = new Date('2026-12-31');
     dbMock.license.findFirst.mockResolvedValueOnce({ id: 'l1', expiresAt: vigente });
     dbMock.license.update.mockResolvedValueOnce({ id: 'l1' });

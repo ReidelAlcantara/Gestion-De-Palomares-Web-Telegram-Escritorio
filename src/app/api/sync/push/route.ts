@@ -454,10 +454,76 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
   }
   data.duration = Math.max(1, Math.ceil((newEnd.getTime() - newStart.getTime()) / (1000 * 60 * 60 * 24)));
 
-  const record = await db.treatment.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+  // v4.3.14 (P1-05, 3ª verificación): el update + efectos derivados van
+  // en UNA $transaction; y si el update trae pigeonIds (edición de
+  // pacientes offline), la lista de TreatmentPigeon se REEMPLAZA completa
+  // dentro de la misma tx (antes solo el create hacía createMany y la
+  // edición de pacientes solo existía como remove_patient individual).
+  const record = await db.$transaction(async (tx) => {
+    const row = await tx.treatment.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
 
-  // "Completar" offline: endDate adelantada a hoy sobre un tratamiento
-  // activo → cancelar planes pendientes + historial (paridad PATCH complete)
+    // Reemplazo completo de pacientes (si el op trae la lista)
+    const rawIds = op.data?.pigeonIds;
+    if (Array.isArray(rawIds)) {
+      const pigeonIds = [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))];
+      if (!existing.isAllLoft && pigeonIds.length === 0 && !op.data?.isAllLoft) {
+        throw new Error('TREATMENT_PATIENTS_REQUIRED');
+      }
+      if (!existing.isAllLoft) {
+        // Propiedad de los nuevos pacientes (paridad con create)
+        if (pigeonIds.length > 0) {
+          const owned = await tx.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
+          if (owned !== pigeonIds.length) {
+            throw new Error('Una o más palomas no pertenecen a tu palomar');
+          }
+        }
+        const treatmentId = op.id as string; // validado por ID_RE arriba
+        await tx.treatmentPigeon.deleteMany({ where: { treatmentId } });
+        if (pigeonIds.length > 0) {
+          await tx.treatmentPigeon.createMany({
+            data: pigeonIds.map((pigeonId) => ({ treatmentId, pigeonId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+    }
+
+    // "Completar" offline: endDate adelantada a hoy sobre un tratamiento
+    // activo → cancelar planes pendientes + historial (paridad PATCH complete)
+    const today = new Date();
+    const completedEarly = newEnd <= today && existing.endDate > today;
+    if (completedEarly) {
+      const pigeonLinks = await tx.treatmentPigeon.findMany({ where: { treatmentId: op.id }, select: { pigeonId: true } });
+      const historyTargets = existing.isAllLoft
+        ? (await tx.pigeon.findMany({ where: { deletedAt: null, status: 'ACTIVE', userId }, select: { id: true } })).map((p) => p.id)
+        : pigeonLinks.map((pl) => pl.pigeonId);
+      if (historyTargets.length > 0) {
+        await tx.pigeonProfileHistory.createMany({
+          data: historyTargets.map((pigeonId) => ({
+            pigeonId,
+            module: 'TREATMENT',
+            action: 'UPDATED',
+            summary: `Tratamiento de ${existing.disease} completado`,
+            relatedId: op.id,
+          })),
+        });
+      }
+    }
+
+    return row;
+  }).catch((txError) => {
+    // Errores de validación de la tx → conflicto visible al cliente
+    if (txError instanceof Error && txError.message === 'TREATMENT_PATIENTS_REQUIRED') {
+      return null;
+    }
+    throw txError;
+  });
+
+  if (record === null) {
+    return { clientOpId: op.clientOpId, status: 'error', error: 'Selecciona al menos una paloma o marca "Todo el palomar"' };
+  }
+
+  // Cancelación de planes: fuera de la tx (no bloqueante — best effort)
   const today = new Date();
   const completedEarly = newEnd <= today && existing.endDate > today;
   if (completedEarly) {
@@ -465,21 +531,6 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
       await cancelTreatmentPlans(op.id);
     } catch {
       /* planes no bloqueantes */
-    }
-    const pigeonLinks = await db.treatmentPigeon.findMany({ where: { treatmentId: op.id }, select: { pigeonId: true } });
-    const historyTargets = existing.isAllLoft
-      ? (await db.pigeon.findMany({ where: { deletedAt: null, status: 'ACTIVE', userId }, select: { id: true } })).map((p) => p.id)
-      : pigeonLinks.map((pl) => pl.pigeonId);
-    if (historyTargets.length > 0) {
-      await db.pigeonProfileHistory.createMany({
-        data: historyTargets.map((pigeonId) => ({
-          pigeonId,
-          module: 'TREATMENT',
-          action: 'UPDATED',
-          summary: `Tratamiento de ${existing.disease} completado`,
-          relatedId: op.id,
-        })),
-      });
     }
   }
 

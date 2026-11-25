@@ -144,23 +144,17 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ ok: true });
           }
 
-          // v4.3.13 (P0-2): claim y grant en la MISMA transacción (dentro
-          // de activateLicense). El reclamo INSERT falla con unique
-          // violation si otra carrera (webhook reentrante, reintento
-          // concurrente) reclamó primero → ese error se detecta AQUÍ y
-          // se responde ok sin re-extender. Cualquier OTRO fallo revierte
-          // la transacción completa (claim incluido) y el reintento del
+          // v4.3.14 (P0-2 salvedad, 3ª verificación): claim y grant en la
+          // MISMA transacción (dentro de activateLicense), con el reclamo
+          // por ON CONFLICT DO NOTHING — la carrera webhook-reentrante NO
+          // aborta la transacción: quien pierde el reclamo devuelve la
+          // expiración vigente sin extender (dentro de activateLicense)
+          // y este flujo responde ok. Cualquier OTRO fallo revierte la
+          // transacción completa (claim incluido) y el reintento del
           // webhook podrá otorgar de verdad.
           try {
             await activateLicense(userId, 'STARS', chargeId);
           } catch (grantError) {
-            const message = grantError instanceof Error ? grantError.message : String(grantError);
-            const isUniqueViolation =
-              message.includes('Unique constraint') || message.includes('P2002');
-            if (isUniqueViolation) {
-              console.log('[TELEGRAM WEBHOOK] Cargo ya reclamado (carrera concurrente):', chargeId);
-              return NextResponse.json({ ok: true });
-            }
             console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (transacción revertida — reintento podrá otorgar):', chargeId);
             throw grantError;
           }
@@ -231,9 +225,30 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
   const claimKey = chargeId ? `stars:${chargeId}` : null;
 
   await db.$transaction(async (tx) => {
-    // Reclamo DENTRO de la transacción (solo pagos con cargo idempotente)
+    // Reclamo DENTRO de la transacción (solo pagos con cargo idempotente).
+    // v4.3.14 (P0-2 salvedad, 3ª verificación): ON CONFLICT DO NOTHING
+    // vía $executeRaw — el INSERT normal, al chocar con el unique,
+    // ABORTA la transacción de PostgreSQL y la licencia quedaba sin
+    // otorgar en la carrera webhook-reentrante. Con DO NOTHING: si el
+    // cargo ya fue reclamado (0 filas), se salta el grant y se devuelve
+    // la expiración vigente SIN extender (misma semántica del
+    // pre-chequeo isStarsChargeProcessed, pero sin ventana de carrera).
     if (claimKey) {
-      await tx.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
+      const inserted = await tx.$executeRaw`
+        INSERT INTO qvapay_charges (transaction_uuid, user_id, created_at)
+        VALUES (${claimKey}, ${userId}, NOW())
+        ON CONFLICT (transaction_uuid) DO NOTHING
+      `;
+      if (inserted !== 1) {
+        // Ya reclamado: no extender (la carrera la ganó otro delivery
+        // del webhook o la consulta de estado). Devuelve sin tocar.
+        const current = await tx.license.findFirst({
+          where: { userId },
+          orderBy: { expiresAt: 'desc' },
+          select: { expiresAt: true },
+        });
+        return current?.expiresAt ?? null;
+      }
     }
 
     const existingLicense = await tx.license.findFirst({

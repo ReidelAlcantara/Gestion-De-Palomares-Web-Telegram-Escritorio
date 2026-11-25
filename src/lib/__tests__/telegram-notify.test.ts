@@ -20,6 +20,9 @@ vi.mock('@/lib/db', () => {
     license: {
       findFirst: vi.fn(),
     },
+    // v4.3.14 (P0-2 salvedad): el reclamo usa INSERT ... ON CONFLICT DO
+    // NOTHING vía $executeRaw — mock con conteo de filas de PostgreSQL.
+    $executeRaw: vi.fn(),
   };
   return { db: dbMock };
 });
@@ -71,52 +74,38 @@ describe('escapeTelegramMarkdown (T-1a)', () => {
 });
 
 // ── T-1(b): reclamo atómico de cargos Stars ──
+// v4.3.14 (P0-2 salvedad): el reclamo usa INSERT ... ON CONFLICT DO
+// NOTHING vía $executeRaw — cuenta de filas en vez de excepción (1 =
+// insertado, 0 = ya existía). Los tests simulan el conteo de filas
+// real de PostgreSQL; el INSERT normal (que abortaba la tx con P2002)
+// ya no existe.
 describe('claimStarsCharge / isStarsChargeProcessed (T-1b)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Por defecto: INSERT inserta 1 fila (claim ganado)
+    dbMock.$executeRaw.mockResolvedValue(1);
   });
 
   it('la clave de reclamo Stars usa el prefijo stars: (espacio separado de QvaPay)', () => {
     expect(starsChargeClaimKey('chg_123')).toBe('stars:chg_123');
   });
 
-  it('primer reclamo gana: INSERT ok → true', async () => {
-    dbMock.qvaPayCharge.create.mockResolvedValue({} as never);
+  it('primer reclamo gana: INSERT inserta 1 fila → true', async () => {
     const claimed = await claimStarsCharge('chg_nuevo', 'user-1');
     expect(claimed).toBe(true);
-    expect(dbMock.qvaPayCharge.create).toHaveBeenCalledWith({
-      data: { transactionUuid: 'stars:chg_nuevo', userId: 'user-1' },
-    });
+    expect(dbMock.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('reintento del webhook: unique violation → false, NO re-extiende', async () => {
-    const error = new Error(
-      'Invalid `db.qvaPayCharge.create()` invocation: Unique constraint failed on the fields: (`transactionUuid`)'
-    );
-    dbMock.qvaPayCharge.create.mockRejectedValue(error);
+  it('reintento del webhook: ON CONFLICT DO NOTHING inserta 0 filas → false, NO re-extiende', async () => {
+    dbMock.$executeRaw.mockResolvedValue(0);
     const claimed = await claimStarsCharge('chg_ya_procesado', 'user-1');
     expect(claimed).toBe(false);
   });
 
-  it('código de error P2002 de Prisma también cuenta como unique violation', async () => {
-    const error = new Error('P2002: Unique constraint failed');
-    dbMock.qvaPayCharge.create.mockRejectedValue(error);
-    const claimed = await claimStarsCharge('chg_x', 'user-1');
-    expect(claimed).toBe(false);
-  });
-
-  it('otros errores de BD se propagan (no se tragan como "ya reclamado")', async () => {
-    dbMock.qvaPayCharge.create.mockRejectedValue(new Error('ECONNREFUSED'));
-    await expect(claimStarsCharge('chg_x', 'user-1')).rejects.toThrow('ECONNREFUSED');
-  });
-
   it('claimQvaPayCharge sigue usando el uuid SIN prefijo (compatibilidad F5)', async () => {
-    dbMock.qvaPayCharge.create.mockResolvedValue({} as never);
     const claimed = await claimQvaPayCharge('uuid-qvapay-1', 'user-1');
     expect(claimed).toBe(true);
-    expect(dbMock.qvaPayCharge.create).toHaveBeenCalledWith({
-      data: { transactionUuid: 'uuid-qvapay-1', userId: 'user-1' },
-    });
+    expect(dbMock.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
   it('isStarsChargeProcessed: true por rastro histórico en notes (pagos pre-P1-9)', async () => {

@@ -99,17 +99,25 @@ export function toTreatmentData(t: SyncRow, pigeonsById?: Map<string, SyncRow>):
   const endDate = str(t.endDate, new Date().toISOString());
   const { progress, isActive, durationDays } = treatmentMetrics(startDate, endDate);
 
-  // Pacientes: (a) array cacheado del GET online, (b) resolución por
-  // pigeonIds (tratamiento creado offline), (c) vacío
+  // Pacientes: (a) RESOLUCIÓN por pigeonIds — la lista autoritativa del
+  // servidor que llega en el pull (v4.3.14, P1-05 3ª verificación:
+  // ANTES el array `pigeons` cacheado de un GET online tenía prioridad
+  // y ocultaba cambios hechos desde otro dispositivo — un paciente
+  // quitado seguía visible); (b) array cacheado del GET online como
+  // RESPALDO cuando no hay pigeonIds (tratamiento aún sin sync), (c) vacío
   let pigeons: TreatmentPigeonRef[] = [];
-  if (Array.isArray(t.pigeons)) {
-    pigeons = (t.pigeons as unknown[]).map((p) => treatmentPigeonRef(p as SyncRow, str((p as SyncRow | null)?.id)));
-  } else if (Array.isArray(t.pigeonIds) && pigeonsById) {
+  if (Array.isArray(t.pigeonIds) && pigeonsById) {
     pigeons = (t.pigeonIds as unknown[])
       .map((id) => pigeonsById.get(String(id)))
       .filter((p): p is SyncRow => !!p)
       .map((p) => treatmentPigeonRef(p, p.id));
+  } else if (Array.isArray(t.pigeons)) {
+    pigeons = (t.pigeons as unknown[]).map((p) => treatmentPigeonRef(p as SyncRow, str((p as SyncRow | null)?.id)));
   }
+  // Nota: cuando el pull ya invalidó la clave local `pigeons` y la fila
+  // trae pigeonIds (siempre, tras v4.3.14), el espejo refleja la lista
+  // REAL del servidor; el respaldo (b) solo cubre tratamientos creados
+  // offline que aún no pasaron por el servidor.
   const pigeonCount = Number.isInteger(t.pigeonCount)
     ? num(t.pigeonCount, 0)
     : Array.isArray(t.pigeonIds)

@@ -38,6 +38,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ db: mocks }));
 
+// v4.3.14 (P1-07): step-up del export — el endpoint exige { code }.
+// Mock determinista: createExportChallenge genera '123456' y
+// verifyExportCode acepta exactamente '123456'.
+vi.mock('@/lib/export-stepup', () => ({
+  createExportChallenge: vi.fn(() => ({ code: '123456', expiresInSeconds: 600 })),
+  verifyExportCode: vi.fn((userId: string, input: string) =>
+    input === '123456' ? { ok: true } : { ok: false, reason: 'mismatch' as const }),
+}));
+
 vi.mock('@/lib/auth', () => ({
   extractUserId: vi.fn().mockResolvedValue('user-1'),
 }));
@@ -67,7 +76,7 @@ beforeEach(() => {
 
 describe('POST /api/settings/export', () => {
   it('responde 200 con un OBJETO de respaldo (no un array) con metadatos y módulos', async () => {
-    const res = await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    const res = await exportPOST(req('/api/settings/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '123456' }) }));
     expect(res.status).toBe(200);
     const body = await res.json();
 
@@ -84,7 +93,7 @@ describe('POST /api/settings/export', () => {
   });
 
   it('filtra TODAS las consultas por el userId del usuario autenticado', async () => {
-    await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    await exportPOST(req('/api/settings/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '123456' }) }));
 
     // Consultas directas: where.userId (+ deletedAt: null — v4.3.1:
     // el respaldo ya no incluye tombstones de limpieza del sync)
@@ -98,22 +107,43 @@ describe('POST /api/settings/export', () => {
       .toEqual({ pigeon: { userId: 'user-1' } });
   });
 
+  it('v4.3.14 (P1-07): SIN código step-up → 401 STEP_UP_REQUIRED, sin tocar la BD', async () => {
+    const res = await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.code).toBe('STEP_UP_REQUIRED');
+    // La BD ni se consulta: nada de findUnique de usuario
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('v4.3.14 (P1-07): código step-up INCORRECTO → 400 y sin tocar la BD', async () => {
+    const res = await exportPOST(req('/api/settings/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '000000' }),
+    }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('STEP_UP_MISMATCH');
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
+
   it('responde 401 sin sesión válida', async () => {
     const { extractUserId } = await import('@/lib/auth');
     (extractUserId as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
-    const res = await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    const res = await exportPOST(req('/api/settings/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '123456' }) }));
     expect(res.status).toBe(401);
   });
 
   it('responde 404 si el usuario no existe', async () => {
     (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
-    const res = await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    const res = await exportPOST(req('/api/settings/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '123456' }) }));
     expect(res.status).toBe(404);
   });
 
   it('un error de BD devuelve 500 con mensaje de error (no un crash silencioso)', async () => {
     (db.pigeon.findMany as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('DB down'));
-    const res = await exportPOST(req('/api/settings/export', { method: 'POST' }));
+    const res = await exportPOST(req('/api/settings/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: '123456' }) }));
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.error).toBeTruthy();

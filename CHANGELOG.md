@@ -4,6 +4,95 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.14] — 2026-11-25: cierre de los 4 bloqueantes de la 3ª verificación + P1-07/11 y P2-18
+
+#### 📋 Base: informe «Tercera verificación de la auditoría — PalomaGest 4.3.13» (24/11/2026, nota 8.8/10)
+
+El verificador confirmó 9/9 P0 y 17/24 P1, y dejó 7 P1 parciales con
+CUATRO bloqueantes para producción. Esta versión cierra los cuatro y
+tres de los siete parciales.
+
+#### P1-19 — snapshot histórico REAL (el criterio v4.3.13 estaba mal)
+- El filtro `OR [status ACTIVE, INACTIVE+bajaDate<=fin]` EXCLUÍA del
+  snapshot de enero a una paloma creada en enero y vendida en marzo
+  (status actual INACTIVE + bajaDate > fin de enero → caía de ambas
+  ramas) cuando en enero estaba ACTIVA. Criterio corregido, indepen-
+  diente del status actual: **activa al cierre** = `createdAt <= fin`
+  y (`bajaDate` nula o `> fin`); **inactiva al cierre** =
+  `bajaDate <= fin`. Dos counts, nada de groupBy por status.
+- `upsert` con `update` recalculaba snapshots ya creados: un rerun del
+  cron REESCRIBÍA la foto original (tras una venta, los meses previos
+  "perdían" esa paloma). Ahora **create-only**: si existe, se conserva
+  (el unique `userId+year+month` lo hace idempotente); contador
+  `skipped` en la respuesta del cron.
+- Decisión explícita sobre borradas definitivas (`deletedAt`): NO
+  cuentan en el histórico — una paloma hard-deleted deja de existir
+  incluso para meses anteriores; las bajas (INACTIVE) sí cuentan como
+  estaban.
+
+#### P1-04 — estado de la reproducción validado DENTRO de la transacción
+- Antes: los pichones se creaban, la reproducción pasaba a
+  CHICKS_BORN, se hacía commit… y SOLO entonces se comprobaba
+  FAILED/COMPLETED → 400 con datos ya mutados. Ahora el `FOR UPDATE`
+  devuelve el `state` FRESCO de la fila; si es terminal se lanza
+  `BREEDING_CLOSED`, la tx revierte (nada creado) y el catch responde
+  400 limpio.
+
+#### P1-05 — la lista de pacientes del servidor manda en la UI
+- El pull ahora invalida la clave local `pigeons` (cacheada de un GET
+  online) en la fila del tratamiento → el merge no la conserva.
+- `toTreatmentData` invierte la prioridad: `pigeonIds` (la lista REAL
+  del servidor) se resuelve primero; el array cacheado queda como
+  respaldo para tratamientos aún sin sincronizar.
+- El `update` de tratamiento con `pigeonIds` REEMPLAZA la lista de
+  TreatmentPigeon dentro de la misma transacción (antes solo el create
+  hacía createMany; la edición de pacientes solo existía como
+  remove_patient individual).
+
+#### P0-2 (salvedad) — la rama «cargo ya reclamado» ya no aborta la tx
+- El INSERT de Prisma, al chocar con el unique, ABORTA la transacción
+  de PostgreSQL y la consulta posterior de la rama «ya reclamado»
+  lanzaba 500. Ahora el reclamo usa `INSERT ... ON CONFLICT
+  (transaction_uuid) DO NOTHING` vía `$executeRaw` (QvaPay y Stars):
+  0 filas = ya reclamado → se devuelve la expiración vigente SIN
+  extender y SIN abortar; 1 fila = reclamado ahora → grant. El catch
+  del unique en el caller del webhook se retiró (ya no ocurre).
+
+#### P1-07 — export con step-up authentication
+- Nuevo `POST /api/settings/export/challenge`: código de 6 dígitos
+  cripto-random, TTL 10 min, máx. 5 intentos, un challenge vivo por
+  usuario, todo acceso registrado (log estructurado userId+timestamp).
+- `POST /api/settings/export` exige `{ code }` (401 STEP_UP_REQUIRED
+  sin él). La UI muestra el código en un diálogo y el usuario lo
+  re-introduce — un token robado en otra sesión no ve la pantalla.
+  Nota de diseño: la app no tiene contraseñas (OAuth
+  Google/Telegram/QvaPay); el código actúa como confirmación
+  explícita del usuario con expiración e intentos limitados.
+
+#### P1-11 — tumbas → 404 en los PUT/DELETE restantes
+- Capturas (PUT y DELETE), tratamientos (PUT y PATCH complete),
+  transacciones (PUT y DELETE) y reproducción (DELETE marcar-fallida)
+  comprueban `deletedAt` además de propiedad. Un tombstone ya no es
+  editable ni «re-fallable».
+
+#### P2-18 — cifras reales en la landing
+- «63+ endpoints» y «21 modelos» → **81** route handlers y **25**
+  modelos Prisma, contados del código en esta versión.
+
+#### P1-13 / P1-14 — decisiones documentadas (deuda estructural)
+- **P1-13** (JWT en localStorage + `script-src 'unsafe-inline'`): se
+  mantiene la decisión documentada — sesión revocable en servidor
+  (<60 s), CSP endurecida en lo demás, y la migración a cookies
+  HttpOnly + CSP con nonces exige re-arquitectura del cliente
+  multiplataforma (Telegram/QvaPay autentican por initData en cada
+  request, no por cookies). Deuda en roadmap, no olvido.
+- **P1-14** (rate limit parcial): los flujos sensibles ya usan el
+  limitador persistido (`rate_limit_hits`); los de bajo riesgo
+  siguen en memoria. El cierre definitivo (Redis/Upstash compartido)
+  queda en roadmap — hoy no hay multi-instancia que lo haga crítico.
+
+---
+
 ## [4.3.13] — 2026-11-24: cierre de los hallazgos de la verificación externa (P0-2, P0-9, P1-04/05/09/17/19/01/08/11, P0-3, P2-14, P1-24)
 
 #### 📋 Base: informe «Verificación de la auditoría — PalomaGest 4.3.12» (24/11/2026)

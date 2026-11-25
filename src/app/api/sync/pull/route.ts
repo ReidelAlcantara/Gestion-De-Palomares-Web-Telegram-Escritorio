@@ -143,10 +143,18 @@ export async function GET(request: NextRequest) {
     // Aplanar pigeonIds del servidor dentro de la fila del tratamiento
     // (el cliente ya sabe resolverlos vía adapters.ts toTreatmentData).
     // Se aplana al FINAL (sobre el lote con el borde desempatado incluido).
+    // v4.3.14 (P1-05, 3ª verificación): la fila del servidor INVALIDA el
+    // enriquecimiento local `pigeons` (cacheado de un GET REST anterior)
+    // — antes el merge { ...prev, ...r } conservaba prev.pigeons y el
+    // adaptador prefería esa lista vieja sobre los pigeonIds del server;
+    // un paciente quitado en otro dispositivo seguía visible aquí.
+    // Con pigeons: undefined, el merge elide la clave y el adaptador
+    // resuelve por pigeonIds (la lista REAL del servidor).
     const treatments = treatmentsFull.map((t) => ({
       ...t,
       pigeonIds: (t as { treatmentPigeons?: { pigeonId: string }[] }).treatmentPigeons?.map((tp) => tp.pigeonId) ?? [],
       treatmentPigeons: undefined,
+      pigeons: undefined,
     }));
 
     // Época de sync: si cambia, el cliente limpia su BD local y re-pulla

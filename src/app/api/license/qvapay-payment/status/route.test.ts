@@ -17,13 +17,23 @@ import { NextRequest } from 'next/server';
 // ── Mocks (vi.hoisted) ──
 // v4.3.13 (P0-2): $transaction interactiva — el claim + grant van en
 // una sola transacción; el mock ejecuta el callback con el mismo mock.
-const dbMock = vi.hoisted(() => ({
-  license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-  licenseRequest: { updateMany: vi.fn() },
-  qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
-  $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
-    fn(dbMock as unknown as Parameters<typeof fn>[0])),
-}));
+// v4.3.14 (P0-2 salvedad): el reclamo usa INSERT ... ON CONFLICT DO
+// NOTHING vía $executeRaw — claimRowsFn() simula el conteo de filas de
+// PostgreSQL (1 = insertado, 0 = ya existía).
+const dbMock = vi.hoisted(() => {
+  const claimRowsFn: () => number = vi.fn(() => 1);
+  const mock = {
+    license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    licenseRequest: { updateMany: vi.fn() },
+    qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
+    $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+      fn(mock as unknown as Parameters<typeof fn>[0])),
+    $executeRaw: (_strings: TemplateStringsArray, ..._vals: unknown[]) =>
+      Promise.resolve(claimRowsFn() as unknown as number),
+  };
+  // claimRows tipado como Mock (para mockReturnValueOnce en tests)
+  return Object.assign(mock, { claimRows: claimRowsFn as unknown as ReturnType<typeof vi.fn> });
+});
 
 const authMock = vi.hoisted(() => ({
   extractUserId: vi.fn(),
@@ -289,10 +299,9 @@ describe('GET /api/license/qvapay-payment/status — idempotencia por qvapay_cha
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
       status: 'paid', amount: 1, remoteId: USER_ID,
     });
-    // El webhook reclamó el cargo JUSTO entre el chequeo y nuestro INSERT
-    dbMock.qvaPayCharge.create.mockRejectedValueOnce(
-      new Error('Unique constraint failed on the fields: (`transactionUuid`)')
-    );
+    // v4.3.14: el webhook reclamó el cargo JUSTO entre el chequeo y
+    // nuestro INSERT — ON CONFLICT DO NOTHING inserta 0 filas
+    dbMock.claimRows.mockReturnValueOnce(0);
     const vigente = new Date(Date.now() + 50 * 24 * 60 * 60 * 1000);
     // (1) paso 1 por notes → null; (2) idempotencia por notes → null;
     // (3) licencia vigente del usuario tras perder el claim (para

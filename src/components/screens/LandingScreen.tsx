@@ -209,11 +209,16 @@ const MODULES = [
 
 // ============================================
 // Estadísticas destacadas (social proof / capacidad)
+// v4.3.14 (P2-18, 3ª verificación externa): cifras REALES contadas del
+// código (81 route handlers bajo src/app/api, 25 modelos Prisma). Antes
+// «63+» y «21» — desactualizadas y potencialmente engañosas. Cada bump
+// de versión debe tocar aquí (2 greps: find src/app/api -name route.ts
+// | wc -l y grep -c '^model ' prisma/schema.prisma).
 // ============================================
 const STATS = [
   { value: '9', label: 'Módulos Completos', icon: Sparkles },
-  { value: '63+', label: 'Endpoints API REST', icon: Globe },
-  { value: '21', label: 'Modelos de Base de Datos', icon: ShieldCheck },
+  { value: '81', label: 'Endpoints API REST', icon: Globe },
+  { value: '25', label: 'Modelos de Base de Datos', icon: ShieldCheck },
   { value: '4', label: 'Canales (Web+TG+QvaPay+APK)', icon: Smartphone },
 ];
 

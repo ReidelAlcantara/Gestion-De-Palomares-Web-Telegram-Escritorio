@@ -282,7 +282,8 @@ export async function DELETE(
     if (licenseDeny) return licenseDeny;
 
     const breeding = await db.breeding.findUnique({ where: { id } });
-    if (!breeding || (breeding.userId !== userId)) {
+    // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en DELETE
+    if (!breeding || (breeding.userId !== userId) || breeding.deletedAt) {
       return NextResponse.json({ error: 'Reproducción no encontrada o no tienes permiso para marcarla como fallida' }, { status: 404 });
     }
 

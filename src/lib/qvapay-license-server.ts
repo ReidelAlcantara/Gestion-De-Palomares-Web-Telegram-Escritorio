@@ -65,28 +65,37 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
  * Reclama UNA VEZ una clave de cargo (INSERT con unique constraint en
  * transactionUuid). Solo la primera carrera gana; las demás reciben
  * false. Usada por QvaPay (uuid tal cual) y por Stars (prefijo stars:).
+ * v4.3.14: usa ON CONFLICT DO NOTHING — sin excepciones, sin abortos
+ * de transacción (mismo criterio que claimChargeOnceTx).
  */
 async function claimChargeOnce(claimKey: string, userId: string): Promise<boolean> {
-  return claimChargeOnceTx(db, claimKey, userId);
+  return claimChargeOnceTx(db as TxClient, claimKey, userId);
 }
 
 /**
  * v4.3.13 (P0-2): variante con cliente de transacción — el reclamo
  * vive DENTRO de la $transaction del grant, así el claim revierte con
  * el grant si algo falla (atomicidad claim+licencia en un solo paso).
+ * v4.3.14 (P0-2 salvedad, 3ª verificación externa): el INSERT se hace
+ * ahora con `ON CONFLICT DO NOTHING` vía $executeRaw — el INSERT
+ * normal de Prisma, al chocar con el unique constraint, ABORTA la
+ * transacción de PostgreSQL ("current transaction is aborted") y la
+ * consulta posterior de la rama "ya reclamado" lanzaba 500. Con ON
+ * CONFLICT DO NOTHING la sentencia NO falla: devuelve 0 filas (ya
+ * reclamado) o 1 (reclamado ahora), y la tx sigue viva para leer la
+ * expiración vigente y devolverla sin extender.
  */
-type TxClient = Pick<typeof db, 'qvaPayCharge' | 'license'>;
+type TxClient = Pick<typeof db, 'qvaPayCharge' | 'license'> & {
+  $executeRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
+};
 async function claimChargeOnceTx(tx: TxClient, claimKey: string, userId: string): Promise<boolean> {
-  try {
-    await tx.qvaPayCharge.create({ data: { transactionUuid: claimKey, userId } });
-    return true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const isUniqueViolation =
-      message.includes('Unique constraint') || message.includes('P2002');
-    if (isUniqueViolation) return false;
-    throw error;
-  }
+  const inserted = await tx.$executeRaw`
+    INSERT INTO qvapay_charges (transaction_uuid, user_id, created_at)
+    VALUES (${claimKey}, ${userId}, NOW())
+    ON CONFLICT (transaction_uuid) DO NOTHING
+  `;
+  // 1 fila insertada → reclamo ganado; 0 → ya estaba reclamado
+  return inserted === 1;
 }
 
 /** Clave de reclamo de un cargo Stars en la tabla de cargos (T-1b). */

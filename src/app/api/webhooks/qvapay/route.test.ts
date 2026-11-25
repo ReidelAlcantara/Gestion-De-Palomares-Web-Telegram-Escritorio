@@ -18,14 +18,24 @@ import { createHmac } from 'crypto';
 //  fábrica no puede referenciar variables declaradas después)
 // v4.3.13 (P0-2): $transaction interactiva — ejecuta el callback con
 // el MISMO mock (claim + grant ahora viven en una sola transacción).
-const dbMock = vi.hoisted(() => ({
-  user: { findUnique: vi.fn() },
-  license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-  licenseRequest: { updateMany: vi.fn() },
-  qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
-  $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
-    fn(dbMock as unknown as Parameters<typeof fn>[0])),
-}));
+// v4.3.14 (P0-2 salvedad): el reclamo usa INSERT ... ON CONFLICT DO
+// NOTHING vía $executeRaw — simular el conteo de filas de PostgreSQL
+// (1 = insertado, 0 = ya existía). claimRowsFn() controla cada test.
+const dbMock = vi.hoisted(() => {
+  const claimRowsFn: () => number = vi.fn(() => 1);
+  const mock = {
+    user: { findUnique: vi.fn() },
+    license: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    licenseRequest: { updateMany: vi.fn() },
+    qvaPayCharge: { findUnique: vi.fn(), create: vi.fn() },
+    $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+      fn(mock as unknown as Parameters<typeof fn>[0])),
+    $executeRaw: (_strings: TemplateStringsArray, ..._vals: unknown[]) =>
+      Promise.resolve(claimRowsFn() as unknown as number),
+  };
+  // claimRows tipado como Mock (para mockReturnValueOnce en tests)
+  return Object.assign(mock, { claimRows: claimRowsFn as unknown as ReturnType<typeof vi.fn> });
+});
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 
@@ -226,10 +236,9 @@ describe('POST /api/webhooks/qvapay — idempotencia', () => {
     dbMock.license.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'lic-1', expiresAt: vigente });
-    // La otra vía reclamó el cargo justo entre el chequeo y el INSERT
-    dbMock.qvaPayCharge.create.mockRejectedValueOnce(
-      new Error('Unique constraint failed on the fields: (`transactionUuid`)')
-    );
+    // v4.3.14: la otra vía reclamó el cargo justo entre el chequeo y el
+    // INSERT — ON CONFLICT DO NOTHING inserta 0 filas (claimRows → 0)
+    dbMock.claimRows.mockReturnValueOnce(0);
 
     const body = paidEvent();
     const res = await POST(webhookRequest(body, signedHeaders(body)));

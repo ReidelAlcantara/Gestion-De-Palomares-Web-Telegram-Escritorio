@@ -69,6 +69,7 @@ export async function GET(request: NextRequest) {
     const results = {
       processed: 0,
       created: 0,
+      skipped: 0, // v4.3.14 (P1-19): snapshot ya existente — conservado
       errors: 0,
       stoppedEarly: false, // P1-16: presupuesto de tiempo agotado
     };
@@ -93,33 +94,40 @@ export async function GET(request: NextRequest) {
 
           // P1-16: los 3 counts de palomas en UN groupBy (antes: 3
           // counts separados por estado)
-          // v4.3.13 (P1-19, verificación externa 2026-11-24): el estado
-          // se computa HISTÓRICO al cierre del mes. Antes el groupBy
-          // usaba el status ACTUAL de la paloma — un cambio posterior
-          // (p.ej. baja en marzo) contaminaba el snapshot de ENERO
-          // (una paloma activa en enero ya no era "activa" al reconstruir
-          // su historia). bajaDate <= monthEnd decide si la paloma YA
-          // estaba inactiva AL CIERRE del mes; una baja posterior no
-          // altera el pasado. Un snapshot ya creado NO se recalcula
-          // (upsert solo si no existía — ver abajo) para preservar la
-          // foto original.
-          const pigeonGroups = await db.pigeon.groupBy({
-            by: ['status'],
-            where: {
-              userId: user.id,
-              createdAt: { lte: monthEnd },
-              deletedAt: null,
-              OR: [
-                { status: 'ACTIVE' },
-                { status: 'INACTIVE', bajaDate: { lte: monthEnd } },
-              ],
-            },
-            _count: { _all: true },
-          });
-          const countByStatus = new Map(pigeonGroups.map((g) => [g.status, g._count._all]));
-          const totalPigeons = pigeonGroups.reduce((sum, g) => sum + g._count._all, 0);
-          const activePigeons = countByStatus.get('ACTIVE') ?? 0;
-          const inactivePigeons = countByStatus.get('INACTIVE') ?? 0;
+          // v4.3.14 (P1-19, 3ª verificación externa): snapshot histórico
+          // REAL, corregido según el informe. El criterio v4.3.13
+          // (groupBy por status actual + OR de bajaDate) estaba MAL:
+          // una paloma creada en enero y vendida en marzo DESAPARECÍA
+          // del snapshot de enero (status INACTIVE actual + bajaDate >
+          // fin de enero → ninguna rama del OR) cuando en enero estaba
+          // activa. Criterio correcto, independiente del status actual:
+          //   ACTIVA al cierre  = createdAt <= fin  Y  (bajaDate nula O bajaDate > fin)
+          //   INACTIVA al cierre = bajaDate <= fin  (ya estaba dada de baja)
+          // Decisión sobre borradas definitivas (deletedAt): NO cuentan
+          // (se excluyen) — una paloma hard-deleted deja de existir en
+          // el histórico; las bajas (INACTIVE) sí cuentan como estaban.
+          // Se implementan como DOS counts (el groupBy no puede
+          // expresar "bajaDate nula o > fin" por el status actual).
+          const pigeonBase = {
+            userId: user.id,
+            createdAt: { lte: monthEnd },
+            deletedAt: null,
+          };
+          const [activePigeons, inactivePigeons] = await Promise.all([
+            db.pigeon.count({
+              where: {
+                ...pigeonBase,
+                OR: [{ bajaDate: null }, { bajaDate: { gt: monthEnd } }],
+              },
+            }),
+            db.pigeon.count({
+              where: {
+                ...pigeonBase,
+                bajaDate: { lte: monthEnd },
+              },
+            }),
+          ]);
+          const totalPigeons = activePigeons + inactivePigeons;
 
           // Contar capturas del mes
           const totalCaptures = await db.capture.count({
@@ -181,45 +189,43 @@ export async function GET(request: NextRequest) {
           const totalIncome = Number(txGroups.find((g) => g.type === 'SALE')?._sum.value ?? 0);
           const totalExpenses = Number(txGroups.find((g) => g.type === 'PURCHASE')?._sum.value ?? 0);
 
-          // Crear o actualizar snapshot (idempotente por
-          // (userId, year, month) → un rerun completa lo pendiente)
-          await db.monthlyStatistics.upsert({
-            where: {
-              userId_year_month: {
+          // v4.3.14 (P1-19, 3ª verificación): CREAR-ÚNICAMENTE. El
+          // upsert con update:{} recalculaba snapshots ya creados y un
+          // rerun del cron REESCRIBÍA la foto original con datos
+          // actuales (p.ej. tras una venta, los meses previos
+          // "perdían" esa paloma). Un snapshot existente queda
+          // congelado: la historia no se reescribe. Pendientes de un
+          // run cortado por presupuesto se completan en el rerun
+          // (cada usuario cae en create O en "ya existe", nunca en
+          // update).
+          try {
+            await db.monthlyStatistics.create({
+              data: {
                 userId: user.id,
                 year: targetYear,
                 month: targetMonth + 1, // Guardar como 1-12
+                totalPigeons,
+                activePigeons,
+                inactivePigeons,
+                totalCaptures,
+                totalBreeding,
+                completedBreeding,
+                totalTreatments,
+                totalIncome,
+                totalExpenses,
               },
-            },
-            update: {
-              totalPigeons,
-              activePigeons,
-              inactivePigeons,
-              totalCaptures,
-              totalBreeding,
-              completedBreeding,
-              totalTreatments,
-              totalIncome,
-              totalExpenses,
-              updatedAt: new Date(),
-            },
-            create: {
-              userId: user.id,
-              year: targetYear,
-              month: targetMonth + 1, // Guardar como 1-12
-              totalPigeons,
-              activePigeons,
-              inactivePigeons,
-              totalCaptures,
-              totalBreeding,
-              completedBreeding,
-              totalTreatments,
-              totalIncome,
-              totalExpenses,
-            },
-          });
-
-          results.created++;
+            });
+            results.created++;
+          } catch (createError) {
+            const message = createError instanceof Error ? createError.message : String(createError);
+            const alreadyExists =
+              message.includes('Unique constraint') || message.includes('P2002');
+            if (alreadyExists) {
+              results.skipped++;
+            } else {
+              throw createError;
+            }
+          }
         } catch (error) {
           console.error(`Error procesando usuario ${user.id}:`, error);
           results.errors++;
@@ -239,7 +245,7 @@ export async function GET(request: NextRequest) {
       success: true,
       message: `Snapshot del mes ${targetMonth + 1}/${targetYear} ${
         results.stoppedEarly ? 'PARCIAL (presupuesto de tiempo — rerun para completar)' : 'completado'
-      }`,
+      } — ${results.created} creados, ${results.skipped} ya existentes (conservados sin recálculo)`,
       period: {
         year: targetYear,
         month: targetMonth + 1,

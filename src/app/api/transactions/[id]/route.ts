@@ -108,7 +108,8 @@ export async function PUT(
       where: { id },
     });
 
-    if (!existing || (existing.userId !== userId)) {
+    // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en PUT
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -218,7 +219,8 @@ export async function DELETE(
       where: { id },
     });
 
-    if (!existing || (existing.userId !== userId)) {
+    // v4.3.14 (P1-11): tumba → 404 también en DELETE
+    if (!existing || (existing.userId !== userId) || existing.deletedAt) {
       return NextResponse.json(
         { error: 'Transacción no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }

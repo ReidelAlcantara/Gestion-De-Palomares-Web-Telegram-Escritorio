@@ -90,13 +90,30 @@ export async function POST(
     // El candado real: SELECT ... FOR UPDATE sobre la fila de la
     // reproducción DENTRO de la tx — el segundo POST espera a que la
     // primera tx confirme, re-cuenta (ya ve 3+) y rechaza.
+    // v4.3.14 (P1-04, 3ª verificación externa): el estado se lee
+    // DENTRO de la transacción (con el candado tomado) y se aborta
+    // ANTES de crear nada — antes el check vivía DESPUÉS del commit:
+    // en una reproducción FAILED se creaban los pichones, se pasaba a
+    // CHICKS_BORN, se confirmaba, y solo entonces salía el 400 (datos
+    // ya mutados con un error de respuesta).
     const createdChicks: Array<{ id: string; name: string; birthDate: string | null }> = [];
     let newState = breeding.state;
 
     await db.$transaction(async (tx) => {
       // FOR UPDATE serializa los registros concurrentes de la misma
-      // reproducción (lock de fila hasta COMMIT/ROLLBACK de esta tx).
-      await tx.$queryRaw`SELECT id FROM breedings WHERE id = ${breedingId} FOR UPDATE`;
+      // reproducción (lock de fila hasta COMMIT/ROLLBACK de esta tx)
+      // y devuelve el estado FRESCO de la fila (el de ANTES de la tx
+      // podía estar obsoleto).
+      const rows = await tx.$queryRaw<Array<{ state: string }>>`
+        SELECT state FROM breedings WHERE id = ${breedingId} FOR UPDATE
+      `;
+      const lockedState = rows[0]?.state ?? breeding.state;
+
+      // Estado terminal: abortar ANTES de tocar nada — el throw revierte
+      // la tx (nada creado) y el catch exterior responde 400 limpio.
+      if (lockedState === 'FAILED' || lockedState === 'COMPLETED') {
+        throw new Error('BREEDING_CLOSED');
+      }
 
       const existingChicks = await tx.pigeon.count({
         where: { birthBreedingId: breeding.id, deletedAt: null },
@@ -150,18 +167,11 @@ export async function POST(
           birthDate: chick.birthDate ? chick.birthDate.toISOString() : null,
         });
       }
-      if (breeding.state !== 'CHICKS_BORN') {
+      if (lockedState !== 'CHICKS_BORN') {
         newState = 'CHICKS_BORN';
         await tx.breeding.update({ where: { id: breedingId }, data: { state: 'CHICKS_BORN' } });
       }
     });
-
-    if (breeding.state === 'FAILED' || breeding.state === 'COMPLETED') {
-      return NextResponse.json(
-        { error: 'No se pueden registrar pichones en una reproducción completada o fallida' },
-        { status: 400 }
-      );
-    }
 
     // Rechazar si no hay autenticación válida
     if (!userId) {
@@ -187,6 +197,15 @@ export async function POST(
       const registered = error.message.split(':')[1] ?? '?';
       return NextResponse.json(
         { error: `Máximo 3 pichones por reproducción (ya registrados: ${registered})` },
+        { status: 400 }
+      );
+    }
+    // v4.3.14 (P1-04): reproducción fallida/completada detectada DENTRO
+    // de la tx (con el candado) — la tx revirtió (nada se creó ni
+    // mutó); se responde 400 limpio, no 500.
+    if (error instanceof Error && error.message === 'BREEDING_CLOSED') {
+      return NextResponse.json(
+        { error: 'No se pueden registrar pichones en una reproducción completada o fallida' },
         { status: 400 }
       );
     }

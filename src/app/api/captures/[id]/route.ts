@@ -103,7 +103,8 @@ export async function PUT(
       where: { id },
     });
 
-    if (!existingCapture || (existingCapture.userId !== userId)) {
+    // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en PUT
+    if (!existingCapture || (existingCapture.userId !== userId) || existingCapture.deletedAt) {
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para editarla' },
         { status: 404 }
@@ -229,7 +230,8 @@ export async function DELETE(
       where: { id },
     });
 
-    if (!existingCapture || (existingCapture.userId !== userId)) {
+    // v4.3.14 (P1-11): tumba → 404 también en DELETE
+    if (!existingCapture || (existingCapture.userId !== userId) || existingCapture.deletedAt) {
       return NextResponse.json(
         { error: 'Captura no encontrada o no tienes permiso para eliminarla' },
         { status: 404 }

@@ -272,6 +272,10 @@ export function ConfiguracionScreen() {
   const [importing, setImporting] = useState(false);
   const [importFileName, setImportFileName] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false); // feedback del botón exportar
+  // Step-up del export (v4.3.14, P1-07 3ª verificación): diálogo con el
+  // código de un solo uso que el servidor devuelve y el usuario
+  // re-introduce antes de que se genere el respaldo.
+  const [stepUp, setStepUp] = useState<{ code: string; input: string; error: string } | null>(null);
   // Sesiones / Notificaciones (2026-11-22, auditoría Configuración)
   const [revoking, setRevoking] = useState(false);
   const [testingNotif, setTestingNotif] = useState(false);
@@ -527,19 +531,56 @@ export function ConfiguracionScreen() {
   // revocado y shareFile nativo en Telegram.
   const handleExport = async () => {
     if (exporting) return; // doble clic → doble descarga
-    setExporting(true);
+    // v4.3.14 (P1-07, 3ª verificación): STEP-UP — antes el POST del
+    // export bastaba con el JWT de la sesión (un token robado
+    // descargaba TODO el palomar). Ahora: primero se pide el código
+    // de un solo uso al servidor, se MUESTRA en un diálogo y el
+    // usuario debe re-introducirlo. La sesión robada no ve la
+    // pantalla; el código vive 10 min y caduca a los 5 intentos.
     try {
-      const res = await apiFetch('/api/settings/export', { method: 'POST' });
+      const res = await apiFetch('/api/settings/export/challenge', { method: 'POST' });
       if (!res.ok) {
-        // Antes: un 401/500 dejaba el botón «haciendo nada».
         const err = await res.json().catch(() => ({}));
-        toast.error(err.error || 'No se pudo generar el respaldo', {
-          description: res.status === 401
-            ? 'Tu sesión expiró — inicia sesión de nuevo.'
-            : 'Revisa tu conexión e inténtalo otra vez.',
+        toast.error(err.error || 'No se pudo iniciar la exportación', {
+          description: res.status === 401 ? 'Tu sesión expiró — inicia sesión de nuevo.' : 'Revisa tu conexión e inténtalo otra vez.',
         });
         return;
       }
+      const { code } = (await res.json()) as { code: string };
+      setStepUp({ code, input: '', error: '' });
+    } catch {
+      toast.error('Error de conexión al pedir el código');
+    }
+  };
+
+  // Confirmación del step-up: el usuario reintrodujo el código → export
+  const handleExportConfirm = async () => {
+    if (!stepUp || exporting) return;
+    if (stepUp.input.trim().length !== 6) {
+      setStepUp({ ...stepUp, error: 'Introduce el código de 6 dígitos que ves arriba' });
+      return;
+    }
+    setExporting(true);
+    try {
+      const res = await apiFetch('/api/settings/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: stepUp.input.trim() }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        if (err.code && String(err.code).startsWith('STEP_UP')) {
+          // código incorrecto/caducado: el challenge sigue vivo salvo
+          // agotar intentos — mostrar el error dentro del diálogo
+          setStepUp({ ...stepUp, error: err.error || 'Código incorrecto' });
+          return;
+        }
+        toast.error(err.error || 'No se pudo generar el respaldo', {
+          description: res.status === 401 ? 'Tu sesión expiró — inicia sesión de nuevo.' : 'Revisa tu conexión e inténtalo otra vez.',
+        });
+        return;
+      }
+      setStepUp(null); // código consumido — cerrar el diálogo
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const nombre = `palomagest-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -1263,6 +1304,51 @@ export function ConfiguracionScreen() {
                 <div className="flex gap-3">
                    <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setResetDialogOpen(false)}>Abortar</Button>
                    <Button variant="destructive" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-destructive/20" disabled={resetConfirm !== 'RESET'} onClick={handleReset}>Proceder</Button>
+                </div>
+             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Step-up del export (v4.3.14, P1-07 3ª verificación): código de
+          un solo uso que el servidor devuelve y el usuario re-introduce —
+          un token robado no ve esta pantalla. Mismo patrón del RESET. */}
+      <AnimatePresence>
+        {stepUp && (
+          <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => setStepUp(null)}>
+             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="w-full max-w-sm glass-card p-8 rounded-[3rem] space-y-6 text-center border-white/10" onClick={e => e.stopPropagation()}>
+                <div className="size-16 rounded-full bg-primary/10 flex items-center justify-center text-primary mx-auto">
+                   <CloudDownload className="size-8" />
+                </div>
+                <div className="space-y-2">
+                   <h3 className="text-xl font-black uppercase tracking-tight">Confirmar Exportación</h3>
+                   <p className="text-xs text-muted-foreground font-bold leading-relaxed">
+                     Para descargar tu respaldo completo, re-introduce el código de confirmación. Caduca en 10 minutos.
+                   </p>
+                   <div className="py-3 bg-muted/30 rounded-2xl">
+                     <p className="text-[9px] text-muted-foreground/70 font-bold uppercase tracking-[0.2em] mb-1">Tu código de confirmación</p>
+                     <p className="text-3xl font-black tracking-[0.3em] text-primary">{stepUp.code}</p>
+                   </div>
+                   <p className="text-[9px] text-muted-foreground/60 font-bold leading-relaxed">
+                     El código se muestra solo en esta pantalla: la exportación exige confirmarlo, de modo que una sesión iniciada en otro dispositivo no puede descargar tus datos sin que tú lo confirmes aquí.
+                   </p>
+                </div>
+                <Input
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="h-14 rounded-2xl bg-primary/5 border-none shadow-none text-center font-black tracking-[0.3em] text-2xl"
+                  placeholder="······"
+                  value={stepUp.input}
+                  onChange={e => setStepUp({ ...stepUp, input: e.target.value.replace(/\D/g, '').slice(0, 6), error: '' })}
+                />
+                {stepUp.error && (
+                  <p className="text-[10px] text-destructive font-black uppercase tracking-widest">{stepUp.error}</p>
+                )}
+                <div className="flex gap-3">
+                   <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setStepUp(null)}>Cancelar</Button>
+                   <Button className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-primary/20" disabled={stepUp.input.length !== 6 || exporting} onClick={handleExportConfirm}>
+                     {exporting ? 'Generando…' : 'Descargar respaldo'}
+                   </Button>
                 </div>
              </motion.div>
           </div>

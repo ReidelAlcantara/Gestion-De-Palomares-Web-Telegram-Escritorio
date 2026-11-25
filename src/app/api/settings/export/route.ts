@@ -6,11 +6,17 @@
 // Incluye: palomas, reproducciones, tratamientos, capturas,
 // transacciones, listas configurables y estadísticas mensuales.
 // Se usa para crear respaldos completos del palomar.
+// v4.3.14 (P1-07, 3ª verificación externa): STEP-UP — el cuerpo debe
+// llevar { code }: el código de un solo uso que crea
+// POST /api/settings/export/challenge y el usuario re-introduce en la
+// UI. Sin código válido → 401 STEP_UP_REQUIRED / 400 con reason.
+// Cada acceso queda registrado (userId + timestamp) en el log.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { APP_VERSION } from '@/lib/version';
 import { extractUserId } from '@/lib/auth';
+import { verifyExportCode } from '@/lib/export-stepup';
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +28,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Unauthorized' },
         { status: 401 }
+      );
+    }
+
+    // ── Step-up (P1-07): código de un solo uso obligatorio ──
+    let code = '';
+    try {
+      const body = (await request.json()) as { code?: unknown };
+      code = typeof body?.code === 'string' ? body.code : '';
+    } catch {
+      // cuerpo vacío/no-JSON → sin código
+    }
+    if (!code) {
+      return NextResponse.json(
+        {
+          error: 'Requiere confirmación: solicita el código en «Exportar datos» y reintrodúcelo',
+          code: 'STEP_UP_REQUIRED',
+        },
+        { status: 401 }
+      );
+    }
+    const verdict = verifyExportCode(userId, code);
+    if (!verdict.ok) {
+      const messages: Record<typeof verdict.reason, string> = {
+        'no-challenge': 'No hay código activo: pide uno nuevo e inténtalo de nuevo',
+        expired: 'El código caducó (10 min): pide uno nuevo',
+        'too-many': 'Demasiados intentos fallidos: pide un código nuevo',
+        mismatch: 'Código incorrecto',
+      };
+      return NextResponse.json(
+        { error: messages[verdict.reason], code: 'STEP_UP_' + verdict.reason.toUpperCase() },
+        { status: 400 }
       );
     }
 
