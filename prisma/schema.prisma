@@ -214,6 +214,7 @@ model Pigeon {
   id              String       @id @default(cuid())
   userId          String                                        // FK al usuario propietario (requerido)
   name            String                                        // Nombre de la paloma (requerido, ej: "Campeón 1")
+  ringNumber      String?                                       // No. de anilla (opcional, v4.3.15: identificación colombófila del anillo)
   color           String                                        // Color de la paloma (requerido, de lista configurable)
   breed           String?                                       // Raza de la paloma (opcional, de lista configurable)
   sex             Sex          @default(UNDEFINED)                 // Sexo: MALE, FEMALE, UNDEFINED

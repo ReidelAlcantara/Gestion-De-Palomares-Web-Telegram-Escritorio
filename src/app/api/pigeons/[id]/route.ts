@@ -203,6 +203,8 @@ export async function PUT(
     }
 
     if (body.name !== undefined) updateData.name = body.name.trim();
+    // v4.3.15: No. de anilla editable (opcional — trim o NULL)
+    if (body.ringNumber !== undefined) updateData.ringNumber = body.ringNumber?.trim() || null;
     if (body.color !== undefined) updateData.color = body.color.trim();
     if (body.breed !== undefined) updateData.breed = body.breed?.trim() || null;
     // v4.3.1 (ciclos genealógicos): una paloma no puede ser su propio

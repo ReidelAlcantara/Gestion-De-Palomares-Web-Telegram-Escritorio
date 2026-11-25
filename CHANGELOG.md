@@ -4,6 +4,32 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.15] — 2026-11-25: No. de Anilla opcional en el registro de palomas
+
+#### Funcionalidad (pedido del usuario, 25/11/2026)
+- **Formulario Nueva Paloma**: campo «No. de Anilla» OPCIONAL (junto al
+  nombre, en Identidad Vital). Placeholder «Ej: CU-2026-0345», máx. 40
+  caracteres, normalización trim; vacío → NULL (retrocompatible con
+  todos los registros existentes).
+- **Modelo Prisma**: `Pigeon.ringNumber String?` + migración
+  `20261125000000_pigeon_ring_number` (ALTER TABLE ADD COLUMN — sin
+  default, sin bloqueo).
+- **API REST**: POST /api/pigeons lo acepta y persiste (trim o NULL) y
+  entra al metadata del historial del perfil; PUT /api/pigeons/[id] lo
+  acepta como editable; los GET viajan la fila completa (ringNumber
+  incluido).
+- **Sync offline**: entra al whitelist create/update de pigeons del
+  push; el pull y el espejo local guardan la fila tal cual.
+- **Perfil de la paloma**: fila «No. de Anilla» en General (solo si
+  existe), editable en el editor (offline incluido) y presente en el
+  texto del perfil descargable.
+
+#### Tests
+- 4 tests nuevos del contrato POST (persiste/trim, vacío→NULL,
+  ausente→crea igual, validaciones intactas). Suite: 559/559.
+
+---
+
 ## [4.3.14] — 2026-11-25: cierre de los 4 bloqueantes de la 3ª verificación + P1-07/11 y P2-18
 
 #### 📋 Base: informe «Tercera verificación de la auditoría — PalomaGest 4.3.13» (24/11/2026, nota 8.8/10)

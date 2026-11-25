@@ -76,6 +76,9 @@ export function AddPigeonForm() {
 
   // --- Estado del formulario ---
   const [name, setName] = useState('');
+  // v4.3.15: No. de anilla (opcional, pedido del usuario 25/11/2026) —
+  // identificación federada del anillo; se guarda tal cual o NULL.
+  const [ringNumber, setRingNumber] = useState('');
   const [color, setColor] = useState('');
   const [breed, setBreed] = useState('');
   const [sex, setSex] = useState<string>('MALE');
@@ -200,6 +203,7 @@ export function AddPigeonForm() {
       const result = await syncMutate('pigeons', 'create', {
         data: {
           name: name.trim(),
+          ringNumber: ringNumber.trim() || null,
           color: color.trim(),
           breed: breed.trim() || null,
           sex,
@@ -312,6 +316,21 @@ export function AddPigeonForm() {
                 <div className="space-y-2">
                    <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Nombre / Alias Distintivo</Label>
                    <Input value={name} onChange={e => setName(e.target.value)} placeholder="Ej: Centella Blanca" className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold" />
+                </div>
+
+                {/* v4.3.15: No. de anilla — OPCIONAL (pedido del usuario
+                    25/11/2026). Identificación federada del anillo. */}
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">
+                      No. de Anilla <span className="normal-case font-bold opacity-60">(opcional)</span>
+                   </Label>
+                   <Input
+                      value={ringNumber}
+                      onChange={e => setRingNumber(e.target.value)}
+                      placeholder="Ej: CU-2026-0345"
+                      maxLength={40}
+                      className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold tracking-wide"
+                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">

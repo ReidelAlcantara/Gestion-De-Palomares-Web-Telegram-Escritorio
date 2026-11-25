@@ -85,6 +85,7 @@ const ROLE_LABELS: Record<string, string> = {
 export interface PigeonData {
   id: string;
   name: string;
+  ringNumber: string | null; // v4.3.15: No. de anilla (opcional)
   color: string;
   breed: string | null;
   sex: string;
@@ -145,6 +146,7 @@ export function PigeonProfileScreen() {
   // Formulario
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editRingNumber, setEditRingNumber] = useState(''); // v4.3.15: anilla editable
   const [editColor, setEditColor] = useState('');
   const [editBreed, setEditBreed] = useState('');
   const [editSex, setEditSex] = useState('');
@@ -189,6 +191,7 @@ export function PigeonProfileScreen() {
         const data = await pRes.json();
         setPigeon(data);
         setEditName(data.name);
+        setEditRingNumber(data.ringNumber || ''); // v4.3.15
         setEditColor(data.color);
         setEditBreed(data.breed || '');
         setEditSex(data.sex);
@@ -265,7 +268,7 @@ export function PigeonProfileScreen() {
       const result = await syncMutate('pigeons', 'update', {
         id: pigeon.id,
         data: {
-          name: editName.trim(), color: editColor.trim(), breed: editBreed.trim() || null,
+          name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
           sex: editSex, role: editRole, observations: editObservations.trim() || null,
           birthDate: editBirthDate || null, photo: editPhotoUrl || null,
         },
@@ -277,7 +280,7 @@ export function PigeonProfileScreen() {
           // Sin red: reflejar la edición en el estado local hasta el próximo sync
           setPigeon((prev: any) => prev ? {
             ...prev,
-            name: editName.trim(), color: editColor.trim(), breed: editBreed.trim() || null,
+            name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
             sex: editSex, role: editRole, observations: editObservations.trim() || null,
             birthDate: editBirthDate || null,
             photo: editPhotoUrl || prev.photo,
@@ -324,6 +327,7 @@ export function PigeonProfileScreen() {
   const handleDownloadProfile = () => {
     if (!pigeon) return;
     const content = `PERFIL DE PALOMA: ${pigeon.name}
+No. de Anilla: ${pigeon.ringNumber || 'Sin anilla'}
 Raza: ${pigeon.breed || 'Cruza / Desconocida'}
 Color: ${pigeon.color}
 Sexo: ${getSexLabel(pigeon.sex)}
@@ -535,6 +539,8 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                  <motion.div key="view" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                     <div className="glass-card p-5 rounded-2xl space-y-4">
                        <InfoRow label="Identificador" value={pigeon.name} />
+                       {/* v4.3.15: anilla visible solo si existe (opcional) */}
+                       {pigeon.ringNumber && <InfoRow label="No. de Anilla" value={pigeon.ringNumber} />}
                        <InfoRow label="Raza" value={pigeon.breed || 'Cruza / Desconocida'} />
                        <InfoRow label="Color Plumaje" value={pigeon.color} />
                        <InfoRow label="Sexo" value={getSexLabel(pigeon.sex)} />
@@ -626,6 +632,10 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                           <div className="space-y-1.5">
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Identidad (Nombre)</Label>
                              <Input className="h-12 rounded-2xl glass-card border-none" value={editName} onChange={e => setEditName(e.target.value)} />
+                          </div>
+                          <div className="space-y-1.5">
+                             <Label className="text-[9px] font-black uppercase tracking-widest ml-1">No. de Anilla (opcional)</Label>
+                             <Input className="h-12 rounded-2xl glass-card border-none font-bold tracking-wide" maxLength={40} value={editRingNumber} onChange={e => setEditRingNumber(e.target.value)} placeholder="Ej: CU-2026-0345" />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
                              <div className="space-y-1.5">

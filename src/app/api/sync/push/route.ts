@@ -113,8 +113,9 @@ function pick(data: Record<string, unknown> | undefined, allowed: string[], date
 // ============================================
 const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: string[]; required: string[] }> = {
   pigeons: {
-    create: ['name', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'birthBreedingId'],
-    update: ['name', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'status', 'bajaType', 'bajaDate', 'bajaReason'],
+    // v4.3.15: ringNumber (No. de anilla, opcional) entra al whitelist
+    create: ['name', 'ringNumber', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'birthBreedingId'],
+    update: ['name', 'ringNumber', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'status', 'bajaType', 'bajaDate', 'bajaReason'],
     dates: ['birthDate', 'bajaDate'],
     required: ['name', 'color', 'sex', 'role'],
   },

@@ -292,6 +292,9 @@ export async function POST(request: NextRequest) {
       data: {
         userId: user.id,
         name: name.trim(),
+        // v4.3.15: No. de anilla (opcional) — pedido del usuario
+        // 25/11/2026; se guarda normalizado (trim) o NULL.
+        ringNumber: body.ringNumber?.trim() || null,
         color: color.trim(),
         breed: body.breed?.trim() || null,
         sex,
@@ -318,6 +321,7 @@ export async function POST(request: NextRequest) {
         summary: `Paloma "${pigeon.name}" registrada en el palomar`,
         metadata: JSON.stringify({
           name: pigeon.name,
+          ringNumber: pigeon.ringNumber,
           color: pigeon.color,
           sex: pigeon.sex,
           role: pigeon.role,
