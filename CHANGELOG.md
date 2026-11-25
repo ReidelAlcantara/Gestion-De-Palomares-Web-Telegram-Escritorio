@@ -4,6 +4,34 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.17] — 2026-11-25: madre y padre editables desde el perfil de la paloma
+
+#### Funcionalidad (pedido del usuario, 25/11/2026)
+- **Perfil de la paloma (pestaña General → Editar Perfil)**: dos campos
+  nuevos de genealogía, «Ascendencia Paterna (♂ Padre)» y «Ascendencia
+  Materna (♀ Madre)», con el mismo patrón de SelectionDrawer con búsqueda
+  del alta de ejemplares. Muestran el progenitor actual; permiten
+  vincular otro (machos activos para el padre, hembras activas para la
+  madre) o desvincularlo con el botón ✕ (queda NULL).
+- **Exclusiones en el cliente**: la propia paloma (la API ya rechaza ser
+  su propio padre/madre) y el otro progenitor seleccionado (la API ya
+  rechaza padre = madre).
+- **Envío**: `motherId`/`fatherId` viajan en el `syncMutate('pigeons',
+  'update')` — online al PUT /api/pigeons/[id] (que ya validaba
+  propiedad, propio-padre y padre≠madre) y offline por el outbox
+  (motherId/fatherId ya estaban en el whitelist update del push).
+- **Offline (parche optimista)**: al guardar sin red, la tarjeta de
+  Genealogía refleja el cambio inmediatamente (nombre desde la lista
+  local cacheada; objetos completos en el próximo pull).
+- La lista de palomas elegibles se carga cache-first (espejo del sync)
+  + refresco online, igual que el formulario de alta.
+
+#### Tests
+- Sin tests nuevos (cambio solo de UI; el contrato del PUT y el
+  whitelist del sync ya estaban cubiertos). Suite: 559/559.
+
+---
+
 ## [4.3.15] — 2026-11-25: No. de Anilla opcional en el registro de palomas
 
 #### Funcionalidad (pedido del usuario, 25/11/2026)

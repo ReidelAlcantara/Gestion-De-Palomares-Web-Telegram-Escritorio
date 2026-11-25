@@ -50,8 +50,9 @@ import {
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
 import { optimizedImageUrl } from '@/lib/image-url';
-import { syncMutate } from '@/lib/sync/engine';
+import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { SelectionDrawer } from '@/components/ui/selection-drawer';
 
 // ============================================
 // Tipos y Opciones
@@ -120,6 +121,15 @@ interface HistoryEntry {
   createdAt: string;
 }
 
+// v4.3.17: palomas activas del espejo/listado para vincular madre y
+// padre desde el formulario de edición (misma forma que AddPigeonForm)
+interface ExistingPigeon {
+  id: string;
+  name: string;
+  sex: string;
+  color: string;
+}
+
 // ============================================
 // Variantes de Animación
 // ============================================
@@ -153,6 +163,12 @@ export function PigeonProfileScreen() {
   const [editRole, setEditRole] = useState('');
   const [editObservations, setEditObservations] = useState('');
   const [editBirthDate, setEditBirthDate] = useState('');
+  // v4.3.17: genealogía editable — madre/padre vinculables desde el perfil
+  const [editMotherId, setEditMotherId] = useState('');
+  const [editFatherId, setEditFatherId] = useState('');
+  const [existingPigeons, setExistingPigeons] = useState<ExistingPigeon[]>([]);
+  const [showMotherDropdown, setShowMotherDropdown] = useState(false);
+  const [showFatherDropdown, setShowFatherDropdown] = useState(false);
   const [editPhotoUrl, setEditPhotoUrl] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -198,6 +214,9 @@ export function PigeonProfileScreen() {
         setEditRole(data.role);
         setEditObservations(data.observations || '');
         setEditBirthDate(data.birthDate ? data.birthDate.split('T')[0] : '');
+        // v4.3.17: padres actuales (fallback al objeto incluido del GET)
+        setEditMotherId(data.motherId || data.mother?.id || '');
+        setEditFatherId(data.fatherId || data.father?.id || '');
         setEditPhotoUrl(data.photo);
         setPreviewPhotoUrl(data.photo);
       }
@@ -227,6 +246,40 @@ export function PigeonProfileScreen() {
       void loadPigeonData();
     });
   }, [loadPigeonData]);
+
+  // v4.3.17: palomas activas para vincular madre/padre al editar.
+  // Cache-first (espejo del sync, offline OK tras el primer pull) +
+  // refresco online — mismo patrón que AddPigeonForm.
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPigeons() {
+      try {
+        const cached = await getCachedRows('pigeons');
+        if (!cancelled && cached.length > 0) {
+          setExistingPigeons(
+            cached
+              .filter((p) => p.status === 'ACTIVE')
+              .map((p) => ({
+                id: String(p.id),
+                name: String(p.name ?? ''),
+                sex: String(p.sex ?? 'UNDEFINED'),
+                color: String(p.color ?? ''),
+              }))
+          );
+        }
+      } catch { /* espejo no disponible: seguir con red */ }
+      try {
+        const res = await apiFetch('/api/pigeons?status=ACTIVE');
+        if (res.ok && !cancelled) {
+          const rows = await res.json();
+          setExistingPigeons(rows);
+          void cacheRows('pigeons', rows);
+        }
+      } catch { /* sin red: ya están los datos del espejo */ }
+    }
+    void loadPigeons();
+    return () => { cancelled = true; };
+  }, []);
 
   // --- Handlers ---
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -271,20 +324,42 @@ export function PigeonProfileScreen() {
           name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
           sex: editSex, role: editRole, observations: editObservations.trim() || null,
           birthDate: editBirthDate || null, photo: editPhotoUrl || null,
+          // v4.3.17: genealogía editable (el PUT ya valida propiedad,
+          // propio-padre y padre≠madre)
+          motherId: editMotherId || null,
+          fatherId: editFatherId || null,
         },
       });
       if (result.ok) {
         toast.success(result.queued ? 'Guardado offline — se sincronizará al reconectar' : 'Perfil actualizado');
         setIsEditing(false);
         if (result.queued) {
-          // Sin red: reflejar la edición en el estado local hasta el próximo sync
-          setPigeon((prev: any) => prev ? {
-            ...prev,
-            name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
-            sex: editSex, role: editRole, observations: editObservations.trim() || null,
-            birthDate: editBirthDate || null,
-            photo: editPhotoUrl || prev.photo,
-          } : prev);
+          // Sin red: reflejar la edición en el estado local hasta el próximo sync.
+          // v4.3.17: se conserva el objeto mother/father si el vínculo no cambió;
+          // si cambió, el nombre sale de la lista local y los objetos completos
+          // llegan con el próximo pull.
+          setPigeon((prev: any) => {
+            if (!prev) return prev;
+            const sameMother = prev.mother && prev.mother.id === editMotherId;
+            const sameFather = prev.father && prev.father.id === editFatherId;
+            return {
+              ...prev,
+              name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
+              sex: editSex, role: editRole, observations: editObservations.trim() || null,
+              birthDate: editBirthDate || null,
+              photo: editPhotoUrl || prev.photo,
+              motherId: editMotherId || null,
+              fatherId: editFatherId || null,
+              mother: editMotherId ? (sameMother ? prev.mother : undefined) : null,
+              father: editFatherId ? (sameFather ? prev.father : undefined) : null,
+              motherName: editMotherId
+                ? (sameMother ? prev.mother.name : existingPigeons.find((p) => p.id === editMotherId)?.name ?? null)
+                : null,
+              fatherName: editFatherId
+                ? (sameFather ? prev.father.name : existingPigeons.find((p) => p.id === editFatherId)?.name ?? null)
+                : null,
+            };
+          });
         } else {
           await loadPigeonData();
         }
@@ -691,6 +766,47 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Nacimiento</Label>
                              <Input type="date" className="h-12 rounded-2xl glass-card border-none" value={editBirthDate} onChange={e => setEditBirthDate(e.target.value)} />
                           </div>
+                          {/* v4.3.17: genealogía editable — vincular o desvincular
+                              padre y madre desde el perfil (mismo patrón de
+                              SelectionDrawer que el alta de ejemplares) */}
+                          <div className="grid grid-cols-1 gap-4">
+                             <div className="space-y-1.5">
+                                <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Ascendencia Paterna (♂ Padre)</Label>
+                                <div className="flex gap-2">
+                                   <button onClick={() => setShowFatherDropdown(true)} className="flex-1 min-w-0 h-12 rounded-2xl glass-card border-none flex items-center justify-between px-4 text-[11px] font-bold uppercase truncate italic">
+                                      <span className={editFatherId ? 'text-foreground' : 'text-muted-foreground opacity-40'}>
+                                         {editFatherId
+                                           ? existingPigeons.find(p => p.id === editFatherId)?.name || pigeon.father?.name || 'Padre'
+                                           : 'Vincular Padre...'}
+                                      </span>
+                                      <ChevronRight className="size-4 opacity-20 shrink-0 ml-2" />
+                                   </button>
+                                   {editFatherId && (
+                                      <button onClick={() => setEditFatherId('')} title="Desvincular padre" aria-label="Desvincular padre" className="size-12 shrink-0 rounded-2xl bg-destructive/10 text-destructive flex items-center justify-center">
+                                         <X className="size-4" />
+                                      </button>
+                                   )}
+                                </div>
+                             </div>
+                             <div className="space-y-1.5">
+                                <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Ascendencia Materna (♀ Madre)</Label>
+                                <div className="flex gap-2">
+                                   <button onClick={() => setShowMotherDropdown(true)} className="flex-1 min-w-0 h-12 rounded-2xl glass-card border-none flex items-center justify-between px-4 text-[11px] font-bold uppercase truncate italic">
+                                      <span className={editMotherId ? 'text-foreground' : 'text-muted-foreground opacity-40'}>
+                                         {editMotherId
+                                           ? existingPigeons.find(p => p.id === editMotherId)?.name || pigeon.mother?.name || 'Madre'
+                                           : 'Vincular Madre...'}
+                                      </span>
+                                      <ChevronRight className="size-4 opacity-20 shrink-0 ml-2" />
+                                   </button>
+                                   {editMotherId && (
+                                      <button onClick={() => setEditMotherId('')} title="Desvincular madre" aria-label="Desvincular madre" className="size-12 shrink-0 rounded-2xl bg-destructive/10 text-destructive flex items-center justify-center">
+                                         <X className="size-4" />
+                                      </button>
+                                   )}
+                                </div>
+                             </div>
+                          </div>
                           <div className="space-y-1.5">
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Observaciones</Label>
                              <Textarea className="rounded-2xl glass-card border-none min-h-[100px]" value={editObservations} onChange={e => setEditObservations(e.target.value)} />
@@ -823,6 +939,34 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
            </div>
         </div>
       </div>
+
+      {/* v4.3.17: drawers de vinculación de padres — se excluye la propia
+          paloma (el PUT rechaza ser su propio padre/madre) y el otro
+          progenitor seleccionado (el PUT rechaza padre = madre) */}
+      <SelectionDrawer
+          open={showMotherDropdown}
+          onOpenChange={setShowMotherDropdown}
+          title="Vincular Madre"
+          showSearch
+          emptyMessage="No hay hembras activas en el palomar"
+          options={existingPigeons
+            .filter(p => p.sex === 'FEMALE' && p.id !== pigeon.id && p.id !== editFatherId)
+            .map(p => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={editMotherId}
+          onSelect={setEditMotherId}
+      />
+      <SelectionDrawer
+          open={showFatherDropdown}
+          onOpenChange={setShowFatherDropdown}
+          title="Vincular Padre"
+          showSearch
+          emptyMessage="No hay machos activos en el palomar"
+          options={existingPigeons
+            .filter(p => p.sex === 'MALE' && p.id !== pigeon.id && p.id !== editMotherId)
+            .map(p => ({ value: p.id, label: `${p.name} (${p.color})` }))}
+          selectedValue={editFatherId}
+          onSelect={setEditFatherId}
+      />
 
       {/* Dialogo Baja */}
       <AnimatePresence>
