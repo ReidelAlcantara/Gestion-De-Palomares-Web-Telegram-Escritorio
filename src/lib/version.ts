@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.15';
+export const APP_VERSION = '4.3.16';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,26 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.16',
+    date: '2026-11-25',
+    title: 'Logo perfectamente redondo en todas las plataformas',
+    changes: [
+      '⭕ El icono oficial es ahora un círculo perfecto en todos lados: ya no se ve el logo redondo dentro de un contenedor semirredondo',
+      '📱 Iconos PWA y navegador regenerados con recorte circular real (favicon, apple-touch, icono de instalación, maskable): el círculo llena todo el lienzo, sin relleno blanco en las esquinas',
+      '🖼️ Contenedores de la UI ahora circulares en las 6 pantallas que muestran el logo: splash, onboarding, login, crear cuenta, rail lateral y landing',
+      '🎨 logo.svg actualizado a contenedor circular (antes rectángulo con esquinas redondeadas)',
+    ],
+  },
+  {
+    version: '4.3.15',
+    date: '2026-11-25',
+    title: 'No. de Anilla opcional en el registro de palomas',
+    changes: [
+      '🏷️ Nueva paloma: campo "No. de Anilla" opcional justo debajo del nombre — visible también al editar el perfil',
+      '🔎 La anilla aparece en la pestaña General del perfil de la paloma, junto a sus datos principales',
+    ],
+  },
   {
     version: '4.3.11',
     date: '2026-11-24',

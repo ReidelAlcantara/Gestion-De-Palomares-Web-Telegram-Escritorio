@@ -461,7 +461,7 @@ export function LandingScreen() {
         <div className="max-w-7xl mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             {/* Icono oficial de la app — el mismo que la APK Android */}
-            <img src="/icons/icon-192.png" alt="PalomaGest" className="size-9 rounded-xl object-cover shadow-lg shadow-primary/20 border border-white/10" draggable={false} />
+            <img src="/icons/icon-192.png" alt="PalomaGest" className="size-9 rounded-full object-cover shadow-lg shadow-primary/20 border border-white/10" draggable={false} />
             <div>
               <h1 className="text-base font-black tracking-tight uppercase leading-none">
                 Paloma<span className="text-primary italic">Gest</span>

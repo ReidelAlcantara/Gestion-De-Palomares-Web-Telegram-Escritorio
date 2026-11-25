@@ -137,8 +137,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
           {step === 'welcome' && (
             <motion.div key="welcome" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="w-full glass-card-premium rounded-3xl p-8 text-center holo-border">
               {/* Icono oficial de la app — el mismo que la APK Android */}
-              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 15 }} className="size-20 mx-auto mb-6 rounded-3xl bg-gradient-to-br from-primary to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center">
-                <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[1.8rem] object-cover border border-white/20" draggable={false} />
+              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 15 }} className="size-20 mx-auto mb-6 rounded-full bg-gradient-to-br from-primary to-secondary p-1 shadow-2xl shadow-primary/30 flex items-center justify-center">
+                <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-full object-cover border border-white/20" draggable={false} />
               </motion.div>
               <h2 className="text-2xl font-black text-foreground uppercase tracking-tighter mb-2">¡Bienvenido a PalomaGest!</h2>
               <p className="text-xs text-muted-foreground leading-relaxed mb-6">Vamos a configurar tu palomar en 3 pasos simples. Menos de 2 minutos.</p>

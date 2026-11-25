@@ -136,8 +136,8 @@ export function AccountScreen() {
       >
         {/* Logo + título */}
         <motion.div variants={staggerItem} className="text-center mb-8">
-          <div className="inline-flex items-center justify-center size-20 rounded-[2.2rem] bg-gradient-to-br from-primary to-secondary p-1 mb-6 shadow-2xl shadow-primary/20">
-            <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[2rem] object-cover border border-white/20" draggable={false} />
+          <div className="inline-flex items-center justify-center size-20 rounded-full bg-gradient-to-br from-primary to-secondary p-1 mb-6 shadow-2xl shadow-primary/20">
+            <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-full object-cover border border-white/20" draggable={false} />
           </div>
           <h1 className="text-3xl font-black tracking-tighter uppercase leading-none">
             Crear Cuenta

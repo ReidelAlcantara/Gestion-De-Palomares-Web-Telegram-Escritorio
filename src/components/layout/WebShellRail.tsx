@@ -79,8 +79,8 @@ export function WebShellRail() {
     >
       {/* Marca compacta arriba */}
       <div className="flex items-center gap-2.5 px-2.5 pb-4 mb-2 border-b border-white/5">
-        <div className="size-9 rounded-xl p-0.5 bg-gradient-to-br from-primary to-secondary shrink-0">
-          <img src="/icons/icon-512.png" alt="" className="size-full rounded-[0.65rem] object-cover" draggable={false} />
+        <div className="size-9 rounded-full p-0.5 bg-gradient-to-br from-primary to-secondary shrink-0">
+          <img src="/icons/icon-512.png" alt="" className="size-full rounded-full object-cover" draggable={false} />
         </div>
         <div className="min-w-0">
           <p className="text-xs font-black uppercase tracking-tight italic leading-none">

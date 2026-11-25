@@ -258,8 +258,8 @@ export function WebLoginScreen() {
                 className="absolute inset-0 rounded-2xl bg-primary/20" />
             ))}
             {/* Icono oficial de la app — el mismo que la APK Android */}
-            <div className="relative size-20 rounded-[2.2rem] p-1 shadow-2xl shadow-primary/20 bg-gradient-to-br from-primary via-primary/90 to-secondary">
-              <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-[2rem] object-cover border border-white/20" draggable={false} />
+            <div className="relative size-20 rounded-full p-1 shadow-2xl shadow-primary/20 bg-gradient-to-br from-primary via-primary/90 to-secondary">
+              <img src="/icons/icon-512.png" alt="PalomaGest" className="size-full rounded-full object-cover border border-white/20" draggable={false} />
             </div>
           </div>
           <div className="text-center">
