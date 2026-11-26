@@ -53,11 +53,11 @@ bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK
 Método para usuarios en Cuba (transferencia bancaria en CUP), gestionado end-to-end por el bot:
 
 1. El usuario solicita la «Solicitud Directa» en la app (Licencia) → se registra la solicitud con un **código corto `LQ-XXXXX`** válido para cualquier identidad (Telegram, QvaPay o email — nunca más `Telegram ID: null`).
-2. El **bot le envía automáticamente la tarjeta bancaria** (número, titular, banco e importe en CUP fijado al solicitar) con los pasos del pago.
+2. El **bot le envía automáticamente la tarjeta bancaria** (número, móvil a confirmar, titular, banco e importe en CUP fijado al solicitar) con los pasos del pago.
 3. El usuario paga y **envía la captura del comprobante como foto al bot** → se asocia a su solicitud y llega reenviada al administrador con todo el contexto.
 4. El administrador aprueba con el **botón ✅ de la notificación**, con `/activar LQ-XXXXX` o la rechaza con `/rechazar LQ-XXXXX`; `/solicitudes` lista los pendientes.
 
-La tarjeta y el importe se configuran con las variables `MANUAL_PAYMENT_CARD`, `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK` y `MANUAL_PAYMENT_PRICE_CUP` (ver [`.env.example`](.env.example)) — sin tocar código.
+La tarjeta, el móvil a confirmar y el importe se configuran con las variables `MANUAL_PAYMENT_CARD`, `MANUAL_PAYMENT_MOBILE`, `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK` y `MANUAL_PAYMENT_PRICE_CUP` (ver [`.env.example`](.env.example)) — sin tocar código. En producción (Vercel) ya están configuradas la tarjeta y el móvil a confirmar.
 
 ### 🕊️ Ficha del ejemplar (v4.4.0)
 
@@ -143,7 +143,7 @@ npm run test:e2e             # e2e (Playwright, requiere app corriendo)
 | `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Login con Google | ✅ |
 | `ADMIN_EMAIL` | Cuenta administradora | ✅ |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET` / `ADMIN_TELEGRAM_ID` | Bot: mini-app de Telegram, pagos Stars, flujo manual y comandos del admin | ✅ |
-| `MANUAL_PAYMENT_CARD` / `MANUAL_PAYMENT_HOLDER` / `MANUAL_PAYMENT_BANK` / `MANUAL_PAYMENT_PRICE_CUP` | Tarjeta bancaria e importe CUP del pago manual automatizado (v4.5.0) | ⚠️ |
+| `MANUAL_PAYMENT_CARD` / `MANUAL_PAYMENT_MOBILE` / `MANUAL_PAYMENT_HOLDER` / `MANUAL_PAYMENT_BANK` / `MANUAL_PAYMENT_PRICE_CUP` | Tarjeta bancaria, móvil a confirmar e importe CUP del pago manual automatizado (v4.5.0/v4.5.2) | ✅ tarjeta y móvil (titular, banco y precio CUP pendientes) |
 | `CLOUDINARY_*` | Subida de imágenes | ✅ |
 | `QVAPAY_APP_ID` / `QVAPAY_APP_SECRET` / `QVAPAY_APP_UUID` / `QVAPAY_MINIAPP_SLUG` | Mini-app y cobros QvaPay (roadmap F0–F4) | 🔜 |
 | `CRON_SECRET`, `SENTRY_DSN`, `GITHUB_RELEASE_REPO`… | Ver [`.env.example`](.env.example) | — |

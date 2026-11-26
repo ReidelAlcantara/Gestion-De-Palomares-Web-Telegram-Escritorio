@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.5.1';
+export const APP_VERSION = '4.5.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.5.2',
+    date: '2026-11-27',
+    title: 'Tarjeta real y «Móvil a confirmar» en el pago manual',
+    changes: [
+      '📱 Nuevo campo «Móvil a confirmar» en el mensaje de la tarjeta del bot (variable MANUAL_PAYMENT_MOBILE): en Cuba la transferencia a tarjeta se confirma contra ese móvil',
+      '💳 Datos reales del destino configurados en producción: cada solicitud manual recibe automáticamente la tarjeta y el móvil a confirmar, sin esperar al administrador',
+      '🧹 Sin rellenos vacíos: las líneas opcionales (móvil, titular, banco) solo aparecen si están configuradas — antes se mostraban «Titular: —» y «Banco: —»',
+    ],
+  },
   {
     version: '4.5.1',
     date: '2026-11-27',

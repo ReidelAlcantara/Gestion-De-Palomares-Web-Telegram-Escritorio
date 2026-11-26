@@ -4,6 +4,39 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.5.2] — 2026-11-27: tarjeta real + «Móvil a confirmar» en el pago manual
+
+#### Contexto (datos proporcionados por el dueño, 26-11-2026)
+El flujo manual de v4.5.0 estaba desplegado pero SIN variables de pago
+configuradas en Vercel: el bot enviaba el mensaje de reserva («el
+administrador te enviará los datos») y el mensaje al admin avisaba «sin
+precio CUP configurado». El dueño suministró los datos reales del
+destino: **tarjeta 9238 1299 7800 7104** y **móvil a confirmar
+55000581** (flujo Transfermóvil en Cuba).
+
+#### Mejoras
+- **Nueva variable `MANUAL_PAYMENT_MOBILE`**: el mensaje del bot con la
+  tarjeta incluye ahora la línea «📱 Móvil a confirmar» cuando está
+  configurada — en Cuba la transferencia a tarjeta se confirma contra
+  ese móvil. Opcional y con degradación elegante: vacía → la línea no
+  aparece (igual que titular y banco).
+- **Sin rellenos vacíos**: las líneas opcionales (móvil, titular,
+  banco) solo aparecen si están configuradas — antes «Titular: —» y
+  «Banco: —» se mostraban con guiones cuando faltaban.
+- **Datos reales configurados en Vercel** (production + preview +
+  development): `MANUAL_PAYMENT_CARD=9238 1299 7800 7104` y
+  `MANUAL_PAYMENT_MOBILE=55000581`. Desde el primer deploy de esta
+  versión, cada solicitud manual recibe automáticamente tarjeta y
+  móvil a confirmar, sin intervención del administrador.
+
+#### Nota
+`MANUAL_PAYMENT_HOLDER` y `MANUAL_PAYMENT_BANK` siguen opcionales (el
+dueño no los suministró aún); `MANUAL_PAYMENT_PRICE_CUP` queda
+pendiente de definir por el dueño — sin él, el importe se confirma de
+viva voz y no se fija en la solicitud.
+
+---
+
 ## [4.5.1] — 2026-11-27: /solicitudes desbloquea las solicitudes legadas
 
 #### Ajuste

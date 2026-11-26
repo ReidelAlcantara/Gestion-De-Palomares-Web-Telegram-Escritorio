@@ -1025,7 +1025,10 @@ Circuito end-to-end contra el bot, pensado para usuarios en Cuba (transferencia 
      identidad de la sesión sigue siendo el JWT o initData clásica)
    - priceCup (equivalencia CUP fijada al solicitar)
 2. El bot envía al USUARIO la tarjeta bancaria (env vars
-   MANUAL_PAYMENT_CARD/HOLDER/BANK/PRICE_CUP) con los pasos del pago.
+   MANUAL_PAYMENT_CARD/MOBILE/HOLDER/BANK/PRICE_CUP) con los pasos
+   del pago. MOBILE = «móvil a confirmar» de la transferencia
+   (Transfermóvil, Cuba); titular/banco/móvil son opcionales: la
+   línea solo aparece si la variable está configurada.
 3. El bot notifica al ADMIN con identidad completa + botones
    inline ✅/❌ (callback lic:approve|reject:LQ-XXXXX, solo admin).
 4. El usuario paga y envía la CAPTURA como foto al bot → el webhook
@@ -1038,7 +1041,7 @@ Circuito end-to-end contra el bot, pensado para usuarios en Cuba (transferencia 
    /rechazar LQ-XXXXX rechaza; /solicitudes lista los pendientes.
 ```
 
-Sin `MANUAL_PAYMENT_CARD` configurada el flujo degrada con elegancia (el bot pide esperar al admin — nunca rompe).
+Sin `MANUAL_PAYMENT_CARD` configurada el flujo degrada con elegancia (el bot pide esperar al admin — nunca rompe). En producción (Vercel) están configuradas desde v4.5.2: `MANUAL_PAYMENT_CARD` (tarjeta real del dueño) y `MANUAL_PAYMENT_MOBILE` (móvil a confirmar) para production/preview/development; `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK` y `MANUAL_PAYMENT_PRICE_CUP` siguen pendientes de definir por el dueño.
 
 ### Huella Digital del Dispositivo
 

@@ -52,6 +52,11 @@ export interface ManualPaymentConfig {
   holder: string | null;
   /** Banco emisor (p. ej. BPA) — env MANUAL_PAYMENT_BANK */
   bank: string | null;
+  /**
+   * Móvil a confirmar al hacer la transferencia (Transfermóvil, Cuba) —
+   * env MANUAL_PAYMENT_MOBILE. Se muestra solo si está configurado.
+   */
+  mobile: string | null;
   /** Equivalencia CUP del precio anual (1 qUSD) — env MANUAL_PAYMENT_PRICE_CUP */
   priceCup: number | null;
 }
@@ -95,6 +100,7 @@ export function getManualPaymentConfig(): ManualPaymentConfig {
     card: process.env.MANUAL_PAYMENT_CARD?.trim() || null,
     holder: process.env.MANUAL_PAYMENT_HOLDER?.trim() || null,
     bank: process.env.MANUAL_PAYMENT_BANK?.trim() || null,
+    mobile: process.env.MANUAL_PAYMENT_MOBILE?.trim() || null,
     priceCup,
   };
 }
@@ -200,20 +206,30 @@ export function buildUserPaymentInstructions(
   }
 
   const safeCard = escapeTelegramMarkdown(config.card);
-  const safeHolder = escapeTelegramMarkdown(config.holder || '—');
-  const safeBank = escapeTelegramMarkdown(config.bank || '—');
   const priceLine = config.priceCup
     ? `💰 *Importe:* ${formatCup(config.priceCup)} CUP (1 año)`
     : `💰 *Importe:* el equivalente en CUP al cambio vigente (te lo confirma el administrador)`;
+
+  // Datos del destino del pago: cada línea solo si está configurada.
+  // En el flujo real de Cuba basta tarjeta + móvil a confirmar; el
+  // titular y el banco son opcionales (env vars vacías → línea fuera).
+  const paymentLines = [`💳 *Tarjeta:* \`${safeCard}\``];
+  if (config.mobile) {
+    paymentLines.push(`📱 *Móvil a confirmar:* \`${escapeTelegramMarkdown(config.mobile)}\``);
+  }
+  if (config.holder) {
+    paymentLines.push(`👤 *Titular:* ${escapeTelegramMarkdown(config.holder)}`);
+  }
+  if (config.bank) {
+    paymentLines.push(`🏛 *Banco:* ${escapeTelegramMarkdown(config.bank)}`);
+  }
 
   return (
     `🏦 *Pago por transferencia bancaria*\n\n` +
     `Código de solicitud: \`${safeCode}\`\n\n` +
     `${priceLine}\n\n` +
-    `💳 *Tarjeta:* \`${safeCard}\`\n` +
-    `👤 *Titular:* ${safeHolder}\n` +
-    `🏛 *Banco:* ${safeBank}\n\n` +
-    `1️⃣ Realiza la transferencia del importe a la tarjeta.\n` +
+    `${paymentLines.join('\n')}\n\n` +
+    `1️⃣ Realiza la transferencia del importe a la tarjeta (confirma el móvil indicado).\n` +
     `2️⃣ Envía en este bot la *captura de pantalla* del comprobante.\n` +
     `3️⃣ El administrador la revisará y activará tu licencia de 1 año.\n\n` +
     `ℹ️ Este método de pago aplica para usuarios en Cuba (transferencia en CUP).`

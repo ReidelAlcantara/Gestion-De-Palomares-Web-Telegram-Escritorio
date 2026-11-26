@@ -74,16 +74,18 @@ describe('getManualPaymentConfig (v4.5.0)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('lee tarjeta, titular, banco y precio CUP del entorno', () => {
+  it('lee tarjeta, móvil a confirmar, titular, banco y precio CUP del entorno', () => {
     vi.stubEnv('MANUAL_PAYMENT_CARD', ' 9227 9598 7111 2345 ');
     vi.stubEnv('MANUAL_PAYMENT_HOLDER', 'Reidel Alcantara');
     vi.stubEnv('MANUAL_PAYMENT_BANK', 'BPA');
+    vi.stubEnv('MANUAL_PAYMENT_MOBILE', ' 55000581 ');
     vi.stubEnv('MANUAL_PAYMENT_PRICE_CUP', '1150');
 
     const config = getManualPaymentConfig();
     expect(config.card).toBe('9227 9598 7111 2345'); // trim
     expect(config.holder).toBe('Reidel Alcantara');
     expect(config.bank).toBe('BPA');
+    expect(config.mobile).toBe('55000581'); // trim
     expect(config.priceCup).toBe(1150);
   });
 
@@ -92,6 +94,7 @@ describe('getManualPaymentConfig (v4.5.0)', () => {
     expect(config.card).toBeNull();
     expect(config.holder).toBeNull();
     expect(config.bank).toBeNull();
+    expect(config.mobile).toBeNull();
     expect(config.priceCup).toBeNull();
   });
 
@@ -107,7 +110,7 @@ describe('getManualPaymentConfig (v4.5.0)', () => {
 describe('buildUserPaymentInstructions (v4.5.0)', () => {
   it('con tarjeta configurada incluye tarjeta, titular, banco, código y pasos', () => {
     const text = buildUserPaymentInstructions(
-      { card: '9227 9598 7111 2345', holder: 'Reidel A', bank: 'BPA', priceCup: 1150 },
+      { card: '9227 9598 7111 2345', holder: 'Reidel A', bank: 'BPA', mobile: null, priceCup: 1150 },
       'LQ-7K3M9'
     );
     expect(text).toContain('LQ-7K3M9');
@@ -119,9 +122,37 @@ describe('buildUserPaymentInstructions (v4.5.0)', () => {
     expect(text).toContain('Cuba');
   });
 
+  it('incluye el móvil a confirmar cuando está configurado (v4.5.2)', () => {
+    const text = buildUserPaymentInstructions(
+      { card: '9238 1299 7800 7104', holder: null, bank: null, mobile: '55000581', priceCup: 1150 },
+      'LQ-7K3M9'
+    );
+    expect(text).toContain('Móvil a confirmar');
+    expect(text).toContain('55000581');
+  });
+
+  it('sin móvil configurado NO muestra la línea de móvil (degradación elegante)', () => {
+    const text = buildUserPaymentInstructions(
+      { card: '9238 1299 7800 7104', holder: 'Reidel A', bank: 'BPA', mobile: null, priceCup: null },
+      'LQ-7K3M9'
+    );
+    expect(text).not.toContain('Móvil a confirmar');
+    expect(text).toContain('9238 1299 7800 7104');
+  });
+
+  it('los datos opcionales vacíos no dejan líneas de relleno («—»)', () => {
+    const text = buildUserPaymentInstructions(
+      { card: '9238 1299 7800 7104', holder: null, bank: null, mobile: '55000581', priceCup: 1150 },
+      'LQ-7K3M9'
+    );
+    expect(text).not.toContain('—'); // sin Titular: — / Banco: —
+    expect(text).not.toContain('Titular');
+    expect(text).not.toContain('Banco');
+  });
+
   it('sin tarjeta configurada NO expone datos bancarios y pide esperar al admin', () => {
     const text = buildUserPaymentInstructions(
-      { card: null, holder: null, bank: null, priceCup: null },
+      { card: null, holder: null, bank: null, mobile: null, priceCup: null },
       'LQ-7K3M9'
     );
     expect(text).toContain('LQ-7K3M9');
@@ -131,7 +162,7 @@ describe('buildUserPaymentInstructions (v4.5.0)', () => {
 
   it('sin precio CUP el importe queda a confirmación del admin (no inventa cifras)', () => {
     const text = buildUserPaymentInstructions(
-      { card: '1234', holder: 'X', bank: 'BPA', priceCup: null },
+      { card: '1234', holder: 'X', bank: 'BPA', mobile: null, priceCup: null },
       'LQ-7K3M9'
     );
     expect(text).not.toMatch(/\d+ CUP/);
@@ -140,7 +171,7 @@ describe('buildUserPaymentInstructions (v4.5.0)', () => {
 
   it('escapa el código por si el alfabeto cambiara (Markdown seguro)', () => {
     const text = buildUserPaymentInstructions(
-      { card: null, holder: null, bank: null, priceCup: null },
+      { card: null, holder: null, bank: null, mobile: null, priceCup: null },
       'LQ_7K3M9' // hipotético código con _ (fuera del alfabeto real)
     );
     expect(text).toContain('LQ\\_7K3M9');
@@ -201,7 +232,7 @@ describe('buildAdminRequestNotification (v4.5.0)', () => {
 
   it('incluye el código corto y el comando /activar con el código (no con null)', () => {
     const text = buildAdminRequestNotification(baseRequest, {
-      card: '1234', holder: 'X', bank: 'BPA', priceCup: 1150,
+      card: '1234', holder: 'X', bank: 'BPA', mobile: null, priceCup: 1150,
     });
     expect(text).toContain('LQ-7K3M9');
     expect(text).toContain('/activar LQ-7K3M9');
@@ -211,7 +242,7 @@ describe('buildAdminRequestNotification (v4.5.0)', () => {
 
   it('muestra la identidad QvaPay cuando el telegramId de la cuenta es null', () => {
     const text = buildAdminRequestNotification(baseRequest, {
-      card: null, holder: null, bank: null, priceCup: null,
+      card: null, holder: null, bank: null, mobile: null, priceCup: null,
     });
     expect(text).toContain('QvaPay @roberto_m');
     expect(text).not.toContain('Telegram `null`');
@@ -219,7 +250,7 @@ describe('buildAdminRequestNotification (v4.5.0)', () => {
 
   it('muestra el canal de contacto del bot cuando existe', () => {
     const text = buildAdminRequestNotification(baseRequest, {
-      card: null, holder: null, bank: null, priceCup: null,
+      card: null, holder: null, bank: null, mobile: null, priceCup: null,
     });
     expect(text).toContain('998877');
   });
