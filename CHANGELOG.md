@@ -4,6 +4,36 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.18] — 2026-11-26: ficha PDF del perfil y compartir por WhatsApp/Telegram
+
+#### Funcionalidad (pedido del usuario, 26/11/2026)
+- **Hoja «Exportar / Compartir»** (botón superior derecho del perfil, antes
+  descarga de TXT): un solo punto de salida para la ficha del ejemplar.
+- **Exportar PDF**: ficha profesional A4 generada EN EL CLIENTE con jsPDF
+  (import dinámico: el bundle solo se descarga al usarlo; funciona sin red
+  con los datos ya en pantalla, sin subir nada a ningún servidor):
+  cabecera con marca y referencia del documento, foto con marco (monograma
+  si no hay foto o falla la descarga), chips de rol/sexo/edad/estado,
+  datos generales en dos columnas, genealogía (padre/madre + tabla de
+  descendencia), historial de cría, historial médico, capturas,
+  observaciones, resumen numérico (descendientes, cruces, pichones
+  producidos, tratamientos, capturas) y pie con paginación automática y
+  corte de página que repite encabezados de tabla.
+- **Compartir PDF**: Web Share API con archivos (móvil: WhatsApp/Telegram
+  aparecen como destinos); si el navegador lo rechaza, se descarga el
+  archivo para adjuntarlo manualmente.
+- **WhatsApp / Telegram**: resumen de texto del perfil (negritas estilo
+  WhatsApp, enlace a la app en Telegram) vía `wa.me` / `t.me/share/url`.
+- **Copiar ficha**: el mismo resumen al portapapeles.
+- El TXT plano desaparece: el PDF lo sustituye con la misma información
+  y mayor detalle.
+
+#### Tests
+- Nuevo test unitario de `buildPigeonShareText` (composición del mensaje,
+  pluralización y recorte de observaciones largas).
+
+---
+
 ## [4.3.17] — 2026-11-25: madre y padre editables desde el perfil de la paloma
 
 #### Funcionalidad (pedido del usuario, 25/11/2026)

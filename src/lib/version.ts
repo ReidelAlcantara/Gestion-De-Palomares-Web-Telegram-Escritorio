@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.17';
+export const APP_VERSION = '4.3.18';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.18',
+    date: '2026-11-26',
+    title: 'Ficha PDF del perfil y compartir por WhatsApp/Telegram',
+    changes: [
+      '📄 Nuevo botón «Exportar / Compartir» en el perfil: la ficha del ejemplar sale de la app en un toque',
+      '📕 PDF profesional A4 generado en tu dispositivo (sin servidor, funciona sin conexión): foto, genealogía, historial de cría, salud, capturas, observaciones y resumen numérico',
+      '📤 Comparte el PDF directo a WhatsApp o Telegram desde el menú del sistema, o envíalo como mensaje de texto',
+      '📋 También puedes copiar el resumen del perfil al portapapeles',
+    ],
+  },
   {
     version: '4.3.17',
     date: '2026-11-25',

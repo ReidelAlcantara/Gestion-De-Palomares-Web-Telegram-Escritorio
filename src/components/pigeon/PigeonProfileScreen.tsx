@@ -20,7 +20,6 @@ import {
   SearchX,
   ShoppingBag,
   RotateCcw,
-  Download,
   Save,
   X,
   FileText,
@@ -31,6 +30,7 @@ import {
   History,
   Activity,
   Zap,
+  Share2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,6 +53,7 @@ import { optimizedImageUrl } from '@/lib/image-url';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SelectionDrawer } from '@/components/ui/selection-drawer';
+import { ProfileShareSheet } from '@/components/pigeon/ProfileShareSheet';
 
 // ============================================
 // Tipos y Opciones
@@ -399,36 +400,9 @@ export function PigeonProfileScreen() {
     finally { setIsProcessingBaja(false); }
   };
 
-  const handleDownloadProfile = () => {
-    if (!pigeon) return;
-    const content = `PERFIL DE PALOMA: ${pigeon.name}
-No. de Anilla: ${pigeon.ringNumber || 'Sin anilla'}
-Raza: ${pigeon.breed || 'Cruza / Desconocida'}
-Color: ${pigeon.color}
-Sexo: ${getSexLabel(pigeon.sex)}
-Rol: ${pigeon.role}
-Nacimiento: ${pigeon.birthDate ? new Date(pigeon.birthDate).toLocaleDateString() : 'No registrada'}
-Padre: ${pigeon.father?.name || pigeon.fatherName || 'Desconocido'}
-Madre: ${pigeon.mother?.name || pigeon.motherName || 'Desconocida'}
-Observaciones: ${pigeon.observations || 'Ninguna'}
-
--- Descendencia Registrada --
-${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ? 
-  [...(pigeon.children || []), ...(pigeon.sons || [])].map(desc => `- ${desc.name} (${desc.color}, ${getSexLabel(desc.sex)})`).join('\n') 
-  : 'Sin descendencia'}
-`;
-    
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Perfil_${pigeon.name.replace(/\s+/g, '_')}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success('Perfil descargado');
-  };
+  // v4.3.18: hoja de exportación (PDF profesional) y compartición
+  // (WhatsApp / Telegram / portapapeles) — reemplaza el antiguo TXT
+  const [showShareSheet, setShowShareSheet] = useState(false);
 
   const canEditColor = pigeon && (!pigeon.colorEditableAt || new Date() >= new Date(pigeon.colorEditableAt));
   const canEditSex = pigeon && (!pigeon.sexEditableAt || new Date() >= new Date(pigeon.sexEditableAt));
@@ -500,10 +474,12 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
            <h2 className="text-[10px] font-black uppercase tracking-[0.3em] opacity-40 text-neon-cyan">Pigeon Sentinel ID</h2>
            <motion.button
              whileTap={{ scale: 0.9 }}
-             onClick={handleDownloadProfile}
+             onClick={() => setShowShareSheet(true)}
+             title="Exportar / Compartir perfil"
+             aria-label="Exportar o compartir perfil"
              className="size-10 rounded-xl glass-card-premium flex items-center justify-center"
            >
-              <Download className="size-5 text-muted-foreground" />
+              <Share2 className="size-5 text-muted-foreground" />
            </motion.button>
         </div>
 
@@ -966,6 +942,14 @@ ${[...(pigeon.children || []), ...(pigeon.sons || [])].length > 0 ?
             .map(p => ({ value: p.id, label: `${p.name} (${p.color})` }))}
           selectedValue={editFatherId}
           onSelect={setEditFatherId}
+      />
+
+      {/* v4.3.18: hoja de exportación PDF + compartir (WhatsApp/Telegram) */}
+      <ProfileShareSheet
+          open={showShareSheet}
+          onOpenChange={setShowShareSheet}
+          pigeon={pigeon}
+          lists={{ breedings, treatments, captures }}
       />
 
       {/* Dialogo Baja */}
