@@ -15,7 +15,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "vercel-build": "node scripts/db-warmup.mjs && prisma generate && prisma migrate deploy && next build --webpack",
+    "vercel-build": "prisma generate && node scripts/migrate-deploy.mjs && next build --webpack",
     "vercel-migrate": "prisma migrate deploy",
     "mobile:build": "node scripts/build-mobile.mjs",
     "mobile:sync": "npm run mobile:build && npx cap sync android",

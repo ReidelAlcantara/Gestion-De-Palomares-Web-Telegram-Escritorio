@@ -24,17 +24,30 @@
 //
 // No-op seguro: si DATABASE_URL no existe (build local de la APK)
 // el script termina OK sin tocar nada.
+//
+// v4.4.0 (26/11/2026): dos ajustes tras DOS builds consecutivos en
+// ERROR con P1002 (deploys 5b7e476/ca3f243, diagnosticado con el log
+// real del build):
+//   1. Techo 60 s → 120 s: el cold-start de Neon bajo carga puede
+//      superar el minuto; rendirse a los 60 s dejaba el migrate
+//      facing un compute aún dormido.
+//   2. warmup() ahora se EXPORTA: scripts/migrate-deploy.mjs la
+//      reutiliza para calentar JUSTO ANTES de cada intento de
+//      migrate (antes el orden era warmup → prisma generate →
+//      migrate, y el generate dejaba un hueco en el que Neon podía
+//      volver a suspenderse). Este archivo sigue funcionando solo
+//      como CLI para usos puntuales.
 // ============================================
 import { Client } from 'pg';
 
-const TIMEOUT_MS = 60_000; // techo total del warm-up
+const TIMEOUT_MS = 120_000; // techo total del warm-up
 const STEP_MS = 2_000; // espera entre intentos
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function warmup() {
+export async function warmup() {
   const url = process.env.DATABASE_URL;
   if (!url) {
     console.log('[db-warmup] sin DATABASE_URL — no-op (build local)');
@@ -78,4 +91,8 @@ async function warmup() {
   }
 }
 
-warmup();
+// CLI: node scripts/db-warmup.mjs (uso puntual; el build usa
+// migrate-deploy.mjs, que ya calienta antes de cada intento)
+if (process.argv[1] && process.argv[1].endsWith('db-warmup.mjs')) {
+  warmup();
+}
