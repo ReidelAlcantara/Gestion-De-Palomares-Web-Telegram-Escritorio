@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.19';
+export const APP_VERSION = '4.4.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.4.0',
+    date: '2026-11-26',
+    title: 'La ficha del ejemplar se comparte sola: enlace público con QR, pedigree, estadísticas y galería',
+    changes: [
+      '🔗 Enlace público de la ficha (/p/código): actívalo desde «Exportar / Compartir» y cualquiera la ve en la web sin instalar nada — desactívalo cuando quieras cortar el acceso',
+      '🔳 El PDF ahora lleva un QR a la versión digital: escanea la ficha impresa y salta a la siempre actualizada',
+      '🧬 Pedigree visual de 3 generaciones (abuelos → padres → ejemplar) en el perfil, navegable, y también impreso en el PDF',
+      '📊 Estadísticas reproductivas en la pestaña Cría: cruces, pichones, promedio por camada y tasa de éxito',
+      '⚠️ Aviso de consanguinidad al elegir pareja: la app detecta hermanos, medios hermanos, primos o ascendientes directos y te muestra los ancestros comunes (informa, no bloquea)',
+      '🖼️ Galería de hasta 12 fotos por ejemplar con vista ampliada',
+    ],
+  },
   {
     version: '4.3.19',
     date: '2026-11-26',

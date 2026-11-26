@@ -19,6 +19,7 @@ import {
   ArrowRight,
   Activity,
   Loader2,
+  ShieldAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -148,6 +149,54 @@ export function AddBreedingForm() {
     const p = [...eligibleMales, ...eligibleFemales, ...allPigeons].find((x) => x.id === id);
     return p ? p.color : '';
   }, [eligibleMales, eligibleFemales, allPigeons]);
+
+  // ============================================
+  // v4.4.0: detector de consanguinidad (mejora 4)
+  // Cuando la pareja biológica está completa, consulta el parentesco
+  // al servidor (3 generaciones). NO bloquea el registro: la decisión
+  // de cruzar parientes es del criador — la app informa antes.
+  // Sin red se omite silenciosamente (el aviso es solo online).
+  // Sin setState síncrono en el effect: el resultado guarda la pareja
+  // que lo produjo y la vista lo deriva (kinship válido solo si la
+  // pareja actual coincide).
+  // ============================================
+  const [kinship, setKinship] = useState<{
+    a: string;
+    b: string;
+    result: {
+      related: boolean;
+      relationship: string | null;
+      commonAncestors: { id: string; name: string; viaA: string; viaB: string }[];
+    };
+  } | null>(null);
+
+  useEffect(() => {
+    if (!maleId || !femaleId) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(
+          `/api/pigeons/kinship?a=${encodeURIComponent(maleId)}&b=${encodeURIComponent(femaleId)}`
+        );
+        if (res.ok && !cancelled) {
+          setKinship({ a: maleId, b: femaleId, result: await res.json() });
+        }
+      } catch {
+        // sin red: sin aviso (el cruce offline se valida contra el espejo)
+      }
+    }, 400); // debounce: evita ráfagas mientras el usuario cambia la pareja
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [maleId, femaleId]);
+
+  // Derivación: el parenteso mostrado corresponde SIEMPRE a la pareja
+  // actual (cambiar el macho/hembra no muestra el aviso viejo)
+  const currentKinship =
+    kinship && kinship.a === maleId && kinship.b === femaleId && kinship.result.related
+      ? kinship.result
+      : null;
 
   // ============================================
   // Acción de Guardado
@@ -281,7 +330,7 @@ export function AddBreedingForm() {
                    {/* Seleccionar Hembra */}
                    <div className="space-y-2">
                       <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">♀ Hembra Seleccionada</Label>
-                      <button 
+                      <button
                          onClick={() => setShowFemaleDropdown(true)}
                          className="w-full h-16 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between group hover:border-pink-500/30 transition-all text-left"
                       >
@@ -300,6 +349,37 @@ export function AddBreedingForm() {
                       </button>
                    </div>
                 </div>
+
+                {/* v4.4.0: aviso de consanguinidad — informa, no bloquea */}
+                {currentKinship && (
+                  <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 space-y-2">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-2">
+                      <ShieldAlert className="size-3.5" /> Parentesco detectado
+                    </p>
+                    <p className="text-xs font-bold text-foreground/90">
+                      {getPigeonName(maleId)} y {getPigeonName(femaleId)} son {currentKinship.relationship}.
+                    </p>
+                    {currentKinship.commonAncestors.length > 0 && (
+                      <div className="space-y-1">
+                        {currentKinship.commonAncestors.slice(0, 3).map((a) => (
+                          <p key={a.id} className="text-[10px] text-muted-foreground leading-snug">
+                            · <span className="font-bold text-foreground/80">{a.name}</span> — {a.viaA} de uno y {a.viaB} del otro
+                          </p>
+                        ))}
+                        {currentKinship.commonAncestors.length > 3 && (
+                          <p className="text-[10px] text-muted-foreground">
+                            y {currentKinship.commonAncestors.length - 3} más…
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <p className="text-[9px] text-muted-foreground/70 leading-relaxed">
+                      Puedes registrar el cruce igual: el aviso te permite decidir con la
+                      genealogía a la vista. La consanguinidad controlada es práctica común
+                      en colombicultura.
+                    </p>
+                  </div>
+                )}
              </div>
           </motion.div>
 

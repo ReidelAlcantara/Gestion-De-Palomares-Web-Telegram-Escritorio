@@ -54,6 +54,8 @@ import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { ProfileShareSheet } from '@/components/pigeon/ProfileShareSheet';
+import { PedigreeTree, type PedigreeTreeDto } from '@/components/pigeon/PedigreeTree';
+import { PigeonGallery } from '@/components/pigeon/PigeonGallery';
 
 // ============================================
 // Tipos y Opciones
@@ -112,6 +114,10 @@ export interface PigeonData {
   sexEditableAt: string | null;
   roleEditableAt: string | null;
   createdAt: string;
+  // v4.4.0: token del enlace público (null = sin enlace). El GET del
+  // detalle viaja la fila completa → el campo llega solo tras aplicar
+  // la migración; undefined = app vieja contra BD vieja
+  shareToken?: string | null;
 }
 
 interface HistoryEntry {
@@ -153,6 +159,9 @@ export function PigeonProfileScreen() {
   const [treatments, setTreatments] = useState<any[]>([]);
   const [captures, setCaptures] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // v4.4.0: árbol de 3 generaciones (no bloquea el perfil: si falla,
+  // la tarjeta clásica de linaje sigue funcionando)
+  const [pedigree, setPedigree] = useState<PedigreeTreeDto | null>(null);
 
   // Formulario
   const [isEditing, setIsEditing] = useState(false);
@@ -237,6 +246,13 @@ export function PigeonProfileScreen() {
         const capturesData = await cRes.json();
         setCaptures(capturesData);
       }
+      // v4.4.0: pedigree de 3 generaciones — FUERA del bloque crítico
+      // (si falla, el perfil carga igual con la tarjeta de linaje)
+      setPedigree(null);
+      try {
+        const pedRes = await apiFetch(`/api/pigeons/${selectedPigeonId}/pedigree`);
+        if (pedRes.ok) setPedigree(await pedRes.json());
+      } catch { /* pedigree opcional */ }
     } catch { toast.error('Error al cargar datos'); }
     finally { setIsLoading(false); }
   }, [selectedPigeonId]);
@@ -606,7 +622,13 @@ export function PigeonProfileScreen() {
                          <p className="text-xs text-foreground/80 leading-relaxed italic">{pigeon.observations}</p>
                       </div>
                     )}
-                    {(pigeon.fatherName || pigeon.motherName || pigeon.father || pigeon.mother) && (
+                    {/* v4.4.0: pedigree visual de 3 generaciones (con
+                        navegación a cada ancestro). Fallback: la
+                        tarjeta clásica de linaje si el endpoint no
+                        está disponible aún (BD pre-migración) */}
+                    {pedigree ? (
+                      <PedigreeTree tree={pedigree} />
+                    ) : (pigeon.fatherName || pigeon.motherName || pigeon.father || pigeon.mother) && (
                       <div className="glass-card p-5 rounded-2xl space-y-4">
                          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                             <Activity className="size-3" /> Genealogía (Linaje)
@@ -644,6 +666,9 @@ export function PigeonProfileScreen() {
                          </div>
                       </div>
                     )}
+                    {/* v4.4.0: galería de fotos del ejemplar (la foto
+                        principal sigue siendo el avatar del perfil) */}
+                    <PigeonGallery pigeonId={pigeon.id} isActive={isActive} />
                     {isActive && (
                       <Button className="w-full h-14 rounded-2xl bg-primary text-white shadow-xl shadow-primary/20 font-black uppercase tracking-widest text-[10px]" onClick={() => setIsEditing(true)}>
                          <Edit3 className="size-4 mr-2" /> Editar Perfil
@@ -804,6 +829,9 @@ export function PigeonProfileScreen() {
 
           <TabsContent value="breeding" className="mt-0">
              <div className="space-y-3">
+                {/* v4.4.0: estadísticas reproductivas del ejemplar
+                    (cálculo local con los cruces ya cargados) */}
+                {breedings.length > 0 && <BreedingStats breedings={breedings} />}
                 {breedings.length === 0 ? <EmptyTab text="Sin cruces registrados" icon={Heart} /> : breedings.map((b, i) => (
                   <div key={b.id} className="glass-card p-4 rounded-2xl border-l-[3px] border-l-pink-500">
                      <div className="flex justify-between items-start mb-3">
@@ -944,11 +972,12 @@ export function PigeonProfileScreen() {
           onSelect={setEditFatherId}
       />
 
-      {/* v4.3.18: hoja de exportación PDF + compartir (WhatsApp/Telegram) */}
+      {/* v4.3.18: hoja de exportación PDF + compartir (WhatsApp/Telegram)
+          v4.4.0: con el pedigree (abuelos en el PDF) y el enlace público */}
       <ProfileShareSheet
           open={showShareSheet}
           onOpenChange={setShowShareSheet}
-          pigeon={pigeon}
+          pigeon={{ ...pigeon, pedigree }}
           lists={{ breedings, treatments, captures }}
       />
 
@@ -1016,6 +1045,41 @@ function EmptyTab({ text, icon: Icon }: any) {
     <div className="flex flex-col items-center justify-center py-20 text-center opacity-40">
        <Icon className="size-12 mb-3" strokeWidth={1} />
        <p className="text-[10px] font-black uppercase tracking-widest">{text}</p>
+    </div>
+  );
+}
+
+// ============================================
+// v4.4.0: estadísticas reproductivas del ejemplar
+// KPIs derivados de los cruces ya cargados en la pestaña Cría:
+// camadas totales, pichones producidos, promedio por camada COMPLETADA
+// y tasa de éxito (completadas vs fallidas — las activas no cuentan
+// en el denominador porque aún no tienen veredicto).
+// ============================================
+function BreedingStats({ breedings }: { breedings: any[] }) {
+  const total = breedings.length;
+  const completed = breedings.filter((b) => b.state === 'COMPLETED').length;
+  const failed = breedings.filter((b) => b.state === 'FAILED').length;
+  const chicks = breedings.reduce((acc, b) => acc + (b.chickCount ?? 0), 0);
+  const avg = completed > 0 ? (chicks / completed).toFixed(1) : '—';
+  const successRate =
+    completed + failed > 0 ? `${Math.round((completed / (completed + failed)) * 100)}%` : '—';
+
+  const stats = [
+    { value: String(total), label: 'Cruces' },
+    { value: String(chicks), label: 'Pichones' },
+    { value: avg, label: 'Prom./camada' },
+    { value: successRate, label: 'Éxito' },
+  ];
+
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {stats.map((s) => (
+        <div key={s.label} className="glass-card p-2.5 rounded-2xl text-center space-y-0.5">
+          <p className="text-[15px] font-black leading-none text-primary">{s.value}</p>
+          <p className="text-[7px] font-black uppercase tracking-widest text-muted-foreground">{s.label}</p>
+        </div>
+      ))}
     </div>
   );
 }

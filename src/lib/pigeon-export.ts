@@ -43,6 +43,18 @@ export interface PigeonExportData {
   sons?: { id: string; name: string; color: string; role: string; sex: string; birthDate: string | null }[];
   age: { value: number; unit: string; label: string } | null;
   createdAt: string;
+  // v4.4.0: token del enlace público (null/undefined = sin enlace)
+  shareToken?: string | null;
+  // v4.4.0: árbol de 3 generaciones (opcional — el PDF imprime la
+  // sección de abuelos solo si llega)
+  pedigree?: {
+    father: { name: string } | null;
+    mother: { name: string } | null;
+    paternalGrandfather: { name: string } | null;
+    paternalGrandmother: { name: string } | null;
+    maternalGrandfather: { name: string } | null;
+    maternalGrandmother: { name: string } | null;
+  } | null;
 }
 
 export interface BreedingExportRow {
@@ -82,7 +94,8 @@ export interface ProfileExportLists {
 // ============================================
 export function buildPigeonShareText(
   pigeon: PigeonExportData,
-  lists: ProfileExportLists
+  lists: ProfileExportLists,
+  opts: { publicUrl?: string | null } = {}
 ): string {
   const lines: string[] = [];
   const role = conditionRoleGender(pigeon.role, pigeon.sex);
@@ -119,9 +132,24 @@ export function buildPigeonShareText(
       : pigeon.observations;
     lines.push(`📝 ${obs}`);
   }
+  // v4.4.0: enlace público (solo si el usuario lo activó)
+  if (opts.publicUrl) {
+    lines.push('');
+    lines.push(`🔗 Ver la ficha siempre actualizada:`);
+    lines.push(opts.publicUrl);
+  }
   lines.push('');
   lines.push('— Generado con PalomaGest · gestiondepalomares.cu');
   return lines.join('\n');
+}
+
+/** URL pública del token del ejemplar (para copiar, QR y mensajes). */
+export function publicPigeonUrl(token: string): string {
+  const base =
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
+  return `${base.replace(/\/$/, '')}/p/${token}`;
 }
 
 export function openWhatsAppShare(text: string) {
@@ -244,9 +272,25 @@ async function fetchPhotoDataUrl(
   }
 }
 
+/** QR del enlace público como dataURL PNG (import dinámico de qrcode). */
+async function fetchQrDataUrl(url: string): Promise<string | null> {
+  try {
+    const QR = await import('qrcode');
+    return await QR.toDataURL(url, {
+      margin: 1,
+      width: 240,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#1E293B', light: '#FFFFFF' },
+    });
+  } catch {
+    return null; // falló la generación: el PDF imprime solo el URL
+  }
+}
+
 export async function generatePigeonPdf(
   pigeon: PigeonExportData,
-  lists: ProfileExportLists
+  lists: ProfileExportLists,
+  opts: { publicUrl?: string | null } = {}
 ): Promise<{ blob: Blob; bytes: Uint8Array; fileName: string }> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
@@ -256,6 +300,9 @@ export async function generatePigeonPdf(
   const offspring = [...(pigeon.children ?? []), ...(pigeon.sons ?? [])];
   const isActive = pigeon.status === 'ACTIVE';
   const docRef = `PG-${pigeon.id.slice(-8).toUpperCase()}`;
+  // v4.4.0: QR del enlace público (import dinámico, igual que jsPDF:
+  // solo se paga el coste del bundle si el usuario activó el enlace)
+  const qrDataUrl = opts.publicUrl ? await fetchQrDataUrl(opts.publicUrl) : null;
 
   // --- Estado de dibujo ---
   let y = 0;
@@ -552,6 +599,40 @@ export async function generatePigeonPdf(
     drawParentCard(MARGIN_X + cardW + 6, y, cardW, 'MADRE', pigeon.mother?.name || pigeon.motherName);
     y += 17;
   }
+  // v4.4.0: abuelos (tercera generación) — solo si la pantalla pasó el
+  // pedigree. Tabla 2×2 con las cuatro ramas.
+  const grandparents = pigeon.pedigree
+    ? [
+        ['Abuelo paterno', pigeon.pedigree.paternalGrandfather?.name],
+        ['Abuela paterna', pigeon.pedigree.paternalGrandmother?.name],
+        ['Abuelo materno', pigeon.pedigree.maternalGrandfather?.name],
+        ['Abuela materna', pigeon.pedigree.maternalGrandmother?.name],
+      ].filter(([, name]) => Boolean(name)) as [string, string][]
+    : [];
+  if (grandparents.length > 0) {
+    ensureSpace(18);
+    const gcW = (CONTENT_W - 6) / 2;
+    const gcH = 11;
+    grandparents.forEach(([label, name], i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const gx = MARGIN_X + col * (gcW + 6);
+      const gy = y + row * (gcH + 3);
+      doc.setFillColor('#F8FAFC');
+      doc.setDrawColor(CARD_LINE);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(gx, gy, gcW, gcH, 2, 2, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.8);
+      doc.setTextColor(INK_FAINT);
+      doc.text(label.toUpperCase(), gx + 4, gy + 4.4);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.4);
+      doc.setTextColor(INK);
+      doc.text(name, gx + 4, gy + 8.8);
+    });
+    y += Math.ceil(grandparents.length / 2) * (gcH + 3) + 3;
+  }
   if (offspring.length > 0) {
     drawSectionTitle('Genealogía · descendencia');
     drawTable(
@@ -649,6 +730,45 @@ export async function generatePigeonPdf(
     doc.text(label.toUpperCase(), sx + statW / 2, y + 11, { align: 'center' });
   });
   y += 20;
+
+  // ============ VERSIÓN DIGITAL (QR) — v4.4.0 ============
+  if (opts.publicUrl) {
+    const qrSize = 26;
+    const boxH = qrSize + 10;
+    ensureSpace(boxH + 4);
+    doc.setFillColor('#F8FAFC');
+    doc.setDrawColor(CARD_LINE);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(MARGIN_X, y, CONTENT_W, boxH, 2.5, 2.5, 'FD');
+    const qrX = MARGIN_X + 5;
+    if (qrDataUrl) {
+      doc.addImage(qrDataUrl, 'PNG', qrX, y + 5, qrSize, qrSize);
+    } else {
+      // sin QR (fallo de generación): marco vacío con la marca
+      doc.setDrawColor(BRAND_LINE);
+      doc.roundedRect(qrX, y + 5, qrSize, qrSize, 1.5, 1.5, 'S');
+    }
+    const textX = qrX + qrSize + 8;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(INK);
+    doc.text('VERSIÓN DIGITAL', textX, y + 10);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(INK_SOFT);
+    const qrHelp = doc.splitTextToSize(
+      'Consulta la ficha siempre actualizada desde cualquier teléfono:',
+      CONTENT_W - qrSize - 20
+    ) as string[];
+    qrHelp.forEach((line, i) => {
+      doc.text(line, textX, y + 15 + i * 3.4);
+    });
+    doc.setTextColor(BRAND);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.text(opts.publicUrl, textX, y + 15 + qrHelp.length * 3.4 + 2);
+    y += boxH + 5;
+  }
 
   // ============ NOTA DE CIERRE ============
   ensureSpace(12);

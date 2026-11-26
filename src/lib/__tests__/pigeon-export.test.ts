@@ -134,6 +134,21 @@ describe('buildPigeonShareText', () => {
     const text = buildPigeonShareText(basePigeon, emptyLists);
     expect(text).toContain('Generado con PalomaGest · gestiondepalomares.cu');
   });
+
+  // v4.4.0: enlace público en el mensaje
+  it('incluye el enlace público cuando se pasa publicUrl', () => {
+    const text = buildPigeonShareText(basePigeon, emptyLists, {
+      publicUrl: 'https://gestiondepalomares.cu/p/abc123',
+    });
+    expect(text).toContain('Ver la ficha siempre actualizada');
+    expect(text).toContain('https://gestiondepalomares.cu/p/abc123');
+  });
+
+  it('sin publicUrl no aparece la sección de enlace (privado por defecto)', () => {
+    const text = buildPigeonShareText(basePigeon, emptyLists);
+    expect(text).not.toContain('Ver la ficha');
+    expect(text).not.toContain('/p/');
+  });
 });
 
 describe('generatePigeonPdf', () => {

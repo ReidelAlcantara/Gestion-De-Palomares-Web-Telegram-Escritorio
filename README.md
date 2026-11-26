@@ -48,6 +48,30 @@ bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK
 | 8 | **Configuración** | Perfil, listas configurables (colores/razas/clima/…), import/export JSON, panel de sync |
 | 9 | **Licencia** | Trial 30 días · activación por QvaPay (1 qUSD/año), manual o gift |
 
+### 🕊️ Ficha del ejemplar (v4.4.0)
+
+El perfil de cada paloma es un documento de identidad completo:
+
+- **Ficha PDF profesional** (A4, generada en el dispositivo con jsPDF —
+  funciona sin red): foto, chips, datos, pedigree, historiales de cría,
+  salud y capturas, observaciones, resumen numérico y paginación.
+- **Compartir**: PDF por el menú del sistema (WhatsApp/Telegram como
+  destinos), resumen de texto directo a `wa.me`/`t.me`, o copiar al
+  portapapeles.
+- **Enlace público `/p/[token]`** (opcional, revocable): página web con la
+  ficha para quien no tiene la app — el PDF lleva su **QR** y los mensajes
+  de WhatsApp/Telegram la URL. Solo muestra datos básicos + nombre del
+  palomar (nunca contacto).
+- **Pedigree de 3 generaciones** visual (abuelos → padres → ejemplar),
+  navegable, también impreso en el PDF.
+- **Estadísticas reproductivas**: cruces, pichones, promedio por camada y
+  tasa de éxito en la pestaña Cría.
+- **Detector de consanguinidad**: al elegir pareja en Nueva Cría, aviso
+  temprano de parentesco (hermanos, medios hermanos, primos o
+  ascendiente directo) con los ancestros comunes — informa, no bloquea.
+- **Galería de fotos** (hasta 12 por ejemplar) con lightbox; la subida
+  usa el mismo flujo Cloudinary que la foto principal.
+
 ## 🧱 Stack y arquitectura
 
 ```

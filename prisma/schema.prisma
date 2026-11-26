@@ -181,6 +181,7 @@ model User {
 
   // Relaciones con otros modelos
   pigeons           Pigeon[]                              // Palomas pertenecientes al palomar del usuario
+  pigeonPhotos      PigeonPhoto[]                         // Fotos de galería subidas por el usuario (v4.4.0)
   breedings         Breeding[]                            // Reproducciones registradas por el usuario
   treatments        Treatment[]                           // Tratamientos médicos creados por el usuario
   captures          Capture[]                             // Capturas registradas por el usuario
@@ -253,6 +254,13 @@ model Pigeon {
   transactions           Transaction[]         @relation("PigeonTransaction")                                        // Transacciones donde esta paloma fue vendida/comprada
   competitionResults     CompetitionResult[]                                                                  // Resultados en competiciones
   marketListings         MarketListing[]                                                                      // Publicaciones en el mercado
+  photos                 PigeonPhoto[]                                                                        // Galería de fotos (v4.4.0)
+
+  // v4.4.0 (mejora 1): token del ENLACE PÚBLICO de la ficha. NULL =
+  // sin enlace (privado). Generado con crypto aleatorio al activar el
+  // share desde el perfil; revocar = poner NULL. Sin FK ni relación
+  // inversa: se consulta puntualmente por el token único.
+  shareToken             String?      @unique
 
   // Índices para optimizar consultas frecuentes
   @@index([userId])        // Búsqueda por propietario
@@ -263,6 +271,31 @@ model Pigeon {
   @@index([fatherId])      // Búsqueda de genealogía (padre)
   @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
   @@map("pigeons")
+}
+
+// ============================================
+// MODELO DE FOTO DE PALOMA (GALERÍA) - v4.4.0 (mejora 5)
+// Galería adicional por ejemplar: la foto principal sigue siendo
+// Pigeon.photo (tarjeta, avatar, PDF). Cada foto es una URL de
+// Cloudinary subida vía /api/upload (misma vía que la foto principal).
+// Soft delete (deletedAt) para no romper auditorías; NO se sincroniza
+// offline por diseño: la subida requiere red de todos modos, y el
+// espejo del sync no crece con blobs de URLs.
+// ============================================
+model PigeonPhoto {
+  id        String    @id @default(cuid())
+  userId    String                                            // FK al propietario (aislamiento por usuario)
+  pigeonId  String                                            // FK al ejemplar
+  url       String                                            // URL pública de la imagen (Cloudinary)
+  createdAt DateTime  @default(now())                         // Fecha de subida
+  deletedAt DateTime?                                         // Soft delete: la galería oculta tumbas
+
+  pigeon    Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, pigeonId])  // Galería de un ejemplar del usuario
+  @@index([userId])            // Borrado de cuenta en cascada / auditoría
+  @@map("pigeon_photos")
 }
 
 // ============================================

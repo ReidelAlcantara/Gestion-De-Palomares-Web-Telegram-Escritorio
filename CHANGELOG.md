@@ -4,6 +4,61 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.4.0] — 2026-11-26: la ficha del ejemplar se comparte sola
+
+#### Funcionalidad (implementación de las 5 mejoras propuestas)
+- **Enlace público `/p/[token]` (mejora 1)**: nueva sección «Enlace
+  público» en la hoja Exportar/Compartir. POST/DELETE
+  `/api/pigeons/[id]/share` crea/revoca un token de 192 bits
+  (base64url, no enumerable); la página pública es un server component
+  con `generateMetadata` (previsualización og:image en los chats) que
+  solo expone datos básicos + nombre del palomar — nunca username,
+  ubicación ni contacto. Migración `20261126000000_pigeon_share_token`
+  (nullable + unique, retrocompatible; se aplica en el
+  `vercel-build` con `prisma migrate deploy`).
+- **QR en el PDF y enlaces en los mensajes**: con el enlace activo, el
+  PDF incluye un bloque «Versión digital» con QR (paquete `qrcode`,
+  import dinámico como jsPDF) y los mensajes de WhatsApp/Telegram y el
+  «copiar ficha» llevan la URL. Desactivar el enlace corta el acceso
+  de inmediato (los QR impresos dejan de resolver).
+- **Pedigree de 3 generaciones (mejora 2)**: `src/lib/pedigree.ts`
+  (3 rondas de findMany por ids, filtro userId, tumbas excluidas) +
+  `GET /api/pigeons/[id]/pedigree` + componente `PedigreeTree`
+  (abuelos 2×2 → padres → ejemplar, cada nodo navega al perfil; los
+  huecos se ven como «Desconocido/a»). Fallback a la tarjeta de linaje
+  clásica si el endpoint no está disponible. El PDF imprime los
+  abuelos en tarjetas 2×2.
+- **Estadísticas reproductivas (mejora 3)**: KPIs en la pestaña Cría
+  (cruces, pichones, promedio por camada completada, tasa de éxito) —
+  cálculo local con los cruces ya cargados.
+- **Detector de consanguinidad (mejora 4)**: `GET /api/pigeons/kinship`
+  (reutiliza la lib de pedigree) + aviso en `AddBreedingForm` con
+  debounce de 400 ms al completar la pareja: clasifica (hermanos,
+  medios hermanos, parientes, ascendiente directo) y lista los
+  ancestros comunes con su vía. **No bloquea**: la decisión es del
+  criador. Sin red se omite silenciosamente.
+- **Galería de fotos (mejora 5)**: modelo `PigeonPhoto` (soft delete,
+  máx. 12 por ejemplar, FK en cascada) + `GET/POST/DELETE
+  /api/pigeons/[id]/photos` + componente `PigeonGallery` (grid,
+  lightbox, subida por el mismo flujo Cloudinary de la foto principal).
+  Migración `20261126010000_pigeon_photos`. Diseño online-first
+  documentado (la subida exige red; no entra al espejo del sync).
+
+#### Privacidad y seguridad
+- La página pública no expone nada del dueño salvo el nombre del
+  palomar; token revocable en cualquier momento; la creación del
+  enlace pasa el paywall de escritura (licencia Pro/trial).
+- Las tres rutas nuevas exigen sesión + propiedad + (escrituras)
+  licencia, igual que el resto de la API.
+
+#### Tests
+- 604/604 (18 nuevos): pedigree (árbol completo, huecos, filtro
+  userId, 6 escenarios de parentesco), share (token idempotente,
+  revocación, 404 ajena, 401), enlace en el texto de share. tsc 0,
+  eslint 0.
+
+---
+
 ## [4.3.19] — 2026-11-26: cierre de los hallazgos de la 5ª verificación externa
 
 #### Origen
