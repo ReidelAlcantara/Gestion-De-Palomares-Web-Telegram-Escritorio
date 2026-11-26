@@ -20,6 +20,9 @@ import { parseListPagination } from "@/lib/pagination";
 interface PigeonWithAge {
   id: string;
   name: string;
+  // v4.3.19 (N-02): anilla en el listado — antes solo el detalle la
+  // devolvía, y los selectores/buscadores de lista no podían verla
+  ringNumber: string | null;
   color: string;
   breed: string | null;
   sex: string;
@@ -104,10 +107,15 @@ export async function GET(request: NextRequest) {
       where.sex = sex;
     }
 
-    // Búsqueda por nombre (case-insensitive, parcial)
+    // Búsqueda por nombre o anilla (case-insensitive, parcial).
+    // v4.3.19 (N-02): incluye ringNumber — el changelog de v4.3.15
+    // prometía buscar por anilla; ahora el servidor la indexa en OR
     if (search && search.trim()) {
-      where.name = { contains: search.trim(), mode: 'insensitive', // v4.3.1: case-insensitive real
-      }
+      const term = search.trim();
+      where.OR = [
+        { name: { contains: term, mode: "insensitive" } },
+        { ringNumber: { contains: term, mode: "insensitive" } },
+      ];
     }
 
     // Consultar palomas con sus relaciones (madre y padre)
@@ -130,6 +138,7 @@ export async function GET(request: NextRequest) {
     const pigeonsWithAge: PigeonWithAge[] = pigeons.map((p) => ({
       id: p.id,
       name: p.name,
+      ringNumber: p.ringNumber, // v4.3.19 (N-02)
       color: p.color,
       breed: p.breed,
       sex: p.sex,
@@ -228,6 +237,19 @@ export async function POST(request: NextRequest) {
     if (!role || !role.trim()) {
       return NextResponse.json(
         { error: "El rol es obligatorio" },
+        { status: 400 },
+      );
+    }
+    // v4.3.19 (N-03, 5ª verificación): la anilla se validaba SOLO en la
+    // UI (maxLength=40); el servidor aceptaba cualquier longitud/tipo.
+    // Contrato del servidor: string ≤ 40 chars tras el trim.
+    if (
+      body.ringNumber !== undefined &&
+      body.ringNumber !== null &&
+      (typeof body.ringNumber !== "string" || body.ringNumber.trim().length > 40)
+    ) {
+      return NextResponse.json(
+        { error: "La anilla debe ser un texto de 40 caracteres o menos" },
         { status: 400 },
       );
     }

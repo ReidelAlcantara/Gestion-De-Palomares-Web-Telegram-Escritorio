@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.3.18';
+export const APP_VERSION = '4.3.19';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.3.19',
+    date: '2026-11-26',
+    title: 'Cierre de los hallazgos de la 5ª verificación externa (P0-2 y compañía)',
+    changes: [
+      '💳 CORREGIDO el reclamo de pagos QvaPay y Telegram Stars: el SQL usaba columnas inexistentes y omitía el id — el cobro se realizaba pero la licencia Pro no llegaba a entregarse',
+      '♻️ Los respaldos ya no pierden la anilla al restaurarse (ringNumber entra al import, esquema v3, retrocompatible)',
+      '🔎 La lista de palomas devuelve y busca por No. de Anilla; el servidor valida longitud (≤ 40) en el alta y la edición',
+      '📊 Las estadísticas mensuales ya no cuentan registros borrados (capturas, cruces, tratamientos y transacciones con deletedAt)',
+      '📉 Las bajas por DELETE directo y por sincronización registran su fecha: los cierres mensuales dejan de contarlas como activas',
+      '🔐 El código de exportación tiene rate limit (5 por 10 min) y documentación honesta: es confirmación de presencia en pantalla, no reautenticación',
+    ],
+  },
   {
     version: '4.3.18',
     date: '2026-11-26',

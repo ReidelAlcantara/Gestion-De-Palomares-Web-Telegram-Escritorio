@@ -30,7 +30,10 @@ const WHITELISTS: Record<
   { fields: string[]; dates: string[]; required: string[] }
 > = {
   pigeons: {
-    fields: ["name", "color", "breed", "sex", "birthDate", "role", "photo", "observations", "bajaType", "bajaDate", "bajaReason", "status"],
+    // v4.3.19 (N-01, 5ª verificación): ringNumber entra al whitelist —
+    // la v4.3.15 añadió la anilla al modelo pero no al import, y un
+    // respaldo restaurado la perdía silenciosamente (importaba NULL).
+    fields: ["name", "ringNumber", "color", "breed", "sex", "birthDate", "role", "photo", "observations", "bajaType", "bajaDate", "bajaReason", "status"],
     dates: ["birthDate", "bajaDate"],
     required: ["name", "color", "sex", "role"],
   },
@@ -109,7 +112,9 @@ export async function POST(request: NextRequest) {
     // respaldos pre-v4.3.3 no traen schemaVersion → se tratan como 1.
     // Un respaldo de una versión FUTURA no se importa a ciegas: el
     // formato puede ser incompatible y fallar a mitad con estado parcial.
-    const IMPORT_SCHEMA_VERSION = 2;
+    // v4.3.19 (N-01): v3 = respaldos que incluyen Pigeon.ringNumber
+    // (añadido en v4.3.15). Retrocompatible: un v1/v2 importa sin anilla.
+    const IMPORT_SCHEMA_VERSION = 3;
     const schemaVersion = typeof body.schemaVersion === "number" ? body.schemaVersion : 1;
     if (schemaVersion > IMPORT_SCHEMA_VERSION) {
       return NextResponse.json(

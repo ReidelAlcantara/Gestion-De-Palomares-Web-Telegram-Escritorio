@@ -158,8 +158,9 @@ export async function POST(request: NextRequest) {
       appName: 'PalomaGest',
       // v4.3.3 (P1-22): versión del ESQUEMA de respaldo — el import la
       // valida para rechazar formatos incompatibles con un mensaje claro
-      // (1 = respaldos pre-v4.3.3 sin schemaVersion, 2 = actual)
-      schemaVersion: 2,
+      // (1 = respaldos pre-v4.3.3 sin schemaVersion, 2 = sin anilla,
+      // 3 = incluye Pigeon.ringNumber — v4.3.19, N-01)
+      schemaVersion: 3,
       // Datos del usuario
       user: {
         username: user.username,

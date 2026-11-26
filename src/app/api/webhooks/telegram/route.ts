@@ -3,7 +3,9 @@ import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 import {
+  claimChargeOnceTx,
   isStarsChargeProcessed,
+  type ClaimTxClient,
 } from '@/lib/qvapay-license-server';
 import {
   escapeTelegramMarkdown,
@@ -233,13 +235,18 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
     // cargo ya fue reclamado (0 filas), se salta el grant y se devuelve
     // la expiración vigente SIN extender (misma semántica del
     // pre-chequeo isStarsChargeProcessed, pero sin ventana de carrera).
+    // v4.3.19 (P0-2, 5ª verificación): el SQL inline duplicado usaba
+    // columnas snake_case inexistentes y omitía "id" — el claim nunca
+    // persistía (pago cobrado, licencia sin entregar). Ahora usa el
+    // MISMO claimChargeOnceTx de qvapay-license-server (única fuente
+    // del SQL, corregido y cubierto por qvapay-claim-sql.test.ts).
     if (claimKey) {
-      const inserted = await tx.$executeRaw`
-        INSERT INTO qvapay_charges (transaction_uuid, user_id, created_at)
-        VALUES (${claimKey}, ${userId}, NOW())
-        ON CONFLICT (transaction_uuid) DO NOTHING
-      `;
-      if (inserted !== 1) {
+      const inserted = await claimChargeOnceTx(
+        tx as unknown as ClaimTxClient,
+        claimKey,
+        userId
+      );
+      if (!inserted) {
         // Ya reclamado: no extender (la carrera la ganó otro delivery
         // del webhook o la consulta de estado). Devuelve sin tocar.
         const current = await tx.license.findFirst({

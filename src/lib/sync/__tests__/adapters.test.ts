@@ -123,6 +123,29 @@ describe('toTreatmentData', () => {
     expect(data.pigeonCount).toBe(1);
     expect(data.pigeons[0].id).toBe('p-male');
   });
+
+  // v4.3.19 (P1-05 residuo, 5ª verificación): pigeonIds manda sobre un
+  // pigeonCount numérico obsoleto — cruzar HTTP no elimina la clave
+  // (JSON.stringify omite undefined y el merge del pull conserva la
+  // previa), así que otro dispositivo puede haber quitado pacientes
+  // sin que el número entero se entere.
+  it('pigeonIds tiene PRIORIDAD sobre pigeonCount (v4.3.19, P1-05)', () => {
+    const row: SyncRow = {
+      id: 't-3',
+      updatedAt: '2026-09-05T00:00:00.000Z',
+      disease: 'Coccidiosis',
+      medication: 'Amprolium',
+      dosage: '1g/L',
+      frequency: 'diario',
+      startDate: '2026-09-05T00:00:00.000Z',
+      endDate: '2026-09-15T00:00:00.000Z',
+      isAllLoft: false,
+      pigeonIds: ['p-male'], // lista REAL: 1 paciente
+      pigeonCount: 3,        // número obsoleto de otro dispositivo
+    };
+    const data = toTreatmentData(row);
+    expect(data.pigeonCount).toBe(1);
+  });
 });
 
 describe('toBreedingData / breedingChicks', () => {

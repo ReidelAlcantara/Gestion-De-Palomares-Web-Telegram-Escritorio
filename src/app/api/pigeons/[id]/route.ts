@@ -204,7 +204,20 @@ export async function PUT(
 
     if (body.name !== undefined) updateData.name = body.name.trim();
     // v4.3.15: No. de anilla editable (opcional — trim o NULL)
-    if (body.ringNumber !== undefined) updateData.ringNumber = body.ringNumber?.trim() || null;
+    // v4.3.19 (N-03, 5ª verificación): contrato del servidor — string
+    // ≤ 40 chars tras trim (antes solo lo validaba la UI)
+    if (body.ringNumber !== undefined) {
+      if (
+        body.ringNumber !== null &&
+        (typeof body.ringNumber !== 'string' || body.ringNumber.trim().length > 40)
+      ) {
+        return NextResponse.json(
+          { error: 'La anilla debe ser un texto de 40 caracteres o menos' },
+          { status: 400 }
+        );
+      }
+      updateData.ringNumber = body.ringNumber?.trim() || null;
+    }
     if (body.color !== undefined) updateData.color = body.color.trim();
     if (body.breed !== undefined) updateData.breed = body.breed?.trim() || null;
     // v4.3.1 (ciclos genealógicos): una paloma no puede ser su propio
@@ -342,9 +355,12 @@ export async function DELETE(
     }
 
     // Actualizar el estado a INACTIVO
+    // v4.3.19 (P1-19, 5ª verificación): bajaDate SIEMPRE — sin ella, una
+    // paloma INACTIVE sin bajaDate se clasifica como activa en todos los
+    // cierres mensuales del snapshot (criterio createdAt/bajaDate)
     const pigeon = await db.pigeon.update({
       where: { id },
-      data: { status: 'INACTIVE' },
+      data: { status: 'INACTIVE', bajaDate: existing.bajaDate ?? new Date() },
     });
 
     // Registrar en el historial permanente

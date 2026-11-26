@@ -29,6 +29,8 @@ const pigeon = (id: string) => ({
   birthDate: null,
   role: 'VUELO',
   photo: null,
+  // v4.3.19 (N-02): la anilla viaja en el listado
+  ringNumber: id === 'a' ? 'CU-2026-0345' : null,
   status: 'ACTIVE',
   bajaType: null,
   bajaDate: null,
@@ -95,5 +97,31 @@ describe('GET /api/pigeons — paginación (sprint 2)', () => {
     const res = await GET(req('/api/pigeons?limit=5'));
     expect(res.status).toBe(401);
     expect(findManyMock).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================
+// v4.3.19 (N-02, 5ª verificación): anilla en el listado
+// ============================================
+describe('GET /api/pigeons — anilla en el listado (v4.3.19, N-02)', () => {
+  it('devuelve ringNumber en cada fila de la respuesta', async () => {
+    const res = await GET(req('/api/pigeons'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body[0].ringNumber).toBe('CU-2026-0345');
+    expect(body[1].ringNumber).toBeNull();
+  });
+
+  it('?search busca por nombre O anilla (OR insensible a mayúsculas)', async () => {
+    await GET(req('/api/pigeons?search=cu-2026'));
+    const call = findManyMock.mock.calls[0][0];
+    expect(call.where.OR).toEqual([
+      { name: { contains: 'cu-2026', mode: 'insensitive' } },
+      { ringNumber: { contains: 'cu-2026', mode: 'insensitive' } },
+    ]);
+    // sin search no hay OR (compatibilidad del espejo offline)
+    await GET(req('/api/pigeons'));
+    const call2 = findManyMock.mock.calls[1][0];
+    expect(call2.where.OR).toBeUndefined();
   });
 });

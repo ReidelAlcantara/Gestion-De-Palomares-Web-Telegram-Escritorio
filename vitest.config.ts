@@ -25,6 +25,11 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['node_modules', '.next', 'dist'],
+    // v4.3.19 (auditoría 5ª verificación, §10): con el default de 5 s,
+    // tratamientos-calendar-error.test.tsx (test de UI de v4.3.12) daba
+    // timeout rojo intermitente bajo carga; con 10 s la suite es verde
+    // de forma estable (559/559 verificado en dos auditorías externas).
+    testTimeout: 10_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

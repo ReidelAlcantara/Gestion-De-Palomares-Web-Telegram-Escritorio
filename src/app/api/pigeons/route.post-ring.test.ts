@@ -96,3 +96,32 @@ describe('POST /api/pigeons — No. de anilla (v4.3.15)', () => {
     expect(dbMock.pigeon.create).not.toHaveBeenCalled();
   });
 });
+
+// ============================================
+// v4.3.19 (N-03, 5ª verificación): contrato del SERVIDOR para la
+// anilla — antes solo la UI validaba (maxLength=40); el POST aceptaba
+// cualquier longitud/tipo y PostgreSQL la guardaba como TEXT enorme.
+// ============================================
+describe('POST /api/pigeons — validación de anilla en el servidor (v4.3.19, N-03)', () => {
+  it('ringNumber de 41+ caracteres → 400 sin tocar la BD', async () => {
+    const res = await POST(body({ ...VALID, ringNumber: 'A'.repeat(41) }));
+    expect(res.status).toBe(400);
+    expect(dbMock.pigeon.create).not.toHaveBeenCalled();
+  });
+
+  it('ringNumber de exactamente 40 caracteres → 201 (límite inclusive)', async () => {
+    const res = await POST(body({ ...VALID, ringNumber: 'A'.repeat(40) }));
+    expect(res.status).toBe(201);
+  });
+
+  it('ringNumber no-string (número) → 400', async () => {
+    const res = await POST(body({ ...VALID, ringNumber: 12345 }));
+    expect(res.status).toBe(400);
+    expect(dbMock.pigeon.create).not.toHaveBeenCalled();
+  });
+
+  it('ringNumber null explícito → 201 (limpiar anilla es válido)', async () => {
+    const res = await POST(body({ ...VALID, ringNumber: null }));
+    expect(res.status).toBe(201);
+  });
+});

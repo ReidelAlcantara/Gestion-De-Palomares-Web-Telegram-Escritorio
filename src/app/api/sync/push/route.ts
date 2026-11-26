@@ -234,9 +234,15 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
   if (op.action === 'delete') {
     // BAJA (paridad con DELETE /api/pigeons/[id]): status INACTIVE + historial.
     // Idempotente: volver a dar de baja una INACTIVE es un no-op inofensivo.
+    // v4.3.19 (P1-19, 5ª verificación): bajaDate SIEMPRE (conserva la
+    // original si ya existía) — sin ella el snapshot mensual cuenta la
+    // paloma como activa en todos los cierres posteriores.
     const pigeon = await db.pigeon.update({
       where: { id: op.id },
-      data: { status: 'INACTIVE' },
+      data: {
+        status: 'INACTIVE',
+        bajaDate: existing.bajaDate ?? new Date(),
+      },
     });
     await db.pigeonProfileHistory.create({
       data: {

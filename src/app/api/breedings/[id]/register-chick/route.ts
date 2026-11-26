@@ -173,13 +173,9 @@ export async function POST(
       }
     });
 
-    // Rechazar si no hay autenticación válida
-    if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    // v4.3.19 (auditoría 5ª verificación): if (!userId) muerto eliminado —
+    // userId ya se valida al inicio de la ruta (línea ~33) y una request
+    // sin sesión nunca llega aquí; el bloque sobraba tras la transacción.
     // Padres biológicos (SIEMPRE, no los corredores)
     const biologicalFatherId = breeding.maleId;
     const biologicalMotherId = breeding.femaleId;

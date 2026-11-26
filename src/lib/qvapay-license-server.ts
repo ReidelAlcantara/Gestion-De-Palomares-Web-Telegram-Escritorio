@@ -29,7 +29,7 @@
 // canal Stars). El reclamo atómico es la autoridad; notes queda como
 // trazabilidad legible.
 // ============================================
-import { randomInt } from 'crypto';
+import { randomInt, randomUUID } from 'crypto';
 import { db } from '@/lib/db';
 import { PRO_LICENSE_DAYS } from '@/lib/qvapay';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
@@ -69,7 +69,7 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
  * de transacción (mismo criterio que claimChargeOnceTx).
  */
 async function claimChargeOnce(claimKey: string, userId: string): Promise<boolean> {
-  return claimChargeOnceTx(db as TxClient, claimKey, userId);
+  return claimChargeOnceTx(db as ClaimTxClient, claimKey, userId);
 }
 
 /**
@@ -84,15 +84,26 @@ async function claimChargeOnce(claimKey: string, userId: string): Promise<boolea
  * CONFLICT DO NOTHING la sentencia NO falla: devuelve 0 filas (ya
  * reclamado) o 1 (reclamado ahora), y la tx sigue viva para leer la
  * expiración vigente y devolverla sin extender.
+ *
+ * v4.3.19 (P0-2, 5ª verificación externa): el SQL usaba columnas
+ * snake_case inexistentes (`transaction_uuid`, `user_id`, `created_at`)
+ * sobre la tabla real camelCase de la migración (SQLSTATE 42703) y
+ * omitía `"id"` (TEXT NOT NULL sin DEFAULT de BD — el cuid() de
+ * Prisma es default del CLIENTE, no de la base; SQLSTATE 23502). El
+ * claim NO podía persistir: el pago se cobraba y la licencia jamás
+ * se entregaba. Corregido: identificadores camelCase entre comillas,
+ * `"id"` generado con randomUUID() en la app y ON CONFLICT sobre
+ * "transactionUuid" (el índice unique real). Cubierto por
+ * qvapay-claim-sql.test.ts, que valida el SQL contra la migración.
  */
-type TxClient = Pick<typeof db, 'qvaPayCharge' | 'license'> & {
+export type ClaimTxClient = Pick<typeof db, 'qvaPayCharge' | 'license'> & {
   $executeRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
 };
-async function claimChargeOnceTx(tx: TxClient, claimKey: string, userId: string): Promise<boolean> {
+export async function claimChargeOnceTx(tx: ClaimTxClient, claimKey: string, userId: string): Promise<boolean> {
   const inserted = await tx.$executeRaw`
-    INSERT INTO qvapay_charges (transaction_uuid, user_id, created_at)
-    VALUES (${claimKey}, ${userId}, NOW())
-    ON CONFLICT (transaction_uuid) DO NOTHING
+    INSERT INTO "qvapay_charges" ("id", "transactionUuid", "userId", "createdAt")
+    VALUES (${randomUUID()}, ${claimKey}, ${userId}, NOW())
+    ON CONFLICT ("transactionUuid") DO NOTHING
   `;
   // 1 fila insertada → reclamo ganado; 0 → ya estaba reclamado
   return inserted === 1;

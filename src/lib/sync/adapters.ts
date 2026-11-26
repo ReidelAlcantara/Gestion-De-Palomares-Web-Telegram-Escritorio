@@ -118,10 +118,17 @@ export function toTreatmentData(t: SyncRow, pigeonsById?: Map<string, SyncRow>):
   // trae pigeonIds (siempre, tras v4.3.14), el espejo refleja la lista
   // REAL del servidor; el respaldo (b) solo cubre tratamientos creados
   // offline que aún no pasaron por el servidor.
-  const pigeonCount = Number.isInteger(t.pigeonCount)
-    ? num(t.pigeonCount, 0)
-    : Array.isArray(t.pigeonIds)
-      ? (t.pigeonIds as unknown[]).length
+  // v4.3.19 (P1-05 residuo, 5ª verificación): pigeonIds (presente SIEMPRE
+  // en filas del servidor desde v4.3.14) es la fuente REAL del conteo;
+  // el pigeonCount numérico queda como RESPALDO — cruzar HTTP no elimina
+  // la clave (`JSON.stringify` omite undefined y el merge conserva la
+  // previa), así que podía quedar obsoleto si otro dispositivo quitó un
+  // paciente: la lista del detalle se actualizaba pero la tarjeta seguía
+  // mostrando el número anterior.
+  const pigeonCount = Array.isArray(t.pigeonIds)
+    ? (t.pigeonIds as unknown[]).length
+    : Number.isInteger(t.pigeonCount)
+      ? num(t.pigeonCount, 0)
       : pigeons.length;
 
   return {

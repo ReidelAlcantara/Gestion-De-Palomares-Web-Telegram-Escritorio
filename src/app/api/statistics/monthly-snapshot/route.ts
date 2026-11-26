@@ -130,9 +130,15 @@ export async function GET(request: NextRequest) {
           const totalPigeons = activePigeons + inactivePigeons;
 
           // Contar capturas del mes
+          // v4.3.19 (P1-19, 5ª verificación): deletedAt: null en los cinco
+          // conteos/groupBy — las estadísticas vivas ya filtraban tumbas;
+          // el snapshot contaba capturas/cruces/tratamientos borrados y
+          // SUMABA transacciones borradas a ingresos/gastos. Al ser
+          // create-only, el error quedaba congelado en el mes.
           const totalCaptures = await db.capture.count({
             where: {
               userId: user.id,
+              deletedAt: null,
               captureDate: {
                 gte: monthStart,
                 lte: monthEnd,
@@ -144,6 +150,7 @@ export async function GET(request: NextRequest) {
           const totalBreeding = await db.breeding.count({
             where: {
               userId: user.id,
+              deletedAt: null,
               createdAt: {
                 gte: monthStart,
                 lte: monthEnd,
@@ -154,6 +161,7 @@ export async function GET(request: NextRequest) {
           const completedBreeding = await db.breeding.count({
             where: {
               userId: user.id,
+              deletedAt: null,
               state: 'COMPLETED',
               updatedAt: {
                 gte: monthStart,
@@ -166,6 +174,7 @@ export async function GET(request: NextRequest) {
           const totalTreatments = await db.treatment.count({
             where: {
               userId: user.id,
+              deletedAt: null,
               createdAt: {
                 gte: monthStart,
                 lte: monthEnd,
@@ -179,6 +188,7 @@ export async function GET(request: NextRequest) {
             by: ['type'],
             where: {
               userId: user.id,
+              deletedAt: null,
               createdAt: {
                 gte: monthStart,
                 lte: monthEnd,

@@ -4,6 +4,92 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.3.19] — 2026-11-26: cierre de los hallazgos de la 5ª verificación externa
+
+#### Origen
+- Informe «VERIFICACION-AUDITORIA-PALOMAGEST-2026-11-25-v4.3.16.md» (subido
+  por el usuario el 26/11/2026). Todos los señalamientos se verificaron
+  contra el código de la v4.3.18 ANTES de corregir: **todos confirmados**.
+
+#### P0-2 (bloqueante) — el claim de `qvapay_charges` no podía ejecutarse
+- El `INSERT` usaba columnas snake_case inexistentes (`transaction_uuid`,
+  `user_id`, `created_at` — la tabla real es camelCase entre comillas:
+  SQLSTATE 42703) y omitía `"id"` (TEXT NOT NULL **sin** DEFAULT de BD: el
+  `cuid()` de Prisma es default del cliente, no de la base — SQLSTATE
+  23502). Resultado: el pago se cobraba, la licencia jamás se entregaba
+  (webhook de QvaPay, polling de estado y webhook de Stars devolvían 500
+  en la primera entrega; la rama "ya reclamado" era inalcanzable).
+- **Corrección**: `claimChargeOnceTx` (única fuente del SQL, exportada)
+  con `"id"` generado por `randomUUID()` en la app, columnas camelCase
+  entre comillas y `ON CONFLICT ("transactionUuid")` (el unique real).
+  El webhook de Telegram ahora llama a la MISMA función (antes tenía el
+  SQL duplicado, igual de roto).
+- **Test de contrato** (`qvapay-claim-sql.test.ts`): ata el SQL del fuente
+  con la migración REAL — valida columnas existentes, presencia de "id"
+  y ON CONFLICT correcto para todo INSERT del árbol src/. Verificado que
+  el test **atrapa el bug original** (falla sobre el código pre-fix).
+- Deuda declarada: sigue sin haber test de integración con PostgreSQL
+  real (los mocks aceptan cualquier SQL); recomendado para mediano plazo.
+
+#### N-01 (P2) — el import de respaldos perdía `ringNumber`
+- Añadido al whitelist de `pigeons`; `IMPORT_SCHEMA_VERSION` y el
+  `schemaVersion` del export suben a **3** (retrocompatible: un v1/v2
+  importa sin anilla). Test de ida y vuelta: exportar → importar →
+  `ringNumber` sobrevive; esquema v4 futuro → 422 claro.
+
+#### N-02 (P3) — la lista GET no exponía `ringNumber`
+- `PigeonWithAge` + mapa incluyen `ringNumber`; `?search=` busca por
+  nombre **O** anilla (`OR` insensible a mayúsculas) — lo que el
+  changelog de v4.3.15 prometía. Tests del contrato de lista.
+
+#### N-03 (P3) — la anilla solo se validaba en la UI
+- POST y PUT validan en el servidor: `typeof string` y
+  `trim().length <= 40` → 400 si excede. 4 tests nuevos.
+
+#### P1-19 (parcial) — snapshot mensual y bajaDate
+- `deletedAt: null` en los cinco conteos/groupBy (capturas,
+  reproducciones totales, completadas, tratamientos y transacciones):
+  una fila borrada antes del cron dejaba de contarse/sumarse y el error
+  quedaba congelado por ser create-only.
+- `bajaDate` se escribe en los DOS caminos que no lo hacían
+  (`DELETE /api/pigeons/[id]` y `sync/push` delete, conservando la fecha
+  original si ya existía — idempotente): una INACTIVE sin bajaDate se
+  clasificaba como activa en todos los cierres, para siempre.
+- Nota honesta: `completedBreeding` sigue usando `updatedAt` (el modelo
+  no tiene fecha de finalización) — deuda documentada del informe.
+
+#### P1-05 (residuo) — `pigeonCount` obsoleto
+- El adaptador del sync ahora calcula el conteo desde `pigeonIds`
+  (siempre presentes en filas del servidor desde v4.3.14); el número
+  queda como respaldo para filas locales creadas offline. Test del
+  criterio de prioridad añadido a `adapters.test.ts`.
+
+#### P1-07 (parcial, deuda aceptada) — step-up del export
+- Rate limit del challenge: 5 códigos / 10 min / usuario (cada llamada
+  pisaba el challenge del usuario legítimo; un token robado podía
+  invalidarlo en bucle). Test 429.
+- Redacción honesta en el endpoint: es **confirmación explícita de
+  presencia ante la UI**, no reautenticación — el código viaja por el
+  mismo canal HTTP que el export y un token robado puede pedir el suyo.
+  El `Map` por instancia (lambda de Vercel) sigue siendo deuda declarada
+  (mediano plazo: persistir el challenge).
+
+#### Menores
+- N-04: entrada 4.3.16 añadida a `CHANGELOG.md` (faltaba).
+- `vitest.config.ts`: `testTimeout: 10_000` — con el default de 5 s,
+  `tratamientos-calendar-error.test.tsx` daba rojo intermitente bajo
+  carga (documentado en §10 del informe).
+- `register-chick`: eliminado el `if (!userId)` muerto tras la
+  transacción (userId ya se valida al inicio de la ruta).
+
+#### Tests
+- 586/586 (17 nuevos): contrato del SQL del claim (3), import ida y
+  vuelta + esquema (3), snapshot deletedAt (1), DELETE/push bajaDate
+  (3), challenge rate limit (1), lista/búsqueda de anilla (2),
+  validación de anilla en POST (4). tsc 0, eslint 0.
+
+---
+
 ## [4.3.18] — 2026-11-26: ficha PDF del perfil y compartir por WhatsApp/Telegram
 
 #### Funcionalidad (pedido del usuario, 26/11/2026)
@@ -59,6 +145,21 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 #### Tests
 - Sin tests nuevos (cambio solo de UI; el contrato del PUT y el
   whitelist del sync ya estaban cubiertos). Suite: 559/559.
+
+---
+
+## [4.3.16] — 2026-11-25: logo perfectamente redondo en todas las plataformas
+
+#### Funcionalidad
+- **Logo del palomar**: recorte circular real (clases `rounded-full` y
+  `object-cover`) en las 6 pantallas que lo muestran, iconos PWA
+  regenerados y `public/logo.svg` actualizado.
+- Cambio cosmético: no toca lógica de negocio, pagos, sync ni permisos.
+
+#### Nota (v4.3.19)
+- Entrada añadida retroactivamente: la 5ª verificación externa detectó
+  que `CHANGELOG.md` terminaba en 4.3.15 mientras `src/lib/version.ts`
+  ya declaraba la 4.3.16 (N-04).
 
 ---
 
