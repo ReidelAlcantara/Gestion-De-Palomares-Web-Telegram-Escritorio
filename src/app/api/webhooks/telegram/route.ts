@@ -472,7 +472,13 @@ export async function POST(request: NextRequest) {
         } else {
           const lines = pending.map((r) => {
             const safeUsername = escapeTelegramMarkdown(r.user.username || 'sin nombre');
-            const code = r.requestCode ? `\`${escapeTelegramMarkdown(r.requestCode)}\`` : '(sin código)';
+            // v4.5.1: las solicitudes legadas (pre-v4.5.0) no tienen código
+            // LQ — se muestra el userId para poder aprobarlas con
+            // /activar <userId> (tap-to-copy en Telegram). Sin esto, el
+            // caso "Telegram ID: null" quedaba atrapado sin salida.
+            const code = r.requestCode
+              ? `\`${escapeTelegramMarkdown(r.requestCode)}\``
+              : `legada · \`/activar ${escapeTelegramMarkdown(r.user.id)}\``;
             const proof = r.proofFileId ? '🖼' : '⏳';
             const price = r.priceCup ? ` · ${formatCup(r.priceCup)} CUP` : '';
             const age = r.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(r.createdAt).getTime()) / 3600000)) : 0;
@@ -482,7 +488,7 @@ export async function POST(request: NextRequest) {
             ADMIN_TELEGRAM_ID,
             `📋 *Solicitudes manuales pendientes (${pending.length})*\n\n` +
             lines.join('\n') +
-            `\n\n_(⏳ sin captura · 🖼 con comprobante)_`
+            `\n\n_(⏳ sin captura · 🖼 con comprobante · las legadas se aprueban por userId)_`
           );
         }
       }

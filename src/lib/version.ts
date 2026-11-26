@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.5.0';
+export const APP_VERSION = '4.5.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.5.1',
+    date: '2026-11-27',
+    title: '/solicitudes muestra el ID de las solicitudes legadas: ninguna queda atrapada',
+    changes: [
+      '🔓 Las solicitudes creadas antes de v4.5.0 (sin código LQ y sin canal de contacto — el caso «Telegram ID: null») no tenían salida por el bot: /solicitudes ahora muestra el comando completo /activar con su ID de usuario (tap-to-copy), así el administrador las aprueba o gestiona sin tocar la base de datos',
+    ],
+  },
   {
     version: '4.5.0',
     date: '2026-11-27',

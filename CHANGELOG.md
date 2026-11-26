@@ -4,6 +4,19 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.5.1] — 2026-11-27: /solicitudes desbloquea las solicitudes legadas
+
+#### Ajuste
+- Las solicitudes creadas antes de v4.5.0 no tienen código `LQ-XXXXX`
+  ni canal de contacto (el caso real «Telegram ID: null» de Roberto
+  Morales): `/solicitudes` ahora muestra, para esas entradas legadas,
+  el comando completo `/activar <userId>` listo para copiar
+  (tap-to-copy en Telegram). Ninguna solicitud queda atrapada sin
+  salida por el bot — el administrador la aprueba sin tocar la base
+  de datos.
+
+---
+
 ## [4.5.0] — 2026-11-27: activación manual end-to-end contra el bot
 
 #### Contexto (bug reportado por el dueño, 27-11-2026)
