@@ -1012,6 +1012,34 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
 6. Trial de 30 días automático desde el registro del usuario.
 ```
 
+### Flujo de Activación MANUAL automatizado (v4.5.0)
+
+Circuito end-to-end contra el bot, pensado para usuarios en Cuba (transferencia bancaria en CUP). NO depende de `users.telegramId` (nulo para identidades QvaPay/email — causa raíz del bug «Telegram ID: null» del 27-11-2026):
+
+```
+1. El usuario pide la «Solicitud Directa» en Licencia →
+   POST /api/license/request registra LicenseRequest con:
+   - requestCode LQ-XXXXX (único, alfabeto sin 0/O/1/I/L)
+   - contactTelegramId (initData FIRMADA del webview, cabecera
+     X-Telegram-Contact-Data — SOLO metadato de contacto; la
+     identidad de la sesión sigue siendo el JWT o initData clásica)
+   - priceCup (equivalencia CUP fijada al solicitar)
+2. El bot envía al USUARIO la tarjeta bancaria (env vars
+   MANUAL_PAYMENT_CARD/HOLDER/BANK/PRICE_CUP) con los pasos del pago.
+3. El bot notifica al ADMIN con identidad completa + botones
+   inline ✅/❌ (callback lic:approve|reject:LQ-XXXXX, solo admin).
+4. El usuario paga y envía la CAPTURA como foto al bot → el webhook
+   localiza su solicitud PENDING MANUAL (por contactTelegramId O
+   telegramId histórico), guarda proofFileId/proofReceivedAt y
+   reenvía la foto al admin (forwardMessage) con el contexto.
+5. El admin aprueba: botón ✅ o /activar LQ-XXXXX (también acepta
+   telegramId histórico y userId) → activateLicense(MANUAL) + aviso
+   al usuario por su canal real (telegramId ?? contactTelegramId).
+   /rechazar LQ-XXXXX rechaza; /solicitudes lista los pendientes.
+```
+
+Sin `MANUAL_PAYMENT_CARD` configurada el flujo degrada con elegancia (el bot pide esperar al admin — nunca rompe).
+
 ### Huella Digital del Dispositivo
 
 - Generada a partir de `User-Agent` + `sec-ch-ua-platform` del navegador.
@@ -1696,11 +1724,11 @@ Todas las rutas están bajo `/api/` y usan Next.js App Router API Routes.
 |---|---|---|
 | `GET` | `/api/license/status` | Estado de la licencia + trial |
 | `POST` | `/api/license/validate` | Valida/activa clave de licencia (rate-limit 10/15min) |
-| `POST` | `/api/license/request` | Solicitud manual (notifica al admin) |
-| `POST` | `/api/license/approve` | Aprueba/rechaza solicitud (ADMIN) |
+| `POST` | `/api/license/request` | Solicitud manual (v4.5.0: código LQ-XXXXX + canal de contacto + tarjeta bancaria automática al usuario) |
+| `POST` | `/api/license/approve` | Aprueba/rechaza solicitud (ADMIN, requiere clave de licencia) |
 | `POST` | `/api/license/stars-payment` | Crea factura Telegram Stars (500 XTR) |
 | `GET` | `/api/admin/stats` | Métricas globales (ADMIN) |
-| `POST` | `/api/webhooks/telegram` | Webhook del bot: pagos Stars (valida importe 500 XTR + parsea payload JSON) y comandos admin `/activar` (requiere header `X-Telegram-Bot-Api-Secret-Token`) |
+| `POST` | `/api/webhooks/telegram` | Webhook del bot: pagos Stars (valida importe 500 XTR + payload JSON), fotos de comprobante (v4.5.0: guarda proof + reenvía al admin), callbacks de botones ✅/❌ y comandos admin `/activar [LQ-XXXXX|telegramId|userId]`, `/rechazar [LQ-XXXXX]`, `/solicitudes` (requiere header `X-Telegram-Bot-Api-Secret-Token`) |
 
 ### 16.12 Subida de Archivos
 

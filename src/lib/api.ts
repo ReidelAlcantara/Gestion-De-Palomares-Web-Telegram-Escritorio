@@ -107,6 +107,17 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
         headers.set('Authorization', `Bearer ${token}`);
         sentBearer = true;
       }
+      // v4.5.0 (flujo manual): la initData viaja como METADATO DE
+      // CONTACTO en cabecera separada. La identidad sigue siendo
+      // SOLO el JWT (extractUserId ignora esta cabecera) — pero el
+      // backend la usa, con firma validada, para saber por qué chat
+      // de Telegram puede contactar al usuario (tarjeta bancaria y
+      // captura de pago del flujo manual). Sin ella, las cuentas
+      // QvaPay/email generaban solicitudes "Telegram ID: null".
+      const contactInitData = getTelegramInitData();
+      if (contactInitData) {
+        headers.set('X-Telegram-Contact-Data', contactInitData);
+      }
     } else {
       // v4.3.7: helper robusto — puente nativo O tgWebAppData por URL
       // (webviews sin el script de telegram.org cargado)

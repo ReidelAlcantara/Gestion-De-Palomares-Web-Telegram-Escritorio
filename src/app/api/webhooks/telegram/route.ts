@@ -9,8 +9,15 @@ import {
 } from '@/lib/qvapay-license-server';
 import {
   escapeTelegramMarkdown,
+  sendTelegramApi,
   sendTelegramMessage,
 } from '@/lib/telegram-notify';
+import {
+  formatCup,
+  resolveActivationTarget,
+  resolveUserNotificationChannel,
+  type LicenseRequestWithUser,
+} from '@/lib/license-manual';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -170,32 +177,313 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // 3. Manejar Comandos de Administrador
-    if (update.message?.text && update.message.from.id.toString() === ADMIN_TELEGRAM_ID) {
-      const text = update.message.text;
+    // ============================================
+    // 3. v4.5.0: Callbacks de los botones inline del admin
+    // (lic:approve:LQ-XXXXX / lic:reject:LQ-XXXXX)
+    // ============================================
+    if (update.callback_query) {
+      const cb = update.callback_query;
+      const fromId = cb.from.id.toString();
 
-      // Comando: /activar [telegramId]
-      if (text.startsWith('/activar')) {
-        const parts = text.split(' ');
-        if (parts.length < 2) {
-          await sendTelegramMessage(ADMIN_TELEGRAM_ID, 'Uso: `/activar [ID_TELEGRAM]`');
+      // Solo el admin puede usar los botones (viven en su chat privado,
+      // pero el check evita que un reenvío/otro chat los dispare)
+      if (fromId !== ADMIN_TELEGRAM_ID || !ADMIN_TELEGRAM_ID) {
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: 'No autorizado.',
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      const data = String(cb.data || '');
+      const match = data.match(/^lic:(approve|reject):(LQ-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5})$/);
+      if (!match) {
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: 'Acción no reconocida.',
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      const [, action, requestCode] = match;
+      const target = await resolveActivationTarget(requestCode);
+
+      if (!target || !target.request) {
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: `No encontré la solicitud ${requestCode}.`,
+          show_alert: true,
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      if (target.request.status !== 'PENDING') {
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: `La solicitud ${requestCode} ya fue procesada.`,
+          show_alert: true,
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      const safeUsername = escapeTelegramMarkdown(target.user.username || 'sin nombre');
+
+      if (action === 'approve') {
+        try {
+          await activateLicense(target.user.id, 'MANUAL');
+        } catch (error) {
+          console.error('[TELEGRAM WEBHOOK] Error al aprobar por botón:', error);
+          await sendTelegramApi('answerCallbackQuery', {
+            callback_query_id: cb.id,
+            text: 'Error al activar. Intenta con /activar ' + requestCode,
+            show_alert: true,
+          });
           return NextResponse.json({ ok: true });
         }
 
-        const targetTelegramId = parts[1];
-        const user = await db.user.findUnique({ where: { telegramId: targetTelegramId } });
+        // Avisar al usuario por su canal real (cuenta o contacto)
+        const channel = resolveUserNotificationChannel(target.user, target.request);
+        if (channel) {
+          await sendTelegramMessage(
+            channel,
+            '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.'
+          );
+        }
 
-        if (!user) {
-          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `❌ Usuario con ID \`${targetTelegramId}\` no encontrado.`);
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: `Licencia activada para ${target.user.username}.`,
+        });
+        // Editar la notificación original para dejarla como historial
+        if (cb.message?.chat?.id && cb.message.message_id) {
+          await sendTelegramApi('editMessageText', {
+            chat_id: cb.message.chat.id,
+            message_id: cb.message.message_id,
+            text: `✅ *Solicitud ${requestCode} APROBADA*\n👤 Usuario: *${safeUsername}* — licencia de 1 año activada.`,
+            parse_mode: 'Markdown',
+          });
+        }
+      } else {
+        await db.licenseRequest.update({
+          where: { id: target.request.id },
+          data: { status: 'REJECTED' },
+        });
+        const channel = resolveUserNotificationChannel(target.user, target.request);
+        if (channel) {
+          await sendTelegramMessage(
+            channel,
+            '❌ *Solicitud de Licencia Rechazada*\n\nTu solicitud de activación manual fue rechazada. Si tienes preguntas, escribe al administrador.'
+          );
+        }
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: `Solicitud ${requestCode} rechazada.`,
+        });
+        if (cb.message?.chat?.id && cb.message.message_id) {
+          await sendTelegramApi('editMessageText', {
+            chat_id: cb.message.chat.id,
+            message_id: cb.message.message_id,
+            text: `❌ *Solicitud ${requestCode} RECHAZADA*\n👤 Usuario: *${safeUsername}*.`,
+            parse_mode: 'Markdown',
+          });
+        }
+      }
+
+      return NextResponse.json({ ok: true });
+    }
+
+    // ============================================
+    // 4. v4.5.0: Fotos del usuario = captura de pago manual
+    // ============================================
+    // El flujo manual automatizado: la app registra la solicitud, el
+    // bot envía la tarjeta, el usuario paga y envía la captura AQUÍ.
+    // Se localiza la solicitud por el canal de contacto (cubre
+    // identidades QvaPay/email con users.telegramId null) o por el
+    // telegramId histórico de la cuenta, se guarda el file_id y la
+    // foto se reenvía al admin con el contexto.
+    if (update.message?.photo && !update.message?.successful_payment) {
+      const fromId = update.message.from.id.toString();
+      const messageId = update.message.message_id;
+      // photo[] viene ordenado de menor a mayor tamaño — la última es la original
+      const sizes = update.message.photo as { file_id: string; file_size?: number }[];
+      const largest = sizes[sizes.length - 1];
+
+      const pendingRequest = (await db.licenseRequest.findFirst({
+        where: {
+          status: 'PENDING',
+          type: 'MANUAL',
+          OR: [
+            { contactTelegramId: fromId },
+            { user: { telegramId: fromId } },
+          ],
+        },
+        orderBy: { createdAt: 'asc' },
+        include: { user: { include: { emailAccount: true } } },
+      })) as LicenseRequestWithUser | null;
+
+      if (!pendingRequest) {
+        await sendTelegramMessage(
+          fromId,
+          '🤔 No encontré una solicitud de activación manual pendiente para tu cuenta.\n\n' +
+          'Para solicitarla: abre la app → Licencia → *Solicitud Directa*, y el bot te enviará aquí los datos de la tarjeta.'
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      const isFirstProof = !pendingRequest.proofFileId;
+      await db.licenseRequest.update({
+        where: { id: pendingRequest.id },
+        data: {
+          proofFileId: largest.file_id,
+          proofReceivedAt: new Date(),
+        },
+      });
+
+      // Confirmar al usuario
+      await sendTelegramMessage(
+        fromId,
+        isFirstProof
+          ? '🖼 *Captura recibida.* El administrador la revisará y activará tu licencia en breve. Te avisaré por este chat.'
+          : '🖼 *Captura adicional recibida.* El administrador ya tiene tu comprobante; esta foto se añadió a la solicitud.'
+      );
+
+      // Reenviar la foto al admin (forwardMessage conserva el
+      // remitente original: el dueño verifica de quién viene)
+      if (BOT_TOKEN && ADMIN_TELEGRAM_ID) {
+        await sendTelegramApi('forwardMessage', {
+          chat_id: ADMIN_TELEGRAM_ID,
+          from_chat_id: fromId,
+          message_id: messageId,
+        });
+
+        const safeUsername = escapeTelegramMarkdown(pendingRequest.user.username || 'sin nombre');
+        const safeCode = escapeTelegramMarkdown(pendingRequest.requestCode || '—');
+        const priceLine = pendingRequest.priceCup
+          ? `${formatCup(pendingRequest.priceCup)} CUP`
+          : 'precio no fijado';
+        await sendTelegramMessage(
+          ADMIN_TELEGRAM_ID,
+          `${isFirstProof ? '🖼 *Comprobante de pago recibido*' : '🖼 *Comprobante adicional*'} — solicitud \`${safeCode}\`\n\n` +
+          `👤 *Usuario:* ${safeUsername}\n` +
+          `💰 *Importe pactado:* ${priceLine}\n\n` +
+          `Revisa la captura y aprueba con \`/activar ${safeCode}\` si es correcta.`,
+          {
+            // Botones solo si la solicitud tiene código (las legadas
+            // pre-v4.5.0 no lo tienen — el comando textual siempre funciona)
+            replyMarkup: pendingRequest.requestCode
+              ? {
+                  inline_keyboard: [[
+                    { text: '✅ Aprobar', callback_data: `lic:approve:${pendingRequest.requestCode}` },
+                    { text: '❌ Rechazar', callback_data: `lic:reject:${pendingRequest.requestCode}` },
+                  ]],
+                }
+              : undefined,
+          }
+        );
+      }
+
+      return NextResponse.json({ ok: true });
+    }
+
+    // 5. Manejar Comandos de Administrador
+    if (update.message?.text && update.message.from.id.toString() === ADMIN_TELEGRAM_ID) {
+      const text = update.message.text;
+      const parts = text.trim().split(/\s+/);
+
+      // Comando: /activar [código LQ-XXXXX | telegramId | userId]
+      // v4.5.0: ya NO depende del telegramId — acepta el código corto
+      // de la solicitud (cubre identidades QvaPay/email cuyo
+      // telegramId es null) y mantiene compatibilidad histórica.
+      if (text.startsWith('/activar')) {
+        if (parts.length < 2) {
+          await sendTelegramMessage(
+            ADMIN_TELEGRAM_ID,
+            'Uso: `/activar [código]` — p. ej. `/activar LQ-7K3M9`\n' +
+            'También acepta el ID de Telegram histórico o el userId.\n' +
+            'Solicitudes pendientes: `/solicitudes`'
+          );
+          return NextResponse.json({ ok: true });
+        }
+
+        const target = await resolveActivationTarget(parts[1]);
+
+        if (!target) {
+          const safeArg = escapeTelegramMarkdown(parts[1]);
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `❌ No encontré usuario ni solicitud con \`${safeArg}\`.`);
         } else {
-          await activateLicense(user.id, 'MANUAL');
+          await activateLicense(target.user.id, 'MANUAL');
           // T-1(a): username es dato del usuario — sin escape, un
           // nombre con _ o * rompe el Markdown y el mensaje no se entrega.
-          const safeUsername = escapeTelegramMarkdown(user.username || 'sin nombre');
-          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `✅ Licencia activada para *${safeUsername}* por 1 año.`);
+          const safeUsername = escapeTelegramMarkdown(target.user.username || 'sin nombre');
+          const codeLine = target.request?.requestCode
+            ? ` (solicitud \`${escapeTelegramMarkdown(target.request.requestCode)}\`)`
+            : '';
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `✅ Licencia activada para *${safeUsername}*${codeLine} por 1 año.`);
 
-          // Notificar al usuario activado
-          await sendTelegramMessage(targetTelegramId, '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.');
+          // Notificar al usuario activado por su canal real
+          const channel = resolveUserNotificationChannel(target.user, target.request);
+          if (channel) {
+            await sendTelegramMessage(channel, '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.');
+          } else {
+            console.warn('[TELEGRAM WEBHOOK] Usuario activado sin canal de Telegram para avisar:', target.user.id);
+          }
+        }
+      }
+
+      // Comando: /rechazar [código] — v4.5.0
+      else if (text.startsWith('/rechazar')) {
+        if (parts.length < 2) {
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, 'Uso: `/rechazar [código]` — p. ej. `/rechazar LQ-7K3M9`');
+          return NextResponse.json({ ok: true });
+        }
+
+        const target = await resolveActivationTarget(parts[1]);
+        if (!target || !target.request) {
+          const safeArg = escapeTelegramMarkdown(parts[1]);
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `❌ No encontré una solicitud con \`${safeArg}\`.`);
+        } else if (target.request.status !== 'PENDING') {
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `ℹ️ La solicitud ya fue procesada (${target.request.status}).`);
+        } else {
+          await db.licenseRequest.update({
+            where: { id: target.request.id },
+            data: { status: 'REJECTED' },
+          });
+          const safeUsername = escapeTelegramMarkdown(target.user.username || 'sin nombre');
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, `❌ Solicitud de *${safeUsername}* rechazada.`);
+
+          const channel = resolveUserNotificationChannel(target.user, target.request);
+          if (channel) {
+            await sendTelegramMessage(channel, '❌ *Solicitud de Licencia Rechazada*\n\nTu solicitud de activación manual fue rechazada. Si tienes preguntas, escribe al administrador.');
+          }
+        }
+      }
+
+      // Comando: /solicitudes — listado de manuales pendientes (v4.5.0)
+      else if (text.startsWith('/solicitudes')) {
+        const pending = (await db.licenseRequest.findMany({
+          where: { status: 'PENDING', type: 'MANUAL' },
+          orderBy: { createdAt: 'asc' },
+          include: { user: true },
+          take: 15,
+        })) as LicenseRequestWithUser[];
+
+        if (pending.length === 0) {
+          await sendTelegramMessage(ADMIN_TELEGRAM_ID, '📭 No hay solicitudes manuales pendientes.');
+        } else {
+          const lines = pending.map((r) => {
+            const safeUsername = escapeTelegramMarkdown(r.user.username || 'sin nombre');
+            const code = r.requestCode ? `\`${escapeTelegramMarkdown(r.requestCode)}\`` : '(sin código)';
+            const proof = r.proofFileId ? '🖼' : '⏳';
+            const price = r.priceCup ? ` · ${formatCup(r.priceCup)} CUP` : '';
+            const age = r.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(r.createdAt).getTime()) / 3600000)) : 0;
+            return `${proof} ${code} — *${safeUsername}*${price} · hace ${age < 24 ? `${age} h` : `${Math.floor(age / 24)} d`}`;
+          });
+          await sendTelegramMessage(
+            ADMIN_TELEGRAM_ID,
+            `📋 *Solicitudes manuales pendientes (${pending.length})*\n\n` +
+            lines.join('\n') +
+            `\n\n_(⏳ sin captura · 🖼 con comprobante)_`
+          );
         }
       }
     }

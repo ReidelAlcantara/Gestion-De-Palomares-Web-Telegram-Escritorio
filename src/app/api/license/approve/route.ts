@@ -60,6 +60,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // v4.5.0: canal real de contacto del usuario. Las cuentas con
+    // identidad QvaPay/email tienen user.telegramId null — antes el
+    // aviso de aprobación/rechazo fallaba en silencio para ellas. Se
+    // usa el canal de contacto de la solicitud como respaldo.
+    const notifyChannel =
+      licenseRequest.user.telegramId || licenseRequest.contactTelegramId;
+
     if (licenseRequest.status !== 'PENDING') {
       return NextResponse.json(
         { error: 'Esta solicitud ya ha sido procesada.' },
@@ -74,10 +81,11 @@ export async function POST(request: NextRequest) {
         data: { status: 'REJECTED' },
       });
 
-      // Notificar al usuario via Telegram
-      if (BOT_TOKEN && licenseRequest.user.telegramId) {
+      // Notificar al usuario via Telegram (v4.5.0: canal real,
+      // incluye identidades QvaPay/email vía contactTelegramId)
+      if (BOT_TOKEN && notifyChannel) {
         await sendTelegramMessage(
-          licenseRequest.user.telegramId,
+          notifyChannel,
           `❌ *Solicitud de Licencia Rechazada*\n\nTu solicitud de activación ha sido rechazada. Si tienes preguntas, contacta al administrador.`
         );
       }
@@ -168,10 +176,11 @@ export async function POST(request: NextRequest) {
 
       invalidateLicenseGuardCache(licenseRequest.userId);
 
-      // Notificar al usuario via Telegram
-      if (BOT_TOKEN && licenseRequest.user.telegramId) {
+      // Notificar al usuario via Telegram (v4.5.0: canal real,
+      // incluye identidades QvaPay/email vía contactTelegramId)
+      if (BOT_TOKEN && notifyChannel) {
         await sendTelegramMessage(
-          licenseRequest.user.telegramId,
+          notifyChannel,
           `✅ *Solicitud de Licencia Aprobada*\n\n¡Felicidades! Tu licencia ha sido activada exitosamente.\n\n*Fecha de expiración:* ${claim.expiresAt.toLocaleDateString('es-ES')}\n\nDisfruta de todas las funciones premium de PalomaGest.`
         );
       }

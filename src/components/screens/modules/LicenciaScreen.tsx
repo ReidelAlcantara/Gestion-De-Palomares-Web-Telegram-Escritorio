@@ -42,6 +42,17 @@ export function LicenciaScreen() {
   const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
   
   const [method, setMethod] = useState<'qvapay' | 'stars' | 'manual' | 'gift' | null>(null);
+  // v4.5.0 (flujo manual end-to-end): instrucciones del pago manual
+  // que devuelve /api/license/request — código de solicitud, si el bot
+  // ya entregó la tarjeta por Telegram y si hay canal de contacto.
+  // Se persiste en localStorage para sobrevivir a la navegación
+  // mientras la solicitud siga pendiente.
+  const [manualFlow, setManualFlow] = useState<{
+    requestCode: string | null;
+    priceCup: number | null;
+    sentByBot: boolean;
+    hasTelegramChannel: boolean;
+  } | null>(null);
   // v4.3.13 (P1-17/P3-01): intención llegada del landing — el CTA
   // "Activar Premium" preselecciona el pago QvaPay y "Solicitar
   // Activación" abre la solicitud manual. Se lee como valor inicial
@@ -75,6 +86,9 @@ export function LicenciaScreen() {
   const qpInFlight = useRef(false);
 
   // --- Sync Status ---
+  // v4.5.0: el mismo flujo carga/limpia las instrucciones del pago
+  // manual persistidas (setState siempre tras await — patrón del
+  // proyecto, sin renders en cascada síncronos).
   useEffect(() => {
     const fetchStatus = async () => {
       try {
@@ -88,6 +102,18 @@ export function LicenciaScreen() {
             !!data.pendingRequest,
             data.trialInfo || undefined
           );
+          if (data.pendingRequest) {
+            // Solicitud pendiente: recuperar el código/estado del pago
+            // manual para la tarjeta de pasos (sobrevive navegación).
+            try {
+              const raw = localStorage.getItem('palomagest-manual-flow');
+              if (raw) setManualFlow(JSON.parse(raw));
+            } catch { /* sin instrucciones persistidas */ }
+          } else {
+            // Solicitud procesada (aprobada/rechazada): limpiar.
+            try { localStorage.removeItem('palomagest-manual-flow'); } catch { /* best-effort */ }
+            setManualFlow(null);
+          }
         }
       } finally { setCheckingStatus(false); }
     };
@@ -273,7 +299,19 @@ export function LicenciaScreen() {
         body: JSON.stringify({ type: 'MANUAL', notes: 'Solicitud manual Statify' }),
       });
       if (res.ok) {
+        const data = await res.json().catch(() => null);
         toast.success('Solicitud enviada');
+        // v4.5.0: guardar las instrucciones del pago manual (código,
+        // entrega de la tarjeta por el bot) para la tarjeta de pasos.
+        if (data?.manualFlow) {
+          setManualFlow(data.manualFlow);
+          try {
+            localStorage.setItem(
+              'palomagest-manual-flow',
+              JSON.stringify(data.manualFlow)
+            );
+          } catch { /* localStorage bloqueado: la tarjeta vive en esta sesión */ }
+        }
         // Actualizar estado en lugar de recargar la página
         setLicenseStatus(
           isPremium,
@@ -343,7 +381,7 @@ export function LicenciaScreen() {
   const paymentMethods = [
     { id: 'stars', label: 'Estrellas Telegram', desc: 'Activación instantánea mediante micro-pagos.', icon: Star, color: 'text-amber-500', bg: 'bg-amber-500/10', hideInQvaPay: true },
     { id: 'qvapay', label: 'QvaPay', desc: '1 qUSD al año · pago instantáneo con tu saldo.', icon: Wallet, color: 'text-[#5547d8]', bg: 'bg-[#5547d8]/10' },
-    { id: 'manual', label: 'Solicitud Directa', desc: 'Transferencia bancaria o efectivo (Admin).', icon: Send, color: 'text-primary', bg: 'bg-primary/10' },
+    { id: 'manual', label: 'Solicitud Directa', desc: 'Transferencia bancaria en CUP — solo Cuba (Admin).', icon: Send, color: 'text-primary', bg: 'bg-primary/10' },
     { id: 'gift', label: 'Clave de Regalo', desc: 'Canjea un código de 16 caracteres.', icon: Gift, color: 'text-violet-500', bg: 'bg-violet-500/10' },
   ].filter((m) => !(m.hideInQvaPay && isQvaPay()));
 
@@ -439,6 +477,56 @@ export function LicenciaScreen() {
               </div>
            </div>
         </motion.div>
+
+        {/* v4.5.0: Siguientes pasos del pago manual mientras la
+            solicitud está pendiente — código, estado de la tarjeta
+            bancaria que envió el bot y recordatorio de la captura. */}
+        {hasPendingRequest && !isPremium && manualFlow && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+            className="glass-card p-6 rounded-[2rem] space-y-5"
+          >
+            <div className="flex items-center gap-3">
+              <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                <Send className="size-5 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black uppercase tracking-tight">Pago Manual — Siguientes Pasos</h3>
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Solicitud en verificación</p>
+              </div>
+            </div>
+
+            {manualFlow.requestCode && (
+              <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10 text-center">
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50 mb-1">Tu código de solicitud</p>
+                <p className="text-xl font-black font-mono tracking-[0.2em]">{manualFlow.requestCode}</p>
+                <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">Menciónalo si escribes al administrador</p>
+              </div>
+            )}
+
+            <ol className="space-y-3">
+              <li className="flex items-start gap-3">
+                <span className="size-6 shrink-0 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-black text-primary">1</span>
+                <p className="text-[11px] font-bold text-foreground/80 leading-snug">
+                  {manualFlow.sentByBot
+                    ? 'El bot te envió los datos de la tarjeta bancaria al chat de Telegram. Realiza la transferencia del importe.'
+                    : manualFlow.hasTelegramChannel
+                      ? 'Abre el chat del bot en Telegram: ahí tienes los datos de la tarjeta bancaria para la transferencia.'
+                      : 'El administrador te enviará los datos de la tarjeta para la transferencia.'}
+                  {manualFlow.priceCup ? ` (${manualFlow.priceCup.toLocaleString('es-ES')} CUP · 1 año)` : ''}
+                </p>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="size-6 shrink-0 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-black text-primary">2</span>
+                <p className="text-[11px] font-bold text-foreground/80 leading-snug">Envía la captura de pantalla del comprobante de pago a ese mismo bot.</p>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="size-6 shrink-0 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-black text-primary">3</span>
+                <p className="text-[11px] font-bold text-foreground/80 leading-snug">El administrador revisa el comprobante y activa tu licencia de 1 año. Te avisaremos por el bot.</p>
+              </li>
+            </ol>
+          </motion.div>
+        )}
 
         {/* Action Methods Loop */}
         {/* v4.2.1: los métodos también se muestran DURANTE el trial —
@@ -590,7 +678,7 @@ export function LicenciaScreen() {
                        <div className="flex items-start gap-4 p-4 rounded-2xl bg-primary/5 border border-primary/10">
                           <AlertCircle className="size-6 text-primary shrink-0" />
                           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest leading-relaxed">
-                            Al confirmar, el administrador recibirá tu solicitud. Los pagos manuales se procesan en menos de 24 horas laborables.
+                            Al confirmar, el bot te enviará por Telegram los datos de la tarjeta para la transferencia en CUP (método para usuarios en Cuba). Después de pagar, envía la captura del comprobante a ese mismo bot y el administrador activará tu licencia.
                           </p>
                        </div>
                        <Button onClick={handleManualRequest} disabled={loading} className="w-full btn-auto h-14 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-primary/10">

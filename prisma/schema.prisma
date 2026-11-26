@@ -591,20 +591,50 @@ model License {
 // ============================================
 // MODELO DE SOLICITUD DE LICENCIA
 // Registro de solicitudes de activación manual o Stars pendientes.
+//
+// v4.5.0 (flujo manual end-to-end): la solicitud manual ahora es un
+// circuito completo contra el bot —
+//   1. El usuario la crea desde la app (Licencia → Solicitud Directa).
+//   2. El bot le envía automáticamente la tarjeta bancaria para la
+//      transferencia en CUP (solo canal Telegram; ver /api/license/request).
+//   3. El usuario paga y ENVÍA LA CAPTURA como foto al bot.
+//   4. El bot la reenvía al admin con el contexto y el admin aprueba
+//      con /activar <código> (o el botón inline de la notificación).
+// Campos nuevos:
+//   requestCode        — código corto legible (LQ-XXXXX) que identifica
+//                        la solicitud en los comandos del bot. Cualquier
+//                        identidad (Telegram, QvaPay, email) queda
+//                        cubierta: ya NO se depende del telegramId.
+//   contactTelegramId  — chat de Telegram por donde llegó la solicitud
+//                        (firmado por initData). Las cuentas con
+//                        identidad QvaPay/email tienen users.telegramId
+//                        null; este campo da al bot el canal de contacto.
+//   priceCup           — equivalencia CUP del precio (1 qUSD) fijada al
+//                        momento de la solicitud (política del plan
+//                        QvaPay §monetización: cambio del día, redondeo
+//                        a 50). null si el admin no configuró el precio.
+//   proofFileId        — file_id de Telegram de la captura de pago.
+//   proofReceivedAt    — momento en que llegó la captura.
 // ============================================
 model LicenseRequest {
-  id        String        @id @default(cuid())
-  userId    String                                        // FK al usuario que solicita
-  type      LicenseType   @default(MANUAL)                // Tipo de solicitud: STARS, MANUAL
-  status    LicenseStatus @default(PENDING)               // Estado: PENDING, APPROVED, REJECTED
-  notes     String?                                       // Notas (ej: comprobante de pago)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id                String        @id @default(cuid())
+  userId            String                                        // FK al usuario que solicita
+  type              LicenseType   @default(MANUAL)                // Tipo de solicitud: STARS, MANUAL
+  status            LicenseStatus @default(PENDING)               // Estado: PENDING, APPROVED, REJECTED
+  notes             String?                                       // Notas (ej: comprobante de pago)
+  requestCode       String?       @unique                         // Código corto para comandos del bot (LQ-XXXXX)
+  contactTelegramId String?                                       // Chat de Telegram de contacto (aunque la identidad sea QvaPay/email)
+  priceCup          Int?                                          // Equivalencia CUP fijada al solicitar (política plan QvaPay)
+  proofFileId       String?                                       // file_id de la captura de pago enviada al bot
+  proofReceivedAt   DateTime?                                     // Momento de recepción de la captura
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([status])
+  @@index([contactTelegramId])
   @@map("license_requests")
 }
 

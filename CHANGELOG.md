@@ -4,6 +4,84 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.5.0] — 2026-11-27: activación manual end-to-end contra el bot
+
+#### Contexto (bug reportado por el dueño, 27-11-2026)
+El bot recibía solicitudes de licencia manual con `Telegram ID: null`
+y el comando sugerido era `/activar null` — imposible de aprobar. Causa
+raíz: las cuentas con identidad QvaPay o email (elección F6 en la
+mini-app de Telegram) tienen `users.telegramId = NULL` por diseño desde
+la migración `qvapay_auth`, y el flujo manual dependía exclusivamente
+de ese campo. "Roberto Morales" fue el caso real.
+
+#### Corrección
+- **Código corto de solicitud (`LQ-XXXXX`)**: nueva columna
+  `requestCode` (única) en `license_requests`. El comando
+  `/activar LQ-XXXXX` funciona para CUALQUIER identidad (Telegram,
+  QvaPay, email). `/activar [telegramId]` se mantiene por compatibilidad
+  histórica y `/activar [userId]` como respaldo del panel web.
+- **Canal de contacto de Telegram**: nueva columna
+  `contactTelegramId` — se extrae de la initData FIRMADA del webview
+  (cabecera `X-Telegram-Contact-Data`, solo metadato: la identidad de
+  la sesión sigue siendo exclusivamente el JWT). Con ella el bot sabe
+  por qué chat contactar al usuario aunque su cuenta no tenga
+  telegramId. `apiFetch` la adjunta siempre que existe initData en el
+  canal Telegram con identidad QvaPay.
+
+#### Automatización del flujo manual (solo usuarios en Cuba, transferencia en CUP)
+- **Tarjeta bancaria automática**: al confirmar la solicitud desde la
+  app, el bot le envía al usuario la tarjeta (número, titular, banco),
+  el importe en CUP fijado al momento de solicitar y los 3 pasos del
+  pago. Datos configurables por el dueño vía variables de entorno
+  `MANUAL_PAYMENT_CARD`, `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK`
+  y `MANUAL_PAYMENT_PRICE_CUP` — sin tocar código. Sin tarjeta
+  configurada, el mensaje pide esperar al administrador (degradación
+  elegante).
+- **Captura de pago**: el usuario envía la captura del comprobante
+  como foto al bot → se localiza su solicitud pendiente (por canal de
+  contacto o telegramId histórico), se guarda `proofFileId` +
+  `proofReceivedAt` y la foto se REENVÍA al administrador con el
+  contexto completo (usuario, código, importe pactado). Capturas
+  adicionales se marcan como tales.
+- **Aprobación en un toque**: la notificación al admin llega con
+  botones inline ✅ Aprobar / ❌ Rechazar (callback firmado, solo el
+  admin puede usarlos; la notificación se edita como historial).
+- **Comandos nuevos del bot**: `/rechazar LQ-XXXXX` (rechaza y avisa
+  al usuario) y `/solicitudes` (listado de manuales pendientes con
+  estado del comprobante: ⏳ sin captura · 🖼 con comprobante, importe
+  y antigüedad).
+
+#### UI y avisos
+- `LicenciaScreen`: nueva tarjeta «Pago Manual — Siguientes Pasos»
+  (código, importe, estado de la entrega de la tarjeta, recordatorio
+  de la captura) visible mientras la solicitud está pendiente;
+  persiste en localStorage y se limpia al procesarse la solicitud.
+  Descripción del método actualizada: «Transferencia bancaria en CUP —
+  solo Cuba (Admin)».
+- Avisos de aprobación/rechazo (webhook y `/api/license/approve`) por
+  el canal REAL del usuario: `telegramId` de la cuenta o, en su
+  defecto, `contactTelegramId` de la solicitud — antes fallaban en
+  silencio para identidades QvaPay/email.
+
+#### Notas técnicas
+- Migración `20261127000000_license_manual_flow`: 5 columnas nuevas
+  opcionales + 2 índices (`requestCode` único, `contactTelegramId`) —
+  retrocompatible con solicitudes existentes.
+- `formatCup()`: formato de miles determinista (Node sin ICU completo
+  no agrupa con `toLocaleString`; el mismo importe debe verse igual en
+  bot, app y logs).
+- 25 tests nuevos (`license-manual.test.ts`): código sin caracteres
+  ambiguos, mensajes con/sin tarjeta, identidad sin telegramId
+  (regresión del "null"), resolución de `/activar` (código /
+  telegramId / userId) y canal de notificación real. Suite total:
+  629/629.
+- Seguridad: la cabecera `X-Telegram-Contact-Data` nunca autentica
+  (solo el JWT o `X-Telegram-Init-Data` lo hacen) y su firma HMAC se
+  valida antes de usarse; los callbacks de botones solo aceptan
+  actualizaciones del `ADMIN_TELEGRAM_ID`.
+
+---
+
 ## [4.4.0] — 2026-11-26: la ficha del ejemplar se comparte sola
 
 #### Funcionalidad (implementación de las 5 mejoras propuestas)

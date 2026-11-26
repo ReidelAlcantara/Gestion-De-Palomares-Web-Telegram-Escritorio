@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.4.0';
+export const APP_VERSION = '4.5.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.5.0',
+    date: '2026-11-27',
+    title: 'Activación manual end-to-end: el bot gestiona tarjeta bancaria, captura de pago y aprobación',
+    changes: [
+      '🐛 CORREGIDO el "Telegram ID: null" de las solicitudes manuales: las cuentas con identidad QvaPay o email (sin telegramId) generaban una notificación imposible de aprobar ("/activar null") — ahora cada solicitud lleva un código corto LQ-XXXXX válido para cualquier identidad',
+      '🏦 El bot envía automáticamente la tarjeta bancaria al usuario cuando solicita la activación manual (transferencia en CUP, método para usuarios en Cuba): datos configurables por el dueño sin tocar código',
+      '🖼 El usuario envía la captura del comprobante de pago como foto al bot: se asocia a su solicitud y llega reenviada al administrador con todo el contexto para revisarla',
+      '✅ Aprobación en un toque: botones ✅/❌ directamente en la notificación del bot, más los comandos /activar LQ-XXXXX, /rechazar LQ-XXXXX y /solicitudes (listado de pendientes con estado del comprobante)',
+      '📲 La app muestra los "Siguientes Pasos" del pago manual (código, importe en CUP, entrega de la tarjeta) mientras la solicitud está pendiente',
+      '🔁 Los avisos de aprobación/rechazo llegan por el canal real del usuario (su Telegram aunque la identidad de la app sea QvaPay), y el importe CUP se fija al momento de solicitar según la política de cambios',
+    ],
+  },
   {
     version: '4.4.0',
     date: '2026-11-26',

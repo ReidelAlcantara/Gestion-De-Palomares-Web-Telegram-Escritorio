@@ -38,37 +38,48 @@ export async function sendTelegramMessage(
     replyMarkup?: unknown;
   }
 ): Promise<boolean> {
+  const ok = await sendTelegramApi('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'Markdown',
+    ...(opts?.replyMarkup ? { reply_markup: opts.replyMarkup } : {}),
+  });
+  return ok;
+}
+
+// ============================================
+// v4.5.0 (flujo manual): llamada genérica a la Bot API
+// ============================================
+// La usan forwardMessage (reenviar la captura de pago al admin),
+// answerCallbackQuery (botones inline de aprobar/rechazar) y
+// editMessageText (marcar la notificación como procesada).
+// Mismo contrato que sendTelegramMessage: registra fallos, no lanza.
+export async function sendTelegramApi(
+  method: string,
+  payload: Record<string, unknown>
+): Promise<boolean> {
   const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
   if (!BOT_TOKEN) {
-    console.error('[TELEGRAM] TELEGRAM_BOT_TOKEN no configurado — mensaje no enviado');
+    console.error(`[TELEGRAM] TELEGRAM_BOT_TOKEN no configurado — ${method} no ejecutado`);
     return false;
   }
 
   try {
-    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // 2026-11-14 (auditoría S-3): sin timeout, un hang de la Bot API
-      // congela la notificación/webhook hasta maxDuration (30 s)
       signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: 'Markdown',
-        ...(opts?.replyMarkup ? { reply_markup: opts.replyMarkup } : {}),
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (!res.ok) {
-      // T-1(a): un 400 (Markdown roto, chat bloqueado…) deja de ser
-      // silencioso — queda en logs con el cuerpo de la respuesta.
       const body = await res.text().catch(() => '');
-      console.error(`[TELEGRAM] sendMessage ${res.status} a ${chatId}:`, body.slice(0, 300));
+      console.error(`[TELEGRAM] ${method} ${res.status}:`, body.slice(0, 300));
       return false;
     }
     return true;
   } catch (error) {
-    console.error('[TELEGRAM] sendMessage error:', error);
+    console.error(`[TELEGRAM] ${method} error:`, error);
     return false;
   }
 }

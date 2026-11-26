@@ -1,13 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { sendTelegramMessage } from '@/lib/telegram-notify';
 import {
-  escapeTelegramMarkdown,
-  sendTelegramMessage,
-} from '@/lib/telegram-notify';
+  buildAdminRequestNotification,
+  buildRequestInlineKeyboard,
+  buildUserPaymentInstructions,
+  extractContactTelegramId,
+  generateRequestCode,
+  getManualPaymentConfig,
+  type LicenseRequestWithUser,
+} from '@/lib/license-manual';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || ''; // ID del administrador para recibir notificaciones
+
+// Reintentos ante colisión del requestCode (31^5 ≈ 28,6M combos:
+// colisión prácticamente imposible, pero el unique index decide).
+const CODE_MAX_ATTEMPTS = 5;
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,40 +49,93 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Crear la solicitud
-    const licenseRequest = await db.licenseRequest.create({
-      data: {
-        userId,
-        type: type || 'MANUAL',
-        status: 'PENDING',
-        notes: notes || null,
-      },
-      include: {
-        user: true,
-      },
-    });
+    // ============================================
+    // v4.5.0: canal de contacto + precio CUP + código corto
+    //
+    // El telegramId de la CUENTA es null para identidades QvaPay y
+    // email (notificación "Telegram ID: null" del 27-11-2026). El
+    // canal de contacto se extrae de la initData FIRMADA del webview
+    // (cabecera X-Telegram-Contact-Data — metadato, no identidad) y
+    // permite al bot enviar la tarjeta y recibir la captura aunque
+    // la sesión autentique por JWT.
+    // ============================================
+    const contactTelegramId = extractContactTelegramId(request);
+    const paymentConfig = getManualPaymentConfig();
 
-    // Notificar al administrador vía Telegram
+    // Crear la solicitud (reintento si el código choca con el unique)
+    let licenseRequest: LicenseRequestWithUser | null = null;
+    for (let attempt = 0; attempt < CODE_MAX_ATTEMPTS; attempt++) {
+      const requestCode = generateRequestCode();
+      try {
+        licenseRequest = (await db.licenseRequest.create({
+          data: {
+            userId,
+            type: type || 'MANUAL',
+            status: 'PENDING',
+            notes: notes || null,
+            requestCode,
+            contactTelegramId,
+            priceCup: paymentConfig.priceCup,
+          },
+          include: {
+            user: { include: { emailAccount: true } },
+          },
+        })) as LicenseRequestWithUser;
+        break;
+      } catch (error) {
+        // P2002 = colisión de unique (requestCode) → reintento con otro código.
+        // Cualquier OTRO error se propaga (no enmascarar fallos reales).
+        const code = (error as { code?: string })?.code;
+        if (code !== 'P2002' || attempt === CODE_MAX_ATTEMPTS - 1) {
+          throw error;
+        }
+      }
+    }
+    if (!licenseRequest) {
+      throw new Error('No se pudo generar un código único de solicitud');
+    }
+
+    // ============================================
+    // Automatización del flujo manual (solo canal Telegram)
+    // ============================================
+    // 1. El bot le envía al USUARIO la tarjeta bancaria para la
+    //    transferencia en CUP (Cuba) con los pasos del pago.
+    // 2. El ADMIN recibe la notificación con TODAS las identidades,
+    //    el código corto y botones ✅/❌.
+    let instructionsSentToBot = false;
+    const instructionsText = buildUserPaymentInstructions(
+      paymentConfig,
+      licenseRequest.requestCode || '—'
+    );
+
+    if (BOT_TOKEN && contactTelegramId) {
+      instructionsSentToBot = await sendTelegramMessage(
+        contactTelegramId,
+        instructionsText
+      );
+    }
+
     if (BOT_TOKEN && ADMIN_TELEGRAM_ID) {
-      // T-1(a): username y notas son datos del usuario — se escapan
-      // antes de interpolarse o el Markdown legacy rompe (400 silencioso)
-      const safeUsername = escapeTelegramMarkdown(licenseRequest.user.username || 'sin nombre');
-      const safeNotes = escapeTelegramMarkdown(licenseRequest.notes || 'Sin notas');
-      const safeType = escapeTelegramMarkdown(licenseRequest.type);
-      const messageText = `🆕 *Nueva Solicitud de Licencia*\n\n` +
-        `👤 *Usuario:* ${safeUsername}\n` +
-        `🆔 *Telegram ID:* \`${licenseRequest.user.telegramId}\`\n` +
-        `🛠 *Tipo:* ${safeType}\n` +
-        `📝 *Notas:* ${safeNotes}\n\n` +
-        `Para aprobar, usa el comando: \`/activar ${licenseRequest.user.telegramId}\``;
-
-      await sendTelegramMessage(ADMIN_TELEGRAM_ID, messageText);
+      const messageText = buildAdminRequestNotification(licenseRequest, paymentConfig);
+      await sendTelegramMessage(ADMIN_TELEGRAM_ID, messageText, {
+        replyMarkup: buildRequestInlineKeyboard(licenseRequest.requestCode) ?? undefined,
+      });
     }
 
     return NextResponse.json({
       success: true,
       message: 'Solicitud enviada correctamente. El administrador revisará tu activación.',
       request: licenseRequest,
+      // v4.5.0: la UI muestra los pasos del pago manual. Si el bot ya
+      // entregó la tarjeta por Telegram, se indica; si no (web sin
+      // canal), el usuario ve que el admin le contactará.
+      manualFlow: {
+        requestCode: licenseRequest.requestCode,
+        priceCup: licenseRequest.priceCup,
+        instructions: instructionsText,
+        sentByBot: instructionsSentToBot,
+        hasTelegramChannel: !!contactTelegramId,
+      },
     });
   } catch (error) {
     console.error('Error al solicitar licencia:', error);
