@@ -32,6 +32,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MOBILE_EXCLUDED = [
   { dir: path.join(root, 'src', 'app', 'api'), label: 'API routes' },
   { dir: path.join(root, 'src', 'lib', '__tests__'), label: 'tests de integración (importan rutas API)' },
+  // v4.8.1: la página pública /p/[token] es un SERVER component con
+  // acceso directo a BD (v4.4.0) — incompatible con output:'export'.
+  // En la APK nunca se navega a /p/: los enlaces compartidos se
+  // generan como URLs absolutas al dominio web y se abren en el
+  // navegador del sistema (src/lib/pigeon-export.ts).
+  { dir: path.join(root, 'src', 'app', 'p'), label: 'página pública /p/[token] (server component con BD)' },
 ];
 
 // Activar modo móvil (next.config.ts lee esta variable)
@@ -65,6 +71,7 @@ function restoreStaleExcluded() {
   const targets = {
     api: path.join(root, 'src', 'app', 'api'),
     __tests__: path.join(root, 'src', 'lib', '__tests__'),
+    p: path.join(root, 'src', 'app', 'p'),
   };
   for (const [name, target] of Object.entries(targets)) {
     const staged = path.join(staging, name);
