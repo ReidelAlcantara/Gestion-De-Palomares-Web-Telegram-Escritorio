@@ -981,6 +981,7 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
 | Aspecto | Detalle |
 |---|---|
 | **Modelo** | Freemium real: Free para siempre con límites · Pro anual ilimitado |
+| **Precios Pro (v4.8.0)** | 4 USD/año al cambio: **4 qUSD** (QvaPay) · **200 ⭐** (Telegram, in-app 100 ⭐ ≈ $1.99) · **1000 CUP/año** (manual) — fuente única `src/lib/pricing.ts` |
 | **Plan Free** | 8 palomas · 2 reproducciones · 2 tratamientos · 2 capturas · 2 transacciones · 2 publicaciones del mercado (fuente única: `src/lib/freemium.ts`) |
 | **Funciones Pro** | Estadísticas avanzadas · exportar/importar respaldo |
 | **Filosofía de límites** | Solo se verifica la CREACIÓN (editar/borrar siempre libre); cuentan los registros NO eliminados; superar el límite no borra nada |

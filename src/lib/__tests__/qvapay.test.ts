@@ -289,8 +289,8 @@ describe('generateQvaPayLinkCode', () => {
 // Constantes de monetización
 // ============================================
 describe('constantes de monetización', () => {
-  it('el precio Pro es 1 qUSD (ancla del plan §8.2)', () => {
-    expect(PRO_LICENSE_PRICE_QUSD).toBe(1.0);
+  it('el precio Pro es 4 qUSD (ancla v4.8.0: 4 USD/año, fuente única pricing.ts)', () => {
+    expect(PRO_LICENSE_PRICE_QUSD).toBe(4.0);
   });
 });
 

@@ -17,14 +17,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { PRO_PRICE_STARS } from '@/lib/pricing';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://palomagest.vercel.app';
 
-// Precio en Telegram Stars (1 año de licencia premium)
-// Telegram Stars es la moneda virtual de Telegram (~$0.013 por estrella)
-// 500 Stars ≈ $6.50 USD — precio competitivo para una licencia anual de app de nicho
-const STARS_PRICE = 500;
+// Precio en Telegram Stars (1 año del plan Pro) — fuente única
+// v4.8.0: 200 ⭐ ≈ 4 USD al precio de compra in-app (100 ⭐ = $1.99).
+// El webhook valida el importe contra ESTE MISMO valor.
+const STARS_PRICE = PRO_PRICE_STARS;
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,11 +68,11 @@ export async function POST(request: NextRequest) {
     }
 
     const invoicePayload = {
-      title: 'PalomaGest Premium - 1 Año',
-      description: 'Licencia anual de PalomaGest: acceso completo a gestión de palomar, reproducción, tratamientos médicos, capturas, estadísticas y más.',
+      title: 'PalomaGest Pro — 1 Año',
+      description: 'Licencia anual del plan Pro de PalomaGest: registros ilimitados en todos los módulos, estadísticas avanzadas y respaldo de datos.',
       payload: JSON.stringify({ userId: user.id, type: 'STARS_PAYMENT' }),
       currency: 'XTR',
-      prices: [{ label: 'Licencia Anual Premium', amount: STARS_PRICE }],
+      prices: [{ label: 'Plan Pro Anual', amount: STARS_PRICE }],
       return_url: `${APP_URL}?payment=success`,
       need_name: false,
       need_phone_number: false,

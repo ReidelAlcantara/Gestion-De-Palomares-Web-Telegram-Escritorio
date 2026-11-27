@@ -279,7 +279,7 @@ const PRICING = [
   },
   {
     name: 'Pro Anual',
-    price: '1 qUSD',
+    price: '4 qUSD',
     period: '1 año',
     description: 'Licencia anual con acceso completo y soporte prioritario. Paga con QvaPay o Telegram Stars.',
     features: [
@@ -287,7 +287,7 @@ const PRICING = [
       'Estadísticas avanzadas completas',
       'Respaldo: exporta e importa tus datos',
       'Pago instantáneo con QvaPay (saldo o tarjeta)',
-      'Alternativa: Telegram Stars (500 ⭐)',
+      'Alternativa: Telegram Stars (200 ⭐ ≈ 4 USD)',
       'Soporte prioritario y novedades primero',
     ],
     cta: 'Activar Pro',
@@ -297,7 +297,7 @@ const PRICING = [
     name: 'Manual / Gift',
     price: 'Personalizado',
     period: '1 año',
-    description: 'Para pagos por transferencia, efectivo o claves de regalo.',
+    description: 'Transferencia bancaria en Cuba (1000 CUP/año), efectivo o claves de regalo.',
     features: [
       'Solicitud directa al administrador',
       'Activación con clave de 16 caracteres',
@@ -327,7 +327,7 @@ const FAQ = [
   },
   {
     q: '¿Cómo pago la licencia desde Cuba?',
-    a: 'Con QvaPay: la activación anual cuesta 1 qUSD y se paga al instante con tu saldo, desde la web o desde la mini app de QvaPay. También puedes activar con Telegram Stars (500 ⭐), canjear una clave de regalo de 16 caracteres o solicitar la activación manual al administrador (transferencia o efectivo).',
+    a: 'El plan Pro cuesta 4 USD al año, al cambio en cada plataforma: con QvaPay son 4 qUSD (pago instantáneo con tu saldo, desde la web o la mini app), con Telegram Stars son 200 ⭐ (≈ 4 USD). También puedes canjear una clave de regalo de 16 caracteres o solicitar la activación manual por transferencia bancaria en Cuba (1000 CUP al año): el bot te envía la tarjeta y el administrador aprueba tu comprobante.',
   },
   {
     q: '¿Qué pasa con mis datos si no renuevo la licencia Pro?',

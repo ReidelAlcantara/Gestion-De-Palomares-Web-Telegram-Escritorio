@@ -29,6 +29,7 @@ import { validate } from '@telegram-apps/init-data-node';
 import type { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
 import { escapeTelegramMarkdown } from '@/lib/telegram-notify';
+import { PRO_PRICE_CUP } from '@/lib/pricing';
 
 // ============================================
 // Formato de importes en CUP
@@ -96,6 +97,9 @@ export function getManualPaymentConfig(): ManualPaymentConfig {
     const parsed = Number.parseInt(rawPrice, 10);
     if (Number.isFinite(parsed) && parsed > 0) priceCup = parsed;
   }
+  // v4.8.0: tarifa del dueño — 1000 CUP/año por defecto (la env
+  // MANUAL_PAYMENT_PRICE_CUP puede ajustarla al cambio sin deploy)
+  if (priceCup === null) priceCup = PRO_PRICE_CUP;
   return {
     card: process.env.MANUAL_PAYMENT_CARD?.trim() || null,
     holder: process.env.MANUAL_PAYMENT_HOLDER?.trim() || null,

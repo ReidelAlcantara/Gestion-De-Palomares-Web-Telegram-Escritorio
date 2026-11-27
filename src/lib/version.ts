@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.7.0';
+export const APP_VERSION = '4.8.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.8.0',
+    date: '2026-11-27',
+    title: 'Plan Pro a 4 USD al año — al cambio en cada plataforma',
+    changes: [
+      '💰 El plan Pro cuesta 4 USD al año: 4 qUSD en QvaPay, 200 Stars en Telegram (≈ 4 USD al precio in-app) y 1000 CUP/año en el pago manual por transferencia',
+      '🏦 El bot presenta el precio real del pago manual (1000 CUP/año) en el mensaje de la tarjeta — también configurado en producción sin tocar código',
+      '🔗 Fuente única de precios (src/lib/pricing.ts): factura QvaPay, invoice de Stars y validación del webhook usan el MISMO valor — sin deriva posible',
+      '📄 Landing y pantalla de Licencia actualizadas con los precios reales por plataforma',
+    ],
+  },
   {
     version: '4.7.0',
     date: '2026-11-27',

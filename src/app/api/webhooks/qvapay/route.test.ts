@@ -70,7 +70,7 @@ function paidEvent(overrides: Record<string, unknown> = {}): string {
     transaction_uuid: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
     remote_id: 'user-cuid-1',
     status: 'paid',
-    amount: '1.00',
+    amount: '4.00',
     signed: 0,
     created_at: '2026-11-08T12:00:00.000Z',
     updated_at: '2026-11-08T12:00:30.000Z',
@@ -132,7 +132,7 @@ describe('POST /api/webhooks/qvapay — autenticidad', () => {
 // Pago válido → activa la licencia QVAPAY
 // ============================================
 describe('POST /api/webhooks/qvapay — activación', () => {
-  it('pago firmado (1.00 qUSD) crea la licencia Pro de 1 año', async () => {
+  it('pago firmado (4.00 qUSD) crea la licencia Pro de 1 año', async () => {
     dbMock.user.findUnique.mockResolvedValue(USER_ROW);
     dbMock.license.findFirst.mockResolvedValue(null); // sin licencia previa
     dbMock.license.create.mockResolvedValue({});

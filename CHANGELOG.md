@@ -4,6 +4,42 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.8.0] — 2026-11-27: plan Pro a 4 USD al año — al cambio en cada plataforma
+
+#### Contexto (directriz del dueño)
+«Quiero reconfigurar los valores de la app: el nivel Pro debe costar
+4 USD, al cambio en cada plataforma — el equivalente de 4 USD en QUSD
+en QvaPay, el equivalente en Stars en Telegram, y el manual: el
+precio que el bot le presentará al usuario será 1000 CUP año.»
+
+#### Tabla de precios (fuente única: `src/lib/pricing.ts`)
+| Plataforma | Precio | Equivalencia |
+|---|---|---|
+| QvaPay | **4.00 qUSD** | 1 qUSD = 1 USD por diseño de la plataforma |
+| Telegram Stars | **200 ⭐** | compra in-app 100 ⭐ ≈ $1.99 → 200 ⭐ ≈ $3.98 |
+| Manual (Cuba) | **1000 CUP/año** | tarifa fija del dueño (≈ 250 CUP/USD informal) |
+
+#### Cambios
+- **`src/lib/pricing.ts` (nuevo)**: fuente única de todos los precios
+  (PRO_PRICE_USD/QUSD/STARS/CUP + PRO_LICENSE_DAYS). La factura QvaPay
+  (`PRO_LICENSE_PRICE_QUSD`), el invoice de Stars y la validación de
+  importe del webhook (pre-checkout + successful_payment) usan el
+  MISMO valor — imposible la deriva que existía con constantes
+  duplicadas (500 hardcodeado en dos archivos).
+- **Pago manual**: `MANUAL_PAYMENT_PRICE_CUP` configurada en Vercel
+  (production/preview/development) = 1000, verificada por API. Y
+  fallback por defecto 1000 en `license-manual.ts` — el bot siempre
+  presenta el precio real aunque falte la env.
+- **UI**: LicenciaScreen (4 qUSD · 200 ⭐ ≈ 4 USD), Landing (tarjeta
+  Pro 4 qUSD, FAQ con los tres precios y el flujo manual en CUP).
+- Invoice de Stars renombrado a «PalomaGest Pro — 1 Año».
+
+#### Verificación
+tsc ✅ · eslint ✅ · vitest (anclas de precio actualizadas: 4 qUSD,
+default 1000 CUP) · e2e pago QvaPay con 4 qUSD.
+
+---
+
 ## [4.7.0] — 2026-11-27: freemium real — Free para siempre con límites · Pro ilimitado
 
 #### Contexto (directriz del dueño)

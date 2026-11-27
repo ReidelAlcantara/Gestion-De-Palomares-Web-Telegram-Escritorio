@@ -30,6 +30,7 @@
 // secretos configurados, todo devuelve null/error.
 // ============================================
 import { createHmac, timingSafeEqual, randomInt } from 'crypto';
+import { PRO_PRICE_QUSD } from './pricing';
 
 // ============================================
 // Constantes de plataforma
@@ -45,7 +46,8 @@ const QVAPAY_FETCH_TIMEOUT_MS = 10_000;
 // Precio de la licencia Pro anual en qUSD (qUSD es 1:1 con USD por
 // diseño de la plataforma — plan §8.2). Debe coincidir con la UI y
 // con la validación del webhook.
-export const PRO_LICENSE_PRICE_QUSD = 1.0;
+// v4.8.0: fuente única en src/lib/pricing.ts (4 qUSD = 4 USD/año).
+export const PRO_LICENSE_PRICE_QUSD = PRO_PRICE_QUSD;
 
 // Duración de la licencia Pro activada por un pago QvaPay
 export const PRO_LICENSE_DAYS = 365;

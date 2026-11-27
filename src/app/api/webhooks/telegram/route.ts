@@ -3,6 +3,7 @@ import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 import { checkWebLoginConfirmRateLimit } from '@/lib/rate-limit';
+import { PRO_PRICE_STARS } from '@/lib/pricing';
 import {
   claimChargeOnceTx,
   isStarsChargeProcessed,
@@ -31,9 +32,9 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 
-// Precio de la licencia anual en Telegram Stars (debe coincidir
-// con STARS_PRICE en /api/license/stars-payment)
-const STARS_PRICE = 500;
+// Precio de la licencia anual en Telegram Stars — fuente única
+// (v4.8.0: coincide con /api/license/stars-payment por construcción)
+const STARS_PRICE = PRO_PRICE_STARS;
 
 export async function POST(request: NextRequest) {
   try {

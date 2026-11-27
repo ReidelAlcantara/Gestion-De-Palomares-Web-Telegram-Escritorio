@@ -31,7 +31,7 @@ bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK
 
 > 🚧 **Ruta estratégica actual (2026-Q4)**: inserción en el **marketplace de mini-apps de QvaPay**
 > con auth propia de la plataforma y monetización **freemium real: Free para siempre con
-> límites / Pro anual ilimitado**.
+> límites / Pro anual ilimitado a 4 USD (4 qUSD · 200 ⭐ · 1000 CUP manual)**.
 > Ver el plan completo: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
 
 ### 🔐 Autenticación exclusiva por plataforma (v4.6.0)
@@ -62,7 +62,7 @@ con la bienvenida y el botón que abre la mini-app.
 | 6 | **Compra-Venta** | Transacciones del palomar con balance financiero + **mercado común** multiusuario |
 | 7 | **Estadísticas** | Recharts + snapshots mensuales automáticos |
 | 8 | **Configuración** | Perfil, listas configurables (colores/razas/clima/…), import/export JSON, panel de sync |
-| 9 | **Licencia** | Freemium real (v4.7.0): Free para siempre — 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones, 2 publicaciones del mercado · Pro anual ilimitado por QvaPay, Stars, transferencia CUP automatizada contra el bot o gift |
+| 9 | **Licencia** | Freemium real (v4.7.0): Free para siempre — 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones, 2 publicaciones del mercado · Pro anual 4 USD: 4 qUSD (QvaPay) · 200 ⭐ (Telegram) · 1000 CUP transferencia automatizada contra el bot · gift |
 
 ### 🏦 Activación manual automatizada (v4.5.0)
 
@@ -73,7 +73,7 @@ Método para usuarios en Cuba (transferencia bancaria en CUP), gestionado end-to
 3. El usuario paga y **envía la captura del comprobante como foto al bot** → se asocia a su solicitud y llega reenviada al administrador con todo el contexto.
 4. El administrador aprueba con el **botón ✅ de la notificación**, con `/activar LQ-XXXXX` o la rechaza con `/rechazar LQ-XXXXX`; `/solicitudes` lista los pendientes.
 
-La tarjeta, el móvil a confirmar y el importe se configuran con las variables `MANUAL_PAYMENT_CARD`, `MANUAL_PAYMENT_MOBILE`, `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK` y `MANUAL_PAYMENT_PRICE_CUP` (ver [`.env.example`](.env.example)) — sin tocar código. En producción (Vercel) ya están configuradas la tarjeta y el móvil a confirmar.
+La tarjeta, el móvil a confirmar y el importe se configuran con las variables `MANUAL_PAYMENT_CARD`, `MANUAL_PAYMENT_MOBILE`, `MANUAL_PAYMENT_HOLDER`, `MANUAL_PAYMENT_BANK` y `MANUAL_PAYMENT_PRICE_CUP` (ver [`.env.example`](.env.example)) — sin tocar código. En producción (Vercel) ya están configuradas la tarjeta, el móvil a confirmar y el importe (**1000 CUP/año**, v4.8.0); sin env, el bot usa el default 1000 de `src/lib/pricing.ts`.
 
 ### 🕊️ Ficha del ejemplar (v4.4.0)
 
@@ -159,7 +159,7 @@ npm run test:e2e             # e2e (Playwright, requiere app corriendo)
 | `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Login con Google | ✅ |
 | `ADMIN_EMAIL` | Cuenta administradora | ✅ |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET` / `ADMIN_TELEGRAM_ID` | Bot: mini-app de Telegram, pagos Stars, flujo manual y comandos del admin | ✅ |
-| `MANUAL_PAYMENT_CARD` / `MANUAL_PAYMENT_MOBILE` / `MANUAL_PAYMENT_HOLDER` / `MANUAL_PAYMENT_BANK` / `MANUAL_PAYMENT_PRICE_CUP` | Tarjeta bancaria, móvil a confirmar e importe CUP del pago manual automatizado (v4.5.0/v4.5.2) | ✅ tarjeta y móvil (titular, banco y precio CUP pendientes) |
+| `MANUAL_PAYMENT_CARD` / `MANUAL_PAYMENT_MOBILE` / `MANUAL_PAYMENT_HOLDER` / `MANUAL_PAYMENT_BANK` / `MANUAL_PAYMENT_PRICE_CUP` | Tarjeta bancaria, móvil a confirmar e importe CUP (1000/año desde v4.8.0) del pago manual automatizado | ✅ tarjeta, móvil y precio CUP (titular y banco opcionales) |
 | `CLOUDINARY_*` | Subida de imágenes | ✅ |
 | `QVAPAY_APP_ID` / `QVAPAY_APP_SECRET` / `QVAPAY_APP_UUID` / `QVAPAY_MINIAPP_SLUG` | Mini-app y cobros QvaPay (roadmap F0–F4) | 🔜 |
 | `CRON_SECRET`, `SENTRY_DSN`, `GITHUB_RELEASE_REPO`… | Ver [`.env.example`](.env.example) | — |
