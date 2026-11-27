@@ -31,6 +31,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       '📅 Ventana de frescura de 7 días (antes 24 h): los webviews que Telegram mantiene vivos en segundo plano ya no caducan al día siguiente',
       '🔀 Soporte multi-bot opcional (TELEGRAM_BOT_TOKEN_ALT): si la mini-app se muda de bot, basta añadir el nuevo token como variable de entorno — sin tocar código',
       '💬 Mensajes de error diferenciados por causa: sesión caducada (cierra la mini-app con ✕ y reábrela) frente a bot no coincidente (avisa al administrador)',
+      '📱 APK: primera versión con firma renovada — si vienes de la 4.2.0 o anterior, DESINSTALA la app e instala la nueva (Android no permite actualizar con firma distinta); tus datos están en la nube y vuelven al entrar con tu cuenta',
     ],
   },
   {
