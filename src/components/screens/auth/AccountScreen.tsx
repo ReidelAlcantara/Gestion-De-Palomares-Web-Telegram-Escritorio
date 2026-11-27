@@ -1,21 +1,21 @@
 // ============================================
-// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.0.0 / v4.2.0 / v5.0)
+// ACCOUNT SCREEN "CREAR CUENTA" - PalomaGest (v4.6.0)
 // Paso 1 del onboarding: PRIMERO se crea la cuenta, DESPUÉS se
-// configura el palomar. Vías de creación:
+// configura el palomar. Vías de creación (auth EXCLUSIVA por
+// plataforma, v4.6.0):
 //
 //   1. Telegram (dentro de la MiniApp): initData tras el tap
-//      explícito «Continuar con Telegram» (F6: el auto-login
-//      silencioso pasa a elección del usuario — el canal se
-//      MANTIENE y ofrece también QvaPay como identidad).
-//   2. Continuar con Google (GIS modo redirect, si hay client ID).
+//      explícito «Continuar con Telegram» (único método del canal).
+//   2. Web / PWA / APK: «Continuar con Google» (Gmail, GIS modo
+//      redirect, si hay client ID) o «Continuar con Telegram»
+//      (código confirmado en el bot — lleva a la pantalla de acceso
+//      y auto-inicia el flujo).
 //   3. QvaPay (mini-app, F3): UN solo botón "Continuar con QvaPay"
 //      (directriz oficial: sin formularios ni contraseñas dentro del
 //      contenedor — ningún otro método de login se ofrece ahí).
 //
 // v4.2.0: ELIMINADO el registro con correo+contraseña (básico y sin
-// verificación). En web, la cuenta se crea con Google; en Telegram,
-// al elegir «Continuar con Telegram» (F6) o desde la pantalla de
-// acceso con QvaPay.
+// verificación). En web, la cuenta se crea con Google o Telegram.
 //
 // El enlace "¿Ya tienes cuenta?" lleva a la pantalla de login web.
 // ============================================
@@ -41,7 +41,6 @@ import {
 import { useTelegramIdentityChoice } from '@/components/hooks/useTelegramIdentity';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { QvaPayLoginCard } from './QvaPayLoginCard';
-import { TelegramIdentityChoice } from './TelegramIdentityChoice';
 
 const staggerContainer = {
   hidden: { opacity: 0 },
@@ -50,18 +49,21 @@ const staggerContainer = {
 
 const staggerItem = {
   hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: 'easeOut' as const } },
+  show: { y: 0, opacity: 1, transition: { duration: 0.5, ease: 'easeOut' as const } },
 };
+
+/** Flag que auto-inicia el flujo Telegram al llegar al login web. */
+const START_TELEGRAM_KEY = 'palomagest-start-telegram-login';
 
 export function AccountScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [telegramDone, setTelegramDone] = useState(false);
 
-  // F6: elección de identidad del canal Telegram ('telegram' autentica
-  // aquí con initData; 'qvapay'/'logged-out'/null muestran la elección —
-  // el auto-login silencioso se retiró: el usuario decide con quién
-  // entra). Reactiva: los taps escriben localStorage + evento.
+  // F6→v4.6.0: elección del canal Telegram ('telegram' autentica aquí
+  // con initData; 'logged-out'/null muestran el botón único — el
+  // auto-login silencioso se retiró: el usuario decide entrar con su
+  // cuenta de Telegram). Reactivo: los taps escriben localStorage + evento.
   const identityChoice = useTelegramIdentityChoice();
 
   const { login } = useAuth();
@@ -117,6 +119,16 @@ export function AccountScreen() {
       }
     })();
   }, [isReady, initData, telegramDone, identityChoice, telegramUser, login, navigate, setRegistered, setTipsCompleted, setUserData]);
+
+  /** Web/APK: «Continuar con Telegram» → login web con el flujo del bot. */
+  const handleTelegramWebLogin = () => {
+    try {
+      sessionStorage.setItem(START_TELEGRAM_KEY, '1');
+    } catch {
+      /* sin sessionStorage: el usuario pulsa el botón allí */
+    }
+    navigate('desktop-login');
+  };
 
   return (
     <motion.div
@@ -175,30 +187,40 @@ export function AccountScreen() {
                 {error}
               </div>
             )}
-            {/* Error de verificación: dejar volver a la elección */}
+            {/* Error de verificación: dejar volver al botón */}
             {error && !submitting && !telegramDone && (
               <button onClick={() => { clearTelegramIdentityChoice(); setError(null); autoAuthRef.current = false; }}
                 className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground flex items-center gap-1 mx-auto">
-                <ArrowLeft className="size-3" /> Volver a elegir
+                <ArrowLeft className="size-3" /> Volver
               </button>
             )}
           </motion.div>
           ) : (
-          /* F6: elección de identidad en la mini-app de Telegram —
-             «Continuar con Telegram» dispara el auto-auth de arriba;
-             «Entrar con QvaPay» lleva al flujo de código de F5 en la
-             pantalla de acceso (el canal se mantiene; decisión del
-             orquestador 2026-11-09). */
+          /* v4.6.0: mini-app de Telegram — UN solo método: la identidad
+             de Telegram (initData tras el tap explícito). */
           <motion.div variants={staggerItem} className="w-full glass-card p-8 rounded-[3rem] space-y-5 shadow-2xl border-white/10">
-            <TelegramIdentityChoice
-              onTelegram={() => {
-                setTelegramIdentityChoice('telegram');
-              }}
-              onQvaPay={() => {
-                setTelegramIdentityChoice('qvapay');
-                navigate('desktop-login');
-              }}
-            />
+            <div className="text-center space-y-2">
+              <h2 className="text-xl font-black uppercase tracking-tight">Tu Identidad</h2>
+              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest opacity-40 leading-relaxed">
+                Entras con tu cuenta de Telegram, sin contraseñas.
+              </p>
+            </div>
+
+            <motion.button
+              whileTap={{ scale: 0.98 }}
+              onClick={() => { haptic.tick(); setTelegramIdentityChoice('telegram'); }}
+              disabled={submitting}
+              className="w-full p-4 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white shadow-xl flex items-center gap-3 group disabled:opacity-50"
+            >
+              <div className="size-10 rounded-xl bg-white/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <Send className="size-5 text-white" />
+              </div>
+              <div className="text-left flex-1">
+                <p className="text-sm font-black uppercase tracking-tight">Continuar con Telegram</p>
+                <p className="text-[9px] font-bold text-white/60 uppercase">Verificación instantánea y segura</p>
+              </div>
+            </motion.button>
+
             {error && (
               <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
                 {error}
@@ -211,8 +233,9 @@ export function AccountScreen() {
             variants={staggerItem}
             className="w-full glass-card p-8 rounded-[3rem] space-y-5 shadow-2xl border-white/10"
           >
-            {/* Google — vía principal de creación en web (modo redirect:
-                el botón decide post-login si falta configurar el palomar) */}
+            {/* Google (Gmail) — vía principal de creación en web (modo
+                redirect: el botón decide post-login si falta configurar
+                el palomar) */}
             <div className="text-center space-y-1">
               <h2 className="text-lg font-black uppercase tracking-tight">Con Google</h2>
               <p className="text-[10px] font-bold text-muted-foreground leading-relaxed">
@@ -222,19 +245,33 @@ export function AccountScreen() {
 
             <GoogleSignInButton onError={setError} />
 
+            {/* Continuar con Telegram (v4.6.0): login web por código
+                confirmado en el bot */}
+            <div className="flex items-center gap-3 py-1">
+              <div className="h-px flex-1 bg-border/50" />
+              <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-40">o</span>
+              <div className="h-px flex-1 bg-border/50" />
+            </div>
+
+            <motion.button
+              whileTap={{ scale: 0.98 }}
+              onClick={() => { haptic.tick(); handleTelegramWebLogin(); }}
+              className="w-full p-4 rounded-2xl glass-card border-2 border-transparent hover:border-primary/30 transition-all flex items-center gap-3 group"
+            >
+              <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <Send className="size-5 text-primary" />
+              </div>
+              <div className="text-left flex-1">
+                <p className="text-sm font-black uppercase tracking-tight">Continuar con Telegram</p>
+                <p className="text-[9px] font-bold text-muted-foreground uppercase opacity-50">Confirma un código en el bot</p>
+              </div>
+            </motion.button>
+
             {error && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-3 rounded-xl bg-destructive/10 text-destructive text-[10px] font-bold text-center uppercase tracking-widest">
                 {error}
               </motion.div>
             )}
-
-            {/* Info: cuenta vía Telegram */}
-            <div className="flex items-start gap-3 p-3 rounded-2xl bg-primary/5 border border-primary/10">
-              <Send className="size-4 text-primary shrink-0 mt-0.5" />
-              <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
-                ¿Prefieres Telegram? Abre el bot de PalomaGest desde la app de Telegram y elige «Continuar con Telegram» al entrar.
-              </p>
-            </div>
 
             <div className="flex items-center justify-center gap-2 pt-1 text-muted-foreground/40">
               <Plus className="size-3" />

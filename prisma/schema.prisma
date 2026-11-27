@@ -930,30 +930,35 @@ model EmailAccount {
 }
 
 // ============================================
-// QVAPAY LINK CODE (v5.0, plan QvaPay §6 — flujo C de §5.2)
+// TELEGRAM LINK CODE (v4.6.0 — login web/APK con Telegram)
 // Patrón de vinculación por código para iniciar sesión en
-// web/APK usando la identidad QvaPay ya verificada en la
-// mini-app (tipo WhatsApp Web / Netflix):
-//  1. Web pide POST /api/auth/qvapay-link/start → code (10 min)
-//  2. Usuario confirma en la mini-app (JWT requerido):
-//     POST /api/auth/qvapay-link/confirm → canje atómico
-//     (consumedAt + userId quedan registrados aquí)
+// web/APK usando la identidad Telegram ya verificada por el
+// bot (tipo WhatsApp Web):
+//  1. Web pide POST /api/auth/telegram-link/start → code (10 min)
+//  2. Usuario abre el bot con t.me/<bot>?start=web-<code> y pulsa
+//     «✅ Conceder acceso» (callback weblogin:<code>) → el bot
+//     crea/verifica la cuenta por telegramId y canjea aquí
+//     (consumedAt + userId + telegramId quedan registrados)
 //  3. Web hace polling de status → recibe su JWT una sola vez
 // consumedAt es el candado anti-replay: el canje es un update
 // atómico WHERE consumedAt IS NULL AND expiresAt > now().
 // Sin FK a users: el código es efímero (10 min) y un borrado
-// de usuario no debe cascadas aquí; userId queda como auditoría.
+// de usuario no debe cascadar aquí; userId queda como auditoría.
+// (v4.6.0: sustituye a QvaPayLinkCode — la web/APK autentican
+// EXCLUSIVAMENTE con Telegram o Google; QvaPay solo entra por
+// su mini-app, directriz de auth por plataforma.)
 // ============================================
-model QvaPayLinkCode {
+model TelegramLinkCode {
   id         String    @id @default(cuid())
   code       String    @unique                             // 6 caracteres A-Z2-9 (sin ambiguos)
   userId     String?                                       // Usuario que confirmó el canje (auditoría/emisión del JWT)
+  telegramId String?                                       // Telegram ID que confirmó (trazabilidad del bot)
   createdAt  DateTime  @default(now())
   expiresAt  DateTime                                      // +10 minutos
   consumedAt DateTime?                                     // Canje atómico anti-replay (null = disponible)
 
   @@index([expiresAt])   // Limpieza de códigos caducados
-  @@map("qvapay_link_codes")
+  @@map("telegram_link_codes")
 }
 
 // ============================================

@@ -10,7 +10,7 @@
 
 import { detectPlatform } from './platform';
 import { clearOnboardingFlags } from './flow';
-import { getTelegramIdentityChoice, telegramIdentityUsesJwt, getTelegramInitData } from './telegram-identity';
+import { getTelegramInitData } from './telegram-identity';
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
@@ -96,35 +96,13 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   }
 
   if (platform === 'telegram') {
-    // F6 (plan v1.1 §7-F6): con identidad QvaPay elegida, la sesión del
-    // canal es el JWT de 30 días (Bearer, igual que la web) y la initData
-    // NO se envía — el usuario autentica con la cuenta que vinculó por
-    // código, no con la de Telegram. Sin elección o con «telegram»,
-    // initData como siempre (comportamiento histórico del canal).
-    if (telegramIdentityUsesJwt(getTelegramIdentityChoice())) {
-      const token = readWebToken();
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
-        sentBearer = true;
-      }
-      // v4.5.0 (flujo manual): la initData viaja como METADATO DE
-      // CONTACTO en cabecera separada. La identidad sigue siendo
-      // SOLO el JWT (extractUserId ignora esta cabecera) — pero el
-      // backend la usa, con firma validada, para saber por qué chat
-      // de Telegram puede contactar al usuario (tarjeta bancaria y
-      // captura de pago del flujo manual). Sin ella, las cuentas
-      // QvaPay/email generaban solicitudes "Telegram ID: null".
-      const contactInitData = getTelegramInitData();
-      if (contactInitData) {
-        headers.set('X-Telegram-Contact-Data', contactInitData);
-      }
-    } else {
-      // v4.3.7: helper robusto — puente nativo O tgWebAppData por URL
-      // (webviews sin el script de telegram.org cargado)
-      const initData = getTelegramInitData();
-      if (initData) {
-        headers.set('X-Telegram-Init-Data', initData);
-      }
+    // v4.6.0 (auth exclusiva por plataforma): la mini-app de Telegram
+    // autentica SOLO con la initData de Telegram (siempre).
+    // v4.3.7: helper robusto — puente nativo O tgWebAppData por URL
+    // (webviews sin el script de telegram.org cargado)
+    const initData = getTelegramInitData();
+    if (initData) {
+      headers.set('X-Telegram-Init-Data', initData);
     }
   }
 
@@ -167,15 +145,14 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
   });
 
   // 401 = sesión JWT muerta (revocada/expirada): limpiar y avisar.
-  // Aplica a web/qvapay/APK y, desde F6, también al canal Telegram
-  // cuando su identidad es la de QvaPay (la initData no produce 401s
-  // de este tipo: se valida fresca en cada request).
+  // Aplica a web/qvapay/APK (sesión JWT). El canal Telegram autentica
+  // por initData (no produce 401s de este tipo: se valida fresca en
+  // cada request — v4.6.0: sin identidad QvaPay en el canal).
   // F2-fix: SOLO cuando la petición llevó sesión (sentBearer). Un 401
   // sin token no invalida nada (no había sesión) y NO debe cerrar la
   // mini-app — p. ej. un login fallido de /api/auth/qvapay responde
   // 401 sin que eso signifique «sesión caducada».
-  const telegramJwtSession = platform === 'telegram' && telegramIdentityUsesJwt(getTelegramIdentityChoice());
-  if (response.status === 401 && sentBearer && (platform === 'web' || platform === 'qvapay' || capacitor || telegramJwtSession)) {
+  if (response.status === 401 && sentBearer && (platform === 'web' || platform === 'qvapay' || capacitor)) {
     clearWebSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));

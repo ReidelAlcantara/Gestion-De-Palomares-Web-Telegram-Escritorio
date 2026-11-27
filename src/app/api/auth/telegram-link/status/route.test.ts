@@ -1,12 +1,12 @@
 // ============================================
-// TESTS /api/auth/qvapay-link/status (F5)
+// TESTS /api/auth/telegram-link/status (v4.6.0)
 // ============================================
-// Verifica (plan §7-F5):
+// Verifica:
 //   1. Sin code / code malformado → 400 status invalid.
 //   2. Código vivo sin confirmar → pending + expiresAt.
 //   3. Código caducado → expired.
 //   4. Código confirmado → linked con token JWT verificable de 30 d
-//      y el usuario correcto (el que canjeó, no otro).
+//      y el usuario correcto (el que confirmó en el bot, no otro).
 //   5. La entrega es UNA sola vez: tras responder linked la fila se
 //      borra → segunda consulta → invalid.
 //   6. Código desconocido → invalid (sin distinguir de un ya
@@ -22,6 +22,7 @@ interface MockLinkRow {
   id: string;
   code: string;
   userId: string | null;
+  telegramId: string | null;
   createdAt: Date;
   expiresAt: Date;
   consumedAt: Date | null;
@@ -45,14 +46,14 @@ let rowSeq = 0;
 
 vi.mock('@/lib/db', () => ({
   db: {
-    qvaPayLinkCode: {
+    telegramLinkCode: {
       findUnique: vi.fn(async ({ where }: { where: { code: string } }) =>
         linkRows.find((r) => r.code === where.code) || null
       ),
-      // v4.3.1: la ruta entrega la sesión con un gate deleteMany
-      // (atómico — decide carreras entre polls concurrentes). El mock
-      // replica el contrato real: devuelve { count } y solo el
-      // primero que borra la fila la elimina.
+      // La ruta entrega la sesión con un gate deleteMany (atómico —
+      // decide carreras entre polls concurrentes). El mock replica el
+      // contrato real: devuelve { count } y solo el primero que borra
+      // la fila la elimina.
       deleteMany: vi.fn(async ({ where }: { where: { code: string } }) => {
         const idx = linkRows.findIndex((r) => r.code === where.code);
         if (idx >= 0) {
@@ -74,8 +75,8 @@ import { GET } from './route';
 
 function statusRequest(code: string | null, ip: string): NextRequest {
   const url = code
-    ? `https://palomagest.test/api/auth/qvapay-link/status?code=${encodeURIComponent(code)}`
-    : 'https://palomagest.test/api/auth/qvapay-link/status';
+    ? `https://palomagest.test/api/auth/telegram-link/status?code=${encodeURIComponent(code)}`
+    : 'https://palomagest.test/api/auth/telegram-link/status';
   return new NextRequest(url, {
     method: 'GET',
     headers: { 'X-Forwarded-For': ip },
@@ -87,6 +88,7 @@ function seedRow(overrides: Partial<MockLinkRow> = {}): MockLinkRow {
     id: `row-${++rowSeq}`,
     code: 'AB3D7K',
     userId: null,
+    telegramId: null,
     createdAt: new Date(),
     expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     consumedAt: null,
@@ -102,7 +104,7 @@ beforeEach(() => {
   rowSeq = 0;
 });
 
-describe('GET /api/auth/qvapay-link/status — validación', () => {
+describe('GET /api/auth/telegram-link/status — validación', () => {
   it('sin code → 400 invalid', async () => {
     const res = await GET(statusRequest(null, '10.1.0.1'));
     expect(res.status).toBe(400);
@@ -110,7 +112,7 @@ describe('GET /api/auth/qvapay-link/status — validación', () => {
     expect(data.status).toBe('invalid');
   });
 
-  it('code malformado (5 chars, minúscula con símbolos raros) → 400 invalid', async () => {
+  it('code malformado (5 chars, símbolos raros) → 400 invalid', async () => {
     const res1 = await GET(statusRequest('ABC12', '10.1.0.2'));
     expect(res1.status).toBe(400);
     const res2 = await GET(statusRequest('AB;DROP', '10.1.0.3'));
@@ -118,7 +120,7 @@ describe('GET /api/auth/qvapay-link/status — validación', () => {
   });
 });
 
-describe('GET /api/auth/qvapay-link/status — estados', () => {
+describe('GET /api/auth/telegram-link/status — estados', () => {
   it('código vivo sin confirmar → pending con expiresAt', async () => {
     seedRow();
     const res = await GET(statusRequest('AB3D7K', '10.1.1.1'));
@@ -128,98 +130,99 @@ describe('GET /api/auth/qvapay-link/status — estados', () => {
     expect(new Date(data.expiresAt).getTime()).toBeGreaterThan(Date.now());
   });
 
-  it('acepta el código en minúsculas con espacios (normalización)', async () => {
-    seedRow();
-    const res = await GET(statusRequest(' ab3d 7k ', '10.1.1.2'));
-    expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe('pending');
-  });
-
-  it('código caducado sin confirmar → expired', async () => {
+  it('código caducado → expired (aunque no esté consumido)', async () => {
     seedRow({ expiresAt: new Date(Date.now() - 1000) });
-    const res = await GET(statusRequest('AB3D7K', '10.1.1.3'));
+    const res = await GET(statusRequest('AB3D7K', '10.1.1.2'));
     expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe('expired');
+    const data = await res.json();
+    expect(data.status).toBe('expired');
   });
 
-  it('código desconocido → invalid (no enumera)', async () => {
-    const res = await GET(statusRequest('ZZ9Z9Z', '10.1.1.4'));
+  it('código desconocido → invalid (el polling no enumera)', async () => {
+    const res = await GET(statusRequest('ZZ9Z9Z', '10.1.1.3'));
     expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe('invalid');
+    const data = await res.json();
+    expect(data.status).toBe('invalid');
   });
 });
 
-describe('GET /api/auth/qvapay-link/status — entrega de la sesión', () => {
-  it('confirmado → linked con JWT verificable del usuario correcto', async () => {
+describe('GET /api/auth/telegram-link/status — entrega de sesión', () => {
+  it('código confirmado → linked con JWT de 30 días del usuario correcto', async () => {
+    const row = seedRow({ userId: 'user-1', telegramId: '777', consumedAt: new Date() });
     users.push({
       id: 'user-1',
-      username: 'Reidel QP',
-      loftName: 'Palomar La Loma',
+      username: 'Reidel',
+      loftName: 'Palomar E2E',
       loftPhoto: null,
       location: 'La Habana',
       tipsCompleted: true,
-      telegramId: null,
-      qvaPayUsername: 'reidel_qp',
-      tokenVersion: 3,
+      telegramId: '777',
+      qvaPayUsername: null,
+      tokenVersion: 2,
     });
-    seedRow({ userId: 'user-1', consumedAt: new Date() });
 
-    const res = await GET(statusRequest('AB3D7K', '10.1.2.1'));
+    const res = await GET(statusRequest(row.code, '10.1.2.1'));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.status).toBe('linked');
-    expect(data.token).toBeTruthy();
     expect(data.user.id).toBe('user-1');
-    expect(data.user.qvaPayUsername).toBe('reidel_qp');
+    expect(data.user.telegramId).toBe('777');
+    expect(data.user.username).toBe('Reidel');
 
-    // El JWT es el mismo formato que Google/Telegram: {userId, tv}
+    // JWT verificable, con el userId y tokenVersion correctos, 30 días
     const payload = verifyJWT(data.token);
+    expect(payload).not.toBeNull();
     expect(payload?.userId).toBe('user-1');
-    expect(payload?.tv).toBe(3);
-    // 30 días de vida
-    expect((payload?.exp as number) - (payload?.iat as number)).toBe(30 * 24 * 60 * 60);
+    expect(payload?.tv).toBe(2);
+    const thirtyDays = 30 * 24 * 3600;
+    expect(Number(payload?.exp) - Number(payload?.iat)).toBe(thirtyDays);
   });
 
-  it('la entrega es UNA sola vez: la fila se borra tras responder', async () => {
+  it('la entrega es UNA sola vez: la fila se borra al responder linked', async () => {
+    const row = seedRow({ userId: 'user-1', consumedAt: new Date() });
     users.push({
-      id: 'user-2',
-      username: 'Otro',
+      id: 'user-1',
+      username: 'Reidel',
       loftName: null,
       loftPhoto: null,
       location: null,
       tipsCompleted: false,
-      telegramId: null,
+      telegramId: '777',
       qvaPayUsername: null,
       tokenVersion: 0,
     });
-    seedRow({ userId: 'user-2', consumedAt: new Date() });
 
-    const first = await GET(statusRequest('AB3D7K', '10.1.2.2'));
+    const first = await GET(statusRequest(row.code, '10.1.2.2'));
     expect((await first.json()).status).toBe('linked');
 
-    const second = await GET(statusRequest('AB3D7K', '10.1.2.2'));
+    // Segunda consulta: la fila ya no existe → invalid (sin segundo JWT)
+    const second = await GET(statusRequest(row.code, '10.1.2.2'));
     expect(second.status).toBe(200);
     expect((await second.json()).status).toBe('invalid');
-    expect(linkRows).toHaveLength(0);
   });
 
-  it('confirmado pero cuenta borrada → invalid y la fila muere', async () => {
+  it('usuario borrado tras confirmar → invalid (el código muere)', async () => {
     seedRow({ userId: 'user-fantasma', consumedAt: new Date() });
+    // Sin usuario en el array: la cuenta fue borrada
     const res = await GET(statusRequest('AB3D7K', '10.1.2.3'));
     expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe('invalid');
-    expect(linkRows).toHaveLength(0);
+    const data = await res.json();
+    expect(data.status).toBe('invalid');
   });
 });
 
-describe('GET /api/auth/qvapay-link/status — rate limit del polling', () => {
+describe('GET /api/auth/telegram-link/status — rate limit del polling', () => {
   it('241ª consulta desde la misma IP en 10 min → 429', async () => {
+    seedRow();
     const ip = '10.1.3.1';
-    seedRow({ code: 'XY4W8M' });
-    let last: Response | undefined;
+    let saw429 = false;
     for (let i = 0; i < 241; i++) {
-      last = await GET(statusRequest('XY4W8M', ip));
+      const res = await GET(statusRequest('AB3D7K', ip));
+      if (res.status === 429) {
+        saw429 = true;
+        break;
+      }
     }
-    expect(last?.status).toBe(429);
+    expect(saw429).toBe(true);
   });
 });

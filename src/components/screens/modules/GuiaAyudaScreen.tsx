@@ -63,7 +63,7 @@ const CAPITULOS: Capitulo[] = [
       {
         parrafos: [
           'Al abrir PalomaGest por primera vez verás la pantalla de bienvenida con las novedades de la versión. La app funciona en tres entornos: como mini-app dentro de Telegram, como página web/PWA instalable en el navegador, y como APK para Android. Tu cuenta y tus datos son los mismos en los tres.',
-          'El registro pide dos cosas: un nombre de usuario y el nombre de tu palomar. Si te registras desde Telegram, la app usa tu cuenta de Telegram directamente; en la web puedes entrar con Google o con correo y contraseña.',
+          'El registro pide dos cosas: un nombre de usuario y el nombre de tu palomar. Si te registras desde Telegram, la app usa tu cuenta de Telegram directamente; en la web y en la APK entras con tu cuenta de Telegram o de Google; y en la mini app de QvaPay, con tu cuenta QvaPay.',
           'Después del registro configuras tu palomar: nombre, ubicación y una foto opcional. Esta información aparece en los rankings globales de capturas y en tu perfil público de criador.',
         ],
         captura: 'landing.png',

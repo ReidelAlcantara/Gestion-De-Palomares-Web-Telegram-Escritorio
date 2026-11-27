@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.5.2';
+export const APP_VERSION = '4.6.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.6.0',
+    date: '2026-11-27',
+    title: 'Autenticación exclusiva por plataforma + login web con Telegram',
+    changes: [
+      '🔐 Cada plataforma autentica SOLO con sus métodos oficiales: web y APK con Telegram o Google (Gmail), mini-app de Telegram únicamente con Telegram, mini-app de QvaPay únicamente con QvaPay',
+      '🌐 Nuevo «Continuar con Telegram» en la web y la APK: un código de 6 caracteres que confirmas con el botón «✅ Conceder acceso» dentro del bot (patrón WhatsApp Web) — sesión segura de 30 días sin contraseñas',
+      '👋 El bot ahora responde a /start con la bienvenida y el botón que abre la mini-app',
+      '🧹 Retirado el login web con QvaPay (qvapay-link): QvaPay autentica únicamente dentro de su mini-app; la opción desaparece de la pantalla de acceso y de la Configuración',
+    ],
+  },
   {
     version: '4.5.2',
     date: '2026-11-27',

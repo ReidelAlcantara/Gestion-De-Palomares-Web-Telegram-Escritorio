@@ -249,7 +249,7 @@ const TECH_FEATURES = [
   {
     icon: Lock,
     title: 'Acceso Sin Contraseñas',
-    description: 'Entra con tu cuenta de Google o con QvaPay desde la web, o con tu identidad de Telegram en la mini app. Sesiones revocables y verificación real de identidad: sin contraseñas que recordar.',
+    description: 'Entra en la web con tu cuenta de Telegram o de Google, con tu identidad de Telegram en la mini app, o con tu cuenta QvaPay en su mini app. Sesiones revocables y verificación real de identidad: sin contraseñas que recordar.',
   },
   {
     icon: Zap,
@@ -317,11 +317,11 @@ const FAQ = [
   },
   {
     q: '¿Necesito tener Telegram para usar PalomaGest?',
-    a: 'No. Puedes entrar con tu cuenta de Google o con QvaPay y usar la app web/PWA sin Telegram. Telegram habilita notificaciones automáticas y el pago con Stars, pero no es obligatorio. Si ya estás en la mini app de Telegram o de QvaPay, entras directamente con esa identidad.',
+    a: 'No. En la web y en la APK puedes entrar con tu cuenta de Google (Gmail) o con Telegram — tú eliges. Telegram habilita además las notificaciones automáticas y el pago con Stars. Si ya estás en la mini app de Telegram, entras directamente con tu identidad de Telegram; y en la mini app de QvaPay, con tu cuenta QvaPay.',
   },
   {
     q: '¿Cómo funciona el registro?',
-    a: '1) Tocas "Crear Cuenta" o "Empezar Gratis". 2) Entras con Google o con QvaPay (si estás en Telegram, con tu identidad de Telegram). 3) Se crea tu cuenta con 30 días de prueba gratis. 4) Configuras tu palomar (colores, razas, enfermedades) en el asistente inicial. 5) Empiezas a registrar tus palomas.',
+    a: '1) Tocas "Crear Cuenta" o "Empezar Gratis". 2) Entras con Google o con Telegram (en la mini app de Telegram, con tu identidad de Telegram; en la de QvaPay, con tu cuenta QvaPay). 3) Se crea tu cuenta lista para usar. 4) Configuras tu palomar (colores, razas, enfermedades) en el asistente inicial. 5) Empiezas a registrar tus palomas.',
   },
   {
     q: '¿Cómo pago la licencia desde Cuba?',
@@ -666,7 +666,7 @@ export function LandingScreen() {
             transition={{ delay: 0.8 }}
             className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground mb-8"
           >
-            Crea tu cuenta con Google o QvaPay · luego configuras tu palomar
+            Crea tu cuenta con Telegram o Google · luego configuras tu palomar
           </motion.p>
 
           {/* Trust signals */}

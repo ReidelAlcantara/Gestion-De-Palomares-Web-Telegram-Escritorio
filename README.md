@@ -30,9 +30,24 @@ bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK
 (Capacitor) y como contenedor embebido (mini-apps).
 
 > 🚧 **Ruta estratégica actual (2026-Q4)**: inserción en el **marketplace de mini-apps de QvaPay**
-> con auth propia de la plataforma, QvaPay + Google en web y APK, retirada de la versión de
-> escritorio y monetización **Free 30 días / Pro 1 qUSD al año**.
+> con auth propia de la plataforma y monetización **Free 30 días / Pro 1 qUSD al año**.
 > Ver el plan completo: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
+
+### 🔐 Autenticación exclusiva por plataforma (v4.6.0)
+
+| Plataforma | Métodos de autenticación |
+|---|---|
+| **Web / PWA** | **Telegram** (código confirmado en el bot) o **Google (Gmail)** |
+| **APK Android** | **Telegram** (código confirmado en el bot) o **Google (Gmail)** |
+| **Mini-app de Telegram** | **Exclusivamente Telegram** (initData firmada) |
+| **Mini-app de QvaPay** | **Exclusivamente QvaPay** (init_data firmado) |
+
+Login web/APK con Telegram (patrón WhatsApp Web): la app muestra un código
+de 6 caracteres (10 min) + el enlace `t.me/<bot>?start=web-<código>`; el
+usuario pulsa **«✅ Conceder acceso»** en el bot y la sesión JWT de 30 días
+se entrega automáticamente al navegador que la espera
+(`/api/auth/telegram-link/start|status`). El bot también responde a `/start`
+con la bienvenida y el botón que abre la mini-app.
 
 ## ✨ Módulos
 

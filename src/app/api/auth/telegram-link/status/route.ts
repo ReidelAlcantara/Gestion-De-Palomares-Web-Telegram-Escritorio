@@ -1,5 +1,5 @@
 // ============================================
-// API: /api/auth/qvapay-link/status - Polling de vinculación (F5)
+// API: /api/auth/telegram-link/status - Polling del login web (v4.6.0)
 // ============================================
 // GET ?code=AB3D7K  (sin auth — es el canal del dispositivo que
 // aún no tiene sesión; no expone nada más allá del estado del código)
@@ -15,22 +15,22 @@
 //        token obligaría a generar otro código — aceptable y raro).
 //   400 / 429 / 500
 //
-// El JWT entregado es IDÉNTICO al de Google/Telegram (30 días,
-// {userId, tv}, revocable): las 67 rutas API no distinguen origen.
+// El JWT entregado es IDÉNTICO al de Google/QvaPay (30 días,
+// {userId, tv}, revocable): las rutas API no distinguen origen.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createJWT } from '@/lib/auth';
-import { checkQvaPayLinkStatusRateLimit, getClientIP } from '@/lib/rate-limit';
-import { normalizeLinkCode } from '@/lib/qvapay-link-server';
+import { checkTelegramLinkStatusRateLimit, getClientIP } from '@/lib/rate-limit';
+import { normalizeLinkCode } from '@/lib/telegram-link-server';
 
 export async function GET(request: NextRequest) {
   try {
     // Rate limit por IP: 240/10 min — el polling legítimo (~171
     // llamadas en los 10 min de vida del código) cabe holgado y no
-    // roba presupuesto del límite global (criterio F5).
+    // roba presupuesto del límite global.
     const clientIP = getClientIP(request);
-    const rateLimit = checkQvaPayLinkStatusRateLimit(clientIP);
+    const rateLimit = checkTelegramLinkStatusRateLimit(clientIP);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { status: 'invalid', error: 'Demasiadas consultas' },
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'invalid' }, { status: 400 });
     }
 
-    const row = await db.qvaPayLinkCode.findUnique({ where: { code } });
+    const row = await db.telegramLinkCode.findUnique({ where: { code } });
     if (!row) {
       // Desconocido, ya entregado (borrado) o limpiado: mismo estado
       // genérico — el polling no distingue ni enumera.
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'expired' });
     }
 
-    // Todavía esperando confirmación desde la mini-app
+    // Todavía esperando confirmación desde el bot
     if (!row.consumedAt || !row.userId) {
       return NextResponse.json({ status: 'pending', expiresAt: row.expiresAt.toISOString() });
     }
@@ -81,19 +81,17 @@ export async function GET(request: NextRequest) {
     });
     if (!user) {
       // Cuenta borrada tras confirmar (caso extremo): el código muere
-      await db.qvaPayLinkCode.deleteMany({ where: { code } }).catch(() => {});
+      await db.telegramLinkCode.deleteMany({ where: { code } }).catch(() => {});
       return NextResponse.json({ status: 'invalid' });
     }
 
     const token = createJWT({ userId: user.id, tv: user.tokenVersion ?? 0 }, 30);
 
-    // v4.3.1 (hallazgo del informe — dos JWT): la entrega de la sesión
-    // usa un GATE atómico — deleteMany decide la carrera entre polls
+    // GATE atómico — deleteMany decide la carrera entre polls
     // concurrentes: SOLO el que borra la fila (count=1) emite el JWT;
     // los demás reciben 'pending' (y el siguiente ciclo ya no ve la
-    // fila). Antes: find→JWT→delete permitía que DOS polls leyeran la
-    // fila confirmada y cada uno emitiera un JWT válido distinto.
-    const claimed = await db.qvaPayLinkCode.deleteMany({ where: { code } });
+    // fila). Sin doble entrega de sesión (mismo patrón que F5).
+    const claimed = await db.telegramLinkCode.deleteMany({ where: { code } });
     if (claimed.count === 0) {
       // Otro poll concurrente ganó la entrega: sin segundo JWT
       return NextResponse.json({ status: 'pending' });
@@ -114,7 +112,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error('[QVAPAY-LINK] Error consultando estado:', error);
+    console.error('[TELEGRAM-LINK] Error consultando estado:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }

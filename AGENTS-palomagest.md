@@ -1594,19 +1594,36 @@ Pigeon (1) ──── (N) PigeonProfileHistory (CRÍTICO: nunca se elimina)
 
 Todas las rutas están bajo `/api/` y usan Next.js App Router API Routes.
 
-### 16.1 Autenticación
+### 16.1 Autenticación (v4.6.0 — exclusiva por plataforma)
+
+Métodos de autenticación por plataforma:
+
+| Plataforma | Métodos |
+|---|---|
+| Web / PWA / APK | Telegram (código confirmado en el bot) o Google (Gmail) |
+| Mini-app de Telegram | Solo Telegram (initData firmada) |
+| Mini-app de QvaPay | Solo QvaPay (init_data firmado) |
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/auth/telegram` | Login MiniApp: valida `initData`, crea/actualiza usuario (pública, valida firma internamente) |
+| `POST` | `/api/auth/telegram` | Login MiniApp Telegram: valida `initData`, crea/actualiza usuario (pública, valida firma internamente) |
+| `POST` | `/api/auth/telegram-link/start` | Login web/APK con Telegram (v4.6.0): genera código de 6 chars (10 min) + deep link `t.me/<bot>?start=web-<code>`; el username del bot se resuelve con getMe cacheado (rate-limit 5/10 min por IP) |
+| `GET` | `/api/auth/telegram-link/status?code=` | Polling del login web: `pending`/`expired`/`invalid`/`linked` — entrega el JWT de 30 días UNA sola vez (gate deleteMany) (rate-limit 240/10 min por IP) |
+| `POST` | `/api/auth/google` | Inicia el flujo Google GIS (redirect) → callback entrega el JWT por hash |
+| `GET` | `/api/auth/google/callback` | Callback OAuth de Google → JWT de 30 días |
+| `POST` | `/api/auth/qvapay` | Login mini-app QvaPay: valida `init_data` firmado → JWT de 30 días |
 | `POST` | `/api/auth/setup` | Actualiza perfil del usuario autenticado (auth requerida + rate-limit 5/h por IP) |
 | `GET` | `/api/auth/user` | Datos del usuario autenticado (auth requerida) |
 | `GET` | `/api/auth/admin-check` | Devuelve `{isAdmin}` (auth) |
-| `POST` | `/api/auth/desktop/request-code` | Envía código de 6 dígitos por bot (rate-limit 3/10min) |
-| `POST` | `/api/auth/desktop/verify-code` | Valida código → JWT de 30 días (rate-limit 8/10min) |
 | `GET` | `/api/auth/desktop/session` | Revalida JWT (Bearer) |
-| `POST` | `/api/auth/email/register` | Registro email+password (bcrypt) → JWT |
-| `POST` | `/api/auth/email/login` | Login email+password → JWT |
+| `POST` | `/api/auth/revoke-tokens` | Bump de `tokenVersion`: revoca todas las sesiones JWT |
+
+Retirados en v4.6.0: `/api/auth/qvapay-link/*` (login web con QvaPay),
+`/api/auth/email/*` y los códigos de escritorio de 6 dígitos (v4.2.0).
+
+El bot confirma el login web por el webhook
+(`/start web-<code>` → botón «✅ Conceder acceso» → callback
+`weblogin:<code>`; candado atómico en `telegram_link_codes`).
 
 ### 16.2 Palomas (Mi Palomar)
 

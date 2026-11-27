@@ -207,35 +207,36 @@ export function checkQvaPayLoginRateLimit(ip: string) {
 }
 
 // ============================================
-// Vinculación web/APK por código (F5, plan §7-F5)
+// Login web/APK por código con Telegram (v4.6.0 — sustituye a
+// qvapay-link: la web/APK autentican SOLO con Telegram o Google)
 // ============================================
 
-// /auth/qvapay-link/start: 5 códigos por 10 minutos por IP. Generar
-// un código no expone nada (solo quien CONFIRMA con sesión válida lo
-// consume), pero frenamos el flood a la tabla qvapay_link_codes.
-// El "Reenviar código" de la UI cabe de sobra en este presupuesto.
+// /auth/telegram-link/start: 5 códigos por 10 minutos por IP. Generar
+// un código no expone nada (solo quien CONFIRMA desde el bot con su
+// telegramId firmado lo consume), pero frenamos el flood a la tabla
+// telegram_link_codes. El "Reenviar código" de la UI cabe de sobra.
 // v4.3.3 (P1-14): persistido en BD.
-export function checkQvaPayLinkStartRateLimit(ip: string) {
-  return dbCheckRateLimit(`qvapay-link-start:${ip}`, 5, 10 * 60 * 1000);
+export function checkTelegramLinkStartRateLimit(ip: string) {
+  return dbCheckRateLimit(`telegram-link-start:${ip}`, 5, 10 * 60 * 1000);
 }
 
-// /auth/qvapay-link/status: polling ligero del navegador — 240 por
+// /auth/telegram-link/status: polling ligero del navegador — 240 por
 // 10 minutos por IP. Con el intervalo de 3.5 s de la UI son ~171
 // llamadas en los 10 min de vida del código, MUY por debajo del
 // rate limit global del proxy (300/60 s): el flujo completo no lo
-// dispara (criterio de aceptación de F5). Sigue en memoria: es una
-// lectura barata por IP, no un vector de abuso.
-export function checkQvaPayLinkStatusRateLimit(ip: string) {
-  return checkRateLimit(`qvapay-link-status:${ip}`, 240, 10 * 60 * 1000);
+// dispara. Sigue en memoria: es una lectura barata por IP, no un
+// vector de abuso.
+export function checkTelegramLinkStatusRateLimit(ip: string) {
+  return checkRateLimit(`telegram-link-status:${ip}`, 240, 10 * 60 * 1000);
 }
 
-// /auth/qvapay-link/confirm: 10 intentos por 10 minutos por usuario
-// autenticado. El código tiene 31^6 ≈ 887 M combinaciones: con este
-// tope la fuerza bruta es inaccesible incluso para una cuenta
-// legítima que intente adivinar códigos ajenos.
-// v4.3.3 (P1-14): persistido en BD.
-export function checkQvaPayLinkConfirmRateLimit(userId: string) {
-  return dbCheckRateLimit(`qvapay-link-confirm:${userId}`, 10, 10 * 60 * 1000);
+// Callback «✅ Conceder acceso» del bot (weblogin:<code>): 10
+// intentos por 10 minutos por usuario de Telegram. El código tiene
+// 31^6 ≈ 887 M combinaciones: con este tope la fuerza bruta por el
+// canal del bot es inaccesible (un atacante tendría que adivinar un
+// código vivo de 6 chars en 10 intentos por ventana).
+export function checkWebLoginConfirmRateLimit(telegramId: string) {
+  return checkRateLimit(`weblogin-cb:${telegramId}`, 10, 10 * 60 * 1000);
 }
 
 // ============================================

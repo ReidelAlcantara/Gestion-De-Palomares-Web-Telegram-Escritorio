@@ -1,19 +1,17 @@
 // ============================================
-// ELECCIÓN DE IDENTIDAD EN LA MINI-APP DE TELEGRAM (F6, plan v1.1)
+// IDENTIDAD DE LA MINI-APP DE TELEGRAM (F6 → v4.6.0)
 // ============================================
-// Decisión del orquestador (2026-11-09): la mini-app de Telegram SE
-// MANTIENE como canal, con login de **Telegram o QvaPay** a elección
-// del usuario. Esta lib centraliza esa elección:
+// v4.6.0 (directriz del dueño — auth EXCLUSIVA por plataforma): la
+// mini-app de Telegram autentica SOLO con la cuenta de Telegram.
+// El valor 'qvapay' (identidad QvaPay dentro del canal Telegram) se
+// RETIRA: quien lo tuviera guardado pasa a comportamiento histórico
+// (initData de Telegram = sesión).
 //
-//   'telegram'    → identidad Telegram clásica (initData automática)
-//   'qvapay'      → identidad QvaPay: JWT de 30 días obtenido con el
-//                   patrón de código de F5 (qvapay-link/start|status),
-//                   canjeado desde la mini-app de QvaPay
-//   'logged-out'  → sesión cerrada por el usuario: NO autenticado ni
-//                   con initData ni con JWT hasta que vuelva a elegir
-//   null (ausente)→ comportamiento histórico: initData de Telegram
-//                   cuenta como sesión (los usuarios existentes del
-//                   canal NO se desloguean con el deploy de F6)
+//   'telegram'    → identidad Telegram (initData tras el tap explícito)
+//   'logged-out'  → sesión cerrada por el usuario: NO autenticado
+//                   hasta que vuelva a tocar «Continuar con Telegram»
+//   null (ausente)→ comportamiento histórico: initData cuenta como
+//                   sesión (usuarios existentes del canal)
 //
 // La elección vive en localStorage del webview de Telegram y se
 // anuncia con un CustomEvent para que AuthProvider re-evalúe la
@@ -23,16 +21,16 @@
 export const TELEGRAM_IDENTITY_KEY = 'palomagest-telegram-identity';
 export const TELEGRAM_IDENTITY_EVENT = 'palomagest:telegram-identity';
 
-export type TelegramIdentityChoice = 'telegram' | 'qvapay' | 'logged-out';
+export type TelegramIdentityChoice = 'telegram' | 'logged-out';
 
 /** Lee la elección guardada (null si no existe o el valor es inválido). */
 export function getTelegramIdentityChoice(): TelegramIdentityChoice | null {
   if (typeof window === 'undefined') return null;
   try {
     const value = localStorage.getItem(TELEGRAM_IDENTITY_KEY);
-    return value === 'telegram' || value === 'qvapay' || value === 'logged-out'
-      ? value
-      : null;
+    // v4.6.0: 'qvapay' es un valor legado — se trata como ausente
+    // (comportamiento histórico: initData de Telegram = sesión).
+    return value === 'telegram' || value === 'logged-out' ? value : null;
   } catch {
     // localStorage bloqueado (webview restrictivo): comportamiento histórico
     return null;
@@ -67,9 +65,7 @@ export function clearTelegramIdentityChoice(): void {
 /**
  * ¿Está autenticada la mini-app de Telegram con los datos dados?
  *
- * - 'qvapay'     → solo con JWT vivo (la initData de Telegram NO cuenta:
- *                  el usuario eligió explícitamente otra identidad)
- * - 'logged-out' → nunca (ni initData ni JWT: sesión cerrada a propósito)
+ * - 'logged-out' → nunca (sesión cerrada a propósito)
  * - null/'telegram' → con initData presente (comportamiento histórico,
  *                  también el de los usuarios existentes del canal)
  */
@@ -119,14 +115,7 @@ export function parseTelegramUserFromInitData(
 export function isTelegramAuthenticated(params: {
   choice: TelegramIdentityChoice | null;
   hasTelegramUser: boolean;
-  hasToken: boolean;
 }): boolean {
-  if (params.choice === 'qvapay') return params.hasToken;
   if (params.choice === 'logged-out') return false;
   return params.hasTelegramUser;
-}
-
-/** ¿Usa esta sesión de Telegram el JWT (identidad QvaPay elegida)? */
-export function telegramIdentityUsesJwt(choice: TelegramIdentityChoice | null): boolean {
-  return choice === 'qvapay';
 }

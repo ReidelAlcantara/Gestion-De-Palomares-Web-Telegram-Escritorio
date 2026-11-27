@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
+import { checkWebLoginConfirmRateLimit } from '@/lib/rate-limit';
 import {
   claimChargeOnceTx,
   isStarsChargeProcessed,
@@ -18,6 +19,13 @@ import {
   resolveUserNotificationChannel,
   type LicenseRequestWithUser,
 } from '@/lib/license-manual';
+import {
+  codeFromCallbackData,
+  codeFromStartPayload,
+  consumeTelegramLinkCode,
+  upsertTelegramUser,
+  WEBLOGIN_CALLBACK_PREFIX,
+} from '@/lib/telegram-link-server';
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const ADMIN_TELEGRAM_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -184,6 +192,90 @@ export async function POST(request: NextRequest) {
     if (update.callback_query) {
       const cb = update.callback_query;
       const fromId = cb.from.id.toString();
+
+      // ============================================
+      // v4.6.0: «✅ Conceder acceso» — login web/APK con Telegram
+      // (weblogin:<code>). CUALQUIER usuario (no solo el admin): es
+      // el canal de confirmación del flujo WhatsApp Web.
+      // ============================================
+      if (String(cb.data || '').startsWith(WEBLOGIN_CALLBACK_PREFIX)) {
+        // Cancelar: el usuario ignora la solicitud (el código muere solo
+        // a los 10 min; nadie entra sin confirmación). NOTA: 'cancelar'
+        // tiene 8 chars — NUNCA colisiona con un código real de 6.
+        if (cb.data === 'weblogin:cancelar') {
+          await sendTelegramApi('answerCallbackQuery', {
+            callback_query_id: cb.id,
+            text: 'Solicitud ignorada.',
+          });
+          if (cb.message?.chat?.id && cb.message.message_id) {
+            await sendTelegramApi('editMessageText', {
+              chat_id: cb.message.chat.id,
+              message_id: cb.message.message_id,
+              text: '❌ *Solicitud ignorada.* Nadie entró con ese código.',
+              parse_mode: 'Markdown',
+            });
+          }
+          return NextResponse.json({ ok: true });
+        }
+
+        const code = codeFromCallbackData(cb.data);
+
+        // Rate limit por usuario de Telegram: 10 intentos / 10 min —
+        // la fuerza bruta de códigos por el canal del bot es
+        // inaccesible (31^6 combinaciones).
+        if (!code || !checkWebLoginConfirmRateLimit(fromId).allowed) {
+          await sendTelegramApi('answerCallbackQuery', {
+            callback_query_id: cb.id,
+            text: 'Código inválido o expirado. Pide uno nuevo en la web.',
+            show_alert: true,
+          });
+          return NextResponse.json({ ok: true });
+        }
+
+        // Verificar que el código existe y sigue vivo (antes de crear
+        // cuentas): mensaje genérico si no (anti-enumeración).
+        const row = code
+          ? await db.telegramLinkCode.findUnique({ where: { code } })
+          : null;
+        if (!row || row.consumedAt || row.expiresAt.getTime() <= Date.now()) {
+          await sendTelegramApi('answerCallbackQuery', {
+            callback_query_id: cb.id,
+            text: 'Código inválido o expirado. Pide uno nuevo en la web.',
+            show_alert: true,
+          });
+          return NextResponse.json({ ok: true });
+        }
+
+        // Crear/verificar la cuenta del usuario que confirma (su
+        // telegramId viene firmado por Telegram en el update).
+        const user = await upsertTelegramUser(cb.from);
+
+        // Canje atómico: solo el primero gana (consumedAt es el
+        // candado anti-replay).
+        const consumed = await consumeTelegramLinkCode(code, user.id, fromId);
+        if (!consumed) {
+          await sendTelegramApi('answerCallbackQuery', {
+            callback_query_id: cb.id,
+            text: 'Este código ya fue usado. Pide uno nuevo en la web.',
+            show_alert: true,
+          });
+          return NextResponse.json({ ok: true });
+        }
+
+        await sendTelegramApi('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: '✅ Acceso concedido',
+        });
+        if (cb.message?.chat?.id && cb.message.message_id) {
+          await sendTelegramApi('editMessageText', {
+            chat_id: cb.message.chat.id,
+            message_id: cb.message.message_id,
+            text: '✅ *Acceso concedido*\n\nYa puedes volver al navegador: tu sesión empezará sola en unos segundos.',
+            parse_mode: 'Markdown',
+          });
+        }
+        return NextResponse.json({ ok: true });
+      }
 
       // Solo el admin puede usar los botones (viven en su chat privado,
       // pero el check evita que un reenvío/otro chat los dispare)
@@ -382,6 +474,72 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      return NextResponse.json({ ok: true });
+    }
+
+    // ============================================
+    // 4.5 v4.6.0: /start — entrada al bot (cualquier usuario)
+    // ============================================
+    // Dos variantes:
+    //   a) /start web-AB3D7K → login web/APK (flujo WhatsApp Web):
+    //      el navegador mostró el código, el usuario llegó aquí por
+    //      el enlace profundo t.me/<bot>?start=web-<code> y confirma
+    //      con el botón «✅ Conceder acceso» (callback weblogin:).
+    //   b) /start a secas → bienvenida con el botón que abre la
+    //      mini-app (el menú del bot ya la abre; esto cubre al que
+    //      teclea /start a mano).
+    if (update.message?.text?.startsWith('/start')) {
+      const fromId = update.message.from.id.toString();
+      const payload = update.message.text.trim().split(/\s+/)[1];
+      const code = codeFromStartPayload(payload);
+
+      if (code) {
+        // Login web: validar el código y ofrecer el botón de confirmación
+        const row = await db.telegramLinkCode.findUnique({ where: { code } });
+        if (!row || row.consumedAt || row.expiresAt.getTime() <= Date.now()) {
+          await sendTelegramMessage(
+            fromId,
+            '⌛ *Código inválido o expirado.*\n\nVuelve al navegador y pulsa «Reenviar código» para generar uno nuevo.'
+          );
+          return NextResponse.json({ ok: true });
+        }
+
+        const safeCode = escapeTelegramMarkdown(code);
+        await sendTelegramMessage(
+          fromId,
+          '🌐 *Solicitud de acceso web*\n\n' +
+          `Alguien está entrando a PalomaGest con el código \`${safeCode}\`.\n\n` +
+          'Si fuiste tú, confirma para abrir tu sesión en ese dispositivo. ' +
+          'Si no reconoces la solicitud, ignora este mensaje (nadie entra sin tu confirmación).',
+          {
+            replyMarkup: {
+              inline_keyboard: [[
+                { text: '✅ Conceder acceso', callback_data: `weblogin:${code}` },
+                { text: 'Cancelar', callback_data: 'weblogin:cancelar' },
+              ]],
+            },
+          }
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      // Bienvenida general: el botón web_app abre la mini-app (la URL
+      // ya está vinculada al bot por BotFather). Fallback: mensaje
+      // sin botón si no hay APP_URL configurada.
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
+      await sendTelegramMessage(
+        fromId,
+        '👋 *Bienvenido a PalomaGest*\n\n' +
+        'La forma más completa de gestionar tu palomar: palomas, reproducción, tratamientos, capturas, estadísticas y más.\n\n' +
+        'Pulsa el botón para entrar:',
+        {
+          replyMarkup: {
+            inline_keyboard: [[
+              { text: '🚀 Abrir PalomaGest', web_app: { url: appUrl } },
+            ]],
+          },
+        }
+      );
       return NextResponse.json({ ok: true });
     }
 

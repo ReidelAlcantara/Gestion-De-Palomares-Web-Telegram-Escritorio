@@ -74,10 +74,6 @@ import { useTheme } from 'next-themes';
 import { APP_VERSION, CHANGELOG } from '@/lib/version';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
-// F5+F6: sección "Vincular sesión" — solo visible dentro de la
-// mini-app de QvaPay (el componente devuelve null en otras plataformas).
-// El código lo puede pedir la web, la APK o la mini-app de Telegram.
-import { QvaPayWebLinkCard } from './QvaPayWebLinkCard';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { apiFetch } from '@/lib/api';
@@ -979,8 +975,9 @@ export function ConfiguracionScreen() {
 
             {activeTab === 'system' && (
               <motion.div key="system" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                 {/* F5: canjear códigos de vinculación web/APK (solo mini-app) */}
-                 <QvaPayWebLinkCard />
+                 {/* v4.6.0: la tarjeta "Vincular sesión web" (qvapay-link) se
+                     retiró — la web/APK autentican SOLO con Telegram o Google;
+                     QvaPay entra únicamente por su mini-app. */}
 
                  {/* Soporte y Sugerencias (2026-11-21): canal directo con
                      el desarrollador vía bot de Telegram — llega al teléfono

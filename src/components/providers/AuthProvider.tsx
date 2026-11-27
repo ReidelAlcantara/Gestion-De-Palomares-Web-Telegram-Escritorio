@@ -24,7 +24,6 @@ import { useAppStore } from '@/store/app-store';
 import { clearUserScopedGlobalCache } from '@/lib/sync/global-cache';
 import { clearOnboardingFlags } from '@/lib/flow';
 import {
-  getTelegramIdentityChoice,
   setTelegramIdentityChoice,
   clearTelegramIdentityChoice,
   isTelegramAuthenticated,
@@ -238,37 +237,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setPlatform(detectedPlatform);
 
       if (detectedPlatform === 'telegram') {
-        // F6 (plan v1.1 §7-F6): el usuario del canal Telegram pudo elegir
-        // QvaPay como identidad. Con esa elección, la sesión es el MISMO
-        // JWT de 30 días que usa la web (obtenido con el código de F5 y
-        // canjeado desde la mini-app de QvaPay) — se restaura igual.
-        // Sin elección (usuarios existentes), initData sigue mandando.
-        if (getTelegramIdentityChoice() === 'qvapay') {
-          const savedToken = localStorage.getItem(WEB_TOKEN_KEY);
-          const savedUser = localStorage.getItem(WEB_USER_KEY);
-          if (savedToken && savedUser) {
-            try {
-              const res = await apiFetch('/api/auth/desktop/session');
-              if (res.ok) {
-                const data = await res.json();
-                setToken(savedToken);
-                setUser(data.user);
-              } else {
-                // JWT inválido/revocado: volver a la pantalla de elección
-                logout();
-              }
-            } catch {
-              // Sin red: usar la copia local (offline-first del canal)
-              try {
-                const parsedUser = JSON.parse(savedUser);
-                setToken(savedToken);
-                setUser(parsedUser);
-              } catch {
-                logout();
-              }
-            }
-          }
-        }
+        // v4.6.0 (auth exclusiva por plataforma): la mini-app de
+        // Telegram autentica SOLO con la identidad de Telegram — la
+        // initData (validada con firma en cada request). Sin restauración
+        // de JWT en este canal (la identidad QvaPay se retiró del canal).
         setIsLoading(false);
         return;
       }
@@ -429,14 +401,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => window.removeEventListener('palomagest-unauthorized', handleUnauthorized);
   }, [logout]);
 
-  // F6: en Telegram, la fuente de sesión depende de la elección:
-  // 'qvapay' → JWT · 'logged-out' → ninguna · sin elección → initData
-  // (comportamiento histórico; los usuarios existentes no se desloguean).
+  // v4.6.0: en Telegram la sesión es SIEMPRE la initData (elección
+  // 'logged-out' → ninguna; resto → comportamiento histórico).
   const isAuthenticated = platform === 'telegram'
     ? isTelegramAuthenticated({
         choice: telegramIdentityChoice,
         hasTelegramUser: !!telegram.user,
-        hasToken: !!token,
       })
     : !!token;
 

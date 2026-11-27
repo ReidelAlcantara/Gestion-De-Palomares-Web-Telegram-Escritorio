@@ -4,6 +4,65 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.6.0] — 2026-11-27: autenticación exclusiva por plataforma + login web con Telegram
+
+#### Contexto (directriz del dueño)
+Cada plataforma debe autenticar SOLO con sus métodos oficiales, y cada
+pantalla de acceso debe reflejarlo:
+
+| Plataforma | Métodos de autenticación |
+|---|---|
+| Web / PWA | **Telegram** o **Google (Gmail)** |
+| APK Android | **Telegram** o **Google (Gmail)** |
+| Mini-app de Telegram | **Exclusivamente Telegram** |
+| Mini-app de QvaPay | **Exclusivamente QvaPay** |
+
+Hasta ahora la web/APK entraban con QvaPay (código de vinculación F5)
+y la mini-app de Telegram ofrecía Telegram o QvaPay como identidad.
+
+#### Nuevo: «Continuar con Telegram» en web y APK (patrón WhatsApp Web)
+- `POST /api/auth/telegram-link/start` genera un código de 6 caracteres
+  (A-Z2-9 sin ambiguos, 10 min de vida) + enlace profundo
+  `t.me/<bot>?start=web-<código>` (el username del bot se resuelve con
+  getMe cacheado — sin variables nuevas).
+- El usuario abre el bot, ve el código y pulsa **«✅ Conceder acceso»**
+  (callback `weblogin:<código>`; el botón «Cancelar» lo descarta). El
+  webhook crea/verifica la cuenta por su telegramId real y canjea el
+  código de forma atómica (`telegram_link_codes`, candado `consumedAt`).
+- `GET /api/auth/telegram-link/status` entrega el JWT de 30 días una
+  sola vez (gate `deleteMany` anti-carrera), idéntico al de Google.
+- Seguridad: firma del webhook (fail-closed), rate limits (start 5/10
+  min por IP, polling 240/10 min por IP, callback 10/10 min por
+  usuario), mensajes genéricos anti-enumeración, código efímero.
+
+#### Nuevo: /start del bot
+- `/start web-XXXXXX` → tarjeta de confirmación del acceso web.
+- `/start` a secas → bienvenida con el botón que abre la mini-app.
+
+#### Retirado: login web con QvaPay (qvapay-link, F5)
+- Eliminadas las rutas `/api/auth/qvapay-link/*`, la lib
+  `qvapay-link-server.ts`, la tarjeta «Vincular sesión web» de la
+  Configuración y la tabla `qvapay_link_codes` (códigos efímeros, sin
+  datos persistentes). **QvaPay sigue autenticando dentro de su
+  mini-app** (`/api/auth/qvapay`, init_data firmado) y sigue siendo
+  método de PAGO en todas las plataformas.
+
+#### Cambios de coherencia
+- `telegram-identity.ts`: el valor legado `'qvapay'` se lee como
+  ausente — el canal Telegram siempre autentica con initData.
+- `api.ts`/`AuthProvider`: el canal Telegram ya no envía ni restaura
+  JWT; `X-Telegram-Contact-Data` deja de usarse (la initData viaja
+  como siempre en `X-Telegram-Init-Data`).
+- AccountScreen: mini-app de Telegram con UN solo botón
+  «Continuar con Telegram»; web con Google + Telegram.
+- Landing y Guía actualizados con los métodos reales por plataforma.
+
+#### Migración
+`20261127100000_telegram_link_auth`: crea `telegram_link_codes` y
+borra `qvapay_link_codes`.
+
+---
+
 ## [4.5.2] — 2026-11-27: tarjeta real + «Móvil a confirmar» en el pago manual
 
 #### Contexto (datos proporcionados por el dueño, 26-11-2026)

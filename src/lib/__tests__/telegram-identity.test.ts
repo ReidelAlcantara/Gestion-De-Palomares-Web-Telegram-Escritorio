@@ -1,12 +1,13 @@
 // ============================================
-// TESTS - telegram-identity.ts (F6, plan v1.1 §7-F6)
+// TESTS - telegram-identity.ts (F6 → v4.6.0)
 // Cubre:
 // - get/set/clear de la elección en localStorage (round-trip)
 // - valores inválidos/ausentes → null (comportamiento histórico)
+// - v4.6.0: el valor legado 'qvapay' se lee como null (identidad
+//   QvaPay retirada del canal Telegram — auth exclusiva)
 // - setTelegramIdentityChoice anuncia el cambio por CustomEvent
-// - isTelegramAuthenticated: matriz completa de la decisión de sesión
-//   del canal Telegram (initData vs JWT vs sesión cerrada)
-// - telegramIdentityUsesJwt: solo 'qvapay' usa Bearer
+// - isTelegramAuthenticated: matriz de la decisión de sesión del
+//   canal Telegram (initData vs sesión cerrada)
 // ============================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -16,7 +17,6 @@ import {
   setTelegramIdentityChoice,
   clearTelegramIdentityChoice,
   isTelegramAuthenticated,
-  telegramIdentityUsesJwt,
   getTelegramInitData,
   parseTelegramUserFromInitData,
 } from '@/lib/telegram-identity';
@@ -31,10 +31,15 @@ describe('get/set/clearTelegramIdentityChoice', () => {
   });
 
   it('guarda y recupera cada valor válido', () => {
-    for (const choice of ['telegram', 'qvapay', 'logged-out'] as const) {
+    for (const choice of ['telegram', 'logged-out'] as const) {
       setTelegramIdentityChoice(choice);
       expect(getTelegramIdentityChoice()).toBe(choice);
     }
+  });
+
+  it("v4.6.0: el valor legado 'qvapay' se lee como null (identidad retirada)", () => {
+    localStorage.setItem(TELEGRAM_IDENTITY_KEY, 'qvapay');
+    expect(getTelegramIdentityChoice()).toBeNull();
   });
 
   it('valores basura en localStorage se ignoran (→ null)', () => {
@@ -43,7 +48,7 @@ describe('get/set/clearTelegramIdentityChoice', () => {
   });
 
   it('clearTelegramIdentityChoice borra la clave', () => {
-    setTelegramIdentityChoice('qvapay');
+    setTelegramIdentityChoice('telegram');
     clearTelegramIdentityChoice();
     expect(getTelegramIdentityChoice()).toBeNull();
   });
@@ -69,42 +74,26 @@ describe('get/set/clearTelegramIdentityChoice', () => {
 
 describe('isTelegramAuthenticated', () => {
   it('sin elección: initData autentica (usuarios existentes del canal)', () => {
-    expect(isTelegramAuthenticated({ choice: null, hasTelegramUser: true, hasToken: false })).toBe(true);
+    expect(isTelegramAuthenticated({ choice: null, hasTelegramUser: true })).toBe(true);
   });
 
   it('sin elección y sin initData: NO autenticado', () => {
-    expect(isTelegramAuthenticated({ choice: null, hasTelegramUser: false, hasToken: false })).toBe(false);
+    expect(isTelegramAuthenticated({ choice: null, hasTelegramUser: false })).toBe(false);
   });
 
   it("elección 'telegram': initData autentica (tap explícito ya dado)", () => {
-    expect(isTelegramAuthenticated({ choice: 'telegram', hasTelegramUser: true, hasToken: false })).toBe(true);
+    expect(isTelegramAuthenticated({ choice: 'telegram', hasTelegramUser: true })).toBe(true);
   });
 
   it("elección 'telegram' sin initData (webview raro): NO autenticado", () => {
-    expect(isTelegramAuthenticated({ choice: 'telegram', hasTelegramUser: false, hasToken: false })).toBe(false);
+    expect(isTelegramAuthenticated({ choice: 'telegram', hasTelegramUser: false })).toBe(false);
   });
 
-  it("elección 'qvapay': SOLO el JWT autentica (la initData NO cuenta)", () => {
-    expect(isTelegramAuthenticated({ choice: 'qvapay', hasTelegramUser: true, hasToken: false })).toBe(false);
-    expect(isTelegramAuthenticated({ choice: 'qvapay', hasTelegramUser: false, hasToken: true })).toBe(true);
-    expect(isTelegramAuthenticated({ choice: 'qvapay', hasTelegramUser: true, hasToken: true })).toBe(true);
-  });
-
-  it("estado 'logged-out': NADA autentica (ni initData ni JWT)", () => {
+  it("estado 'logged-out': NADA autentica", () => {
     // La initData del webview sigue presente tras cerrar sesión, pero
-    // el usuario decidió salir: la pantalla de elección manda.
-    expect(isTelegramAuthenticated({ choice: 'logged-out', hasTelegramUser: true, hasToken: false })).toBe(false);
-    expect(isTelegramAuthenticated({ choice: 'logged-out', hasTelegramUser: false, hasToken: true })).toBe(false);
-    expect(isTelegramAuthenticated({ choice: 'logged-out', hasTelegramUser: true, hasToken: true })).toBe(false);
-  });
-});
-
-describe('telegramIdentityUsesJwt', () => {
-  it('solo la identidad qvapay usa JWT/Bearer', () => {
-    expect(telegramIdentityUsesJwt('qvapay')).toBe(true);
-    expect(telegramIdentityUsesJwt('telegram')).toBe(false);
-    expect(telegramIdentityUsesJwt('logged-out')).toBe(false);
-    expect(telegramIdentityUsesJwt(null)).toBe(false);
+    // el usuario decidió salir: la pantalla de acceso manda.
+    expect(isTelegramAuthenticated({ choice: 'logged-out', hasTelegramUser: true })).toBe(false);
+    expect(isTelegramAuthenticated({ choice: 'logged-out', hasTelegramUser: false })).toBe(false);
   });
 });
 
