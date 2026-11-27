@@ -275,7 +275,7 @@ export function AccountScreen() {
 
             <div className="flex items-center justify-center gap-2 pt-1 text-muted-foreground/40">
               <Plus className="size-3" />
-              <span className="text-[9px] font-black uppercase tracking-[0.3em]">30 días de prueba gratis</span>
+              <span className="text-[9px] font-black uppercase tracking-[0.3em]">Gratis para empezar</span>
             </div>
           </motion.div>
         )}

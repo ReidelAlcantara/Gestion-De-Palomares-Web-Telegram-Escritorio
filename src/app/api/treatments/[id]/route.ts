@@ -8,7 +8,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 import { cancelTreatmentPlans } from '@/lib/notifications';
 
 export async function GET(
@@ -111,10 +110,6 @@ export async function PUT(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const existing = await db.treatment.findUnique({ where: { id } });
     // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en PUT
@@ -185,10 +180,6 @@ export async function PATCH(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     if (action === 'complete') {
       const existing = await db.treatment.findUnique({ where: { id } });

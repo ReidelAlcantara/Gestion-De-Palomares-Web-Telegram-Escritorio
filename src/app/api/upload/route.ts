@@ -19,7 +19,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import cloudinary from '@/lib/cloudinary';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 import { checkUploadRateLimit } from '@/lib/rate-limit';
 
 // Tamaño máximo aceptado del payload base64 (~4MB de imagen)
@@ -70,10 +69,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Rate limiting: 30 subidas por 10 minutos por usuario
     const rateLimit = checkUploadRateLimit(userId);
@@ -171,10 +166,6 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const { searchParams } = new URL(request.url);
     // v4.3.3 (P2-23 del informe): publicId directo (el POST ya lo

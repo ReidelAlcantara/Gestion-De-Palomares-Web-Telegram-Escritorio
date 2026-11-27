@@ -31,7 +31,8 @@ const dbAll = vi.hoisted(() => ({
 vi.mock('@/lib/db', () => ({ db: dbAll }));
 vi.mock('@/lib/auth', () => ({ extractUserId: vi.fn(async () => 'user-1') }));
 vi.mock('@/lib/license-guard', () => ({
-  requireActiveLicense: vi.fn(async () => null),
+  // v4.7.0 (freemium): Pro → sin cuotas (requireFreeTierQuota/requireProFeature cortan antes)
+  userHasActivePremium: vi.fn(async () => true),
 }));
 vi.mock('@/lib/catalog-lists', () => ({ catalogListTypeToShort: vi.fn(() => 'cl') }));
 vi.mock('@/lib/notifications', () => ({ cancelTreatmentPlans: vi.fn(async () => {}) }));

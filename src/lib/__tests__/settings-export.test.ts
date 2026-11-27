@@ -41,6 +41,10 @@ vi.mock('@/lib/db', () => ({ db: mocks }));
 // v4.3.14 (P1-07): step-up del export — el endpoint exige { code }.
 // Mock determinista: createExportChallenge genera '123456' y
 // verifyExportCode acepta exactamente '123456'.
+vi.mock('@/lib/license-guard', () => ({
+  // v4.7.0 (freemium): export es función Pro — el usuario del test es Pro
+  userHasActivePremium: vi.fn(async () => true),
+}));
 vi.mock('@/lib/export-stepup', () => ({
   createExportChallenge: vi.fn(() => ({ code: '123456', expiresInSeconds: 600 })),
   verifyExportCode: vi.fn((userId: string, input: string) =>

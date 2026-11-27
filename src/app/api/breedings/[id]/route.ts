@@ -8,7 +8,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 
 // ============================================
 // GET /api/breedings/[id] - Detalle completo
@@ -119,10 +118,6 @@ export async function PUT(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Verificar que la reproducción existe y pertenece al usuario
     // v4.3.13 (P1-11, verificación externa 2026-11-24): tumba → 404 en
@@ -276,10 +271,6 @@ export async function DELETE(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const breeding = await db.breeding.findUnique({ where: { id } });
     // v4.3.14 (P1-11, 3ª verificación): tumba → 404 también en DELETE

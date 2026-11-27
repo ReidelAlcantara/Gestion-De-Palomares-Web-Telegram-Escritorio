@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { computeTrialInfo } from '@/lib/license-guard';
+import { FREE_TIER_LIMITS, getFreeTierUsage } from '@/lib/freemium';
 
 export async function GET(request: NextRequest) {
   try {
@@ -54,32 +54,27 @@ export async function GET(request: NextRequest) {
     const pendingRequest = user.LicenseRequest[0];
 
     // ============================================
-    // Lógica del Periodo de Prueba (30 Días)
-    // P0-C3: el cálculo vive en src/lib/license-guard.ts
-    // (fuente única — el guard de escrituras usa EL MISMO cálculo,
-    // así cliente y servidor jamás divergen)
+    // v4.7.0 — Modelo freemium REAL (sin trial):
+    //   plan 'pro'  = licencia activa no vencida → sin límites
+    //   plan 'free' = gratuito para siempre → límites por entidad
+    // isPremium se mantiene por compatibilidad (= plan pro).
     // ============================================
-    const { trialExpiresAt, isTrialActive } = computeTrialInfo(user.createdAt);
-    const now = new Date();
+    const plan: 'pro' | 'free' = activeLicense ? 'pro' : 'free';
+    const isPremium = plan === 'pro';
 
-    // Calcular días restantes de prueba (redondeado hacia arriba)
-    const diffTime = trialExpiresAt.getTime() - now.getTime();
-    const trialDaysLeft = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-
-    // El usuario es premium si tiene licencia activa O está en prueba
-    const isPremium = !!activeLicense || isTrialActive;
+    // Uso actual contra los límites del plan Free (informativo en la UI:
+    // barras de progreso de la pantalla de licencia). Para Pro se
+    // devuelve igualmente (las barras simplemente no limitan).
+    const [usage] = await Promise.all([getFreeTierUsage(userId)]);
 
     return NextResponse.json({
       isPremium,
+      plan,
+      limits: FREE_TIER_LIMITS,
+      usage,
       license: activeLicense || null,
       pendingRequest: pendingRequest || null,
       telegramId: user.telegramId,
-      trialInfo: {
-        isTrialActive,
-        trialExpiresAt: trialExpiresAt.toISOString(),
-        trialDaysLeft,
-        isTrialExpired: !isTrialActive && !activeLicense
-      }
     });
   } catch (error) {
     console.error('Error al obtener estado de licencia:', error);

@@ -22,6 +22,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractUserId } from '@/lib/auth';
 import { createExportChallenge } from '@/lib/export-stepup';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { requireProFeature } from '@/lib/freemium';
 
 export async function POST(request: NextRequest) {
   try {
@@ -29,6 +30,12 @@ export async function POST(request: NextRequest) {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    // v4.7.0 (freemium): el respaldo completo es del plan Pro — se
+    // bloquea el challenge también (así el Free no recibe un código
+    // que luego no puede usar)
+    const proDeny = await requireProFeature(userId, 'export');
+    if (proDeny) return proDeny;
 
     // v4.3.19 (P1-07): rate limit por usuario (misma ventana que la
     // vida del challenge: no tiene sentido generar más rápido)

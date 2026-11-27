@@ -1,31 +1,46 @@
 // ============================================
-// TESTS DEL GUARD DE LICENCIA (P0-C3, sesión 14)
+// TESTS DEL GUARD DE LICENCIA + FREEMIUM (P0-C3 → v4.7.0)
 // ============================================
-// Verifica que el paywall trial→Pro vive en el SERVIDOR:
-//  1. computeTrialInfo (cálculo puro del trial, fuente única)
-//  2. userHasActivePremium / requireActiveLicense con los estados
-//     posibles (licencia vigente, trial activo, trial vencido,
-//     usuario inexistente)
-//  3. REGRESIÓN de rutas: usuario autenticado con trial vencido →
-//     402 LICENSE_REQUIRED ANTES de tocar la capa de datos
-//     (el mock de db "explota" si se accede a otra cosa que no
-//     sea user.findUnique — mismo patrón que auth-guard.test.ts)
-//  4. Caché: resultado negativo caduca a los 60 s y la
+// Verifica el modelo freemium REAL en el servidor:
+//  1. userHasActivePremium: SOLO la licencia vigente da Pro
+//     (v4.7.0: sin trial — el plan Free es para siempre)
+//  2. Caché: resultado negativo caduca a los 60 s y la
 //     invalidación tras activar una licencia es inmediata
+//  3. requireFreeTierQuota: Free bajo el límite → null · Free al
+//     límite → 402 FREE_LIMIT_REACHED · Pro → null siempre
+//  4. REGRESIÓN de rutas: Free al límite → 402 FREE_LIMIT_REACHED
+//     ANTES de tocar la capa de datos
 // ============================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 // ---- Mock funcional de la BD (configurable por test) ----
 const findUniqueMock = vi.fn();
+const countMock = vi.fn();
 vi.mock('@/lib/db', () => ({
   db: new Proxy(
-    { user: { findUnique: (...a: unknown[]) => findUniqueMock(...a) } },
+    {
+      user: { findUnique: (...a: unknown[]) => findUniqueMock(...a) },
+      pigeon: { count: (...a: unknown[]) => countMock(...a) },
+      breeding: { count: (...a: unknown[]) => countMock(...a) },
+      treatment: { count: (...a: unknown[]) => countMock(...a) },
+      capture: { count: (...a: unknown[]) => countMock(...a) },
+      transaction: { count: (...a: unknown[]) => countMock(...a) },
+      marketListing: { count: (...a: unknown[]) => countMock(...a) },
+      // sync/push: pre-chequeo de idempotencia (I-4) antes del loop
+      syncOpLog: {
+        findMany: vi.fn(async () => []),
+        createMany: vi.fn(async () => ({ count: 0 })),
+        create: vi.fn(async () => ({})),
+      },
+    },
     {
       get(target, prop) {
-        if (prop === 'user') return target.user;
+        if (typeof prop === 'string' && prop in target) {
+          return (target as Record<string, unknown>)[prop];
+        }
         throw new Error(
-          `ACCESO INESPERADO A LA BD (db.${String(prop)}): con licencia denegada el guard debe cortar ANTES de la capa de datos`
+          `ACCESO INESPERADO A LA BD (db.${String(prop)}): con cuota denegada el guard debe cortar ANTES de la capa de datos`
         );
       },
     }
@@ -33,12 +48,14 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
-  computeTrialInfo,
   userHasActivePremium,
-  requireActiveLicense,
   invalidateLicenseGuardCache,
-  TRIAL_DAYS,
 } from '@/lib/license-guard';
+import {
+  requireFreeTierQuota,
+  requireProFeature,
+  FREE_TIER_LIMITS,
+} from '@/lib/freemium';
 
 // ============================================
 // Helpers
@@ -57,68 +74,36 @@ function userWith({
 }
 
 // ============================================
-// 1) computeTrialInfo — cálculo puro
+// 1) userHasActivePremium — SOLO licencia vigente (sin trial)
 // ============================================
-describe('computeTrialInfo', () => {
-  it('trial activo durante los 30 días tras el registro', () => {
-    const created = new Date('2026-11-01T00:00:00.000Z');
-    const { trialExpiresAt, isTrialActive } = computeTrialInfo(created);
-    expect(trialExpiresAt.getTime()).toBe(created.getTime() + TRIAL_DAYS * DAY);
-    expect(isTrialActive).toBe(true);
-  });
-
-  it('trial vencido después de 30 días', () => {
-    const created = new Date(Date.now() - (TRIAL_DAYS + 1) * DAY);
-    expect(computeTrialInfo(created).isTrialActive).toBe(false);
-  });
-
-  it('usuarios creados ANTES del despliegue del trial cuentan desde esa fecha', () => {
-    const viejo = new Date('2026-01-01T00:00:00.000Z');
-    const { trialExpiresAt } = computeTrialInfo(viejo);
-    expect(trialExpiresAt.getUTCFullYear()).toBe(2026);
-    expect(trialExpiresAt.getUTCMonth()).toBe(4); // mayo (14 abril + 30 días)
-    expect(trialExpiresAt.getUTCDate()).toBe(14);
-  });
-});
-
-// ============================================
-// 2) userHasActivePremium / requireActiveLicense
-// ============================================
-describe('requireActiveLicense', () => {
+describe('userHasActivePremium (v4.7.0: sin trial)', () => {
   beforeEach(() => {
     findUniqueMock.mockReset();
   });
 
-  it('licencia Pro vigente → permite (null)', async () => {
+  it('licencia Pro vigente → true', async () => {
     const id = userId();
     findUniqueMock.mockResolvedValue(
       userWith({ createdAt: new Date(Date.now() - 400 * DAY), licenses: [{ id: 'l1' }] })
     );
-    expect(await requireActiveLicense(id)).toBeNull();
     expect(await userHasActivePremium(id)).toBe(true);
   });
 
-  it('trial activo sin licencia → permite (null)', async () => {
+  it('cuenta nueva sin licencia → false (plan Free: YA NO hay trial de 30 días)', async () => {
     const id = userId();
     findUniqueMock.mockResolvedValue(userWith({ createdAt: new Date(Date.now() - 5 * DAY) }));
-    expect(await requireActiveLicense(id)).toBeNull();
+    expect(await userHasActivePremium(id)).toBe(false);
   });
 
-  it('trial vencido sin licencia → 402 LICENSE_REQUIRED', async () => {
+  it('cuenta antigua sin licencia (antes: trial vencido) → false', async () => {
     const id = userId();
     findUniqueMock.mockResolvedValue(userWith({ createdAt: new Date(Date.now() - 400 * DAY) }));
-    const deny = await requireActiveLicense(id);
-    expect(deny).not.toBeNull();
-    expect(deny!.status).toBe(402);
-    const body = await deny!.json();
-    expect(body.code).toBe('LICENSE_REQUIRED');
-    expect(body.error).toMatch(/período de prueba ha finalizado/i);
+    expect(await userHasActivePremium(id)).toBe(false);
   });
 
   it('licencia presente pero inactiva/vencida no cuenta (where de la query)', async () => {
     // La query pide licenses activas NO vencidas al modelo; si el
-    // mock devuelve vacío (Prisma ya filtró), el guard debe denegar
-    // aunque el usuario "tenga" licencias vencidas en BD.
+    // mock devuelve vacío (Prisma ya filtró), el guard debe denegar.
     const id = userId();
     findUniqueMock.mockResolvedValue(
       userWith({ createdAt: new Date(Date.now() - 400 * DAY), licenses: [] })
@@ -133,7 +118,7 @@ describe('requireActiveLicense', () => {
 });
 
 // ============================================
-// 3) Caché: caducidad del negativo + invalidación
+// 2) Caché: caducidad del negativo + invalidación
 // ============================================
 describe('caché del guard', () => {
   beforeEach(() => {
@@ -162,47 +147,137 @@ describe('caché del guard', () => {
   it('usuarios distintos no comparten caché', async () => {
     const a = userId();
     const b = userId();
-    findUniqueMock.mockResolvedValueOnce(userWith({ createdAt: new Date() }));
     findUniqueMock.mockResolvedValueOnce(
-      userWith({ createdAt: new Date(Date.now() - 400 * DAY) })
+      userWith({ createdAt: new Date(Date.now() - 400 * DAY), licenses: [{ id: 'l1' }] })
     );
+    findUniqueMock.mockResolvedValueOnce(userWith({ createdAt: new Date() }));
     expect(await userHasActivePremium(a)).toBe(true);
     expect(await userHasActivePremium(b)).toBe(false);
   });
 });
 
 // ============================================
-// 4) REGRESIÓN de rutas: 402 antes de la capa de datos
+// 3) requireFreeTierQuota — cuota del plan Free
 // ============================================
-// El Proxy del mock solo permite db.user.findUnique (lo que usa el
-// guard). Si una ruta con licencia denegada intenta leer/escribir
-// datos (db.pigeon, db.breeding...), el test explota con el mensaje
-// "ACCESO INESPERADO A LA BD".
+describe('requireFreeTierQuota', () => {
+  beforeEach(() => {
+    findUniqueMock.mockReset();
+    countMock.mockReset();
+  });
+
+  it('Free bajo el límite → null (puede crear)', async () => {
+    const id = userId();
+    findUniqueMock.mockResolvedValue(userWith({ createdAt: new Date() }));
+    countMock.mockResolvedValue(FREE_TIER_LIMITS.pigeon - 1);
+    expect(await requireFreeTierQuota(id, 'pigeon')).toBeNull();
+  });
+
+  it('Free al límite → 402 FREE_LIMIT_REACHED con entity/limit/current', async () => {
+    const id = userId();
+    findUniqueMock.mockResolvedValue(userWith({ createdAt: new Date() }));
+    countMock.mockResolvedValue(FREE_TIER_LIMITS.pigeon);
+    const deny = await requireFreeTierQuota(id, 'pigeon');
+    expect(deny).not.toBeNull();
+    expect(deny!.status).toBe(402);
+    const body = await deny!.json();
+    expect(body.code).toBe('FREE_LIMIT_REACHED');
+    expect(body.entity).toBe('pigeon');
+    expect(body.limit).toBe(FREE_TIER_LIMITS.pigeon);
+    expect(body.current).toBe(FREE_TIER_LIMITS.pigeon);
+    expect(body.error).toMatch(/plan Free/i);
+  });
+
+  it('Pro (licencia vigente) → null SIEMPRE, incluso al límite (sin contar)', async () => {
+    const id = userId();
+    findUniqueMock.mockResolvedValue(
+      userWith({ createdAt: new Date(), licenses: [{ id: 'l1' }] })
+    );
+    countMock.mockResolvedValue(999);
+    expect(await requireFreeTierQuota(id, 'pigeon')).toBeNull();
+    // El conteo no se ejecuta para Pro (corta antes)
+    expect(countMock).not.toHaveBeenCalled();
+  });
+
+  it('los límites del plan Free son los acordados (8/2/2/2/2/2)', () => {
+    expect(FREE_TIER_LIMITS).toEqual({
+      pigeon: 8,
+      breeding: 2,
+      treatment: 2,
+      capture: 2,
+      transaction: 2,
+      marketListing: 2,
+    });
+  });
+});
+
+// ============================================
+// 3b) requireProFeature — funciones exclusivas Pro
+// ============================================
+describe('requireProFeature', () => {
+  beforeEach(() => {
+    findUniqueMock.mockReset();
+  });
+
+  it('Free → 402 PRO_FEATURE_REQUIRED', async () => {
+    const id = userId();
+    findUniqueMock.mockResolvedValue(userWith({ createdAt: new Date() }));
+    const deny = await requireProFeature(id, 'estadisticas');
+    expect(deny).not.toBeNull();
+    expect(deny!.status).toBe(402);
+    const body = await deny!.json();
+    expect(body.code).toBe('PRO_FEATURE_REQUIRED');
+    expect(body.error).toMatch(/Estadísticas avanzadas/);
+  });
+
+  it('Pro → null', async () => {
+    const id = userId();
+    findUniqueMock.mockResolvedValue(
+      userWith({ createdAt: new Date(), licenses: [{ id: 'l1' }] })
+    );
+    expect(await requireProFeature(id, 'export')).toBeNull();
+    expect(await requireProFeature(id, 'import')).toBeNull();
+  });
+});
+
+// ============================================
+// 4) REGRESIÓN de rutas: Free al límite → 402 antes de la capa de datos
+// ============================================
+// El Proxy del mock solo permite lo que usan los guards (user +
+// counts). Si una ruta con cuota denegada intenta crear datos
+// (db.pigeon.create...), el test explota con "ACCESO INESPERADO".
 // ============================================
 vi.mock('@/lib/auth', () => ({
-  extractUserId: vi.fn().mockResolvedValue('user-vencido'),
+  extractUserId: vi.fn().mockResolvedValue('user-free-al-limite'),
 }));
 
 import { POST as pigeonsPOST } from '@/app/api/pigeons/route';
 import { POST as breedingsPOST } from '@/app/api/breedings/route';
 import { POST as syncPushPOST } from '@/app/api/sync/push/route';
-import { POST as uploadPOST } from '@/app/api/upload/route';
 
 type NextInit = ConstructorParameters<typeof NextRequest>[1];
 function req(url: string, init?: NextInit): NextRequest {
   return new NextRequest(`https://palomagest.test${url}`, init);
 }
 
-describe('C-3: escrituras con trial vencido → 402 sin tocar la capa de datos', () => {
+describe('freemium: Free al límite → 402 FREE_LIMIT_REACHED sin tocar la capa de datos', () => {
   beforeEach(() => {
     findUniqueMock.mockReset();
+    countMock.mockReset();
+    // Usuario Free (sin licencia) con 8 palomas y 2 reproducciones
     findUniqueMock.mockResolvedValue(
-      userWith({ createdAt: new Date(Date.now() - 400 * DAY) }) // trial vencido, sin licencia
+      userWith({ createdAt: new Date(Date.now() - 400 * DAY) })
     );
-    invalidateLicenseGuardCache('user-vencido');
+    countMock.mockImplementation(({ where }: { where: { userId?: string; sellerId?: string } }) =>
+      Promise.resolve(
+        where?.userId === 'user-free-al-limite' || where?.sellerId === 'user-free-al-limite'
+          ? 99 // al límite (o más) en todas las entidades
+          : 0
+      )
+    );
+    invalidateLicenseGuardCache('user-free-al-limite');
   });
 
-  it('POST /api/pigeons', async () => {
+  it('POST /api/pigeons (8/8 palomas) → 402 FREE_LIMIT_REACHED', async () => {
     const res = await pigeonsPOST(
       req('/api/pigeons', {
         method: 'POST',
@@ -211,12 +286,10 @@ describe('C-3: escrituras con trial vencido → 402 sin tocar la capa de datos',
       })
     );
     expect(res.status).toBe(402);
-    expect((await res.json()).code).toBe('LICENSE_REQUIRED');
+    expect((await res.json()).code).toBe('FREE_LIMIT_REACHED');
   });
 
-  it('POST /api/breedings', async () => {
-    // Esta ruta valida el body ANTES del auth (diseño histórico):
-    // body válido para llegar hasta el guard
+  it('POST /api/breedings (2/2 reproducciones) → 402', async () => {
     const res = await breedingsPOST(
       req('/api/breedings', {
         method: 'POST',
@@ -225,9 +298,10 @@ describe('C-3: escrituras con trial vencido → 402 sin tocar la capa de datos',
       })
     );
     expect(res.status).toBe(402);
+    expect((await res.json()).code).toBe('FREE_LIMIT_REACHED');
   });
 
-  it('POST /api/sync/push (el camino offline ya no esquiva el paywall)', async () => {
+  it('POST /api/sync/push: create sobre el límite → error POR OP (batch 200, sin 402 global)', async () => {
     const res = await syncPushPOST(
       req('/api/sync/push', {
         method: 'POST',
@@ -235,7 +309,7 @@ describe('C-3: escrituras con trial vencido → 402 sin tocar la capa de datos',
         body: JSON.stringify({
           ops: [
             {
-              clientOpId: 'op-1',
+              clientOpId: 'op-quota-1',
               entity: 'pigeons',
               action: 'create',
               data: { name: 'Offline', color: 'Gris', sex: 'MALE', role: 'VUELO' },
@@ -244,17 +318,12 @@ describe('C-3: escrituras con trial vencido → 402 sin tocar la capa de datos',
         }),
       })
     );
-    expect(res.status).toBe(402);
-  });
-
-  it('POST /api/upload', async () => {
-    const res = await uploadPOST(
-      req('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: 'data:image/png;base64,x', filename: 'f.png' }),
-      })
-    );
-    expect(res.status).toBe(402);
+    // v4.7.0: el batch NO se bloquea entero (no envenena el outbox) —
+    // la op de create recibe error de cuota individual
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    const op = data.results.find((r: { clientOpId: string }) => r.clientOpId === 'op-quota-1');
+    expect(op.status).toBe('error');
+    expect(op.error).toMatch(/plan Free/i);
   });
 });

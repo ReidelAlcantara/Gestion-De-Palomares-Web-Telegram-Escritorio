@@ -1,13 +1,17 @@
 // ============================================
-// E2E F7 — PUERTA DE LICENCIA (trial expirado)
+// E2E F7 — FREEMIUM REAL (v4.7.0)
 // ============================================
-// Criterio del plan §7-F7: "trial expirado → pantalla licencia".
+// Criterio del modelo (directriz del dueño): la app es gratuita con
+// registros y funciones limitados — el plan Free usa la app COMPLETA
+// dentro de sus cuotas y NO hay puerta que lo fuerce a la pantalla
+// de licencia (el upgrade aparece al alcanzar un límite o desde el
+// menú). El plan Pro lo ve todo sin límites.
 //
-// Usuario autenticado (JWT válido) cuyo /api/license/status
-// devuelve isPremium:false (prueba vencida, sin licencia):
-// el AppShell DEBE forzar la pantalla de Suscripción y la app
-// muestra "Acceso Limitado" + los métodos de activación
-// (QvaPay primero, Telegram Stars, solicitud manual, regalo).
+//   1. Usuario Free autenticado → dashboard normal, sin "Acceso
+//      Limitado", y la pantalla de Licencia muestra "Plan Free" con
+//      los métodos de activación.
+//   2. Usuario Pro → dashboard con su nombre (sin límites).
+//   3. JWT revocado (401) → sesión limpiada → login.
 // ============================================
 import { test, expect } from '@playwright/test';
 import {
@@ -21,24 +25,46 @@ import {
 
 test.beforeAll(() => requireLocalFlowsServer());
 
-test.describe('Trial expirado → pantalla de licencia', () => {
-  test('usuario sin premium queda retenido en Suscripción', async ({ page }) => {
+test.describe('Freemium real — plan Free sin puerta de licencia', () => {
+  test('usuario Free llega al dashboard y NO se le fuerza la suscripción', async ({ page }) => {
     await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
+    await seedRegisteredUser(page, E2E_USERS.existing);
     await installFlowsMocks(page, {
       session: { status: 200, user: E2E_USERS.existing },
-      license: 'expired',
+      license: 'free',
     });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    // El shell fuerza la pantalla de licencia (aunque el splash
-    // intente ir al dashboard: la puerta siempre gana)
-    await expect(page.getByText('Suscripción').first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText('Gestión de Licencias')).toBeVisible();
+    // Free usa la app con normalidad: dashboard con su nombre
+    await expect(page.getByRole('heading', { name: E2E_USERS.existing.username })).toBeVisible({
+      timeout: 20_000,
+    });
 
-    // Estado: acceso limitado, suscripción pendiente
-    await expect(page.getByText('Acceso Limitado')).toBeVisible();
-    await expect(page.getByText('Suscripción Pendiente')).toBeVisible();
+    // Ya NO existe el estado "Acceso Limitado" del modelo trial
+    await expect(page.getByText('Acceso Limitado')).toHaveCount(0);
+    await expect(page.getByText('Suscripción Pendiente')).toHaveCount(0);
+  });
+
+  test('usuario Free: la pantalla de Licencia muestra el plan y los métodos', async ({ page }) => {
+    await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
+    await seedRegisteredUser(page, E2E_USERS.existing);
+    await installFlowsMocks(page, {
+      session: { status: 200, user: E2E_USERS.existing },
+      license: 'free',
+    });
+
+    await page.goto('/?screen=licencia', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByText('Gestión de Licencias')).toBeVisible({ timeout: 20_000 });
+
+    // Estado: plan Free (gratis para siempre), sin "Acceso Limitado"
+    await expect(page.getByText('Plan Free', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Acceso Limitado')).toHaveCount(0);
+
+    // Uso del plan Free visible (barras de progreso)
+    await expect(page.getByText('Uso de tus registros')).toBeVisible();
+    await expect(page.getByText('Palomas', { exact: true })).toBeVisible();
 
     // Los 4 métodos de activación están ofrecidos
     await expect(page.getByRole('button', { name: /QvaPay/ })).toBeVisible();
@@ -47,17 +73,16 @@ test.describe('Trial expirado → pantalla de licencia', () => {
     await expect(page.getByRole('button', { name: /Clave de Regalo/ })).toBeVisible();
   });
 
-  test('con trial activo NO se fuerza la pantalla de licencia', async ({ page }) => {
+  test('usuario Pro (licencia activa) → dashboard normal', async ({ page }) => {
     await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
     await seedRegisteredUser(page, E2E_USERS.existing);
     await installFlowsMocks(page, {
       session: { status: 200, user: E2E_USERS.existing },
-      license: 'trial',
+      license: 'premium',
     });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    // Trial activo (isPremium) → dashboard normal
     await expect(page.getByRole('heading', { name: E2E_USERS.existing.username })).toBeVisible({
       timeout: 20_000,
     });
@@ -68,7 +93,7 @@ test.describe('Trial expirado → pantalla de licencia', () => {
     await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
     await installFlowsMocks(page, {
       session: { status: 401 },
-      license: 'trial',
+      license: 'free',
     });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });

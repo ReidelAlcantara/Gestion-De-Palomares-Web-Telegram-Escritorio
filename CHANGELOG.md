@@ -4,6 +4,78 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.7.0] — 2026-11-27: freemium real — Free para siempre con límites · Pro ilimitado
+
+#### Contexto (directriz del dueño)
+«Quiero que implementes modelo freemium real, o sea: la app gratuita
+con funciones y registros limitados sin excederse — registro de 8
+palomas, 2 reproducciones, dos tratamientos, dos capturas, etc. —
+nivel Pro, acceso total sin límites.»
+
+Hasta ahora el modelo era un trial de 30 días → paywall total (402 en
+TODA escritura). Con v4.7.0 la app es gratuita para siempre y el
+paywall pasa a ser quirúrgico: solo la CREACIÓN por encima de las
+cuotas del plan Free.
+
+#### Límites del plan Free (fuente única: `src/lib/freemium.ts`)
+| Entidad | Límite Free |
+|---|---|
+| Palomas | **8** |
+| Reproducciones | **2** |
+| Tratamientos | **2** |
+| Capturas | **2** |
+| Transacciones (compra-venta) | **2** |
+| Publicaciones del mercado | **2** |
+
+Filosofía: cuentan los registros NO eliminados (el soft delete libera
+el hueco); solo se verifica la CREACIÓN — editar y borrar es siempre
+libre; un usuario que ya superó el límite NO pierde nada (sus datos
+siguen visibles y editables, solo no puede crear más).
+
+#### Funciones exclusivas del plan Pro
+- Estadísticas avanzadas (`/api/statistics` + candado en la pantalla;
+  el Dashboard con sus KPIs sigue libre para todos).
+- Respaldo de datos: exportar (`/api/settings/export` + challenge) e
+  importar (`/api/settings/import`).
+
+#### Backend
+- `src/lib/freemium.ts` (nuevo): límites, conteo por entidad,
+  `requireFreeTierQuota` (402 `FREE_LIMIT_REACHED` con entity/limit/
+  current) y `requireProFeature` (402 `PRO_FEATURE_REQUIRED`).
+- `license-guard.ts`: SIN trial — `userHasActivePremium` = solo
+  licencia activa (el resto del guard y la caché quedan igual).
+- 7 rutas de creación con cuota · ~28 rutas de gestión/config/admin
+  LIBERADAS (PUT/PATCH/DELETE/baja/recover/state/pacientes/share/
+  photos/catálogos/seed/reset/upload/award/competiciones-admin).
+- `sync/push`: la cuota se aplica POR OPERACIÓN (create) — nunca un
+  402 global que envenenara el outbox del cliente (los updates y
+  deletes sincronizan siempre).
+- `/api/license/status`: responde `plan` ('free'|'pro'), `limits`,
+  `usage` (conteos vivos) — sin trialInfo.
+
+#### Frontend
+- AppShell: SIN puerta que fuerce la pantalla de licencia (el plan
+  Free navega la app completa; el upgrade aparece al tocar un límite).
+- LicenciaScreen: banner del plan (Free/Pro), tarjeta «Tu Plan Free»
+  con barras de uso por entidad, métodos de activación para Free.
+- Estadísticas: candado Pro con CTA a licencia (402 detectado).
+- Store: `plan`/`planLimits`/`planUsage` sustituyen a `trialInfo`.
+- Landing: planes Free (límites explícitos) y Pro; FAQ del freemium.
+
+#### Migración de usuarios existentes
+- Cuentas nuevas → plan Free al instante (sin trial).
+- Trial vencido → plan Free con acceso de vuelta (creación dentro de
+  cuotas). Trial activo → plan Free (ya no expira a los 30 días).
+- Licencia activa → Pro. Licencia vencida → Free sin perder datos.
+
+#### Verificación
+tsc ✅ · eslint ✅ · vitest **629/629** (license-guard reescrito al
+modelo freemium + barrido de rutas por grupos: cuota/Pro/gestión) ·
+e2e flujos actualizados (freemium: dashboard sin puerta, licencia con
+uso del plan, pago QvaPay navegando directo).
+
+---
+
 ## [4.6.0] — 2026-11-27: autenticación exclusiva por plataforma + login web con Telegram
 
 #### Contexto (directriz del dueño)

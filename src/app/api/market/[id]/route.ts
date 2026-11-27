@@ -9,7 +9,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 
 export async function GET(
   request: NextRequest,
@@ -64,10 +63,6 @@ export async function PUT(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const listing = await db.marketListing.findUnique({ where: { id } });
     if (!listing) {
@@ -111,10 +106,6 @@ export async function DELETE(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const listing = await db.marketListing.findUnique({ where: { id } });
     if (!listing) {
@@ -142,10 +133,6 @@ export async function PATCH(
     const userId = await extractUserId(request);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
     const { action } = body;

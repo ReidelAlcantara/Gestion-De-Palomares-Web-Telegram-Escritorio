@@ -12,6 +12,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart3,
+  Lock,
   Bird,
   Heart,
   Pill,
@@ -44,6 +45,7 @@ import {
   Legend,
 } from 'recharts';
 import { apiFetch } from '@/lib/api';
+import { useAppStore } from '@/store/app-store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -205,7 +207,12 @@ export function EstadisticasScreen() {
   // v4.3.1 (auditoría): estado de error con reintento — antes un fallo dejaba
   // data en null y la pantalla en blanco sin forma de reintentar
   const [error, setError] = useState(false);
+  // v4.7.0 (freemium): Estadísticas avanzadas es función del plan Pro —
+  // el API responde 402 PRO_FEATURE_REQUIRED y esta pantalla muestra
+  // el candado con CTA a la licencia (el Dashboard sigue libre).
+  const [proLocked, setProLocked] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const navigate = useAppStore((s) => s.navigate);
 
   const fetchData = async () => {
     setLoading(true);
@@ -214,6 +221,9 @@ export function EstadisticasScreen() {
       const res = await apiFetch('/api/statistics');
       if (res.ok) {
         setData(await res.json());
+      } else if (res.status === 402) {
+        // Plan Free: función exclusiva Pro (no es un error de red)
+        setProLocked(true);
       } else {
         setError(true);
       }
@@ -275,6 +285,29 @@ export function EstadisticasScreen() {
     }
     return { captureTrend, balanceTrend };
   }, [data]);
+
+  // v4.7.0 (freemium): candado Pro — la función es exclusiva del plan
+  if (proLocked) {
+    return (
+      <div className="fixed inset-0 z-50 bg-background flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <div className="size-20 rounded-[2rem] bg-primary/10 flex items-center justify-center">
+          <Lock className="size-10 text-primary" />
+        </div>
+        <div className="space-y-2">
+          <p className="text-lg font-black uppercase tracking-tight">Estadísticas Avanzadas</p>
+          <p className="text-[11px] font-bold text-muted-foreground/70 leading-relaxed max-w-xs">
+            Función exclusiva del plan Pro. El Dashboard con los KPIs de tu palomar sigue siendo libre para todos.
+          </p>
+        </div>
+        <Button
+          className="h-12 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-primary/20"
+          onClick={() => navigate('licencia')}
+        >
+          Ver Plan Pro
+        </Button>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

@@ -51,7 +51,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
+import {
+  FREE_TIER_LABELS,
+  FREE_TIER_LIMITS,
+  countFreeTierEntity,
+  type FreeTierEntity,
+} from '@/lib/freemium';
+import { userHasActivePremium } from '@/lib/license-guard';
+
+// Entidades del push con cuota en el plan Free (v4.7.0): el mapa al
+// singular de src/lib/freemium.ts. catalog/profile no son registros
+// de negocio (listas de configuración y perfil) → libres.
+const PUSH_QUOTA_ENTITIES: Partial<Record<Entity, FreeTierEntity>> = {
+  pigeons: 'pigeon',
+  breedings: 'breeding',
+  treatments: 'treatment',
+  captures: 'capture',
+  transactions: 'transaction',
+};
 import { cancelTreatmentPlans } from '@/lib/notifications';
 import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
 
@@ -977,10 +994,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
+    // v4.7.0 (freemium real): sin paywall global del batch — los
+    // updates/deletes son SIEMPRE libres y cada CREATE respeta los
+    // límites del plan Free. Un 402 de batch entero envenenaría el
+    // outbox del cliente (reintento infinito de ops sanas), así que
+    // el rechazo es POR OPERACIÓN (status 'error' → el outbox la
+    // descarta tras N intentos, como cualquier error de validación).
+    const isPremiumUser = await userHasActivePremium(userId);
+    // Conteo vivo por entidad (solo para Free): arranca en BD y suma
+    // los creates YA aprobados en este batch — el cupo se respeta
+    // también dentro del lote.
+    const liveCounts = new Map<FreeTierEntity, number>();
+    if (!isPremiumUser) {
+      const entities = [...new Set(Object.values(PUSH_QUOTA_ENTITIES))];
+      await Promise.all(
+        entities.map(async (entity) => {
+          liveCounts.set(entity, await countFreeTierEntity(userId, entity));
+        })
+      );
+    }
+    /** ¿Cupo para un create más? (null = aprobado · string = error) */
+    const quotaCheck = (op: PushOp): string | null => {
+      if (isPremiumUser || op.action !== 'create') return null;
+      const entity = PUSH_QUOTA_ENTITIES[op.entity];
+      if (!entity) return null;
+      const limit = FREE_TIER_LIMITS[entity];
+      const current = liveCounts.get(entity) ?? 0;
+      if (current < limit) {
+        liveCounts.set(entity, current + 1);
+        return null;
+      }
+      return (
+        `Límite del plan Free alcanzado: ${limit} ${FREE_TIER_LABELS[entity]}. ` +
+        'Pasa a Pro para crear registros ilimitados.'
+      );
+    };
 
     const body = await request.json();
     const ops: PushOp[] = Array.isArray(body?.ops) ? body.ops : [];
@@ -1053,6 +1101,15 @@ export async function POST(request: NextRequest) {
           continue;
         }
         results.push({ clientOpId: op.clientOpId, status: 'conflict', error: 'Operación registrada por otro usuario' });
+        continue;
+      }
+
+      // v4.7.0: cuota del plan Free POR OPERACIÓN (create) — ver
+      // comentario del bloque de cuota arriba. Los errores de cuota
+      // son permanentes (el outbox los descarta tras N intentos).
+      const quotaError = quotaCheck(op);
+      if (quotaError) {
+        results.push({ clientOpId: op.clientOpId, status: 'error', error: quotaError });
         continue;
       }
 

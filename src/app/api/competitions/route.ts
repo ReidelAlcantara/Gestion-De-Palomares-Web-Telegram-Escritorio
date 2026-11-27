@@ -10,7 +10,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 import { parseListPagination } from '@/lib/pagination';
 
 
@@ -73,10 +72,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden. Solo el administrador puede crear competiciones.' }, { status: 403 });
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const body = await request.json();
     const { name, type, date, location, distance, weather, notes, imageUrl } = body;

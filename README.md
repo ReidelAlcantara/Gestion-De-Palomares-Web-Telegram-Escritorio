@@ -30,7 +30,8 @@ bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK
 (Capacitor) y como contenedor embebido (mini-apps).
 
 > 🚧 **Ruta estratégica actual (2026-Q4)**: inserción en el **marketplace de mini-apps de QvaPay**
-> con auth propia de la plataforma y monetización **Free 30 días / Pro 1 qUSD al año**.
+> con auth propia de la plataforma y monetización **freemium real: Free para siempre con
+> límites / Pro anual ilimitado**.
 > Ver el plan completo: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
 
 ### 🔐 Autenticación exclusiva por plataforma (v4.6.0)
@@ -61,7 +62,7 @@ con la bienvenida y el botón que abre la mini-app.
 | 6 | **Compra-Venta** | Transacciones del palomar con balance financiero + **mercado común** multiusuario |
 | 7 | **Estadísticas** | Recharts + snapshots mensuales automáticos |
 | 8 | **Configuración** | Perfil, listas configurables (colores/razas/clima/…), import/export JSON, panel de sync |
-| 9 | **Licencia** | Trial 30 días · activación por QvaPay (1 qUSD/año), manual (transferencia CUP automatizada contra el bot) o gift |
+| 9 | **Licencia** | Freemium real (v4.7.0): Free para siempre — 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones, 2 publicaciones del mercado · Pro anual ilimitado por QvaPay, Stars, transferencia CUP automatizada contra el bot o gift |
 
 ### 🏦 Activación manual automatizada (v4.5.0)
 

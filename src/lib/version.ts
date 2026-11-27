@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.6.0';
+export const APP_VERSION = '4.7.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.7.0',
+    date: '2026-11-27',
+    title: 'Freemium real: Free para siempre con límites · Pro ilimitado',
+    changes: [
+      '🎁 La app es gratuita PARA SIEMPRE: 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones y 2 publicaciones del mercado — sin caducidad ni puerta que te saque de la app',
+      '👑 Plan Pro anual: registros ILIMITADOS en todos los módulos, Estadísticas avanzadas y respaldo completo (exportar/importar tus datos)',
+      '✏️ Editar y borrar es siempre libre: si superaste un límite, tus registros siguen visibles y editables — solo se acota la creación',
+      '📊 Nueva pantalla de Licencia con tu plan y barras de uso (8/8 palomas, 2/2 tratamientos...) — el upgrade aparece justo cuando lo necesitas',
+      '🔒 Sin trial: las cuentas nuevas empiezan en el plan Free directamente y las licencias vencidas pasan a Free sin perder nada',
+    ],
+  },
   {
     version: '4.6.0',
     date: '2026-11-27',

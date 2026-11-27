@@ -28,7 +28,8 @@ vi.mock('@/lib/db', () => ({ db: dbMock }));
 
 // Paywall del servidor: licencia vigente (los tests no son de paywall)
 vi.mock('@/lib/license-guard', () => ({
-  requireActiveLicense: vi.fn(async () => null),
+  // v4.7.0 (freemium): Pro → sin cuotas (requireFreeTierQuota/requireProFeature cortan antes)
+  userHasActivePremium: vi.fn(async () => true),
   invalidateLicenseGuardCache: vi.fn(),
 }));
 

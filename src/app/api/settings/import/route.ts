@@ -19,7 +19,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireActiveLicense } from "@/lib/license-guard";
+import { requireProFeature } from "@/lib/freemium";
 
 const MAX_TOTAL_RECORDS = 5000;
 
@@ -89,8 +89,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
+    // v4.7.0 (freemium): importar respaldo es una función del plan Pro
+    const proDeny = await requireProFeature(userId, 'import');
+    if (proDeny) return proDeny;
 
     const body = await request.json();
 

@@ -196,13 +196,12 @@ const MODULES = [
     icon: Key,
     color: 'text-amber-500',
     bg: 'bg-amber-500/10',
-    description: 'Sistema de licencias con trial de 30 días, activación por clave de regalo, solicitud manual o pago con Telegram Stars.',
+    description: 'App gratuita con funciones y registros limitados, y plan Pro anual ilimitado: activación por QvaPay, Telegram Stars, solicitud manual o clave de regalo.',
     features: [
-      'Trial de 30 días automático al registrarse',
-      'Activación con clave de 16 caracteres (GIFT)',
-      'Pago con Telegram Stars (500 ⭐ / 1 año)',
+      'Gratis para siempre: 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas',
+      'Plan Pro anual: registros ilimitados',
+      'Pago con Telegram Stars o QvaPay',
       'Solicitud manual aprobada por admin',
-      'Huella digital del dispositivo',
     ],
   },
 ];
@@ -259,36 +258,39 @@ const TECH_FEATURES = [
 ];
 
 // ============================================
-// Plan de precios
+// Plan de precios (v4.7.0: freemium real — Free para siempre con
+// límites · Pro anual ilimitado)
 // ============================================
 const PRICING = [
   {
-    name: 'Trial',
+    name: 'Free',
     price: 'Gratis',
-    period: '30 días',
-    description: 'Acceso completo a todas las funciones para evaluar la app.',
+    period: 'para siempre',
+    description: 'Suficiente para administrar un palomar real de tamaño amateur.',
     features: [
-      'Todos los módulos desbloqueados',
+      '8 palomas registradas',
+      '2 reproducciones · 2 tratamientos · 2 capturas',
+      '2 transacciones y 2 publicaciones del mercado',
+      'Dashboard, competiciones y rankings',
       'Notificaciones vía Telegram',
-      'Sin tarjeta de crédito',
-      'Datos persistentes en la nube',
     ],
-    cta: 'Iniciar Trial Gratis',
+    cta: 'Empezar Gratis',
     highlight: false,
   },
   {
-    name: 'Premium Anual',
+    name: 'Pro Anual',
     price: '1 qUSD',
     period: '1 año',
     description: 'Licencia anual con acceso completo y soporte prioritario. Paga con QvaPay o Telegram Stars.',
     features: [
-      'Todo lo del Trial, sin límite de tiempo',
+      'Registros ILIMITADOS en todos los módulos',
+      'Estadísticas avanzadas completas',
+      'Respaldo: exporta e importa tus datos',
       'Pago instantáneo con QvaPay (saldo o tarjeta)',
       'Alternativa: Telegram Stars (500 ⭐)',
-      'Sincronización multi-dispositivo',
       'Soporte prioritario y novedades primero',
     ],
-    cta: 'Activar Premium',
+    cta: 'Activar Pro',
     highlight: true,
   },
   {
@@ -328,8 +330,8 @@ const FAQ = [
     a: 'Con QvaPay: la activación anual cuesta 1 qUSD y se paga al instante con tu saldo, desde la web o desde la mini app de QvaPay. También puedes activar con Telegram Stars (500 ⭐), canjear una clave de regalo de 16 caracteres o solicitar la activación manual al administrador (transferencia o efectivo).',
   },
   {
-    q: '¿Qué pasa con mis datos si no renuevo la licencia?',
-    a: 'Tus datos se conservan indefinidamente. Si la licencia expira, pierdes acceso a la app pero tus palomas, reproducciones, tratamientos y estadísticas siguen en la base de datos. Al renovar, recuperas acceso completo a todo.',
+    q: '¿Qué pasa con mis datos si no renuevo la licencia Pro?',
+    a: 'Nada se pierde: tu cuenta pasa automáticamente al plan Free (gratis para siempre) y todos tus registros siguen ahí — visibles y editables. Lo único que se limita es CREAR registros nuevos por encima de las cuotas del plan Free (8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas...) y las funciones Pro (Estadísticas avanzadas y respaldo).',
   },
   {
     q: '¿Cómo funcionan las competiciones y rankings?',
@@ -843,7 +845,7 @@ export function LandingScreen() {
               <span className="text-primary italic">Simples</span>
             </h2>
             <p className="text-sm text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              Empieza gratis por 30 días. Sin compromisos. Cuando estés listo,
+              Empieza gratis hoy. Sin compromisos. Cuando tu palomar crezca,
               elige el método de activación que más te convenga.
             </p>
           </motion.div>
@@ -1000,7 +1002,7 @@ export function LandingScreen() {
             className="text-base text-muted-foreground max-w-xl mx-auto mb-10 leading-relaxed"
           >
             Únete a la nueva generación de criadores que gestionan su palomar con
-            tecnología de punta. 30 días gratis, sin compromisos.
+            tecnología de punta. Gratis para empezar, sin compromisos.
           </motion.p>
 
           <motion.div

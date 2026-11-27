@@ -17,6 +17,7 @@ import { db } from '@/lib/db';
 import { APP_VERSION } from '@/lib/version';
 import { extractUserId } from '@/lib/auth';
 import { verifyExportCode } from '@/lib/export-stepup';
+import { requireProFeature } from '@/lib/freemium';
 
 export async function POST(request: NextRequest) {
   try {
@@ -30,6 +31,12 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    // v4.7.0 (freemium): exportar el respaldo completo es una función
+    // del plan Pro (los datos SIEMPRE son del usuario; puede liberar
+    // cupos borrando registros y pedir su copia al soporte)
+    const proDeny = await requireProFeature(userId, 'export');
+    if (proDeny) return proDeny;
 
     // ── Step-up (P1-07): código de un solo uso obligatorio ──
     let code = '';

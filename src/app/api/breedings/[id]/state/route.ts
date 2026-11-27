@@ -13,7 +13,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireActiveLicense } from "@/lib/license-guard";
 import { generateBreedingNotifications } from "@/lib/notifications";
 
 // ============================================
@@ -57,10 +56,6 @@ export async function PATCH(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const { id } = await params;
     const body = await request.json();

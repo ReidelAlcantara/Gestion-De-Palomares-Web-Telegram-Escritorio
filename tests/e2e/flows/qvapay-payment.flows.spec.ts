@@ -7,7 +7,8 @@
 // pantalla queda a la escucha del estado (webhook → BD → /status).
 // Aquí se simula el Modo prueba de QvaPay:
 //
-//   1. Usuario con trial vencido → pantalla Suscripción
+//   1. Usuario del plan Free → pantalla Suscripción (v4.7.0: sin
+//      puerta forzada — se navega directo con ?screen=licencia)
 //   2. Método QvaPay → "Pagar 1 qUSD" → POST /api/license/qvapay-payment
 //      → {transactionUuid, paymentUrl}
 //   3. Se abre la URL de pago (pestaña capturada; el HTML de la
@@ -21,6 +22,7 @@ import {
   requireLocalFlowsServer,
   installFlowsMocks,
   seedWebSession,
+  seedRegisteredUser,
   queueResponses,
   E2E_TOKEN,
   E2E_USERS,
@@ -31,6 +33,7 @@ test.beforeAll(() => requireLocalFlowsServer());
 test.describe('Pago QvaPay en web → activación Pro', () => {
   test('factura → pestaña de pago → confirmación → Pro activo', async ({ page, context }) => {
     await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
+    await seedRegisteredUser(page, E2E_USERS.existing);
     await installFlowsMocks(page, {
       session: { status: 200, user: E2E_USERS.existing },
       license: 'expired',
@@ -64,9 +67,9 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
       { status: 200, body: { status: 'activated', expiresAt: new Date(Date.now() + 364 * 86_400_000).toISOString() } },
     ]);
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?screen=licencia', { waitUntil: 'domcontentloaded' });
 
-    // 1. Puerta de licencia (trial vencido)
+    // 1. Pantalla de licencia (plan Free, v4.7.0: sin puerta forzada)
     await expect(page.getByText('Suscripción').first()).toBeVisible({ timeout: 20_000 });
 
     // 2. Elegir QvaPay y pagar
@@ -85,14 +88,14 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
 
     // La pantalla quedó esperando la confirmación
     await expect(page.getByText(/Esperando tu pago en QvaPay/)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Acceso Limitado')).toBeVisible();
+    await expect(page.getByText('Plan Free', { exact: true }).first()).toBeVisible();
 
     // 4. "Ya pagué" → el estado llega 'activated' (webhook simulado)
     await page.getByRole('button', { name: /Ya pagué — Comprobar ahora/ }).click();
 
     // 5. Pro activo: toast + banner premium + métodos desmontados
     await expect(page.getByText('¡Licencia Pro activada!')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Nivel Premium')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Nivel Pro', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Activación Full')).toBeVisible();
     await expect(page.getByRole('button', { name: /Pagar 1 qUSD con QvaPay/ })).toHaveCount(0);
 
@@ -106,6 +109,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
 
   test('pago cancelado → vuelve a poder intentarlo', async ({ page, context }) => {
     await seedWebSession(page, E2E_TOKEN, E2E_USERS.existing);
+    await seedRegisteredUser(page, E2E_USERS.existing);
     await installFlowsMocks(page, {
       session: { status: 200, user: E2E_USERS.existing },
       license: 'expired',
@@ -122,7 +126,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
       { status: 200, body: { status: 'cancelled' } },
     ]);
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?screen=licencia', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Suscripción').first()).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole('button', { name: /^QvaPay/ }).click();

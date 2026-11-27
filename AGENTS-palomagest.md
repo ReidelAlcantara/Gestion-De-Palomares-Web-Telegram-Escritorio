@@ -976,17 +976,18 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
 
 ## 14. Módulo 9: Licencia
 
-### Sistema de Licencia
+### Modelo de licencia (v4.7.0 — freemium real)
 
 | Aspecto | Detalle |
 |---|---|
-| **Registro** | En línea con verificación en PostgreSQL |
-| **Backend** | Next.js API Routes + Prisma |
-| **Dispositivos máximos** | 1 por licencia (deviceFingerprint) |
+| **Modelo** | Freemium real: Free para siempre con límites · Pro anual ilimitado |
+| **Plan Free** | 8 palomas · 2 reproducciones · 2 tratamientos · 2 capturas · 2 transacciones · 2 publicaciones del mercado (fuente única: `src/lib/freemium.ts`) |
+| **Funciones Pro** | Estadísticas avanzadas · exportar/importar respaldo |
+| **Filosofía de límites** | Solo se verifica la CREACIÓN (editar/borrar siempre libre); cuentan los registros NO eliminados; superar el límite no borra nada |
+| **Backend** | Next.js API Routes + Prisma · guards: `requireFreeTierQuota` (402 FREE_LIMIT_REACHED) y `requireProFeature` (402 PRO_FEATURE_REQUIRED) |
+| **Plan Pro** | Licencia activa no vencida (`userHasActivePremium` — SIN trial desde v4.7.0) |
 | **Generación** | Clave alfanumérica de 16 caracteres |
-| **Asociación** | NO vinculada a email ni teléfono |
 | **Algoritmo** | JWT HMAC-SHA256 para sesiones web |
-| **Trial** | 30 días automáticos desde el registro del usuario |
 
 ### Formato de Licencia
 
@@ -994,7 +995,7 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
 - Almacenado en el modelo `License` con `licenseKey @unique`.
 - Incluye huella digital del dispositivo (`deviceFingerprint`) para detección de duplicados.
 - Fecha de expiración (`expiresAt`) calculada al activar (+1 año).
-- Tres tipos: STARS (Telegram Stars), MANUAL (admin), GIFT (clave de regalo).
+- Tipos: QVAPAY (factura), STARS (Telegram Stars), MANUAL (admin), GIFT (clave de regalo).
 
 ### Flujo de Licencia
 
@@ -1009,7 +1010,9 @@ El usuario puede agregar, editar y eliminar elementos de estas listas:
    e. ¿No está vinculada a otro dispositivo? (deviceFingerprint)
 4. Si válida → se activa por 1 año, se vincula al usuario y dispositivo.
 5. Si inválida/expirada → se muestra mensaje solicitando compra.
-6. Trial de 30 días automático desde el registro del usuario.
+6. v4.7.0 (freemium): sin clave, el plan Free es el estado base de toda
+   cuenta — gratis para siempre con las cuotas de src/lib/freemium.ts
+   (GET /api/license/status responde plan/limits/usage).
 ```
 
 ### Flujo de Activación MANUAL automatizado (v4.5.0)

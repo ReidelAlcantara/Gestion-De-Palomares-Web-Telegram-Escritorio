@@ -9,7 +9,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Key,
   ShieldCheck,
-  ShieldX,
   CheckCircle2,
   XCircle,
   Clock,
@@ -39,7 +38,7 @@ import { haptic } from '@/lib/haptics';
 import { qvapayPaymentErrorMessage } from '@/lib/qvapay-client';
 
 export function LicenciaScreen() {
-  const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, trialInfo } = useAppStore();
+  const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, plan, planLimits, planUsage } = useAppStore();
   
   const [method, setMethod] = useState<'qvapay' | 'stars' | 'manual' | 'gift' | null>(null);
   // v4.5.0 (flujo manual end-to-end): instrucciones del pago manual
@@ -100,7 +99,11 @@ export function LicenciaScreen() {
             data.license?.activatedAt || null,
             data.license?.expiresAt || null,
             !!data.pendingRequest,
-            data.trialInfo || undefined
+            {
+              plan: data.plan === 'pro' ? 'pro' : 'free',
+              limits: data.limits ?? null,
+              usage: data.usage ?? null,
+            }
           );
           if (data.pendingRequest) {
             // Solicitud pendiente: recuperar el código/estado del pago
@@ -318,7 +321,7 @@ export function LicenciaScreen() {
           licenseActivatedAt,
           licenseExpiresAt,
           true, // hasPendingRequest = true tras enviar
-          trialInfo || undefined
+          { plan: isPremium ? 'pro' : 'free', limits: planLimits, usage: planUsage }
         );
       } else {
         const data = await res.json();
@@ -355,7 +358,7 @@ export function LicenciaScreen() {
           new Date().toISOString(),
           data?.license?.expiresAt ?? null,
           false, // hasPendingRequest = false
-          trialInfo || undefined
+          { plan: 'pro' as const, limits: null, usage: null }
         );
         setGiftKey('');
       } else {
@@ -394,8 +397,6 @@ export function LicenciaScreen() {
     );
   }
 
-  const isTrial = trialInfo?.isTrialActive && !licenseExpiresAt && isPremium;
-
   return (
     <div className="min-h-screen relative pb-32">
       {/* Fondo aurora boreal */}
@@ -419,30 +420,24 @@ export function LicenciaScreen() {
         <motion.div 
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
           className={`relative p-8 rounded-[2.5rem] overflow-hidden border border-white/10 shadow-2xl ${
-            isPremium ? 'bg-gradient-to-br from-success/20 to-success/5' : 'bg-gradient-to-br from-destructive/20 to-destructive/5'
+            isPremium ? 'bg-gradient-to-br from-success/20 to-success/5' : 'bg-gradient-to-br from-primary/15 to-primary/5'
           }`}
         >
            {/* Background Effect */}
-           <div className={`absolute top-0 right-0 size-40 blur-[80px] opacity-30 ${isPremium ? 'bg-success' : 'bg-destructive'}`} />
+           <div className={`absolute top-0 right-0 size-40 blur-[80px] opacity-30 ${isPremium ? 'bg-success' : 'bg-primary'}`} />
            
            <div className="relative z-10 flex flex-col items-center text-center">
               <div className={`size-20 rounded-3xl flex items-center justify-center mb-6 shadow-xl ${
-                isPremium ? 'bg-success text-white' : 'bg-destructive text-white'
+                isPremium ? 'bg-success text-white' : 'bg-primary text-white'
               }`}>
                  {isPremium ? <ShieldCheck className="size-10" /> : <Lock className="size-10" />}
               </div>
               
               <h2 className="text-2xl font-black tracking-tight uppercase leading-none">
-                {isPremium ? (isTrial ? 'Periodo Trial' : 'Nivel Premium') : 'Acceso Limitado'}
+                {isPremium ? 'Nivel Pro' : 'Plan Free'}
               </h2>
 
               <div className="flex items-center gap-2 mt-4">
-                 {isTrial && (
-                   <div className="px-3 py-1 bg-blue-500/20 border border-blue-500/30 rounded-full flex items-center gap-1.5">
-                      <Clock className="size-3 text-blue-500" />
-                      <span className="text-[9px] font-black text-blue-500 uppercase">Habilitado • {trialInfo.trialDaysLeft}d</span>
-                   </div>
-                 )}
                  {licenseExpiresAt && isPremium && (
                    <div className="px-3 py-1 bg-success/20 border border-success/30 rounded-full flex items-center gap-1.5">
                       <Zap className="size-3 text-success animate-pulse" />
@@ -450,9 +445,9 @@ export function LicenciaScreen() {
                    </div>
                  )}
                  {!isPremium && !hasPendingRequest && (
-                    <div className="px-3 py-1 bg-destructive/20 border border-destructive/30 rounded-full flex items-center gap-1.5">
-                       <ShieldX className="size-3 text-destructive" />
-                       <span className="text-[9px] font-black text-destructive uppercase tracking-widest">Suscripción Pendiente</span>
+                    <div className="px-3 py-1 bg-primary/20 border border-primary/30 rounded-full flex items-center gap-1.5">
+                       <Lock className="size-3 text-primary" />
+                       <span className="text-[9px] font-black text-primary uppercase tracking-widest">Gratis · Registros Limitados</span>
                     </div>
                  )}
                  {hasPendingRequest && !isPremium && (
@@ -467,8 +462,8 @@ export function LicenciaScreen() {
 
               <div className="w-full grid grid-cols-2 gap-4">
                  <div className="text-left space-y-1">
-                    <p className="text-[8px] font-black uppercase text-muted-foreground tracking-widest leading-none">Vence</p>
-                    <p className="text-xs font-black">{licenseExpiresAt ? formatDate(licenseExpiresAt) : (isTrial ? formatDate(trialInfo.trialExpiresAt) : 'Sin fecha')}</p>
+                    <p className="text-[8px] font-black uppercase text-muted-foreground tracking-widest leading-none">{isPremium ? 'Vence' : 'Plan'}</p>
+                    <p className="text-xs font-black">{isPremium ? formatDate(licenseExpiresAt!) : 'Gratis para siempre'}</p>
                  </div>
                  <div className="text-right space-y-1">
                     <p className="text-[8px] font-black uppercase text-muted-foreground tracking-widest leading-none">Estado ID</p>
@@ -528,21 +523,67 @@ export function LicenciaScreen() {
           </motion.div>
         )}
 
+        {/* v4.7.0: uso del plan Free — barras por entidad contra los
+            límites. Con Pro no se muestra (sin límites). */}
+        {!isPremium && planLimits && planUsage && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+            className="glass-card p-6 rounded-[2rem] space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black uppercase tracking-tight">Tu Plan Free</h3>
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground opacity-50">Uso de tus registros</p>
+              </div>
+              <div className="px-3 py-1 bg-primary/10 border border-primary/20 rounded-full">
+                <span className="text-[9px] font-black text-primary uppercase">Pro = Ilimitado</span>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {([
+                ['pigeon', 'Palomas'],
+                ['breeding', 'Reproducciones'],
+                ['treatment', 'Tratamientos'],
+                ['capture', 'Capturas'],
+                ['transaction', 'Compra-Venta'],
+                ['marketListing', 'Mercado'],
+              ] as const).map(([key, label]) => {
+                const limit = planLimits[key] ?? 0;
+                const used = planUsage[key] ?? 0;
+                const pct = Math.min(100, limit > 0 ? Math.round((used / limit) * 100) : 0);
+                const full = used >= limit;
+                return (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-foreground/80">{label}</span>
+                      <span className={`text-[10px] font-black ${full ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                        {used}/{limit}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-muted/40 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${full ? 'bg-amber-500' : 'bg-gradient-to-r from-primary to-secondary'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[9px] font-bold text-muted-foreground leading-relaxed">
+              Editar y borrar es siempre libre. Pro añade registros ilimitados, Estadísticas avanzadas y respaldo de datos.
+            </p>
+          </motion.div>
+        )}
+
         {/* Action Methods Loop */}
-        {/* v4.2.1: los métodos también se muestran DURANTE el trial —
-            antes solo con !isPremium, así que un usuario en periodo de
-            prueba (y el revisor de QvaPay, cuya cuenta nueva nace con
-            trial activo) no podía ver ni probar el pago hasta el día
-            31. Pagar durante el trial activa los 365 días desde el
-            momento del pago (webhook F4). */}
-        {(!isPremium || isTrial) && !hasPendingRequest && (
+        {/* v4.7.0: los métodos se muestran con el plan Free (la
+            renovación/activación siempre visible; con Pro activo no
+            hace falta). Pagar activa los 365 días desde el momento
+            del pago (webhook F4). */}
+        {!isPremium && !hasPendingRequest && (
            <div className="space-y-4">
               <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground opacity-50 ml-2">Métodos de Activación</h3>
-              {isTrial && (
-                <p className="text-[9px] font-bold text-muted-foreground opacity-60 ml-2 -mt-2">
-                  ¿No quieres esperar al fin de tu prueba? Activa Pro ahora: 365 días desde el pago.
-                </p>
-              )}
               <div className="grid grid-cols-1 gap-2.5">
                  {paymentMethods.map(m => (
                    <motion.button

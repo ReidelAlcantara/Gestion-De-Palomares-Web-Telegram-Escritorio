@@ -9,7 +9,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireActiveLicense } from "@/lib/license-guard";
 
 // ============================================
 // POST /api/treatments/[id]/pigeons - Agregar paloma a tratamiento
@@ -34,10 +33,6 @@ export async function POST(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const { id: treatmentId } = await params;
     const body = await request.json();
@@ -179,10 +174,6 @@ export async function DELETE(
       );
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Verificar permisos sobre el tratamiento
     const treatment = await db.treatment.findUnique({

@@ -76,49 +76,43 @@ export const E2E_USERS: Record<'existing' | 'fresh', E2EUser> = {
 // ============================================
 const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
-export type LicenseScenario = 'trial' | 'expired' | 'premium';
+// v4.7.0 (freemium real): escenarios del plan. 'trial'/'expired' se
+// mantienen como alias de 'free' (los specs antiguos los usan; con el
+// modelo sin trial ambos son simplemente el plan Free).
+export type LicenseScenario = 'free' | 'trial' | 'expired' | 'premium';
+
+/** Límites del plan Free (paridad con src/lib/freemium.ts). */
+const FREE_LIMITS = {
+  pigeon: 8,
+  breeding: 2,
+  treatment: 2,
+  capture: 2,
+  transaction: 2,
+  marketListing: 2,
+};
 
 function licensePayload(scenario: LicenseScenario) {
   if (scenario === 'premium') {
     return {
       isPremium: true,
+      plan: 'pro',
+      limits: FREE_LIMITS,
+      usage: { pigeon: 20, breeding: 5, treatment: 4, capture: 9, transaction: 3, marketListing: 1 },
       license: { type: 'QVAPAY', activatedAt: iso(-1), expiresAt: iso(364) },
       pendingRequest: null,
       telegramId: null,
-      trialInfo: {
-        isTrialActive: false,
-        trialExpiresAt: iso(-1),
-        trialDaysLeft: 0,
-        isTrialExpired: false,
-      },
     };
   }
-  if (scenario === 'expired') {
-    return {
-      isPremium: false,
-      license: null,
-      pendingRequest: null,
-      telegramId: null,
-      trialInfo: {
-        isTrialActive: false,
-        trialExpiresAt: iso(-1),
-        trialDaysLeft: 0,
-        isTrialExpired: true,
-      },
-    };
-  }
-  // trial activo de 30 días
+  // Plan Free (incluye los alias 'trial'/'expired' del modelo antiguo):
+  // gratis para siempre, registros limitados, sin trial.
   return {
-    isPremium: true,
+    isPremium: false,
+    plan: 'free',
+    limits: FREE_LIMITS,
+    usage: { pigeon: 3, breeding: 1, treatment: 0, capture: 1, transaction: 0, marketListing: 0 },
     license: null,
     pendingRequest: null,
     telegramId: null,
-    trialInfo: {
-      isTrialActive: true,
-      trialExpiresAt: iso(21),
-      trialDaysLeft: 21,
-      isTrialExpired: false,
-    },
   };
 }
 

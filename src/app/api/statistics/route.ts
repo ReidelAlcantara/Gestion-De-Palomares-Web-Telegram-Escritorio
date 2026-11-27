@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { requireProFeature } from '@/lib/freemium';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +27,11 @@ export async function GET(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    // v4.7.0 (freemium): las Estadísticas avanzadas son del plan Pro
+    // (el Dashboard con sus KPIs sigue siendo libre para todos)
+    const proDeny = await requireProFeature(userId, 'estadisticas');
+    if (proDeny) return proDeny;
 
     // Buscar el usuario
     const user = await db.user.findUnique({ where: { id: userId } });

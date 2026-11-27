@@ -272,17 +272,16 @@ export function AppShell() {
       }
     }
 
-    // Si está autenticado pero NO es premium, forzar licencia.
-    // Excepciones: licencia, configuración (wizard) y loft-setup
-    // (el onboarding de palomar va ANTES de la puerta de licencia).
-    if (isAuthenticated && !isPremium && currentScreen !== 'licencia' && currentScreen !== 'configuracion' && currentScreen !== 'loft-setup' && currentScreen !== 'register') {
-      navigate('licencia');
-      return;
-    }
-  }, [platform, isAuthenticated, authLoading, isCheckingLicense, isPremium, currentScreen, navigate]);
+    // v4.7.0 (freemium real): SIN puerta de licencia — el plan Free
+    // usa la app completa dentro de sus límites (8 palomas, 2
+    // reproducciones, ...). El upgrade a Pro aparece al alcanzar un
+    // límite (402 FREE_LIMIT_REACHED en el formulario) o desde la
+    // pantalla de Licencia del menú.
+  }, [platform, isAuthenticated, authLoading, currentScreen, navigate]);
 
   // ============================================
   // Sincronizar estado de licencia al iniciar
+  // (v4.7.0: plan free/pro + límites + uso — sin trial)
   // ============================================
   useEffect(() => {
     const checkLicense = async () => {
@@ -295,7 +294,11 @@ export function AppShell() {
             data.license?.activatedAt || null,
             data.license?.expiresAt || null,
             !!data.pendingRequest,
-            data.trialInfo
+            {
+              plan: data.plan === 'pro' ? 'pro' : 'free',
+              limits: data.limits ?? null,
+              usage: data.usage ?? null,
+            }
           );
         }
       } catch (error) {

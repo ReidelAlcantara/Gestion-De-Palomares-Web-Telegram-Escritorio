@@ -99,13 +99,16 @@ interface UserData {
 }
 
 // ============================================
-// Información del periodo de prueba
+// Plan de la app (v4.7.0 — freemium real, sin trial)
 // ============================================
-interface TrialInfo {
-  isTrialActive: boolean;
-  trialExpiresAt: string | null;
-  trialDaysLeft: number;
-  isTrialExpired: boolean;
+export type PlanId = 'free' | 'pro';
+
+export interface PlanInfo {
+  plan: PlanId;
+  /** Límites del plan Free por entidad (fuente: src/lib/freemium.ts) */
+  limits: Record<string, number> | null;
+  /** Uso actual por entidad (barras de progreso de la licencia) */
+  usage: Record<string, number> | null;
 }
 
 // ============================================
@@ -160,13 +163,21 @@ interface AppState {
   selectedCaptureId: string | null;
   setSelectedCaptureId: (id: string | null) => void;
 
-  // --- Licencia ---
+  // --- Licencia (v4.7.0: freemium real — plan free/pro + uso) ---
   isPremium: boolean;
+  plan: PlanId;
+  planLimits: Record<string, number> | null;
+  planUsage: Record<string, number> | null;
   licenseActivatedAt: string | null;
   licenseExpiresAt: string | null;
   hasPendingRequest: boolean;
-  trialInfo: TrialInfo | null;
-  setLicenseStatus: (isPremium: boolean, activatedAt: string | null, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) => void;
+  setLicenseStatus: (
+    isPremium: boolean,
+    activatedAt: string | null,
+    expiresAt: string | null,
+    hasPending: boolean,
+    planInfo?: PlanInfo
+  ) => void;
 }
 
 // ============================================
@@ -249,19 +260,29 @@ export const useAppStore = create<AppState>()(
       selectedCaptureId: null,
       setSelectedCaptureId: (id: string | null) => set({ selectedCaptureId: id }),
 
-      // --- Licencia ---
+      // --- Licencia (v4.7.0: freemium real — plan free/pro + uso) ---
       isPremium: false,
+      plan: 'free' as PlanId,
+      planLimits: null,
+      planUsage: null,
       licenseActivatedAt: null,
       licenseExpiresAt: null,
       hasPendingRequest: false,
-      trialInfo: null,
-      setLicenseStatus: (isPremium: boolean, activatedAt: string | null, expiresAt: string | null, hasPending: boolean, trial?: TrialInfo) =>
+      setLicenseStatus: (
+        isPremium: boolean,
+        activatedAt: string | null,
+        expiresAt: string | null,
+        hasPending: boolean,
+        planInfo?: PlanInfo
+      ) =>
         set({
           isPremium,
           licenseActivatedAt: activatedAt,
           licenseExpiresAt: expiresAt,
           hasPendingRequest: hasPending,
-          trialInfo: trial || null
+          plan: planInfo?.plan ?? (isPremium ? 'pro' : 'free'),
+          planLimits: planInfo?.limits ?? null,
+          planUsage: planInfo?.usage ?? null,
         }),
     }),
     {
@@ -273,10 +294,12 @@ export const useAppStore = create<AppState>()(
         tipsCompleted: state.tipsCompleted,
         userData: state.userData,
         isPremium: state.isPremium,
+        plan: state.plan,
+        planLimits: state.planLimits,
+        planUsage: state.planUsage,
         licenseActivatedAt: state.licenseActivatedAt,
         licenseExpiresAt: state.licenseExpiresAt,
         hasPendingRequest: state.hasPendingRequest,
-        trialInfo: state.trialInfo,
       }),
     }
   )

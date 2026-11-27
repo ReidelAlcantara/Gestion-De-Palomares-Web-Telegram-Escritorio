@@ -21,7 +21,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 
 function publicUrl(token: string): string {
   const base = process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
@@ -40,8 +39,6 @@ export async function POST(
     }
 
     // P0-C3: paywall del servidor también en la creación del enlace
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const pigeon = await db.pigeon.findUnique({
       where: { id },
@@ -78,8 +75,6 @@ export async function DELETE(
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const pigeon = await db.pigeon.findUnique({
       where: { id },

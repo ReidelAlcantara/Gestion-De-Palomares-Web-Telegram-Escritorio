@@ -18,7 +18,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireActiveLicense } from '@/lib/license-guard';
 
 const MAX_PHOTOS_PER_PIGEON = 12;
 
@@ -65,8 +64,6 @@ export async function POST(
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const pigeon = await db.pigeon.findFirst({
       where: { id, userId, deletedAt: null },
@@ -115,8 +112,6 @@ export async function DELETE(
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     const photoId = new URL(request.url).searchParams.get('photoId');
     if (!photoId) {

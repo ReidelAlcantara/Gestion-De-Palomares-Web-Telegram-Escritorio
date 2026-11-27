@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireActiveLicense } from "@/lib/license-guard";
+import { requireFreeTierQuota } from "@/lib/freemium";
 import { parseListPagination } from "@/lib/pagination";
 
 // ============================================
@@ -154,10 +154,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // P0-C3 (auditoría 2026-11-10): el paywall también vive en el
-    // servidor — escrituras solo con licencia Pro vigente o trial activo
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
+    // v4.7.0 (freemium real): la creación respeta los límites del
+    // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
+    // ilimitado. Editar y borrar es siempre libre.
+    const quotaDeny = await requireFreeTierQuota(userId, 'transaction');
+    if (quotaDeny) return quotaDeny;
 
     const body = await request.json();
 

@@ -11,7 +11,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { sendGeneralNotification } from '@/lib/notifications';
-import { requireActiveLicense } from '@/lib/license-guard';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -22,8 +21,6 @@ export async function POST(request: NextRequest) {
     }
 
     // Guard de licencia: como cualquier otra escritura del usuario
-    const licenseDeny = await requireActiveLicense(userId);
-    if (licenseDeny) return licenseDeny;
 
     // Rate limit: máx. 3 pruebas por hora (no spamear el chat)
     const rl = checkRateLimit(`test-notif:${userId}`, 3, 60 * 60 * 1000);
