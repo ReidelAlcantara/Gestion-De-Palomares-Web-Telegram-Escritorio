@@ -4,6 +4,58 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.8.1] — 2026-11-27: fix crítico — el login de Telegram rebotaba para TODAS las cuentas
+
+#### Contexto (bug reportado por el dueño)
+«Intenté iniciar sesión en Telegram con dos cuentas diferentes, la mía
+y otra, y las dos me ponen el mismo diálogo: "Tu sesión de Telegram no
+es válida o expiró. Cierra y vuelve a abrir la mini-app desde el bot e
+inténtalo de nuevo." Inicié desde el bot oficial en ambos casos.»
+
+#### Causa raíz (hallazgo con repro)
+- En `@telegram-apps/init-data-node` **1.2.2** (la del lockfile), la
+  función `validate()` **retorna `undefined` cuando la firma es válida**
+  (`processSign` es `void`) — NO retorna los datos parseados.
+- El login (`/api/auth/telegram`, patrón introducido en `6932dad`,
+  14-nov) leía `data.user` del retorno de `validate()` → siempre
+  `undefined` → rechazo `'no-user'` → **401 para todas las cuentas,
+  siempre**, aunque la firma fuese perfecta.
+- Quedó enmascarado 13 días porque se entraba con identidad QvaPay o
+  Google; **v4.6.0** (mini-app de Telegram SOLO con Telegram) destapó
+  el bug al primer login real.
+- Causa secundaria cubierta en el mismo fix: ventana de frescura de
+  24 h para una initData que los webviews de Telegram mantienen vivos
+  en segundo plano (al «reabrir desde el bot» no se recarga la página
+  y el `auth_date` envejece) — a las 24 h el canal entero caía en 401.
+
+#### Cambios
+- **`src/lib/telegram-initdata.ts` (nuevo)**: validación centralizada
+  de la initData — la usan el login, `extractUserId` (TODAS las rutas
+  API del canal Telegram) y el canal de contacto del pago manual.
+  - `validate()` solo verifica la firma; el usuario se extrae de los
+    parámetros firmados (mismo patrón robusto que `extractUserId`,
+    probado en producción). `parse()` de la lib NO sirve: exige el
+    campo `signature` que la initData no siempre trae.
+  - Ventana de **7 días** (`TELEGRAM_INITDATA_MAX_AGE_S`): la firma
+    HMAC sigue siendo obligatoria e infalsificable; solo se amplía el
+    margen anti-webview-vivo.
+  - **Multi-token**: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_BOT_TOKEN_ALT`
+    (varios separados por coma) — si la mini-app se muda de bot, basta
+    añadir el token nuevo como env, sin tocar código.
+  - Rechazo con **motivo** (`expired` | `invalid-signature` |
+    `no-user`) — sin PII ni secretos — para logs y cliente.
+- **`/api/auth/telegram`**: 401 ahora incluye `reason`; el mensaje del
+  botón cambia según la causa (sesión vieja → cerrar la mini-app con ✕
+  y reabrir; bot no coincidente → avisar al administrador).
+- **`extractUserId`** y **`license-manual.ts`**: usan la misma
+  validación centralizada (antes 24 h y token único duplicados).
+- **Tests** (+17): regresión del bug crítico (initData firmada válida
+  → login 200; antes `no-user` → 401), ventana 7 días (3 días OK, 8
+  días `expired`), multi-token, reasons en la respuesta, dedupe de
+  tokens, fail-closed sin tokens.
+
+---
+
 ## [4.8.0] — 2026-11-27: plan Pro a 4 USD al año — al cambio en cada plataforma
 
 #### Contexto (directriz del dueño)

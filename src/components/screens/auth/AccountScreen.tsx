@@ -110,7 +110,26 @@ export function AccountScreen() {
           setTelegramDone(true);
           navigate(postAuthScreen(data.user));
         } else {
-          setError(data.error || 'No se pudo verificar tu cuenta de Telegram');
+          // v4.8.1: la ruta devuelve `reason` (enum sin PII) — guía
+          // distinta según la causa del rechazo:
+          //   expired: Telegram mantiene el webview vivo en segundo
+          //     plano y su initData envejece; reabrir «desde el bot»
+          //     NO la renueva: hay que cerrar la mini-app del todo (✕).
+          //   invalid-signature: la mini-app se abrió desde un bot
+          //     cuyo token no está configurado — lo arregla el admin.
+          if (data.reason === 'expired') {
+            setError(
+              'Tu sesión de Telegram quedó guardada de hace días: cierra la mini-app por completo ' +
+              '(botón ✕, no solo minimizarla), vuelve a abrirla desde el bot e inténtalo otra vez.'
+            );
+          } else if (data.reason === 'invalid-signature') {
+            setError(
+              'La mini-app se abrió desde un bot que no coincide con el configurado. ' +
+              'Avísanos para reconfigurarlo y podrás entrar.'
+            );
+          } else {
+            setError(data.error || 'No se pudo verificar tu cuenta de Telegram');
+          }
         }
       } catch {
         setError('Error de conexión. Reintentando al recargar.');

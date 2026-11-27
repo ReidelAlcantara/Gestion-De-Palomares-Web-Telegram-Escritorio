@@ -50,6 +50,31 @@ se entrega automáticamente al navegador que la espera
 (`/api/auth/telegram-link/start|status`). El bot también responde a `/start`
 con la bienvenida y el botón que abre la mini-app.
 
+### 🛡️ Validación de la initData (v4.8.1)
+
+La firma de la initData de la mini-app se valida en **una sola lib**
+(`src/lib/telegram-initdata.ts`) que usan el login, todas las rutas API
+del canal (`extractUserId`) y el canal de contacto del pago manual:
+
+- **Ventana de 7 días**: Telegram mantiene vivo el webview de la mini-app
+  en segundo plano y su `auth_date` envejece sin que reabrirla lo recargue;
+  con la ventana vieja de 24 h el canal entero caía en 401 al día
+  siguiente. La firma HMAC del bot sigue siendo obligatoria.
+- **Multi-bot opcional**: `TELEGRAM_BOT_TOKEN_ALT` (varios tokens
+  separados por coma) acepta initData firmada por otros bots — si la
+  mini-app se muda de bot basta añadir su token como env.
+- **Motivo del rechazo** (`expired` / `invalid-signature` / `no-user`) en
+  logs y en el 401 del login, para que el usuario vea la guía correcta:
+  sesión caducada → cerrar la mini-app con ✕ y reabrir; bot no
+  coincidente → avisar al administrador.
+
+> ⚠️ **Lección (v4.8.1)**: en `@telegram-apps/init-data-node` 1.2.2
+> `validate()` retorna `undefined` cuando la firma es válida — NO
+> retorna los datos parseados. Leer `user` de su retorno provocó el bug
+> «el login rebotaba para todas las cuentas» (13 días enmascarado por
+> el login con QvaPay/Google). El usuario se extrae de los parámetros
+> firmados tras validar; `parse()` tampoco sirve (exige `signature`).
+
 ## ✨ Módulos
 
 | # | Módulo | Qué hace |

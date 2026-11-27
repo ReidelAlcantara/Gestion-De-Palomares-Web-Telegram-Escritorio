@@ -10,60 +10,28 @@
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
 import { checkRateLimit, getClientIP } from '@/lib/rate-limit';
-
-// ============================================
-// Token del bot de Telegram (desde variables de entorno)
-// ============================================
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+import {
+  validateInitData,
+  initdataRejectionHint,
+  type InitDataRejectionReason,
+} from '@/lib/telegram-initdata';
 
 // ============================================
 // Función para validar initData de Telegram
 // ============================================
-// v4.2.0 (auditoría M4): se usa la MISMA validación oficial que
-// extractUserId (lib @telegram-apps/init-data-node, con chequeo de
-// frescura auth_date ≤ 24 h). Antes: HMAC manual SIN expiración (un
-// initData firmado capturado hacía meses autenticaba para siempre —
-// ventana de replay indefinida) y comparación de hash con !== (no
-// timing-safe).
-//
-// 2026-11-14 (auditoría): devuelve el MOTIVO del rechazo para el log
-// del servidor (sin PII). Lección de la rotación del token del bot
-// (13→14 nov): un 401 masivo con "validación retornó null" era
-// indistinguible entre (a) token del bot desalineado con el desplegado
-// tras regenerar en @BotFather, (b) initData caducado (>24 h de la
-// mini-app abierta en caché) o (c) firma inválida. Con el motivo en el
-// log, la causa raíz salta al primer intento.
+// v4.8.1: la validación vive en lib/telegram-initdata.ts (fuente
+// única): ventana de 7 días (los webviews de Telegram quedan vivos
+// en segundo plano y su initData envejece — con 24 h el login
+// rebotaba para todas las cuentas de un dispositivo) y soporta
+// TELEGRAM_BOT_TOKEN + TELEGRAM_BOT_TOKEN_ALT (mini-app movida de
+// bot sin redesplegar). La respuesta de rechazo incluye ahora un
+// `reason` sanitizado (sin PII ni secretos) para que el cliente
+// muestre la guía correcta por causa.
 // ============================================
-interface TelegramInitUser {
-  id?: number;
-  username?: string;
-  firstName?: string;
-}
-
-type TelegramValidationResult =
-  | { ok: true; user: TelegramInitUser }
-  | { ok: false; reason: 'invalid-signature' | 'expired' | 'no-user' };
-
-function validateTelegramInitData(initData: string, botToken: string): TelegramValidationResult {
-  try {
-    const data = validate(initData, botToken, { expiresIn: 86400 }) as unknown as {
-      user?: TelegramInitUser;
-    };
-    if (!data?.user || typeof data.user.id !== 'number') return { ok: false, reason: 'no-user' };
-    return { ok: true, user: data.user };
-  } catch (error) {
-    // Firma inválida, expirada o malformada — distinguir el caso para el
-    // diagnóstico (el mensaje de la lib es estable: "init data expired"
-    // vs firma/hash). Nunca se expone al cliente.
-    const message = error instanceof Error ? error.message : '';
-    if (/expir/i.test(message) || /auth_date/i.test(message)) {
-      return { ok: false, reason: 'expired' };
-    }
-    return { ok: false, reason: 'invalid-signature' };
-  }
+function validateTelegramInitData(initData: string): ReturnType<typeof validateInitData> {
+  return validateInitData(initData);
 }
 
 // ============================================
@@ -92,24 +60,22 @@ export async function POST(request: NextRequest) {
     }
 
     // ============================================
-    // Validar el initData con el token del bot
+    // Validar el initData (fuente única: lib/telegram-initdata)
     // ============================================
-    const validated = validateTelegramInitData(initData, BOT_TOKEN);
+    const validated = validateTelegramInitData(initData);
 
     if (!validated.ok) {
-      // Log del motivo (sin PII) — diagnóstico de rotaciones de token,
-      // initData caducado de mini-app en caché o firma inválida
+      // Log del motivo (sin PII) + hint de diagnóstico por causa
       console.error(`[AUTH] initData de Telegram rechazado (${validated.reason}) — ` +
-        (validated.reason === 'expired'
-          ? 'mini-app abierta >24 h: cerrar y reabrir'
-          : validated.reason === 'no-user'
-            ? 'initData sin usuario (contexto sin usuario)'
-            : 'firma inválida: ¿TELEGRAM_BOT_TOKEN desalineado con el bot?'));
+        initdataRejectionHint(validated.reason));
+      // reason sanitizado (enum sin PII): el cliente muestra la guía
+      // correcta según la causa (expirada vs firma inválida)
       return NextResponse.json(
         {
           error:
             'Tu sesión de Telegram no es válida o expiró. Cierra y vuelve a abrir la mini-app ' +
             'desde el bot e inténtalo de nuevo.',
+          reason: validated.reason satisfies InitDataRejectionReason,
         },
         { status: 401 }
       );

@@ -6,8 +6,8 @@
 // ============================================
 
 import { createHmac, timingSafeEqual } from 'crypto';
-import { validate } from '@telegram-apps/init-data-node';
 import { db } from '@/lib/db';
+import { validateInitData, initdataRejectionHint } from '@/lib/telegram-initdata';
 
 // ============================================
 // Secreto JWT (usar LICENSE_SECRET_SEED existente)
@@ -164,16 +164,16 @@ export async function extractUserId(request: Request): Promise<string | null> {
     // Método 2: initData de Telegram
     const initDataHeader = request.headers.get('X-Telegram-Init-Data');
     if (initDataHeader) {
-      // Validar firma criptográfica (sin cache — la validación es CPU-bound, rápida)
-      try {
-        const botToken = process.env.TELEGRAM_BOT_TOKEN;
-        if (!botToken) {
-          console.warn('[AUTH] TELEGRAM_BOT_TOKEN no configurado, no se puede validar la firma.');
-          return null;
-        }
-        validate(initDataHeader, botToken, { expiresIn: 86400 });
-      } catch (validationError) {
-        console.error('[AUTH] Firma de Telegram Init Data inválida:', validationError);
+      // v4.8.1: validación centralizada (lib/telegram-initdata) —
+      // ventana de 7 días + multi-token (TELEGRAM_BOT_TOKEN/_ALT).
+      // Antes: 24 h aquí, y la initData con auth_date de un webview
+      // mantenido vivo por Telegram dejaba TODAS las APIs del canal
+      // en 401 aunque la firma fuese perfecta. Sin cache — la
+      // validación es CPU-bound, rápida.
+      const validated = validateInitData(initDataHeader);
+      if (!validated.ok) {
+        console.error('[AUTH] Firma de Telegram Init Data inválida:',
+          `${validated.reason} — ${initdataRejectionHint(validated.reason)}`);
         return null;
       }
 

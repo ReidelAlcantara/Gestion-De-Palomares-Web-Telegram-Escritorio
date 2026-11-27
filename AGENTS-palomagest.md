@@ -1610,7 +1610,7 @@ Métodos de autenticación por plataforma:
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/api/auth/telegram` | Login MiniApp Telegram: valida `initData`, crea/actualiza usuario (pública, valida firma internamente) |
+| `POST` | `/api/auth/telegram` | Login MiniApp Telegram: valida `initData`, crea/actualiza usuario (pública, valida firma internamente). v4.8.1: validación centralizada en `lib/telegram-initdata` (ventana 7 días + multi-token) y el 401 incluye `reason` (`expired`/`invalid-signature`/`no-user`) — el cliente muestra la guía correcta por causa |
 | `POST` | `/api/auth/telegram-link/start` | Login web/APK con Telegram (v4.6.0): genera código de 6 chars (10 min) + deep link `t.me/<bot>?start=web-<code>`; el username del bot se resuelve con getMe cacheado (rate-limit 5/10 min por IP) |
 | `GET` | `/api/auth/telegram-link/status?code=` | Polling del login web: `pending`/`expired`/`invalid`/`linked` — entrega el JWT de 30 días UNA sola vez (gate deleteMany) (rate-limit 240/10 min por IP) |
 | `POST` | `/api/auth/google` | Inicia el flujo Google GIS (redirect) → callback entrega el JWT por hash |
@@ -1769,7 +1769,7 @@ El bot confirma el login web por el webhook
 | `GET` | `/api/version` | Versión compilada + changelog (para el UpdateDialog) |
 | `POST` | `/api/seed` | Siembra listas configurables iniciales (auth) |
 
-**Nota:** la autenticación se realiza vía `extractUserId()` (JWT Bearer para web/APK o `X-Telegram-Init-Data` para Telegram MiniApp) en cada ruta que la requiera. No existe middleware global.
+**Nota:** la autenticación se realiza vía `extractUserId()` (JWT Bearer para web/APK o `X-Telegram-Init-Data` para Telegram MiniApp) en cada ruta que la requiera. No existe middleware global. v4.8.1: la initData se valida con `lib/telegram-initdata` (ventana de 7 días — los webviews vivos de Telegram envejecen el auth_date — y multi-token `TELEGRAM_BOT_TOKEN`/`_ALT`); el usuario se extrae de los parámetros firmados, NUNCA del retorno de `validate()` de la lib (retorna `undefined` cuando la firma es válida).
 
 ---
 
@@ -2329,8 +2329,12 @@ function MiComponente() {
 ### 19.11 Seguridad de Rutas API
 
 ```typescript
-// Middleware de validación de Telegram initData
-import { validateInitData } from '@telegram-apps/init-data-node';
+// Validación de Telegram initData (v4.8.1: lib central del proyecto)
+// ⚠️ NO usar validate() de @telegram-apps/init-data-node directamente:
+// en 1.2.2 retorna undefined cuando la firma es válida — leer user de
+// su retorno provocó el bug «login rebotaba para TODAS las cuentas».
+// Tampoco parse(): exige el campo `signature` que initData no siempre trae.
+import { validateInitData } from '@/lib/telegram-initdata';
 
 export async function validarAuth(request: Request): Promise<string> {
   const initData = request.headers.get('X-Telegram-Init-Data');
@@ -2338,12 +2342,14 @@ export async function validarAuth(request: Request): Promise<string> {
     throw new Error('Datos de autenticación faltantes');
   }
 
-  try {
-    const { user } = validateInitData(initData, BOT_TOKEN);
-    return user.id.toString();
-  } catch {
-    throw new Error('Autenticación inválida');
+  const validated = validateInitData(initData);
+  if (!validated.ok) {
+    throw new Error(`Autenticación inválida (${validated.reason})`);
   }
+  // validateInitData ya validó la firma HMAC (ventana de 7 días, multi-
+  // token TELEGRAM_BOT_TOKEN + TELEGRAM_BOT_TOKEN_ALT) y extrajo el
+  // usuario de los parámetros firmados
+  return validated.user.id.toString();
 }
 ```
 

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.8.0';
+export const APP_VERSION = '4.8.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.8.1',
+    date: '2026-11-27',
+    title: 'Fix crítico: el login de Telegram rebotaba para todas las cuentas',
+    changes: [
+      '🔧 Causa raíz: la librería de validación devuelve "nada" cuando la firma es correcta y el login leía el usuario de ese retorno vacío → todo inicio de sesión en la mini-app daba "Tu sesión de Telegram no es válida o expiró"',
+      '🛡️ Validación centralizada (lib nueva telegram-initdata.ts): el usuario se extrae de la initData firmada tras validar la criptografía — el login vuelve a funcionar en la mini-app de Telegram',
+      '📅 Ventana de frescura de 7 días (antes 24 h): los webviews que Telegram mantiene vivos en segundo plano ya no caducan al día siguiente',
+      '🔀 Soporte multi-bot opcional (TELEGRAM_BOT_TOKEN_ALT): si la mini-app se muda de bot, basta añadir el nuevo token como variable de entorno — sin tocar código',
+      '💬 Mensajes de error diferenciados por causa: sesión caducada (cierra la mini-app con ✕ y reábrela) frente a bot no coincidente (avisa al administrador)',
+    ],
+  },
   {
     version: '4.8.0',
     date: '2026-11-27',

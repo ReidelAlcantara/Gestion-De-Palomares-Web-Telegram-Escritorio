@@ -25,11 +25,11 @@
 // ============================================
 
 import { randomInt } from 'crypto';
-import { validate } from '@telegram-apps/init-data-node';
 import type { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
 import { escapeTelegramMarkdown } from '@/lib/telegram-notify';
 import { PRO_PRICE_CUP } from '@/lib/pricing';
+import { validateInitData } from '@/lib/telegram-initdata';
 
 // ============================================
 // Formato de importes en CUP
@@ -156,25 +156,17 @@ export function extractContactTelegramId(request: Request): string | null {
     request.headers.get('X-Telegram-Init-Data');
   if (!initData) return null;
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  if (!botToken) return null;
+  // v4.8.1: validación centralizada (lib/telegram-initdata) — misma
+  // ventana de 7 días y multi-token que la autenticación. Antes 24 h:
+  // un webview vivo más de un día dejaba al usuario sin canal de
+  // contacto para la tarjeta bancaria del pago manual.
+  const validated = validateInitData(initData);
+  if (!validated.ok) return null; // firma inválida o caducada: sin canal
 
-  try {
-    validate(initData, botToken, { expiresIn: 86400 });
-  } catch {
-    return null; // firma inválida o caducada: sin canal de contacto
-  }
-
-  try {
-    const params = new URLSearchParams(initData);
-    const userStr = params.get('user');
-    if (!userStr) return null;
-    const userData = JSON.parse(userStr);
-    if (typeof userData?.id !== 'number') return null;
-    return userData.id.toString();
-  } catch {
-    return null;
-  }
+  // La firma garantiza el user embebido — el id es el chat de contacto
+  return typeof validated.user.id === 'number'
+    ? validated.user.id.toString()
+    : null;
 }
 
 // ============================================
