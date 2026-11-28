@@ -58,6 +58,7 @@ import {
   type FreeTierEntity,
 } from '@/lib/freemium';
 import { userHasActivePremium } from '@/lib/license-guard';
+import type { Prisma } from '@/generated/prisma/client';
 
 // Entidades del push con cuota en el plan Free (v4.7.0): el mapa al
 // singular de src/lib/freemium.ts. catalog/profile no son registros
@@ -98,6 +99,28 @@ const ACTIONS: Action[] = ['create', 'update', 'delete', 'remove_patient'];
 // ID generado por el cliente (uuid/cuid): longitud y charset acotados
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_OPS = 200;
+
+// ============================================
+// v4.9.0 (PG-01, auditoría 2026-11-28): TODO el batch corre en UNA
+// transacción interactiva con advisory lock POR USUARIO. Las apply*
+// reciben el cliente transaccional (tx) — la mutación de negocio y el
+// registro idempotente (syncOpLog) se confirman JUNTOS o se revierten
+// juntos. Cada op va protegida por un SAVEPOINT para conservar el
+// aislamiento de errores por operación (un fallo de una op no aborta
+// el lote: ROLLBACK TO SAVEPOINT y resultado 'error').
+// ============================================
+/** Cliente transaccional de Prisma (db.$transaction callback). */
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Serializa los push concurrentes del MISMO usuario (PG-03: la cuota
+ * Free se cuenta bajo el lock → dos solicitudes paralelas no pueden
+ * leer el mismo conteo y aprobarse ambas). pg_advisory_xact_lock se
+ * libera automáticamente al commit/rollback de la transacción.
+ */
+async function acquireUserPushLock(tx: Tx, userId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'sync-push:' + userId}))`;
+}
 
 // Claves cortas de catálogo (las mismas de /api/configurable-lists?type=…)
 const CATALOG_LIST_TYPES: Record<string, ConfigurableListType> = {
@@ -180,7 +203,7 @@ const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: st
 // ============================================
 // Aplicación de una operación por entidad
 // ============================================
-async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyPigeonOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   const wl = WHITELISTS.pigeons;
   const data = pick(op.data, op.action === 'create' ? wl.create : wl.update, wl.dates);
 
@@ -194,7 +217,7 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
       if (!ID_RE.test(data.birthBreedingId)) {
         return { clientOpId: op.clientOpId, status: 'error', error: 'birthBreedingId inválido' };
       }
-      const breeding = await db.breeding.findUnique({ where: { id: data.birthBreedingId } });
+      const breeding = await tx.breeding.findUnique({ where: { id: data.birthBreedingId } });
       if (!breeding || breeding.userId !== userId) {
         return { clientOpId: op.clientOpId, status: 'conflict', error: 'Reproducción de nacimiento no encontrada' };
       }
@@ -202,7 +225,7 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
         return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se pueden registrar pichones en una reproducción completada o fallida' };
       }
       // Máximo 3 pichones por reproducción (paridad con register-chick)
-      const existingChicks = await db.pigeon.count({ where: { birthBreedingId: data.birthBreedingId, deletedAt: null } });
+      const existingChicks = await tx.pigeon.count({ where: { birthBreedingId: data.birthBreedingId, deletedAt: null } });
       if (existingChicks >= 3) {
         return { clientOpId: op.clientOpId, status: 'conflict', error: 'Máximo 3 pichones por reproducción' };
       }
@@ -215,35 +238,33 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
       data.roleEditableAt = new Date(birth.getTime() + 90 * 24 * 60 * 60 * 1000);
     }
     // Idempotente: si ya existe (reintento), aplicar como actualización
-    const existing = op.id ? await db.pigeon.findUnique({ where: { id: op.id } }) : null;
+    const existing = op.id ? await tx.pigeon.findUnique({ where: { id: op.id } }) : null;
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
     // v4.3.1 (hallazgo #4 del informe — estado parcial en sync push):
     // la paloma y su historial iban como DOS escrituras sueltas; un
     // fallo tras la primera dejaba la paloma sin historial (o vice-
-    // versa). Ahora van en UNA $transaction: todo-atómico.
-    const pigeon = await db.$transaction(async (tx) => {
-      const p = existing
-        ? await tx.pigeon.update({ where: { id: existing.id }, data })
-        : await tx.pigeon.create({ data: { ...(data as any), id: op.id, userId } });
+    // versa). v4.9.0 (PG-01): TODO va dentro de la tx del batch — la
+    // paloma, su historial y el syncOpLog confirman atómicamente.
+    const pigeon = existing
+      ? await tx.pigeon.update({ where: { id: existing.id }, data })
+      : await tx.pigeon.create({ data: { ...(data as any), id: op.id, userId } });
 
-      await tx.pigeonProfileHistory.create({
-        data: {
-          pigeonId: p.id,
-          module: 'GENERAL',
-          action: 'CREATED',
-          summary: `Paloma "${p.name}" registrada (sincronización)`,
-          metadata: JSON.stringify({ name: p.name, color: p.color, sex: p.sex, role: p.role }),
-        },
-      });
-      return p;
+    await tx.pigeonProfileHistory.create({
+      data: {
+        pigeonId: pigeon.id,
+        module: 'GENERAL',
+        action: 'CREATED',
+        summary: `Paloma "${pigeon.name}" registrada (sincronización)`,
+        metadata: JSON.stringify({ name: pigeon.name, color: pigeon.color, sex: pigeon.sex, role: pigeon.role }),
+      },
     });
     return { clientOpId: op.clientOpId, status: 'applied', record: pigeon };
   }
 
   if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
-  const existing = await db.pigeon.findUnique({ where: { id: op.id } });
+  const existing = await tx.pigeon.findUnique({ where: { id: op.id } });
   if (!existing || existing.userId !== userId) {
     return { clientOpId: op.clientOpId, status: 'conflict', error: 'Paloma no encontrada' };
   }
@@ -254,14 +275,14 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
     // v4.3.19 (P1-19, 5ª verificación): bajaDate SIEMPRE (conserva la
     // original si ya existía) — sin ella el snapshot mensual cuenta la
     // paloma como activa en todos los cierres posteriores.
-    const pigeon = await db.pigeon.update({
+    const pigeon = await tx.pigeon.update({
       where: { id: op.id },
       data: {
         status: 'INACTIVE',
         bajaDate: existing.bajaDate ?? new Date(),
       },
     });
-    await db.pigeonProfileHistory.create({
+    await tx.pigeonProfileHistory.create({
       data: {
         pigeonId: pigeon.id,
         module: 'GENERAL',
@@ -273,7 +294,7 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
   }
 
   // update
-  const pigeon = await db.pigeon.update({ where: { id: op.id }, data });
+  const pigeon = await tx.pigeon.update({ where: { id: op.id }, data });
   return { clientOpId: op.clientOpId, status: 'applied', record: pigeon };
 }
 
@@ -284,7 +305,7 @@ async function applyPigeonOp(userId: string, op: PushOp): Promise<OpResult> {
 // valida propiedad, duplicados simultáneos y crea los TreatmentPigeon.
 // update recalcula duration al cambiar fechas; adelantar endDate a hoy
 // ("completar" offline) cancela planes pendientes y escribe historial.
-async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyTreatmentOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   const wl = WHITELISTS.treatments;
   const isCreate = op.action === 'create';
   const data = pick(op.data, isCreate ? wl.create : wl.update, wl.dates);
@@ -309,7 +330,7 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
       return { clientOpId: op.clientOpId, status: 'error', error: 'Selecciona al menos una paloma o marca "Todo el palomar"' };
     }
     if (pigeonIds.length > 0) {
-      const owned = await db.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
+      const owned = await tx.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
       if (owned !== pigeonIds.length) {
         return { clientOpId: op.clientOpId, status: 'conflict', error: 'Una o más palomas no pertenecen a tu palomar' };
       }
@@ -319,7 +340,7 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
 
     // Duplicados simultáneos (misma enfermedad+medicación, fechas solapadas)
     if (pigeonIds.length > 0) {
-      const overlapping = await db.treatment.findMany({
+      const overlapping = await tx.treatment.findMany({
         where: {
           deletedAt: null,
           userId,
@@ -338,61 +359,55 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
     }
 
     // Idempotente: si ya existe (reintento), aplicar como actualización
-    const existing = op.id ? await db.treatment.findUnique({ where: { id: op.id } }) : null;
+    const existing = op.id ? await tx.treatment.findUnique({ where: { id: op.id } }) : null;
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
 
-    // v4.3.13 (P0-9, verificación externa 2026-11-24): create + vínculos
-    // + historial en UNA $transaction — antes eran escrituras separadas y
-    // un fallo intermedio dejaba el tratamiento creado sin pacientes ni
-    // historial (estado parcial). applyPigeonOp ya iba transaccional.
-    const treatment = await db.$transaction(async (tx) => {
-      const row = existing
-        ? await tx.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
-        : await tx.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
+    // v4.3.13 (P0-9): create + vínculos + historial en UNA secuencia
+    // atómica. v4.9.0 (PG-01): la secuencia corre en la tx del batch.
+    const row = existing
+      ? await tx.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
+      : await tx.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
 
-      // Vínculos con pacientes (skipDuplicates → replay idempotente)
-      if (pigeonIds.length > 0) {
-        await tx.treatmentPigeon.createMany({
-          data: pigeonIds.map((pigeonId) => ({ treatmentId: row.id, pigeonId })),
-          skipDuplicates: true,
-        });
+    // Vínculos con pacientes (skipDuplicates → replay idempotente)
+    if (pigeonIds.length > 0) {
+      await tx.treatmentPigeon.createMany({
+        data: pigeonIds.map((pigeonId) => ({ treatmentId: row.id, pigeonId })),
+        skipDuplicates: true,
+      });
+      await tx.pigeonProfileHistory.createMany({
+        data: pigeonIds.map((pigeonId) => ({
+          pigeonId,
+          module: 'TREATMENT',
+          action: 'CREATED',
+          summary: `Tratamiento de ${data.disease} con ${data.medication}`,
+          relatedId: row.id,
+        })),
+      });
+    } else if (isAllLoft) {
+      const activePigeons = await tx.pigeon.findMany({
+        where: { deletedAt: null, userId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (activePigeons.length > 0) {
         await tx.pigeonProfileHistory.createMany({
-          data: pigeonIds.map((pigeonId) => ({
-            pigeonId,
+          data: activePigeons.map((p) => ({
+            pigeonId: p.id,
             module: 'TREATMENT',
             action: 'CREATED',
-            summary: `Tratamiento de ${data.disease} con ${data.medication}`,
+            summary: `Tratamiento de ${data.disease} con ${data.medication} (todo el palomar)`,
             relatedId: row.id,
           })),
         });
-      } else if (isAllLoft) {
-        const activePigeons = await tx.pigeon.findMany({
-          where: { deletedAt: null, userId, status: 'ACTIVE' },
-          select: { id: true },
-        });
-        if (activePigeons.length > 0) {
-          await tx.pigeonProfileHistory.createMany({
-            data: activePigeons.map((p) => ({
-              pigeonId: p.id,
-              module: 'TREATMENT',
-              action: 'CREATED',
-              summary: `Tratamiento de ${data.disease} con ${data.medication} (todo el palomar)`,
-              relatedId: row.id,
-            })),
-          });
-        }
       }
+    }
 
-      return row;
-    });
-
-    return { clientOpId: op.clientOpId, status: 'applied', record: treatment };
+    return { clientOpId: op.clientOpId, status: 'applied', record: row };
   }
 
   if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
-  const existing = await db.treatment.findUnique({ where: { id: op.id } });
+  const existing = await tx.treatment.findUnique({ where: { id: op.id } });
   if (!existing || existing.userId !== userId) {
     return { clientOpId: op.clientOpId, status: 'conflict', error: 'treatments no encontrado' };
   }
@@ -409,12 +424,12 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
     if (existing.isAllLoft) {
       return { clientOpId: op.clientOpId, status: 'error', error: 'No se pueden quitar pacientes de un tratamiento de todo el palomar' };
     }
-    const link = await db.treatmentPigeon.findUnique({
+    const link = await tx.treatmentPigeon.findUnique({
       where: { treatmentId_pigeonId: { treatmentId: op.id, pigeonId } },
     });
     if (link) {
-      await db.treatmentPigeon.delete({ where: { treatmentId_pigeonId: { treatmentId: op.id, pigeonId } } });
-      await db.pigeonProfileHistory.create({
+      await tx.treatmentPigeon.delete({ where: { treatmentId_pigeonId: { treatmentId: op.id, pigeonId } } });
+      await tx.pigeonProfileHistory.create({
         data: {
           pigeonId,
           module: 'TREATMENT',
@@ -424,9 +439,9 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
         },
       });
       // Touch: el cambio debe viajar por el pull delta a otros dispositivos
-      await db.treatment.update({ where: { id: op.id }, data: { updatedAt: new Date() } });
+      await tx.treatment.update({ where: { id: op.id }, data: { updatedAt: new Date() } });
     }
-    const record = await db.treatment.findUnique({
+    const record = await tx.treatment.findUnique({
       where: { id: op.id },
       include: {
         treatmentPigeons: {
@@ -466,7 +481,7 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
   }
 
   if (op.action === 'delete') {
-    const record = await db.treatment.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
+    const record = await tx.treatment.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
     return { clientOpId: op.clientOpId, status: 'applied', record };
   }
 
@@ -479,41 +494,45 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
   data.duration = Math.max(1, Math.ceil((newEnd.getTime() - newStart.getTime()) / (1000 * 60 * 60 * 24)));
 
   // v4.3.14 (P1-05, 3ª verificación): el update + efectos derivados van
-  // en UNA $transaction; y si el update trae pigeonIds (edición de
+  // en UNA secuencia atómica; y si el update trae pigeonIds (edición de
   // pacientes offline), la lista de TreatmentPigeon se REEMPLAZA completa
-  // dentro de la misma tx (antes solo el create hacía createMany y la
-  // edición de pacientes solo existía como remove_patient individual).
-  const record = await db.$transaction(async (tx) => {
-    const row = await tx.treatment.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
-
-    // Reemplazo completo de pacientes (si el op trae la lista)
-    const rawIds = op.data?.pigeonIds;
-    if (Array.isArray(rawIds)) {
-      const pigeonIds = [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))];
-      if (!existing.isAllLoft && pigeonIds.length === 0 && !op.data?.isAllLoft) {
-        throw new Error('TREATMENT_PATIENTS_REQUIRED');
-      }
-      if (!existing.isAllLoft) {
-        // Propiedad de los nuevos pacientes (paridad con create)
-        if (pigeonIds.length > 0) {
-          const owned = await tx.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
-          if (owned !== pigeonIds.length) {
-            throw new Error('Una o más palomas no pertenecen a tu palomar');
-          }
-        }
-        const treatmentId = op.id as string; // validado por ID_RE arriba
-        await tx.treatmentPigeon.deleteMany({ where: { treatmentId } });
-        if (pigeonIds.length > 0) {
-          await tx.treatmentPigeon.createMany({
-            data: pigeonIds.map((pigeonId) => ({ treatmentId, pigeonId })),
-            skipDuplicates: true,
-          });
-        }
+  // dentro de la misma secuencia. v4.9.0 (PG-01): corre en la tx del batch.
+  // Las VALIDACIONES corren ANTES de la primera escritura (un rechazo no
+  // deja media op aplicada); un fallo posterior lo revierte el savepoint
+  // por-op del POST y la op queda como 'error' sin abortar el lote.
+  const rawIds = op.data?.pigeonIds;
+  if (Array.isArray(rawIds)) {
+    const pigeonIds = [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))];
+    if (!existing.isAllLoft && pigeonIds.length === 0 && !op.data?.isAllLoft) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'Selecciona al menos una paloma o marca "Todo el palomar"' };
+    }
+    if (!existing.isAllLoft && pigeonIds.length > 0) {
+      // Propiedad de los nuevos pacientes (paridad con create)
+      const owned = await tx.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
+      if (owned !== pigeonIds.length) {
+        return { clientOpId: op.clientOpId, status: 'conflict', error: 'Una o más palomas no pertenecen a tu palomar' };
       }
     }
+  }
 
-    // "Completar" offline: endDate adelantada a hoy sobre un tratamiento
-    // activo → cancelar planes pendientes + historial (paridad PATCH complete)
+  const record = await tx.treatment.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+
+  // Reemplazo completo de pacientes (si el op trae la lista)
+  if (Array.isArray(rawIds) && !existing.isAllLoft) {
+    const pigeonIds = [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))];
+    const treatmentId = op.id as string; // validado por ID_RE arriba
+    await tx.treatmentPigeon.deleteMany({ where: { treatmentId } });
+    if (pigeonIds.length > 0) {
+      await tx.treatmentPigeon.createMany({
+        data: pigeonIds.map((pigeonId) => ({ treatmentId, pigeonId })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  // "Completar" offline: endDate adelantada a hoy sobre un tratamiento
+  // activo → cancelar planes pendientes + historial (paridad PATCH complete)
+  {
     const today = new Date();
     const completedEarly = newEnd <= today && existing.endDate > today;
     if (completedEarly) {
@@ -533,28 +552,21 @@ async function applyTreatmentOp(userId: string, op: PushOp): Promise<OpResult> {
         });
       }
     }
-
-    return row;
-  }).catch((txError) => {
-    // Errores de validación de la tx → conflicto visible al cliente
-    if (txError instanceof Error && txError.message === 'TREATMENT_PATIENTS_REQUIRED') {
-      return null;
-    }
-    throw txError;
-  });
-
-  if (record === null) {
-    return { clientOpId: op.clientOpId, status: 'error', error: 'Selecciona al menos una paloma o marca "Todo el palomar"' };
   }
 
-  // Cancelación de planes: fuera de la tx (no bloqueante — best effort)
-  const today = new Date();
-  const completedEarly = newEnd <= today && existing.endDate > today;
-  if (completedEarly) {
-    try {
-      await cancelTreatmentPlans(op.id);
-    } catch {
-      /* planes no bloqueantes */
+  // v4.9.0 (PG-01): cancelación de planes DENTRO de la misma tx del
+  // batch (antes: mejor-esfuerzo fuera de la tx — un rollback del
+  // update dejaba los planes cancelados sin tratamiento completado).
+  // Sigue siendo tolerante a fallos: los planes son no-bloqueantes.
+  {
+    const today = new Date();
+    const completedEarly = newEnd <= today && existing.endDate > today;
+    if (completedEarly) {
+      try {
+        await cancelTreatmentPlans(op.id, tx);
+      } catch {
+        /* planes no bloqueantes */
+      }
     }
   }
 
@@ -572,7 +584,7 @@ const BREEDING_TRANSITIONS: Record<string, string[]> = {
   CHICKS_BORN: ['COMPLETED', 'FAILED'],
 };
 
-async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyBreedingOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   const wl = WHITELISTS.breedings;
   const isCreate = op.action === 'create';
   const data = pick(op.data, isCreate ? wl.create : wl.update, wl.dates);
@@ -588,8 +600,8 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
 
     // Padres: propiedad, sexo y estado activo (paridad con POST REST)
     const [male, female] = await Promise.all([
-      db.pigeon.findUnique({ where: { id: maleId } }),
-      db.pigeon.findUnique({ where: { id: femaleId } }),
+      tx.pigeon.findUnique({ where: { id: maleId } }),
+      tx.pigeon.findUnique({ where: { id: femaleId } }),
     ]);
     if (!male || male.userId !== userId) return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se encontró la paloma macho o no tienes permiso' };
     if (!female || female.userId !== userId) return { clientOpId: op.clientOpId, status: 'conflict', error: 'No se encontró la paloma hembra o no tienes permiso' };
@@ -600,7 +612,7 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
     }
 
     // Ninguno en otra reproducción activa (paridad con POST REST)
-    const busy = await db.breeding.findFirst({
+    const busy = await tx.breeding.findFirst({
       where: {
         deletedAt: null,
         userId,
@@ -628,7 +640,7 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
     }
     if (fosterMaleId || fosterFemaleId) {
       const fosterIds = [fosterMaleId, fosterFemaleId].filter(Boolean) as string[];
-      const busyFoster = await db.breeding.findFirst({
+      const busyFoster = await tx.breeding.findFirst({
         where: {
           deletedAt: null,
           state: { in: BREEDING_ACTIVE_STATES },
@@ -655,69 +667,63 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
     const initialState = firstEggDate || secondEggDate ? 'EGGS_LAID' : 'CROSS_REGISTERED';
 
     // Idempotente: si ya existe (reintento), aplicar como actualización
-    const existing = op.id ? await db.breeding.findUnique({ where: { id: op.id } }) : null;
+    const existing = op.id ? await tx.breeding.findUnique({ where: { id: op.id } }) : null;
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
 
-    // v4.3.13 (P0-9, verificación externa 2026-11-24): cría + historial
-    // en UNA $transaction — antes el create/update y las dos filas de
-    // historial eran escrituras separadas; un fallo intermedio dejaba la
-    // reproducción creada sin historial (estado parcial).
-    const breeding = await db.$transaction(async (tx) => {
-      const row = existing
-        ? await tx.breeding.update({
-            where: { id: existing.id },
-            data: { ...data, useFosters, fosterMaleId, fosterFemaleId, expectedHatchDate },
-          })
-        : await tx.breeding.create({
-            data: {
-              ...data,
-              useFosters,
-              fosterMaleId,
-              fosterFemaleId,
-              expectedHatchDate,
-              state: initialState,
-              id: op.id,
-              userId,
-            } as any,
-          });
-
-      if (!existing) {
-        await tx.pigeonProfileHistory.create({
+    // v4.3.13 (P0-9): cría + historial en UNA secuencia atómica.
+    // v4.9.0 (PG-01): corre en la tx del batch.
+    const row = existing
+      ? await tx.breeding.update({
+          where: { id: existing.id },
+          data: { ...data, useFosters, fosterMaleId, fosterFemaleId, expectedHatchDate },
+        })
+      : await tx.breeding.create({
           data: {
-            pigeonId: maleId,
-            module: 'BREEDING',
-            action: 'CREATED',
-            summary: `Reproducción registrada con ${female.name} (sincronización)`,
-            relatedId: row.id,
-          },
+            ...data,
+            useFosters,
+            fosterMaleId,
+            fosterFemaleId,
+            expectedHatchDate,
+            state: initialState,
+            id: op.id,
+            userId,
+          } as any,
         });
-        await tx.pigeonProfileHistory.create({
-          data: {
-            pigeonId: femaleId,
-            module: 'BREEDING',
-            action: 'CREATED',
-            summary: `Reproducción registrada con ${male.name} (sincronización)`,
-            relatedId: row.id,
-          },
-        });
-      }
 
-      return row;
-    });
+    if (!existing) {
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: maleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${female.name} (sincronización)`,
+          relatedId: row.id,
+        },
+      });
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: femaleId,
+          module: 'BREEDING',
+          action: 'CREATED',
+          summary: `Reproducción registrada con ${male.name} (sincronización)`,
+          relatedId: row.id,
+        },
+      });
+    }
 
-    return { clientOpId: op.clientOpId, status: 'applied', record: breeding };
+    return { clientOpId: op.clientOpId, status: 'applied', record: row };
   }
 
   if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
-  const existing = await db.breeding.findUnique({ where: { id: op.id } });
+  const existing = await tx.breeding.findUnique({ where: { id: op.id } });
   if (!existing || existing.userId !== userId) {
     return { clientOpId: op.clientOpId, status: 'conflict', error: 'breedings no encontrado' };
   }
 
   if (op.action === 'delete') {
-    const record = await db.breeding.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
+    const record = await tx.breeding.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
     return { clientOpId: op.clientOpId, status: 'applied', record };
   }
 
@@ -753,10 +759,10 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
   }
 
   const completedNow = data.state === 'COMPLETED';
-  const record = await db.breeding.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+  const record = await tx.breeding.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
 
   if (completedNow) {
-    await db.pigeonProfileHistory.createMany({
+    await tx.pigeonProfileHistory.createMany({
       data: [
         { pigeonId: existing.maleId, module: 'BREEDING', action: 'UPDATED', summary: 'Reproducción completada exitosamente', relatedId: op.id },
         { pigeonId: existing.femaleId, module: 'BREEDING', action: 'UPDATED', summary: 'Reproducción completada exitosamente', relatedId: op.id },
@@ -772,7 +778,7 @@ async function applyBreedingOp(userId: string, op: PushOp): Promise<OpResult> {
 // ============================================
 // La paloma no se crea ni se baja aquí: el cliente envía ANTES la op de
 // pigeons correspondiente (FIFO). Aquí solo se valida la propiedad.
-async function applyTransactionOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyTransactionOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   const wl = WHITELISTS.transactions;
 
   if (op.action === 'create') {
@@ -798,25 +804,25 @@ async function applyTransactionOp(userId: string, op: PushOp): Promise<OpResult>
       if (!ID_RE.test(data.pigeonId)) {
         return { clientOpId: op.clientOpId, status: 'error', error: 'pigeonId inválido' };
       }
-      const pigeon = await db.pigeon.findUnique({ where: { id: data.pigeonId } });
+      const pigeon = await tx.pigeon.findUnique({ where: { id: data.pigeonId } });
       if (!pigeon || pigeon.userId !== userId) {
         return { clientOpId: op.clientOpId, status: 'conflict', error: 'La paloma no existe o no tienes permiso' };
       }
     }
 
     // Idempotente: si ya existe (reintento), aplicar como actualización
-    const existing = op.id ? await db.transaction.findUnique({ where: { id: op.id } }) : null;
+    const existing = op.id ? await tx.transaction.findUnique({ where: { id: op.id } }) : null;
     if (existing && existing.userId !== userId) {
       return { clientOpId: op.clientOpId, status: 'conflict', error: 'Recurso ajeno' };
     }
     const record = existing
-      ? await db.transaction.update({ where: { id: existing.id }, data })
-      : await db.transaction.create({ data: { ...data, value, id: op.id, userId } as any });
+      ? await tx.transaction.update({ where: { id: existing.id }, data })
+      : await tx.transaction.create({ data: { ...data, value, id: op.id, userId } as any });
     return { clientOpId: op.clientOpId, status: 'applied', record };
   }
 
   // update / delete: camino genérico (whitelist acotada)
-  return applyGenericOp(userId, op, db.transaction, 'transactions');
+  return applyGenericOp(tx, userId, op, tx.transaction, 'transactions');
 }
 
 // ============================================
@@ -826,7 +832,7 @@ async function applyTransactionOp(userId: string, op: PushOp): Promise<OpResult>
 //         cliente si es alta nueva (replay tras crash no duplica).
 // delete: deleteMany por (userId, listType, value); record null (la fila
 //         desaparece del server — el pull replace la quita del espejo).
-async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyCatalogOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   const listTypeKey = String(op.data?.listType ?? '');
   const listType = CATALOG_LIST_TYPES[listTypeKey];
   const value = typeof op.data?.value === 'string' ? op.data.value.trim() : '';
@@ -840,18 +846,18 @@ async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
 
   if (op.action === 'create') {
     // Siguiente sortOrder (misma fórmula que POST /api/configurable-lists)
-    const maxSort = await db.configurableList.aggregate({
+    const maxSort = await tx.configurableList.aggregate({
       where: { userId, listType },
       _max: { sortOrder: true },
     });
     const nextSort = ((maxSort as { _max?: { sortOrder?: number } })._max?.sortOrder ?? -1) + 1;
 
-    const existing = await db.configurableList.findUnique({
+    const existing = await tx.configurableList.findUnique({
       where: { userId_listType_value: { userId, listType, value } },
     });
     const item = existing
       ? existing
-      : await db.configurableList.create({
+      : await tx.configurableList.create({
           data: {
             id: op.id && ID_RE.test(op.id) ? op.id : undefined,
             userId,
@@ -870,7 +876,7 @@ async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
   }
 
   if (op.action === 'delete') {
-    await db.configurableList.deleteMany({ where: { userId, listType, value } });
+    await tx.configurableList.deleteMany({ where: { userId, listType, value } });
     return { clientOpId: op.clientOpId, status: 'applied', record: null };
   }
 
@@ -882,13 +888,13 @@ async function applyCatalogOp(userId: string, op: PushOp): Promise<OpResult> {
 // ============================================
 // update sobre el usuario autenticado (la op NO necesita id: el userId
 // viene del JWT). Devuelve el perfil saneado (campos públicos).
-async function applyProfileOp(userId: string, op: PushOp): Promise<OpResult> {
+async function applyProfileOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
   if (op.action !== 'update') {
     return { clientOpId: op.clientOpId, status: 'error', error: 'Acción no soportada para perfil' };
   }
   const data = pick(op.data, WHITELISTS.profile.update, []);
 
-  const user = await db.user.findUnique({ where: { id: userId } });
+  const user = await tx.user.findUnique({ where: { id: userId } });
   if (!user) {
     return { clientOpId: op.clientOpId, status: 'conflict', error: 'Usuario no encontrado' };
   }
@@ -905,7 +911,7 @@ async function applyProfileOp(userId: string, op: PushOp): Promise<OpResult> {
   if (data.location !== undefined) updateData.location = typeof data.location === 'string' ? data.location.trim() || null : null;
   if (data.loftPhoto !== undefined) updateData.loftPhoto = typeof data.loftPhoto === 'string' ? data.loftPhoto || null : null;
 
-  const updated = await db.user.update({ where: { id: userId }, data: updateData });
+  const updated = await tx.user.update({ where: { id: userId }, data: updateData });
   return {
     clientOpId: op.clientOpId,
     status: 'applied',
@@ -921,9 +927,10 @@ async function applyProfileOp(userId: string, op: PushOp): Promise<OpResult> {
 }
 
 async function applyGenericOp(
+  tx: Tx,
   userId: string,
   op: PushOp,
-   
+
   model: any,
   label: string
 ): Promise<OpResult> {
@@ -942,7 +949,7 @@ async function applyGenericOp(
     // captura quedaba vinculada a datos de otro usuario. Validar
     // propiedad (y existencia) de la paloma cazadora.
     if (op.entity === 'captures' && typeof data.capturerPigeonId === 'string' && data.capturerPigeonId) {
-      const hunter = await db.pigeon.findFirst({
+      const hunter = await tx.pigeon.findFirst({
         where: { id: data.capturerPigeonId, userId, deletedAt: null },
         select: { id: true },
       });
@@ -998,37 +1005,10 @@ export async function POST(request: NextRequest) {
     // updates/deletes son SIEMPRE libres y cada CREATE respeta los
     // límites del plan Free. Un 402 de batch entero envenenaría el
     // outbox del cliente (reintento infinito de ops sanas), así que
-    // el rechazo es POR OPERACIÓN (status 'error' → el outbox la
-    // descarta tras N intentos, como cualquier error de validación).
+    // el rechazo es POR OPERACIÓN (status 'error' → la op pasa a la
+    // dead-letter del outbox tras N intentos, como cualquier error
+    // de validación).
     const isPremiumUser = await userHasActivePremium(userId);
-    // Conteo vivo por entidad (solo para Free): arranca en BD y suma
-    // los creates YA aprobados en este batch — el cupo se respeta
-    // también dentro del lote.
-    const liveCounts = new Map<FreeTierEntity, number>();
-    if (!isPremiumUser) {
-      const entities = [...new Set(Object.values(PUSH_QUOTA_ENTITIES))];
-      await Promise.all(
-        entities.map(async (entity) => {
-          liveCounts.set(entity, await countFreeTierEntity(userId, entity));
-        })
-      );
-    }
-    /** ¿Cupo para un create más? (null = aprobado · string = error) */
-    const quotaCheck = (op: PushOp): string | null => {
-      if (isPremiumUser || op.action !== 'create') return null;
-      const entity = PUSH_QUOTA_ENTITIES[op.entity];
-      if (!entity) return null;
-      const limit = FREE_TIER_LIMITS[entity];
-      const current = liveCounts.get(entity) ?? 0;
-      if (current < limit) {
-        liveCounts.set(entity, current + 1);
-        return null;
-      }
-      return (
-        `Límite del plan Free alcanzado: ${limit} ${FREE_TIER_LABELS[entity]}. ` +
-        'Pasa a Pro para crear registros ilimitados.'
-      );
-    };
 
     const body = await request.json();
     const ops: PushOp[] = Array.isArray(body?.ops) ? body.ops : [];
@@ -1041,139 +1021,203 @@ export async function POST(request: NextRequest) {
     }
 
     // ============================================
-    // I-4 (auditoría 2026-11-10, acción P1-16): pre-chequeo de
-    // idempotencia en UNA consulta para todo el batch. Antes: un
-    // findUnique por op → con batches de 25 ops eran ~25 round-trips
-    // secuenciales a Neon SOLO para el chequeo (75-100 en total por
-    // request, contando apply y log).
+    // v4.9.0 (PG-01 + PG-03, auditoría 2026-11-28): TODO el batch
+    // corre en UNA transacción interactiva con advisory lock POR
+    // USUARIO. Garantías nuevas:
+    //
+    //  1. ATOMICIDAD: la mutación de negocio y el registro
+    //     idempotente (syncOpLog) confirman JUNTOS. Si el proceso
+    //     muere a mitad, TODO el batch se revierte y el reintento del
+    //     cliente no encuentra el clientOpId → se aplica una sola vez.
+    //  2. SIN CARRERA DE IDEMPOTENCIA: dos solicitudes paralelas con
+    //     el mismo clientOpId se serializan por el lock; la segunda
+    //     ve el log de la primera → 'replayed'.
+    //  3. CUOTA FREE ATÓMICA: el conteo por entidad se hace BAJO el
+    //     lock — dos solicitudes concurrentes ya no pueden leer el
+    //     mismo conteo y superar el límite ambas.
+    //
+    // Cada op corre dentro de un SAVEPOINT: un error de UNA op se
+    // revierte (ROLLBACK TO SAVEPOINT) sin abortar el lote — misma
+    // semántica de errores por-op que siempre tuvo el endpoint.
     // ============================================
-    const validIds = ops
-      .filter((op) => op?.clientOpId && ID_RE.test(op.clientOpId))
-      .map((op) => op.clientOpId as string);
-    const loggedList = validIds.length
-      ? await db.syncOpLog.findMany({
-          where: { clientOpId: { in: validIds } },
-          select: { clientOpId: true, userId: true },
-        })
-      : [];
-    const loggedMap = new Map(loggedList.map((l) => [l.clientOpId, l.userId]));
+    const results = await db.$transaction(
+      async (tx) => {
+        await acquireUserPushLock(tx, userId);
 
-    // Ops a registrar al final del batch (createMany único, I-4)
-    const toLog: Array<{
-      clientOpId: string;
-      userId: string;
-      entity: string;
-      action: string;
-      result: string;
-    }> = [];
-
-    // Duplicados del MISMO clientOpId dentro del batch: la primera
-    // aparición se procesa; el resto es replay por definición (el
-    // outbox FIFO no debería enviarlos, pero defensivamente…)
-    const seenInBatch = new Set<string>();
-
-    const results: OpResult[] = [];
-    for (const op of ops) {
-      // Validación estructural
-      if (!op?.clientOpId || !ID_RE.test(op.clientOpId)) {
-        results.push({ clientOpId: op?.clientOpId || '?', status: 'error', error: 'clientOpId inválido' });
-        continue;
-      }
-      if (!ENTITIES.includes(op.entity) || !ACTIONS.includes(op.action)) {
-        results.push({ clientOpId: op.clientOpId, status: 'error', error: 'entity/action inválidos' });
-        continue;
-      }
-
-      // Duplicado dentro del batch → replayed (la primera aparición ya
-      // se procesó/está procesándose arriba en el mismo recorrido FIFO)
-      if (seenInBatch.has(op.clientOpId)) {
-        results.push({ clientOpId: op.clientOpId, status: 'replayed' });
-        continue;
-      }
-      seenInBatch.add(op.clientOpId);
-
-      // IDEMPOTENCIA: ¿ya aplicada? (mismo usuario; un clientOpId de otro
-      // usuario se rechaza como conflicto, nunca se replays cross-user)
-      const logged = loggedMap.get(op.clientOpId);
-      if (logged) {
-        if (logged === userId) {
-          results.push({ clientOpId: op.clientOpId, status: 'replayed' });
-          continue;
+        // Conteo vivo por entidad (solo para Free): BAJO el lock, así
+        // que ve exactamente el estado post-commit de cualquier push
+        // concurrente del mismo usuario. Arranca en BD y suma los
+        // creates YA aprobados en este batch.
+        const liveCounts = new Map<FreeTierEntity, number>();
+        if (!isPremiumUser) {
+          const entities = [...new Set(Object.values(PUSH_QUOTA_ENTITIES))];
+          await Promise.all(
+            entities.map(async (entity) => {
+              liveCounts.set(entity, await countFreeTierEntity(userId, entity, tx));
+            })
+          );
         }
-        results.push({ clientOpId: op.clientOpId, status: 'conflict', error: 'Operación registrada por otro usuario' });
-        continue;
-      }
+        /** ¿Cupo para un create más? (null = aprobado · string = error) */
+        const quotaCheck = (op: PushOp): string | null => {
+          if (isPremiumUser || op.action !== 'create') return null;
+          const entity = PUSH_QUOTA_ENTITIES[op.entity];
+          if (!entity) return null;
+          const limit = FREE_TIER_LIMITS[entity];
+          const current = liveCounts.get(entity) ?? 0;
+          if (current < limit) {
+            liveCounts.set(entity, current + 1);
+            return null;
+          }
+          return (
+            `Límite del plan Free alcanzado: ${limit} ${FREE_TIER_LABELS[entity]}. ` +
+            'Pasa a Pro para crear registros ilimitados.'
+          );
+        };
 
-      // v4.7.0: cuota del plan Free POR OPERACIÓN (create) — ver
-      // comentario del bloque de cuota arriba. Los errores de cuota
-      // son permanentes (el outbox los descarta tras N intentos).
-      const quotaError = quotaCheck(op);
-      if (quotaError) {
-        results.push({ clientOpId: op.clientOpId, status: 'error', error: quotaError });
-        continue;
-      }
+        // Pre-chequeo de idempotencia en UNA consulta para todo el
+        // batch (I-4). Bajo el advisory lock ya no hay ventana de
+        // carrera: un reintento concurrente del mismo outbox espera
+        // el lock y ve estos registros como 'replayed'.
+        const validIds = ops
+          .filter((op) => op?.clientOpId && ID_RE.test(op.clientOpId))
+          .map((op) => op.clientOpId as string);
+        const loggedList = validIds.length
+          ? await tx.syncOpLog.findMany({
+              where: { clientOpId: { in: validIds } },
+              select: { clientOpId: true, userId: true },
+            })
+          : [];
+        const loggedMap = new Map(loggedList.map((l) => [l.clientOpId, l.userId]));
 
-      // Aplicar
-      let result: OpResult;
-      try {
-        if (op.entity === 'pigeons') {
-          result = await applyPigeonOp(userId, op);
-        } else if (op.entity === 'treatments') {
-          result = await applyTreatmentOp(userId, op);
-        } else if (op.entity === 'breedings') {
-          result = await applyBreedingOp(userId, op);
-        } else if (op.entity === 'transactions') {
-          result = await applyTransactionOp(userId, op);
-        } else if (op.entity === 'catalog') {
-          result = await applyCatalogOp(userId, op);
-        } else if (op.entity === 'profile') {
-          result = await applyProfileOp(userId, op);
-        } else {
-          result = await applyGenericOp(userId, op, db.capture, 'captures');
-        }
-      } catch (err) {
-        console.error(`Error aplicando op ${op.entity}/${op.action}:`, err);
-        result = { clientOpId: op.clientOpId, status: 'error', error: 'Error interno aplicando la operación' };
-      }
+        // Ops a registrar al final del batch (createMany único, I-4)
+        const toLog: Array<{
+          clientOpId: string;
+          userId: string;
+          entity: string;
+          action: string;
+          result: string;
+        }> = [];
 
-      // Encolar para el log de fin de batch (applied/conflict; errors y
-      // duplicados se reintentan o descartan desde el cliente según su
-      // política). I-4: UN createMany en vez de un create por op.
-      if (result.status === 'applied' || result.status === 'conflict') {
-        toLog.push({
-          clientOpId: op.clientOpId,
-          userId,
-          entity: op.entity,
-          action: op.action,
-          result: result.status,
-        });
-      }
-      results.push(result);
-    }
+        // Duplicados del MISMO clientOpId dentro del batch: la primera
+        // aparición se procesa; el resto es replay por definición (el
+        // outbox FIFO no debería enviarlos, pero defensivamente…)
+        const seenInBatch = new Set<string>();
 
-    // ============================================
-    // I-4: registro del batch en UNA escritura. Si un reintento
-    // concurrente registró alguno de los clientOpId primero (carrera
-    // entre dos requests con el mismo outbox), el createMany choca
-    // contra el unique constraint — entonces se reintenta op a op para
-    // identificar cuál corrió y responderle 'replayed' (semántica
-    // idéntica al create por-op de antes).
-    // ============================================
-    if (toLog.length > 0) {
-      try {
-        await db.syncOpLog.createMany({ data: toLog });
-      } catch {
-        for (const entry of toLog) {
+        const batchResults: OpResult[] = [];
+        let spIndex = 0;
+        for (const op of ops) {
+          // Validación estructural
+          if (!op?.clientOpId || !ID_RE.test(op.clientOpId)) {
+            batchResults.push({ clientOpId: op?.clientOpId || '?', status: 'error', error: 'clientOpId inválido' });
+            continue;
+          }
+          if (!ENTITIES.includes(op.entity) || !ACTIONS.includes(op.action)) {
+            batchResults.push({ clientOpId: op.clientOpId, status: 'error', error: 'entity/action inválidos' });
+            continue;
+          }
+
+          // Duplicado dentro del batch → replayed (la primera aparición ya
+          // se procesó/está procesándose arriba en el mismo recorrido FIFO)
+          if (seenInBatch.has(op.clientOpId)) {
+            batchResults.push({ clientOpId: op.clientOpId, status: 'replayed' });
+            continue;
+          }
+          seenInBatch.add(op.clientOpId);
+
+          // IDEMPOTENCIA: ¿ya aplicada? (mismo usuario; un clientOpId de otro
+          // usuario se rechaza como conflicto, nunca se replays cross-user)
+          const logged = loggedMap.get(op.clientOpId);
+          if (logged) {
+            if (logged === userId) {
+              batchResults.push({ clientOpId: op.clientOpId, status: 'replayed' });
+              continue;
+            }
+            batchResults.push({ clientOpId: op.clientOpId, status: 'conflict', error: 'Operación registrada por otro usuario' });
+            continue;
+          }
+
+          // v4.7.0: cuota del plan Free POR OPERACIÓN (create).
+          const quotaError = quotaCheck(op);
+          if (quotaError) {
+            batchResults.push({ clientOpId: op.clientOpId, status: 'error', error: quotaError });
+            continue;
+          }
+
+          // Aplicar — cada op en su SAVEPOINT (aislamiento por-op:
+          // un fallo revierte SOLO esta op y el lote continúa)
+          const sp = `sp${++spIndex}`;
+          let result: OpResult;
+          await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
           try {
-            await db.syncOpLog.create({ data: entry });
+            if (op.entity === 'pigeons') {
+              result = await applyPigeonOp(tx, userId, op);
+            } else if (op.entity === 'treatments') {
+              result = await applyTreatmentOp(tx, userId, op);
+            } else if (op.entity === 'breedings') {
+              result = await applyBreedingOp(tx, userId, op);
+            } else if (op.entity === 'transactions') {
+              result = await applyTransactionOp(tx, userId, op);
+            } else if (op.entity === 'catalog') {
+              result = await applyCatalogOp(tx, userId, op);
+            } else if (op.entity === 'profile') {
+              result = await applyProfileOp(tx, userId, op);
+            } else {
+              result = await applyGenericOp(tx, userId, op, tx.capture, 'captures');
+            }
+            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+          } catch (err) {
+            // El savepoint revierte lo escrito por ESTA op (no el lote)
+            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+            console.error(`Error aplicando op ${op.entity}/${op.action}:`, err);
+            result = { clientOpId: op.clientOpId, status: 'error', error: 'Error interno aplicando la operación' };
+          }
+
+          // Encolar para el log de fin de batch (applied/conflict;
+          // errors y duplicados se reintentan o van a dead-letter
+          // desde el cliente según su política). I-4: UN createMany.
+          if (result.status === 'applied' || result.status === 'conflict') {
+            toLog.push({
+              clientOpId: op.clientOpId,
+              userId,
+              entity: op.entity,
+              action: op.action,
+              result: result.status,
+            });
+          }
+          batchResults.push(result);
+        }
+
+        // Registro del batch en UNA escritura (I-4). Bajo el lock por
+        // usuario no hay carrera; el savepoint protege el caso raro
+        // de un clientOpId insertado por OTRO usuario entre el
+        // pre-chequeo y aquí (unique constraint) — se responde
+        // 'replayed' op a op sin abortar el lote.
+        if (toLog.length > 0) {
+          await tx.$executeRawUnsafe(`SAVEPOINT splog`);
+          try {
+            await tx.syncOpLog.createMany({ data: toLog });
+            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT splog`);
           } catch {
-            // Carrera de reintentos: ya la registró otro intento → replay seguro
-            const idx = results.findIndex((r) => r.clientOpId === entry.clientOpId);
-            if (idx >= 0) results[idx] = { clientOpId: entry.clientOpId, status: 'replayed' };
+            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT splog`);
+            for (const entry of toLog) {
+              try {
+                await tx.syncOpLog.create({ data: entry });
+              } catch {
+                // Carrera de reintentos: ya la registró otro intento → replay seguro
+                const idx = batchResults.findIndex((r) => r.clientOpId === entry.clientOpId);
+                if (idx >= 0) batchResults[idx] = { clientOpId: entry.clientOpId, status: 'replayed' };
+              }
+            }
           }
         }
-      }
-    }
+
+        return batchResults;
+      },
+      // Batches de hasta 200 ops con varias consultas por op: margen
+      // amplio frente al timeout por defecto (5 s) de las tx
+      // interactivas. maxDuration del endpoint: 60 s (vercel.json).
+      { timeout: 45_000, maxWait: 10_000 }
+    );
 
     return NextResponse.json({ results, serverTime: new Date().toISOString() });
   } catch (error) {

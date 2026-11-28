@@ -30,6 +30,10 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { userHasActivePremium } from '@/lib/license-guard';
+import type { Prisma } from '@/generated/prisma/client';
+
+/** Cliente Prisma (db o cliente transaccional). */
+export type PrismaTxLike = Prisma.TransactionClient;
 
 // ============================================
 // Límites del plan Free (fuente única)
@@ -78,26 +82,32 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
 /**
  * Cuenta los registros NO eliminados del usuario para una entidad.
  * Misma regla que el listado de cada módulo (deletedAt null).
+ *
+ * v4.9.0 (PG-03, auditoría 2026-11-28): `client` opcional — el sync
+ * push pasa su cliente transaccional para que el conteo corra DENTRO
+ * del advisory lock por usuario (cuota atómica frente a solicitudes
+ * concurrentes).
  */
 export async function countFreeTierEntity(
   userId: string,
-  entity: FreeTierEntity
+  entity: FreeTierEntity,
+  client: PrismaTxLike = db
 ): Promise<number> {
   switch (entity) {
     case 'pigeon':
-      return db.pigeon.count({ where: { userId, deletedAt: null } });
+      return client.pigeon.count({ where: { userId, deletedAt: null } });
     case 'breeding':
-      return db.breeding.count({ where: { userId, deletedAt: null } });
+      return client.breeding.count({ where: { userId, deletedAt: null } });
     case 'treatment':
-      return db.treatment.count({ where: { userId, deletedAt: null } });
+      return client.treatment.count({ where: { userId, deletedAt: null } });
     case 'capture':
-      return db.capture.count({ where: { userId, deletedAt: null } });
+      return client.capture.count({ where: { userId, deletedAt: null } });
     case 'transaction':
-      return db.transaction.count({ where: { userId, deletedAt: null } });
+      return client.transaction.count({ where: { userId, deletedAt: null } });
     case 'marketListing':
       // Las publicaciones del mercado no se borran (se venden/cancelan):
       // cuentan todas las del vendedor (historial de publicaciones).
-      return db.marketListing.count({ where: { sellerId: userId } });
+      return client.marketListing.count({ where: { sellerId: userId } });
   }
 }
 

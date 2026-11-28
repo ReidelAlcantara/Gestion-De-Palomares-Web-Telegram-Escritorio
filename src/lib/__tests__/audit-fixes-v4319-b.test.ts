@@ -15,18 +15,30 @@ const req = (url: string, init?: NextInit) =>
 // (vi.mock se iza: si se declara dos veces, la última pisa la
 // primera y los beforeEach dejan de apuntar al mock vivo)
 // ============================================================
-const dbAll = vi.hoisted(() => ({
-  user: { findUnique: vi.fn(), findMany: vi.fn() },
-  $transaction: vi.fn(),
-  pigeon: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), count: vi.fn() },
-  pigeonProfileHistory: { create: vi.fn() },
-  capture: { count: vi.fn() },
-  breeding: { count: vi.fn() },
-  treatment: { count: vi.fn() },
-  transaction: { groupBy: vi.fn() },
-  monthlyStatistics: { create: vi.fn() },
-  syncOpLog: { findMany: vi.fn(), createMany: vi.fn() },
-}));
+const dbAll = vi.hoisted(() => {
+  const raw = async () => 0;
+  const models = {
+    user: { findUnique: vi.fn(), findMany: vi.fn() },
+    pigeon: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), count: vi.fn() },
+    pigeonProfileHistory: { create: vi.fn() },
+    capture: { count: vi.fn() },
+    breeding: { count: vi.fn() },
+    treatment: { count: vi.fn() },
+    transaction: { groupBy: vi.fn() },
+    monthlyStatistics: { create: vi.fn() },
+    syncOpLog: { findMany: vi.fn(), createMany: vi.fn() },
+  };
+  // v4.9.0 (PG-01): el sync/push corre en UNA $transaction con advisory
+  // lock + savepoints — el cliente transaccional comparte los mismos
+  // mocks (las llamadas quedan registradas en los mismos vi.fn()).
+  const tx = { ...models, $executeRaw: raw, $executeRawUnsafe: raw };
+  return {
+    ...models,
+    $executeRaw: raw,
+    $executeRawUnsafe: raw,
+    $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+  };
+});
 
 vi.mock('@/lib/db', () => ({ db: dbAll }));
 vi.mock('@/lib/auth', () => ({ extractUserId: vi.fn(async () => 'user-1') }));

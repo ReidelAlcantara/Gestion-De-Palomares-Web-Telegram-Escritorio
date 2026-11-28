@@ -15,37 +15,52 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 // ---- Mock funcional de la BD (configurable por test) ----
-const findUniqueMock = vi.fn();
-const countMock = vi.fn();
-vi.mock('@/lib/db', () => ({
-  db: new Proxy(
-    {
-      user: { findUnique: (...a: unknown[]) => findUniqueMock(...a) },
-      pigeon: { count: (...a: unknown[]) => countMock(...a) },
-      breeding: { count: (...a: unknown[]) => countMock(...a) },
-      treatment: { count: (...a: unknown[]) => countMock(...a) },
-      capture: { count: (...a: unknown[]) => countMock(...a) },
-      transaction: { count: (...a: unknown[]) => countMock(...a) },
-      marketListing: { count: (...a: unknown[]) => countMock(...a) },
-      // sync/push: pre-chequeo de idempotencia (I-4) antes del loop
-      syncOpLog: {
-        findMany: vi.fn(async () => []),
-        createMany: vi.fn(async () => ({ count: 0 })),
-        create: vi.fn(async () => ({})),
-      },
-    },
-    {
-      get(target, prop) {
-        if (typeof prop === 'string' && prop in target) {
-          return (target as Record<string, unknown>)[prop];
-        }
-        throw new Error(
-          `ACCESO INESPERADO A LA BD (db.${String(prop)}): con cuota denegada el guard debe cortar ANTES de la capa de datos`
-        );
-      },
-    }
-  ),
+// v4.9.0 (PG-01): el sync/push corre en UNA $transaction interactiva
+// con advisory lock + savepoints — el mock expone $transaction (invoca
+// el callback con un cliente transaccional) y los raw como no-ops.
+const { findUniqueMock, countMock, rawNoop, syncOpLogMocks } = vi.hoisted(() => ({
+  findUniqueMock: vi.fn(),
+  countMock: vi.fn(),
+  rawNoop: vi.fn(async () => 0),
+  syncOpLogMocks: {
+    findMany: vi.fn(async () => []),
+    createMany: vi.fn(async () => ({ count: 0 })),
+    create: vi.fn(async () => ({})),
+  },
 }));
+vi.mock('@/lib/db', () => {
+  const dbTarget = {
+    user: { findUnique: (...a: unknown[]) => findUniqueMock(...a) },
+    pigeon: { count: (...a: unknown[]) => countMock(...a) },
+    breeding: { count: (...a: unknown[]) => countMock(...a) },
+    treatment: { count: (...a: unknown[]) => countMock(...a) },
+    capture: { count: (...a: unknown[]) => countMock(...a) },
+    transaction: { count: (...a: unknown[]) => countMock(...a) },
+    marketListing: { count: (...a: unknown[]) => countMock(...a) },
+    // sync/push: pre-chequeo de idempotencia (I-4) antes del loop
+    syncOpLog: syncOpLogMocks,
+    $executeRaw: rawNoop,
+    $executeRawUnsafe: rawNoop,
+  };
+  return {
+    db: new Proxy(
+      {
+        ...dbTarget,
+        $transaction: (fn: (tx: typeof dbTarget) => Promise<unknown>) => fn(dbTarget),
+      },
+      {
+        get(target, prop) {
+          if (typeof prop === 'string' && prop in target) {
+            return (target as Record<string, unknown>)[prop];
+          }
+          throw new Error(
+            `ACCESO INESPERADO A LA BD (db.${String(prop)}): con cuota denegada el guard debe cortar ANTES de la capa de datos`
+          );
+        },
+      }
+    ),
+  };
+});
 
 import {
   userHasActivePremium,

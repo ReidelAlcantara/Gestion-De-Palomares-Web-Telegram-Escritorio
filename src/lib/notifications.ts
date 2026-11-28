@@ -139,9 +139,14 @@ export async function generateTreatmentPlans(
 // de un tratamiento (cuando se elimina o cancela el tratamiento).
 // ============================================
 export async function cancelTreatmentPlans(
-  treatmentId: string
+  treatmentId: string,
+  // v4.9.0 (PG-01, auditoría 2026-11-28): cliente opcional — el sync
+  // push pasa su cliente transaccional para que la cancelación de
+  // planes CONFIRME (o revierta) junto con la mutación de negocio,
+  // en la misma transacción. Sin cliente, mantiene su propia tx.
+  client?: import('@/generated/prisma/client').Prisma.TransactionClient
 ): Promise<{ plansCancelled: number; notificationsCancelled: number }> {
-  const result = await db.$transaction(async (tx) => {
+  const run = async (tx: import('@/generated/prisma/client').Prisma.TransactionClient) => {
     const plans = await tx.treatmentPlan.updateMany({
       where: {
         treatmentId,
@@ -177,9 +182,15 @@ export async function cancelTreatmentPlans(
       plansCancelled: plans.count,
       notificationsCancelled: notifications.count,
     };
-  });
+  };
 
-  return result;
+  // Con cliente externo (sync push): YA estamos dentro de su tx —
+  // ejecutar directo (una tx anidada abriría otra conexión y podría
+  // interbloquear). Sin cliente: comportamiento histórico con tx propia.
+  if (client) {
+    return run(client);
+  }
+  return db.$transaction(run);
 }
 
 // ============================================

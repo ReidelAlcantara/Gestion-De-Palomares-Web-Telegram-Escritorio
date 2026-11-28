@@ -29,8 +29,11 @@ import { NextRequest } from 'next/server';
 // ── Mock de BD: guard + counts + syncOpLog ──
 const findUniqueMock = vi.hoisted(() => vi.fn());
 const countMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/db', () => ({
-  db: {
+// v4.9.0 (PG-01): el sync/push corre en UNA $transaction interactiva
+// con advisory lock + savepoints — el mock expone $transaction y los
+// raw como no-ops (el cliente transaccional comparte los modelos).
+vi.mock('@/lib/db', () => {
+  const models = {
     user: { findUnique: (...a: unknown[]) => findUniqueMock(...a) },
     pigeon: { count: (...a: unknown[]) => countMock(...a) },
     breeding: { count: (...a: unknown[]) => countMock(...a) },
@@ -43,8 +46,13 @@ vi.mock('@/lib/db', () => ({
       createMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async () => ({})),
     },
-  },
-}));
+  };
+  const raw = async () => 0;
+  const tx = { ...models, $executeRaw: raw, $executeRawUnsafe: raw };
+  return {
+    db: { ...models, $executeRaw: raw, $executeRawUnsafe: raw, $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) },
+  };
+});
 
 const authMock = vi.hoisted(() => ({
   extractUserId: vi.fn(),
