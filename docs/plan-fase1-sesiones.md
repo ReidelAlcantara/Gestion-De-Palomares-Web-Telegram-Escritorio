@@ -42,7 +42,8 @@ model Session {
   expiresAt     DateTime                // deslizante (now + 7d en cada uso)
   absoluteExpiresAt DateTime            // tope duro (createdAt + 30d)
   revokedAt     DateTime?
-  rotatedFromId String?                 // token que rotó a este (detección de replay)
+  replacedById  String?                 // (fila RETIRADA) id del token que la reemplazó — replay = presentar una fila con este campo
+  retiredAt     DateTime?               // momento de la rotación (fila antigua)
   @@index([userId])
   @@index([familyId])
 }
@@ -86,8 +87,8 @@ Equivalente por CLI: `vercel env add AUTH_JWT_SECRET production` (pegar el valor
 ### B1 — Núcleo de sesiones (modelo + lib + endpoints) · est. 1 día
 
 - `prisma/schema.prisma`: modelo `Session` + migración (`20261129…_sessions`).
-- `src/lib/session.ts` (nuevo): `hashToken`, `createSession`, `validateSession` (deslizante + absoluto + revocado), `rotateSession` (marca `rotatedFromId`, invalida el anterior), detección de replay (presentan un `id` con `rotatedFromId` != null → revocar familia), `revokeAllForUser`, `revokeFamily`. Todo con `$transaction` + `pg_advisory_xact_lock` por familia en la rotación (mismo patrón atómico de PG-01/PG-14: dos refresh concurrentes no pueden rotar dos veces).
-- Endpoints de la tabla §2.2 + rate-limit con `checkRateLimit` atómico (mismo presupuesto que el resto de auth).
+- `src/lib/session.ts` (nuevo): `hashToken`, `createSession`, `validateSession` (deslizante + absoluto + revocado), `rotateSession` — emite el token nuevo y marca la fila ANTIGUA con `replacedById` + `retiredAt` — y detección de replay: si el token PRESENTADO resuelve a una fila ya retirada (`replacedById != null`), es un replay → revocar la familia completa. El estado de rotación vive en la fila retirada, nunca en la nueva (la nueva siempre nace limpia; un `rotatedFromId` en la fila nueva produciría falsos positivos al primer uso tras el refresh). `revokeAllForUser`, `revokeFamily`. Todo con `$transaction` + `pg_advisory_xact_lock` por familia en la rotación (mismo patrón atómico de PG-01/PG-14: dos refresh concurrentes no pueden rotar dos veces).
+- Endpoints de la tabla §2.2 + rate-limit con el limiter **atómico de BD** (`dbCheckRateLimit` — el mismo de las rutas sensibles de auth como `checkGoogleLoginRateLimit`; el `checkRateLimit` en memoria es best-effort por instancia y NO sirve para auth en serverless).
 - `src/lib/auth.ts`: `extractUserId` con los 4 métodos y el cache LRU.
 - Tests unitarios: creación/validación/rotación/replay/revocación/TTL deslizante vs absoluto (~15).
 - **No cambia ningún consumidor**: el Bearer JWT legacy sigue siendo el método activo; las rutas nuevas quedan detrás de feature flag de respuesta (`sessionMode`).
@@ -103,7 +104,7 @@ Equivalente por CLI: `vercel env add AUTH_JWT_SECRET production` (pegar el valor
 ### B3 — Canje initData → sesión (Telegram) · est. 0,5–1 día
 
 - `/api/auth/telegram/exchange`: valida `initData` (ventana vigente) → upsert de usuario (misma lógica de `/api/auth/telegram`) → sesión `platform:'telegram'`.
-- `TelegramProvider`/`AuthProvider`: al arrancar el canal telegram, si no hay sesión válida → **un** canje automático; a partir de ahí la cookie/webview viaja con sesión propia. `X-Telegram-Init-Data` sigue como fallback durante la migración (B6 lo retira).
+- `TelegramProvider`/`AuthProvider`: al arrancar el canal telegram, si no hay sesión válida **y la elección de identidad no es `logged-out`** (`telegram-identity`) → **un** canje automático; a partir de ahí la webview viaja con sesión propia. El logout explícito se PRESERVA: la initData sigue presente en el webview tras cerrar sesión, pero nunca se canjea en automático — el usuario vuelve a entrar solo desde la pantalla de elección, como hoy. `X-Telegram-Init-Data` sigue como fallback durante la migración (B6 lo retira).
 - La initData deja de viajar en cada request: la ventana de 7 días pasa a importar **solo en el momento del canje**.
 - E2E flows: canje OK, initData inválida → 401 con `reason` (los mensajes diferenciados ya existen), sesión expirada → re-canje con initData fresca.
 
