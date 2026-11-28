@@ -25,7 +25,7 @@ import { apiFetch } from '@/lib/api';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
 import { DexieStore, type LocalStore } from './local-db';
 import { setSyncStatus } from './store';
-import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
+import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type DeadLetterRow, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 
 // Store inyectable (tests) — por defecto Dexie/IndexedDB
@@ -69,8 +69,8 @@ export function resolveUserKey(): string {
 }
 
 async function refreshPending(): Promise<void> {
-  const ops = await store.outboxAll();
-  setSyncStatus({ pending: ops.length });
+  const [ops, dead] = await Promise.all([store.outboxAll(), store.dlqAll()]);
+  setSyncStatus({ pending: ops.length, failed: dead.length });
 }
 
 // ============================================
@@ -236,6 +236,31 @@ interface PushSummary {
 const PUSH_BATCH = 25;
 const MAX_ATTEMPTS = 3;
 
+/**
+ * v4.9.0 (PG-02 + PG-04, auditoría 2026-11-28): mueve una op rechazada
+ * a la dead-letter PERSISTENTE en lugar de borrarla en silencio.
+ * Conserva trazabilidad completa (entidad, acción, intentos, mensaje
+ * del servidor, fechas) para la UI de Configuración.
+ */
+function toDeadLetter(
+  op: OutboxRow,
+  reason: DeadLetterRow['reason'],
+  serverError?: string
+): Omit<DeadLetterRow, 'seq'> {
+  return {
+    clientOpId: op.clientOpId,
+    entity: op.entity,
+    action: op.action,
+    id: op.id,
+    data: op.data,
+    enqueuedAt: op.enqueuedAt,
+    attempts: op.attempts,
+    failedAt: Date.now(),
+    reason,
+    serverError,
+  };
+}
+
 async function pushOutbox(): Promise<PushSummary> {
   const ops = await store.outboxAll();
   const summary: PushSummary = { ok: 0, conflicted: 0, dropped: 0 };
@@ -271,18 +296,28 @@ async function pushOutbox(): Promise<PushSummary> {
           await applyServerRecord(op.entity, r.record);
         }
       } else if (r.status === 'conflict') {
-        // El registro cambió/borró en el servidor: la op se descarta
+        // v4.9.0 (PG-04): el conflicto YA NO descarta la op en silencio.
+        // Se conserva en la dead-letter con el motivo del servidor: la
+        // UI de Configuración la muestra con opciones (reintentar cuando
+        // el estado del servidor lo permita, o descartar aceptando la
+        // versión del servidor).
+        if (op) {
+          await store.dlqAdd(toDeadLetter(op, 'conflict', r.error));
+        }
         toRemove.push(r.clientOpId);
         summary.conflicted++;
-        console.warn('[sync] conflicto aplicando op:', r.error);
+        console.warn('[sync] conflicto aplicando op (movida a dead-letter):', r.error);
       } else {
-        // error de validación: reintentar poco (permanente) → descartar tras N
+        // v4.9.0 (PG-02): error de validación persistente — tras N
+        // intentos la op pasa a la dead-letter PERSISTENTE (visible en
+        // Configuración), nunca se borra sin aviso.
         if (op) {
           op.attempts = (op.attempts ?? 0) + 1;
           if (op.attempts >= MAX_ATTEMPTS) {
+            await store.dlqAdd(toDeadLetter(op, 'error', r.error));
             toRemove.push(r.clientOpId);
             summary.dropped++;
-            console.error('[sync] op descartada tras', MAX_ATTEMPTS, 'intentos:', r.error);
+            console.error('[sync] op movida a dead-letter tras', MAX_ATTEMPTS, 'intentos:', r.error);
           } else {
             await store.outboxUpdate(op);
           }
@@ -294,6 +329,59 @@ async function pushOutbox(): Promise<PushSummary> {
 
   await refreshPending();
   return summary;
+}
+
+// ============================================
+// v4.9.0 (PG-02): gestión de la dead-letter para la UI
+// ============================================
+/** Lista las operaciones en dead-letter (Configuración → Sincronización). */
+export async function deadLetterList(): Promise<DeadLetterRow[]> {
+  return store.dlqAll();
+}
+
+/**
+ * Reintenta operaciones de la dead-letter: vuelven al outbox con el
+ * contador de intentos a cero y se envían en el próximo ciclo (o ya
+ * mismas con fullSync). Sin clientOpIds → reintenta TODAS.
+ */
+export async function deadLetterRetry(clientOpIds?: string[]): Promise<number> {
+  const rows = await store.dlqAll();
+  const selected = clientOpIds?.length
+    ? rows.filter((r) => clientOpIds.includes(r.clientOpId))
+    : rows;
+  for (const row of selected) {
+    await store.outboxAdd({
+      clientOpId: row.clientOpId,
+      entity: row.entity,
+      action: row.action,
+      id: row.id,
+      data: row.data,
+      enqueuedAt: Date.now(),
+      attempts: 0,
+    });
+  }
+  if (selected.length > 0) {
+    await store.dlqRemove(selected.map((r) => r.clientOpId));
+    await refreshPending();
+  }
+  return selected.length;
+}
+
+/**
+ * Descarta operaciones de la dead-letter (acción EXPLÍCITA del usuario:
+ * acepta el estado del servidor y renuncia al cambio local). Sin
+ * clientOpIds → descarta TODAS (con confirmación en la UI).
+ */
+export async function deadLetterDiscard(clientOpIds?: string[]): Promise<number> {
+  const rows = await store.dlqAll();
+  const selected = clientOpIds?.length
+    ? rows.filter((r) => clientOpIds.includes(r.clientOpId))
+    : rows;
+  if (selected.length > 0) {
+    await store.dlqRemove(selected.map((r) => r.clientOpId));
+    await refreshPending();
+  }
+  return selected.length;
 }
 
 // ============================================

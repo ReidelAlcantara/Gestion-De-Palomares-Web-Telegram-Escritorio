@@ -76,6 +76,7 @@ import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
+import { SyncDeadLetterSection } from '@/components/sync/SyncDeadLetterSection';
 import { apiFetch } from '@/lib/api';
 // Guía de la app (2026-11-22): manual completo embebido — se carga
 // bajo demanda porque trae ~10 capturas de pantalla.
@@ -1120,6 +1121,10 @@ export function ConfiguracionScreen() {
                          <span className="text-amber-400"> · {pendingCount} cambio{pendingCount > 1 ? 's' : ''} pendiente{pendingCount > 1 ? 's' : ''}</span>
                        )}
                     </p>
+                    {/* v4.9.0 (PG-02+PG-04, auditoría 2026-11-28): operaciones
+                        rechazadas/conflictuadas — nunca más se pierden en
+                        silencio; se muestran con reintentar/descartar. */}
+                    <SyncDeadLetterSection />
                     <Button
                       onClick={handleSyncNow}
                       disabled={!online || syncing || syncNow}

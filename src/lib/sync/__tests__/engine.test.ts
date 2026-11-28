@@ -21,7 +21,7 @@ vi.mock('@/lib/platform', () => ({
 
 // ---- Store falso en memoria ----
 import type { LocalStore, GlobalCacheRow } from '../local-db';
-import type { OutboxRow, SyncRow } from '../types';
+import type { OutboxRow, SyncRow, DeadLetterRow } from '../types';
 
 type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile';
 
@@ -32,8 +32,10 @@ class FakeStore implements LocalStore {
     catalog: new Map(), profile: new Map(),
   };
   outboxRows: OutboxRow[] = [];
+  dlqRows: DeadLetterRow[] = [];
   globalCache: Map<string, GlobalCacheRow> = new Map();
   private seq = 0;
+  private dlqSeq = 0;
   meta: Record<string, unknown> = {};
 
   async list(entity: Entity): Promise<SyncRow[]> { return [...this.rows[entity].values()]; }
@@ -48,6 +50,7 @@ class FakeStore implements LocalStore {
   async wipe() {
     for (const e of Object.keys(this.rows) as Entity[]) this.rows[e].clear();
     this.outboxRows = [];
+    this.dlqRows = [];
     this.meta = {};
   }
   async outboxAdd(op: Omit<OutboxRow, 'seq'>) { this.outboxRows.push({ ...op, seq: ++this.seq }); }
@@ -58,6 +61,15 @@ class FakeStore implements LocalStore {
   }
   async outboxRemove(clientOpIds: string[]) {
     this.outboxRows = this.outboxRows.filter((o) => !clientOpIds.includes(o.clientOpId));
+  }
+  // v4.9.0 (PG-02): dead-letter
+  async dlqAdd(row: Omit<DeadLetterRow, 'seq'>) {
+    this.dlqRows = this.dlqRows.filter((r) => r.clientOpId !== row.clientOpId);
+    this.dlqRows.push({ ...row, seq: ++this.dlqSeq });
+  }
+  async dlqAll() { return [...this.dlqRows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)); }
+  async dlqRemove(clientOpIds: string[]) {
+    this.dlqRows = this.dlqRows.filter((r) => !clientOpIds.includes(r.clientOpId));
   }
   async metaGet<T = unknown>(key: string): Promise<T | undefined> { return this.meta[key] as T | undefined; }
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }
@@ -267,7 +279,7 @@ describe('fullSync (pull)', () => {
 });
 
 describe('fullSync (push del outbox)', () => {
-  it('FIFO: aplica y vacía el outbox; conflicto descarta la op', async () => {
+  it('FIFO: aplica y vacía el outbox; conflicto va a la dead-letter (PG-04, v4.9.0)', async () => {
     // 3 ops encoladas
     await store.outboxAdd({ clientOpId: 'op-1', entity: 'pigeons', action: 'create', id: 'p1', data: { name: 'Uno' }, enqueuedAt: 1, attempts: 0 });
     await store.outboxAdd({ clientOpId: 'op-2', entity: 'pigeons', action: 'create', id: 'p2', data: { name: 'Dos' }, enqueuedAt: 2, attempts: 0 });
@@ -281,7 +293,7 @@ describe('fullSync (push del outbox)', () => {
       return okJson({
         results: [
           { clientOpId: 'op-1', status: 'applied', record: { id: 'p1', name: 'Uno', updatedAt: '2026-09-06T10:00:00.000Z' } },
-          { clientOpId: 'op-2', status: 'conflict', error: 'x' },
+          { clientOpId: 'op-2', status: 'conflict', error: 'Recurso ajeno' },
           { clientOpId: 'op-3', status: 'applied', record: { id: 'c1', capturedName: 'Cap', updatedAt: '2026-09-06T10:00:00.000Z' } },
         ],
         serverTime: 't',
@@ -292,8 +304,11 @@ describe('fullSync (push del outbox)', () => {
 
     await fullSync();
 
-    // op-1 y op-3 aplicadas; op-2 conflicto descartada → outbox vacío
+    // op-1 y op-3 aplicadas; op-2 en conflicto → dead-letter (NO se pierde)
     expect(await store.outboxAll()).toHaveLength(0);
+    const dlq = await store.dlqAll();
+    expect(dlq).toHaveLength(1);
+    expect(dlq[0]).toMatchObject({ clientOpId: 'op-2', reason: 'conflict', serverError: 'Recurso ajeno' });
     expect((await store.list('pigeons')).map((r) => r.id)).toEqual(['p1']);
     expect((await store.list('captures')).map((r) => r.id)).toEqual(['c1']);
   });
@@ -309,6 +324,82 @@ describe('fullSync (push del outbox)', () => {
     await fullSync();
 
     expect(await store.outboxAll()).toHaveLength(1); // conservada para reintento
+    expect(await store.dlqAll()).toHaveLength(0); // nada fue rechazado por el servidor
+  });
+});
+
+describe('dead-letter queue (PG-02 + PG-04, v4.9.0)', () => {
+  it('error permanente tras 3 intentos → la op NO desaparece: queda en la dead-letter con su trazabilidad', async () => {
+    mockApiFetch.mockReset();
+    await store.outboxAdd({ clientOpId: 'op-bad', entity: 'pigeons', action: 'create', id: 'px', data: { name: 'X' }, enqueuedAt: 100, attempts: 0 });
+
+    // 3 ciclos de fullSync: el servidor responde 'error' (validación) cada vez
+    for (let cycle = 0; cycle < 3; cycle++) {
+      mockApiFetch.mockResolvedValueOnce(okJson(pullBody()));
+      mockApiFetch.mockImplementationOnce(async () =>
+        okJson({ results: [{ clientOpId: 'op-bad', status: 'error', error: 'Campo requerido: color' }], serverTime: 't' })
+      );
+      mockApiFetch.mockResolvedValueOnce(okJson(pullBody()));
+      await fullSync();
+    }
+
+    // La op salió del outbox…
+    expect(await store.outboxAll()).toHaveLength(0);
+    // …pero vive en la dead-letter con intentos y motivo del servidor
+    const dlq = await store.dlqAll();
+    expect(dlq).toHaveLength(1);
+    expect(dlq[0]).toMatchObject({
+      clientOpId: 'op-bad',
+      entity: 'pigeons',
+      action: 'create',
+      reason: 'error',
+      serverError: 'Campo requerido: color',
+      attempts: 3,
+      enqueuedAt: 100,
+    });
+    expect(typeof dlq[0].failedAt).toBe('number');
+  });
+
+  it('retry: la op de la dead-letter vuelve al outbox con intentos a cero', async () => {
+    const { deadLetterRetry } = await import('../engine');
+    await store.dlqAdd({
+      clientOpId: 'op-retry', entity: 'transactions', action: 'update', id: 't9',
+      data: { value: 10 }, enqueuedAt: 1, attempts: 3, failedAt: 2, reason: 'error', serverError: 'x',
+    });
+
+    const moved = await deadLetterRetry(['op-retry']);
+    expect(moved).toBe(1);
+    expect(await store.dlqAll()).toHaveLength(0);
+    const outbox = await store.outboxAll();
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ clientOpId: 'op-retry', entity: 'transactions', attempts: 0 });
+  });
+
+  it('discard: quita la op de la dead-letter (decisión explícita del usuario)', async () => {
+    const { deadLetterDiscard } = await import('../engine');
+    await store.dlqAdd({
+      clientOpId: 'op-drop', entity: 'pigeons', action: 'delete', id: 'p7',
+      enqueuedAt: 1, attempts: 1, failedAt: 2, reason: 'conflict', serverError: 'eliminado en el servidor',
+    });
+
+    const dropped = await deadLetterDiscard(['op-drop']);
+    expect(dropped).toBe(1);
+    expect(await store.dlqAll()).toHaveLength(0);
+    expect(await store.outboxAll()).toHaveLength(0);
+  });
+
+  it('el contador failed del estado de sync refleja la dead-letter', async () => {
+    const { getSyncStatusSnapshot } = await import('../store');
+    await store.dlqAdd({
+      clientOpId: 'op-fail', entity: 'catalog', action: 'create',
+      enqueuedAt: 1, attempts: 3, failedAt: 2, reason: 'error',
+    });
+    // fullSync con red → refreshPending actualiza pending+failed
+    mockApiFetch.mockReset();
+    mockApiFetch.mockResolvedValue(okJson(pullBody()));
+    await fullSync();
+    expect(getSyncStatusSnapshot().failed).toBe(1);
+    expect(getSyncStatusSnapshot().pending).toBe(0);
   });
 });
 

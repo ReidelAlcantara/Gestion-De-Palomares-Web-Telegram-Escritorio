@@ -49,6 +49,50 @@ export interface OutboxRow {
   attempts: number;
 }
 
+// ============================================
+// v4.9.0 (PG-02 + PG-04, auditoría 2026-11-28): DEAD-LETTER QUEUE.
+// Operación que el servidor rechazó de forma permanente (error de
+// validación tras MAX_ATTEMPTS) o que entró en conflicto con el
+// estado del servidor. ANTES se eliminaba del outbox en silencio
+// (console.error) — el cambio local se perdía sin vía de recuperación.
+// AHORA se conserva en IndexedDB con su trazabilidad completa y la
+// UI la muestra con opciones de reintentar o descartar.
+// ============================================
+export type DeadLetterReason = 'error' | 'conflict';
+
+export interface DeadLetterRow {
+  seq?: number; // autoincremento de Dexie
+  clientOpId: string;
+  entity: SyncEntity;
+  action: 'create' | 'update' | 'delete' | 'remove_patient';
+  id?: string;
+  data?: Record<string, unknown>;
+  enqueuedAt: number; // cuándo se creó la op original
+  attempts: number; // intentos agotados antes de caer aquí
+  failedAt: number; // cuándo entró en la DLQ
+  reason: DeadLetterReason;
+  serverError?: string; // último mensaje del servidor
+}
+
+/** Etiqueta legible de cada acción (para la UI de la dead-letter). */
+export const DEAD_LETTER_ACTION_LABELS: Record<DeadLetterRow['action'], string> = {
+  create: 'Alta',
+  update: 'Edición',
+  delete: 'Baja',
+  remove_patient: 'Quitar paciente',
+};
+
+/** Etiqueta legible de cada entidad (para la UI de la dead-letter). */
+export const DEAD_LETTER_ENTITY_LABELS: Record<SyncEntity, string> = {
+  pigeons: 'Paloma',
+  breedings: 'Reproducción',
+  captures: 'Captura',
+  treatments: 'Tratamiento',
+  transactions: 'Transacción',
+  catalog: 'Lista configurable',
+  profile: 'Perfil del palomar',
+};
+
 // Respuesta del servidor. catalog/profile son opcionales (pseudo-entidades
 // completas añadidas en v4.1.0; respuestas antiguas o de tests sin ellas se
 // tratan como ausentes).
@@ -75,6 +119,8 @@ export interface PushResponse {
 export interface SyncStatus {
   state: 'idle' | 'syncing';
   pending: number;
+  /** v4.9.0 (PG-02): operaciones en la dead-letter (rechazadas o en conflicto). */
+  failed: number;
   lastSyncAt: number | null;
   lastResult: 'ok' | 'partial' | 'error' | null;
 }

@@ -16,7 +16,7 @@
 // el motor ni las pantallas.
 // ============================================
 import Dexie, { type Table } from 'dexie';
-import type { SyncRow, OutboxRow, SyncEntity } from './types';
+import type { SyncRow, OutboxRow, DeadLetterRow, SyncEntity } from './types';
 
 export interface MetaRow {
   key: string;
@@ -40,6 +40,7 @@ class PalomaLocalDb extends Dexie {
   profile!: Table<SyncRow, string>;
   global_cache!: Table<GlobalCacheRow, string>;
   outbox!: Table<OutboxRow, number>;
+  dlq!: Table<DeadLetterRow, number>;
   meta!: Table<MetaRow, string>;
 
   constructor() {
@@ -60,6 +61,11 @@ class PalomaLocalDb extends Dexie {
       catalog: 'id, listType, sortOrder',
       profile: 'id',
       global_cache: 'key',
+    });
+    // v4.9.0 (PG-02, auditoría 2026-11-28): dead-letter queue persistente.
+    // Tabla NUEVA — Dexie la añade sin migrar nada de v1/v2.
+    this.version(3).stores({
+      dlq: '++seq, &clientOpId, entity, reason, failedAt',
     });
   }
 }
@@ -109,6 +115,10 @@ export interface LocalStore {
   outboxAll(): Promise<OutboxRow[]>;
   outboxUpdate(op: OutboxRow): Promise<void>;
   outboxRemove(clientOpIds: string[]): Promise<void>;
+  // v4.9.0 (PG-02): dead-letter queue persistente
+  dlqAdd(row: Omit<DeadLetterRow, 'seq'>): Promise<void>;
+  dlqAll(): Promise<DeadLetterRow[]>;
+  dlqRemove(clientOpIds: string[]): Promise<void>;
   metaGet<T = unknown>(key: string): Promise<T | undefined>;
   metaSet(key: string, value: unknown): Promise<void>;
   // Caché global de solo-lectura con TTL (Fase C4)
@@ -169,6 +179,7 @@ export class DexieStore implements LocalStore {
       db.catalog.clear(),
       db.profile.clear(),
       db.outbox.clear(),
+      db.dlq.clear(),
       db.meta.clear(),
     ]);
   }
@@ -201,6 +212,33 @@ export class DexieStore implements LocalStore {
     if (!db || clientOpIds.length === 0) return;
     await db.outbox.bulkDelete(
       (await db.outbox.toArray()).filter((o) => clientOpIds.includes(o.clientOpId)).map((o) => o.seq!)
+    );
+  }
+
+  // ── Dead-letter queue (PG-02) ──
+
+  async dlqAdd(row: Omit<DeadLetterRow, 'seq'>): Promise<void> {
+    const db = this.db();
+    if (!db) return; // best-effort: sin BD no hay dónde conservarla
+    // Pisa una entrada previa del mismo clientOpId (reintento fallido de
+    // nuevo): el índice único &clientOpId haría saltar un ConstraintError
+    // en add(), así que se elimina la previa antes de insertar.
+    const prev = (await db.dlq.toArray()).find((r) => r.clientOpId === row.clientOpId);
+    if (prev?.seq !== undefined) await db.dlq.delete(prev.seq);
+    await db.dlq.add(row);
+  }
+
+  async dlqAll(): Promise<DeadLetterRow[]> {
+    const db = this.db();
+    if (!db) return [];
+    return db.dlq.orderBy('seq').toArray(); // orden de llegada
+  }
+
+  async dlqRemove(clientOpIds: string[]): Promise<void> {
+    const db = this.db();
+    if (!db || clientOpIds.length === 0) return;
+    await db.dlq.bulkDelete(
+      (await db.dlq.toArray()).filter((r) => clientOpIds.includes(r.clientOpId)).map((r) => r.seq!)
     );
   }
 

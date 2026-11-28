@@ -21,7 +21,7 @@ vi.mock('@/lib/platform', () => ({
 
 // ---- Store falso en memoria (mismo patrón que engine.test.ts) ----
 import type { LocalStore, GlobalCacheRow } from '../local-db';
-import type { OutboxRow, SyncRow } from '../types';
+import type { DeadLetterRow, OutboxRow, SyncRow } from '../types';
 
 type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile';
 
@@ -48,6 +48,7 @@ class FakeStore implements LocalStore {
   async wipe() {
     for (const e of Object.keys(this.rows) as Entity[]) this.rows[e].clear();
     this.outboxRows = [];
+    this.dlqRows = [];
     this.meta = {};
   }
   async outboxAdd(op: Omit<OutboxRow, 'seq'>) { this.outboxRows.push({ ...op, seq: ++this.seq }); }
@@ -58,6 +59,18 @@ class FakeStore implements LocalStore {
   }
   async outboxRemove(clientOpIds: string[]) {
     this.outboxRows = this.outboxRows.filter((o) => !clientOpIds.includes(o.clientOpId));
+  }
+
+  // v4.9.0 (PG-02): dead-letter (no usada por estos tests, exigida por la interfaz)
+  dlqRows: DeadLetterRow[] = [];
+  private dlqSeq = 0;
+  async dlqAdd(row: Omit<DeadLetterRow, 'seq'>) {
+    this.dlqRows = this.dlqRows.filter((r) => r.clientOpId !== row.clientOpId);
+    this.dlqRows.push({ ...row, seq: ++this.dlqSeq });
+  }
+  async dlqAll() { return [...this.dlqRows]; }
+  async dlqRemove(clientOpIds: string[]) {
+    this.dlqRows = this.dlqRows.filter((r) => !clientOpIds.includes(r.clientOpId));
   }
   async metaGet<T = unknown>(key: string): Promise<T | undefined> { return this.meta[key] as T | undefined; }
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }

@@ -36,6 +36,7 @@ export function useOfflineSync() {
   return {
     online,
     pendingCount: status.pending,
+    failed: status.failed,
     syncing: status.state === 'syncing',
     lastSyncAt: status.lastSyncAt,
     lastResult: status.lastResult,

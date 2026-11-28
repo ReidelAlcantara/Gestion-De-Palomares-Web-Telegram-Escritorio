@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ---- Store falso en memoria ----
 import type { LocalStore, GlobalCacheRow } from '../local-db';
-import type { OutboxRow, SyncRow, SyncEntity } from '../types';
+import type { OutboxRow, SyncRow, SyncEntity, DeadLetterRow } from '../types';
 
 class FakeStore implements LocalStore {
   rows: Record<SyncEntity, Map<string, SyncRow>> = {
@@ -40,6 +40,11 @@ class FakeStore implements LocalStore {
   async outboxAll() { return [...this.outboxRows]; }
   async outboxUpdate(op: OutboxRow) { void op; }
   async outboxRemove(clientOpIds: string[]) { void clientOpIds; }
+  // v4.9.0 (PG-02): dead-letter (exigida por la interfaz)
+  dlqRows: DeadLetterRow[] = [];
+  async dlqAdd(row: Omit<DeadLetterRow, 'seq'>) { this.dlqRows.push({ ...row }); }
+  async dlqAll() { return [...this.dlqRows]; }
+  async dlqRemove(clientOpIds: string[]) { void clientOpIds; }
   async metaGet<T = unknown>(key: string): Promise<T | undefined> { return this.meta[key] as T | undefined; }
   async metaSet(key: string, value: unknown) { this.meta[key] = value; }
   async globalGet(key: string) { return this.globalCache.get(key); }

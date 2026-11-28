@@ -8,9 +8,12 @@ import type { SyncStatus } from './types';
 
 const listeners = new Set<() => void>();
 
+// v4.9.0 (PG-02): failed = ops en la dead-letter (inicial 0 — los
+// snapshots heredados sin el campo se tratan como sin dead-letter)
 let status: SyncStatus = {
   state: 'idle',
   pending: 0,
+  failed: 0,
   lastSyncAt: null,
   lastResult: null,
 };
@@ -37,6 +40,7 @@ export function setSyncStatus(patch: Partial<SyncStatus>): void {
   if (
     next.state !== status.state ||
     next.pending !== status.pending ||
+    next.failed !== status.failed ||
     next.lastSyncAt !== status.lastSyncAt ||
     next.lastResult !== status.lastResult
   ) {
