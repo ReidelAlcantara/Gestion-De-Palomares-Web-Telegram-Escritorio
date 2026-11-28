@@ -24,6 +24,15 @@ import { checkUploadRateLimit } from '@/lib/rate-limit';
 // Tamaño máximo aceptado del payload base64 (~4MB de imagen)
 const MAX_BASE64_LENGTH = 4 * 1024 * 1024 * 1.4;
 
+// v4.9.0 (PG-23, auditoría 2026-11-28): techo de bytes del cuerpo ANTES
+// de parsear. El body base64 infla ~1.4× el binario — el techo cubre el
+// JSON con el data URL completo + margen. Se comprueba Content-Length
+// (presente en las subidas reales del cliente) ANTES de request.json():
+// así el servidor no lee, parsea ni mantiene en memoria payloads
+// sobredimensionados. Un Content-Length ausente (chunked) sigue al
+// control post-parseo de MAX_BASE64_LENGTH.
+const MAX_BODY_BYTES = Math.ceil(MAX_BASE64_LENGTH) + 4096;
+
 // v4.3.3 (P1-12 del informe): límite de dimensiones tras subir — una
 // "bomba de descompresión" de pocos MB puede declarar 30.000×30.000 px.
 const MAX_PIXELS = 40_000_000; // 40 MP
@@ -80,6 +89,20 @@ export async function POST(request: NextRequest) {
           headers: { 'Retry-After': String(rateLimit.retryAfter || 60) },
         }
       );
+    }
+
+    // v4.9.0 (PG-23): rechazo temprano por Content-Length — antes de
+    // leer/parsear el cuerpo. Ahorra memoria, CPU y el round-trip
+    // completo de un payload que ya sabemos que excede el límite.
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+        return NextResponse.json(
+          { error: `La imagen es demasiado grande (máximo ~4MB). El cuerpo enviado supera el límite.` },
+          { status: 413 }
+        );
+      }
     }
 
     const body = await request.json();

@@ -3,6 +3,16 @@
 // ============================================
 // GET - Retorna estadísticas completas de todos los módulos.
 //
+// v4.9.0 (PG-20, auditoría 2026-11-28): AGREGACIONES EN LA BASE DE DATOS.
+// ANTES el endpoint cargaba colecciones COMPLETAS (todas las palomas,
+// todas las reproducciones completadas con sus crías, todos los
+// tratamientos, todas las capturas y TODAS las transacciones) y las
+// agregaba en JavaScript — latencia y memoria crecían linealmente con
+// el historial del palomar. AHORA: count / groupBy / sum corren en
+// PostgreSQL (índices de userId), los top-N se resuelven con
+// groupBy + take, y la tendencia mensual con date_trunc. La forma de
+// la respuesta es IDÉNTICA a la anterior (consumidores sin cambios).
+//
 // Incluye:
 //   - pigeonStats: totales, activas, inactivas, por sexo, rol, color, raza
 //   - breedingStats: totales, activas, completadas, fallidas, tasa éxito, promedio pichones
@@ -43,36 +53,37 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const now = new Date();
+
     // ============================================
-    // 1. Estadísticas de Palomas
+    // 1. Estadísticas de Palomas (groupBy en BD)
     // ============================================
     const [
       totalPigeons,
       activePigeons,
       inactivePigeons,
-      allPigeons,
+      bySexRows,
+      byRoleRows,
+      byColorRows,
+      byBreedRows,
     ] = await Promise.all([
       db.pigeon.count({ where: { deletedAt: null, userId: user.id } }),
       db.pigeon.count({ where: { deletedAt: null, userId: user.id, status: 'ACTIVE' } }),
       db.pigeon.count({ where: { deletedAt: null, userId: user.id, status: 'INACTIVE' } }),
-      db.pigeon.findMany({
-        where: { deletedAt: null, userId: user.id },
-        select: { sex: true, role: true, color: true, breed: true },
-      }),
+      db.pigeon.groupBy({ by: ['sex'], where: { deletedAt: null, userId: user.id }, _count: true }),
+      db.pigeon.groupBy({ by: ['role'], where: { deletedAt: null, userId: user.id }, _count: true }),
+      db.pigeon.groupBy({ by: ['color'], where: { deletedAt: null, userId: user.id }, _count: true }),
+      db.pigeon.groupBy({ by: ['breed'], where: { deletedAt: null, userId: user.id }, _count: true }),
     ]);
 
-    // Agrupar palomas por sexo, rol, color y raza
     const bySex: Record<string, number> = {};
+    for (const r of bySexRows) bySex[r.sex] = r._count;
     const byRole: Record<string, number> = {};
+    for (const r of byRoleRows) byRole[r.role] = r._count;
     const byColor: Record<string, number> = {};
+    for (const r of byColorRows) if (r.color !== null) byColor[r.color] = r._count;
     const byBreed: Record<string, number> = {};
-
-    for (const p of allPigeons) {
-      bySex[p.sex] = (bySex[p.sex] || 0) + 1;
-      byRole[p.role] = (byRole[p.role] || 0) + 1;
-      if (p.color) byColor[p.color] = (byColor[p.color] || 0) + 1;
-      if (p.breed) byBreed[p.breed] = (byBreed[p.breed] || 0) + 1;
-    }
+    for (const r of byBreedRows) if (r.breed !== null) byBreed[r.breed] = r._count;
 
     const pigeonStats = {
       total: totalPigeons,
@@ -85,14 +96,20 @@ export async function GET(request: NextRequest) {
     };
 
     // ============================================
-    // 2. Estadísticas de Reproducción
+    // 2. Estadísticas de Reproducción (counts + groupBy de crías)
     // ============================================
     const [
       totalBreedings,
       activeBreedings,
       completedBreedings,
       failedBreedings,
-      completedBreedingsWithChicks,
+      // Crías de reproducciones completadas: count con filtro por la
+      // relación (una sola query SQL — antes: findMany de TODAS las
+      // reproducciones completas con include chicks)
+      totalChicks,
+      // Top parejas: groupBy de crías por birthBreedingId ordenado por
+      // conteo (en BD), take 5 — antes: traer todas y ordenar en JS
+      topChickGroups,
     ] = await Promise.all([
       db.breeding.count({ where: { deletedAt: null, userId: user.id } }),
       db.breeding.count({
@@ -100,9 +117,21 @@ export async function GET(request: NextRequest) {
       }),
       db.breeding.count({ where: { deletedAt: null, userId: user.id, state: 'COMPLETED' } }),
       db.breeding.count({ where: { deletedAt: null, userId: user.id, state: 'FAILED' } }),
-      db.breeding.findMany({
-        where: { deletedAt: null, userId: user.id, state: 'COMPLETED' },
-        include: { chicks: true, male: { select: { name: true } }, female: { select: { name: true } } },
+      db.pigeon.count({
+        where: {
+          deletedAt: null,
+          birthBreeding: { userId: user.id, state: 'COMPLETED', deletedAt: null },
+        },
+      }),
+      db.pigeon.groupBy({
+        by: ['birthBreedingId'],
+        where: {
+          deletedAt: null,
+          birthBreeding: { userId: user.id, state: 'COMPLETED', deletedAt: null },
+        },
+        _count: true,
+        orderBy: { _count: { birthBreedingId: 'desc' } },
+        take: 5,
       }),
     ]);
 
@@ -111,17 +140,30 @@ export async function GET(request: NextRequest) {
     const successRate = totalTerminated > 0 ? Math.round((completedBreedings / totalTerminated) * 100) : 0;
 
     // Calcular promedio de pichones por reproducción completada
-    const totalChicks = completedBreedingsWithChicks.reduce((sum, b) => sum + b.chicks.length, 0);
     const avgChicksPerBreeding = completedBreedings > 0 ? Math.round((totalChicks / completedBreedings) * 10) / 10 : 0;
 
-    // Top parejas más productivas
-    const topPairs = completedBreedingsWithChicks
-      .map((b) => ({
-        pair: `${b.male.name} × ${b.female.name}`,
-        chicks: b.chicks.length,
-      }))
-      .sort((a, b) => b.chicks - a.chicks)
-      .slice(0, 5);
+    // Nombres de los padres de las top parejas (solo 5 filas)
+    const topBreedingIds = topChickGroups
+      .map((g) => g.birthBreedingId)
+      .filter((id): id is string => !!id);
+    const topBreedings = topBreedingIds.length
+      ? await db.breeding.findMany({
+          where: { id: { in: topBreedingIds }, deletedAt: null },
+          select: { id: true, male: { select: { name: true } }, female: { select: { name: true } } },
+        })
+      : [];
+
+    // Top parejas más productivas (el orden de conteo llega del groupBy)
+    const topPairs = topChickGroups
+      .map((g) => {
+        const b = topBreedings.find((x) => x.id === g.birthBreedingId);
+        if (!b) return null;
+        return {
+          pair: `${b.male.name} × ${b.female.name}`,
+          chicks: g._count,
+        };
+      })
+      .filter((p): p is { pair: string; chicks: number } => p !== null);
 
     const breedingStats = {
       total: totalBreedings,
@@ -134,73 +176,64 @@ export async function GET(request: NextRequest) {
     };
 
     // ============================================
-    // 3. Estadísticas de Tratamientos
+    // 3. Estadísticas de Tratamientos (counts por fecha + groupBy)
     // ============================================
-    const now = new Date();
-    const [totalTreatments, allTreatments] = await Promise.all([
+    // Categorías (paridad con la clasificación previa): activo =
+    // startDate <= hoy <= endDate; programado = startDate > hoy;
+    // completado = endDate < hoy.
+    const [
+      totalTreatments,
+      activeTreatments,
+      scheduledTreatments,
+      completedTreatments,
+      diseaseRows,
+      medicationRows,
+    ] = await Promise.all([
       db.treatment.count({ where: { deletedAt: null, userId: user.id } }),
-      db.treatment.findMany({
+      db.treatment.count({ where: { deletedAt: null, userId: user.id, startDate: { lte: now }, endDate: { gte: now } } }),
+      db.treatment.count({ where: { deletedAt: null, userId: user.id, startDate: { gt: now } } }),
+      db.treatment.count({ where: { deletedAt: null, userId: user.id, endDate: { lt: now } } }),
+      db.treatment.groupBy({
+        by: ['disease'],
         where: { deletedAt: null, userId: user.id },
-        select: { disease: true, medication: true, startDate: true, endDate: true },
+        _count: true,
+        orderBy: { _count: { disease: 'desc' } },
+        take: 5,
+      }),
+      db.treatment.groupBy({
+        by: ['medication'],
+        where: { deletedAt: null, userId: user.id },
+        _count: true,
+        orderBy: { _count: { medication: 'desc' } },
+        take: 5,
       }),
     ]);
-
-    // v4.3.13 (P1-09, verificación externa 2026-11-24): un tratamiento
-    // PROGRAMADO para el futuro (startDate > hoy) ya no cuenta como
-    // "activo" — antes solo se miraba endDate > now, así que uno que
-    // empieza el mes que venía figuraba como activo HOY. Categorías:
-    // activo = startDate <= now <= endDate; programado = startDate > now
-    // (nueva, para que la UI pueda mostrarla); completado = endDate < now.
-    let activeTreatments = 0;
-    let scheduledTreatments = 0;
-    let completedTreatments = 0;
-    const diseaseCount: Record<string, number> = {};
-    const medicationCount: Record<string, number> = {};
-
-    for (const t of allTreatments) {
-      const start = t.startDate as unknown as Date;
-      const end = t.endDate as unknown as Date;
-      if (start > now) {
-        scheduledTreatments++;
-      } else if (end >= now) {
-        activeTreatments++;
-      } else {
-        completedTreatments++;
-      }
-      diseaseCount[t.disease] = (diseaseCount[t.disease] || 0) + 1;
-      medicationCount[t.medication] = (medicationCount[t.medication] || 0) + 1;
-    }
-
-    // Top 5 enfermedades más comunes
-    const mostCommonDiseases = Object.entries(diseaseCount)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
-
-    // Top 5 medicamentos más usados
-    const mostUsedMedications = Object.entries(medicationCount)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
 
     const treatmentStats = {
       total: totalTreatments,
       active: activeTreatments,
-      scheduled: scheduledTreatments, // v4.3.13 (P1-09): futuros, aparte de activos
+      scheduled: scheduledTreatments, // futuros, aparte de activos
       completed: completedTreatments,
-      mostCommonDiseases,
-      mostUsedMedications,
+      mostCommonDiseases: diseaseRows.map((r) => ({ name: r.disease, count: r._count })),
+      mostUsedMedications: medicationRows.map((r) => ({ name: r.medication, count: r._count })),
     };
 
     // ============================================
-    // 4. Estadísticas de Capturas
+    // 4. Estadísticas de Capturas (counts + groupBy)
     // ============================================
     const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     // v4.3.3 (P1-17 del informe): mes anterior para la tendencia REAL
     // del KPI "Capturas Mes" (antes el badge mostraba +25% hardcodeado)
     const firstOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    const [totalCaptures, capturesThisMonth, capturesLastMonth, allCaptures] = await Promise.all([
+    const [
+      totalCaptures,
+      capturesThisMonth,
+      capturesLastMonth,
+      topCaptorGroups,
+      weatherRows,
+      capturedSexRows,
+    ] = await Promise.all([
       db.capture.count({ where: { deletedAt: null, userId: user.id } }),
       db.capture.count({ where: { deletedAt: null, userId: user.id, captureDate: { gte: firstOfMonth } } }),
       db.capture.count({
@@ -210,66 +243,93 @@ export async function GET(request: NextRequest) {
           captureDate: { gte: firstOfPrevMonth, lt: firstOfMonth },
         },
       }),
-      db.capture.findMany({
+      db.capture.groupBy({
+        by: ['capturerPigeonId'],
         where: { deletedAt: null, userId: user.id },
-        select: {
-          capturerPigeonId: true,
-          weatherConditions: true,
-          capturedSex: true,
-          capturerPigeon: { select: { name: true } },
-        },
+        _count: true,
+        orderBy: { _count: { capturerPigeonId: 'desc' } },
+        take: 5,
+      }),
+      db.capture.groupBy({
+        by: ['weatherConditions'],
+        where: { deletedAt: null, userId: user.id },
+        _count: true,
+      }),
+      db.capture.groupBy({
+        by: ['capturedSex'],
+        where: { deletedAt: null, userId: user.id },
+        _count: true,
       }),
     ]);
 
-    // Top captores (top 5)
-    const captorCount: Record<string, { name: string; count: number }> = {};
-    const weatherCount: Record<string, number> = {};
-    const sexCount: Record<string, number> = {};
+    // Nombres de los captores top (solo hasta 5 filas)
+    const topCaptorIds = topCaptorGroups.map((g) => g.capturerPigeonId);
+    const topCaptorPigeons = topCaptorIds.length
+      ? await db.pigeon.findMany({
+          where: { id: { in: topCaptorIds } },
+          select: { id: true, name: true },
+        })
+      : [];
 
-    for (const c of allCaptures) {
-      const captorId = c.capturerPigeonId;
-      if (!captorCount[captorId]) {
-        captorCount[captorId] = { name: c.capturerPigeon.name, count: 0 };
-      }
-      captorCount[captorId].count++;
+    const topCaptors = topCaptorGroups
+      .map((g) => ({
+        name: topCaptorPigeons.find((p) => p.id === g.capturerPigeonId)?.name ?? '—',
+        count: g._count,
+      }))
+      .sort((a, b) => b.count - a.count);
 
-      if (c.weatherConditions) {
-        weatherCount[c.weatherConditions] = (weatherCount[c.weatherConditions] || 0) + 1;
-      }
-      sexCount[c.capturedSex] = (sexCount[c.capturedSex] || 0) + 1;
-    }
-
-    const topCaptors = Object.values(captorCount)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
+    const byWeather: Record<string, number> = {};
+    for (const r of weatherRows) if (r.weatherConditions !== null) byWeather[r.weatherConditions] = r._count;
+    const byCapturedSex: Record<string, number> = {};
+    for (const r of capturedSexRows) byCapturedSex[r.capturedSex] = r._count;
 
     const captureStats = {
       total: totalCaptures,
       thisMonth: capturesThisMonth,
       lastMonth: capturesLastMonth, // v4.3.3 (P1-17): tendencia real mes vs mes
       topCaptors,
-      byWeather: weatherCount,
-      byCapturedSex: sexCount,
+      byWeather,
+      byCapturedSex,
     };
 
     // ============================================
-    // 5. Estadísticas Financieras
+    // 5. Estadísticas Financieras (sum en BD + date_trunc)
     // ============================================
-    const transactions = await db.transaction.findMany({
+    const typeAggRows = await db.transaction.groupBy({
+      by: ['type'],
       where: { deletedAt: null, userId: user.id },
-      select: { type: true, value: true, itemType: true, articleName: true, pigeonName: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+      _sum: { value: true },
     });
-
     let totalIncome = 0;
     let totalExpenses = 0;
-    let biggestPurchase: { value: number; name: string } | null = null;
-    let biggestSale: { value: number; name: string } | null = null;
+    for (const row of typeAggRows) {
+      const sum = row._sum.value ? Number(row._sum.value) : 0;
+      if (row.type === 'SALE') totalIncome = sum;
+      if (row.type === 'PURCHASE') totalExpenses = sum;
+    }
 
-    // ============================================
-    // Tendencia mensual (últimos 6 meses) con datos REALES
-    // (antes el gráfico del frontend usaba datos mock)
-    // ============================================
+    // Mayor venta / mayor compra: una fila por tipo (antes: todas las
+    // transacciones ordenadas en memoria)
+    const [biggestSaleRow, biggestPurchaseRow] = await Promise.all([
+      db.transaction.findFirst({
+        where: { deletedAt: null, userId: user.id, type: 'SALE' },
+        orderBy: { value: 'desc' },
+        select: { value: true, pigeonName: true, articleName: true },
+      }),
+      db.transaction.findFirst({
+        where: { deletedAt: null, userId: user.id, type: 'PURCHASE' },
+        orderBy: { value: 'desc' },
+        select: { value: true, pigeonName: true, articleName: true },
+      }),
+    ]);
+    const biggestSale = biggestSaleRow
+      ? { value: Number(biggestSaleRow.value), name: biggestSaleRow.pigeonName || biggestSaleRow.articleName || 'N/A' }
+      : null;
+    const biggestPurchase = biggestPurchaseRow
+      ? { value: Number(biggestPurchaseRow.value), name: biggestPurchaseRow.pigeonName || biggestPurchaseRow.articleName || 'N/A' }
+      : null;
+
+    // Tendencia mensual (últimos 6 meses) con date_trunc en PostgreSQL
     const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const trendNow = new Date();
     const monthlyMap = new Map<string, { income: number; expense: number }>();
@@ -280,28 +340,21 @@ export async function GET(request: NextRequest) {
       monthlyMap.set(`${d.getFullYear()}-${d.getMonth()}`, { income: 0, expense: 0 });
     }
 
-    for (const t of transactions) {
-      const val = Number(t.value); // Convertir Decimal a number
-      if (t.type === 'SALE') {
-        totalIncome += val;
-        if (!biggestSale || val > biggestSale.value) {
-          biggestSale = { value: val, name: t.pigeonName || t.articleName || 'N/A' };
-        }
-      } else if (t.type === 'PURCHASE') {
-        totalExpenses += val;
-        if (!biggestPurchase || val > biggestPurchase.value) {
-          biggestPurchase = { value: val, name: t.pigeonName || t.articleName || 'N/A' };
-        }
-      }
-
-      // Acumular en el bucket del mes correspondiente (si cae en la ventana)
-      const created = new Date(t.createdAt);
-      const key = `${created.getFullYear()}-${created.getMonth()}`;
+    // Agregación por mes y tipo en UNA query (antes: todas las filas en memoria)
+    const trendStart = new Date(trendNow.getFullYear(), trendNow.getMonth() - 5, 1);
+    const monthlyRows = await db.$queryRaw<Array<{ month: Date; type: string; total: unknown }>>`
+      SELECT date_trunc('month', "createdAt") AS month, "type", SUM("value") AS total
+      FROM "transactions"
+      WHERE "userId" = ${user.id} AND "deletedAt" IS NULL AND "createdAt" >= ${trendStart}
+      GROUP BY 1, 2`;
+    for (const row of monthlyRows) {
+      const d = new Date(row.month);
+      const key = `${d.getFullYear()}-${d.getMonth()}`;
       const bucket = monthlyMap.get(key);
-      if (bucket) {
-        if (t.type === 'SALE') bucket.income += val;
-        else bucket.expense += val;
-      }
+      if (!bucket) continue;
+      const total = row.total === null ? 0 : Number(row.total);
+      if (row.type === 'SALE') bucket.income += total;
+      else if (row.type === 'PURCHASE') bucket.expense += total;
     }
 
     // Redondear a 2 decimales
