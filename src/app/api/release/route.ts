@@ -43,9 +43,9 @@ interface GithubAsset {
   name?: string;
   browser_download_url?: string;
   size?: number;
-  /** P0-A2: digest del asset según GitHub ("sha256:<hex>").
-   *  Presente en los releases modernos; si no viene, la APK se
-   *  descarga sin verificación (el plugin nativo lo tolera). */
+  /** P0-A2: digest del asset según GitHub ("sha256:<hex>"). Presente
+   *  en los releases modernos; si no viene, la APK se descarga sin
+   *  verificación (el plugin nativo lo tolera). */
   digest?: string;
 }
 
@@ -71,24 +71,32 @@ function isNewer(a: string, b: string): boolean {
 }
 
 // Respuesta de respaldo construida localmente (sin depender de GitHub).
-// La URL del asset sigue el patrón fijo de naming de este repo, así que
-// mientras el release de la versión desplegada exista (se publica junto
-// a cada despliegue), el enlace es válido.
+// v4.9.0 (PG-15, auditoría 2026-11-28): SIN DIGEST NO HAY ACTUALIZACIÓN.
+// ANTES el respaldo respondía available:true + apkSha256:null y el
+// plugin nativo "toleraba" la ausencia → la APK se instalaba sin
+// verificar integridad. AHORA: available:false con reason — el cliente
+// no ofrece la instalación hasta que la API de GitHub vuelva a dar el
+// digest del asset. La URL se conserva solo con fines informativos.
+// Trade-off documentado: si GitHub está caído, la actualización se
+// pospone (nunca se instala un artefacto inverificable).
 function fallbackResponse(): NextResponse {
   const changelogEntry = CHANGELOG.find((c) => c.version === APP_VERSION) || null;
-  const apkUrl = `https://github.com/${RELEASE_REPO}/releases/download/v${APP_VERSION}/PalomaGest-v${APP_VERSION}.apk`;
   const notes = changelogEntry
     ? [`### ${changelogEntry.title}`, '', ...changelogEntry.changes.map((c) => `- ${c}`)].join('\n')
     : '';
   return NextResponse.json({
-    available: true,
+    available: false,
+    reason: 'digest-unavailable',
     version: APP_VERSION,
     tag: `v${APP_VERSION}`,
     name: changelogEntry?.title || `PalomaGest v${APP_VERSION}`,
     notes,
-    apkUrl,
+    // apkUrl null: NI LOS CLIENTES ANTIGUOS (que toleraban el digest
+    // ausente) pueden descargar un artefacto inverificable — sin URL
+    // su checkForUpdate no ofrece nada.
+    apkUrl: null,
     apkSize: null,
-    apkSha256: null, // el respaldo se construye localmente: sin digest que verificar
+    apkSha256: null, // sin digest verificable → NO se ofrece la instalación
     publishedAt: null,
     changelog: changelogEntry,
     currentVersion: APP_VERSION,
@@ -149,6 +157,28 @@ export async function GET() {
     );
     if (!apkAsset?.browser_download_url) return fallbackResponse();
 
+    // v4.9.0 (PG-15): digest OBLIGATORIO. Un release sin SHA-256
+    // verificable (o con formato inválido) no se ofrece — y sin apkUrl
+    // tampoco los clientes antiguos pueden descargarlo sin verificar.
+    const apkSha256 = normalizeAssetDigest(apkAsset.digest);
+    if (!apkSha256) {
+      return NextResponse.json({
+        available: false,
+        reason: 'digest-missing',
+        version,
+        tag,
+        name: release.name || '',
+        notes: release.body || '',
+        apkUrl: null,
+        apkSize: apkAsset.size || null,
+        apkSha256: null,
+        publishedAt: release.published_at || null,
+        changelog: CHANGELOG.find((c) => c.version === version) || null,
+        currentVersion: APP_VERSION,
+        source: 'github',
+      });
+    }
+
     // Changelog local de esa versión (si ya está publicada en version.ts)
     const changelogEntry = CHANGELOG.find((c) => c.version === version) || null;
 
@@ -160,7 +190,7 @@ export async function GET() {
       notes: release.body || '',
       apkUrl: apkAsset.browser_download_url,
       apkSize: apkAsset.size || null,
-      apkSha256: normalizeAssetDigest(apkAsset.digest),
+      apkSha256,
       publishedAt: release.published_at || null,
       changelog: changelogEntry,
       currentVersion: APP_VERSION,

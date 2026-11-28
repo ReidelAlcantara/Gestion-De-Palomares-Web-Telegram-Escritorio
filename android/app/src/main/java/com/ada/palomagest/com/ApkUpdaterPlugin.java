@@ -177,9 +177,20 @@ public class ApkUpdaterPlugin extends Plugin {
             return;
         }
 
-        // ── P0-A2 (3) Digest esperado (opcional; hex, con o sin prefijo sha256:) ──
+        // ── P0-A2 (3) + v4.9.0 (PG-15, auditoría 2026-11-28): digest
+        // OBLIGATORIO — sin un SHA-256 válido no se descarga nada.
+        // ANTES la ausencia se toleraba ("el plugin nativo lo tolera")
+        // y la APK se instalaba sin verificar su integridad. Las tres
+        // capas exigen el digest: /api/release no ofrece releases sin
+        // digest, el cliente JS rechaza llamar sin digest y aquí se
+        // corta la descarga si igual llega sin él. ──
         String sha256Param = call.getString("sha256");
         expectedSha256 = normalizeSha256(sha256Param);
+        if (expectedSha256 == null) {
+            call.reject("Falta el SHA-256 de integridad de la APK: por seguridad no se "
+                    + "puede descargar ni instalar sin verificar el archivo.");
+            return;
+        }
 
         // ── P0-A2 (5) fileName saneado ──
         final String fileName = sanitizeFileName(call.getString("fileName", "palomagest-update.apk"));
@@ -228,10 +239,10 @@ public class ApkUpdaterPlugin extends Plugin {
                                 File file = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName);
 
                                 // ── P0-A2 (3) Verificación SHA-256 antes de exponer el archivo ──
-                                // Sin digest esperado se continúa (respaldo de /api/release
-                                // construido localmente no lo lleva); con digest, la APK debe
-                                // coincidir exactamente o se descarta.
-                                if (expectedSha256 != null) {
+                                // v4.9.0 (PG-15): el digest es obligatorio desde el enqueue
+                                // (arriba), así que aquí SIEMPRE hay un valor esperado; la APK
+                                // debe coincidir exactamente o se descarta.
+                                {
                                     String actual = sha256OfFile(file);
                                     if (actual == null || !actual.equalsIgnoreCase(expectedSha256)) {
                                         if (file.exists() && !file.delete()) {

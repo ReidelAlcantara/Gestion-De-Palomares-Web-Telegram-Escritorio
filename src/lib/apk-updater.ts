@@ -126,10 +126,16 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
  * ¿Hay una actualización disponible para esta instalación?
  * Solo significativo en APK nativa: compara la versión compilada
  * (APP_VERSION) con la del último release de GitHub.
+ *
+ * v4.9.0 (PG-15, auditoría 2026-11-28): SIN SHA-256 VERIFICABLE NO HAY
+ * ACTUALIZACIÓN. Un release cuyo digest no esté disponible (API de
+ * GitHub caída o asset sin digest) no se ofrece: nunca se descarga ni
+ * instala un artefacto cuya integridad no se pueda comprobar.
  */
 export async function checkForUpdate(): Promise<ReleaseInfo | null> {
   const release = await fetchLatestRelease();
   if (!release?.apkUrl) return null;
+  if (!release.apkSha256) return null; // digest ausente → artefacto inverificable
   if (!isNewerVersion(release.version, APP_VERSION)) return null;
   return release;
 }
@@ -167,6 +173,10 @@ export interface UpdateFlowHandlers {
 /**
  * Ejecuta el flujo completo de actualización nativa.
  * Devuelve true si el instalador del sistema se lanzó con éxito.
+ *
+ * v4.9.0 (PG-15): el SHA-256 es OBLIGATORIO — sin digest válido no se
+ * inicia la descarga (defensa en profundidad: /api/release ya no
+ * ofrece releases sin digest y el plugin nativo también lo exige).
  */
 export async function runNativeUpdate(
   apkUrl: string,
@@ -175,6 +185,15 @@ export async function runNativeUpdate(
   apkSha256?: string | null
 ): Promise<boolean> {
   const { onStep, onProgress, onError } = handlers;
+
+  const digest = (apkSha256 ?? '').replace(/^sha256:/i, '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(digest)) {
+    onStep?.('error');
+    onError?.(
+      'La actualización no incluye la huella de integridad (SHA-256) del archivo. Por seguridad, no se puede instalar. Inténtalo más tarde.'
+    );
+    return false;
+  }
 
   try {
     // 1) Permiso de instalación (Android 8+ exige "apps desconocidas")
@@ -196,9 +215,9 @@ export async function runNativeUpdate(
     const progressSub = await onDownloadProgress((p) => onProgress?.(p.progress));
     try {
       const fileName = `palomagest-v${version.replace(/^v/i, '')}.apk`;
-      // P0-A2: sha256 (si la API de GitHub lo proveyó) → el plugin
-      // nativo verifica el digest antes de permitir la instalación
-      const { fileUri } = await ApkUpdater.download({ url: apkUrl, fileName, sha256: apkSha256 ?? undefined });
+      // P0-A2 + v4.9.0 (PG-15): sha256 OBLIGATORIO — el plugin nativo
+      // verifica el digest antes de permitir la instalación
+      const { fileUri } = await ApkUpdater.download({ url: apkUrl, fileName, sha256: digest });
       onProgress?.(100);
       onStep?.('ready');
 
