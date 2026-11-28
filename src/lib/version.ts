@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.8.3';
+export const APP_VERSION = '4.9.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,23 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.9.0',
+    date: '2026-11-28',
+    title: 'Auditoría de seguridad aplicada: sync atómico, dead-letter offline, APK siempre verificada y privacidad por defecto',
+    changes: [
+      '🔒 Sincronización ATÓMICA: la mutación y el registro de idempotencia confirman juntos (transacción + advisory lock por usuario) — imposible duplicar operaciones offline por reintentos o concurrencia',
+      '📦 Ningún cambio offline se pierde en silencio: los rechazos y conflictos van a una cola de revisión visible en Configuración, con reintentar/descartar',
+      '🛡️ La APK actualiza SOLO con verificación de integridad SHA-256 obligatoria (antes se instalaba sin verificar si faltaba el digest)',
+      '🔐 JWT con contrato estricto (exp obligatorio y validado) y secreto de sesión separable del de licencias (AUTH_JWT_SECRET)',
+      '💾 Respaldo simétrico: el import ahora SÍ restaura tratamientos, capturas, transacciones (bug latente), asociaciones de pacientes, estadísticas mensuales e historial de perfil — con manifiesto de conteos',
+      '🗑️ Borrado total con doble confirmación: palabra RESET + código de un solo uso persistido (antes solo la palabra)',
+      '📊 Estadísticas recalculadas en la base de datos: dejan de cargar colecciones completas en memoria (escalan con el historial del palomar)',
+      '👁️ Privacidad de la ficha pública: las observaciones del ejemplar YA NO se publican por defecto (opt-in), con aviso claro y noindex',
+      '⚕️ Aviso veterinario visible en el catálogo médico: orientativo, no sustituye diagnóstico ni prescripción',
+      '⚙️ Además: cuota Free atómica, rate limiting exacto entre instancias, simulador QvaPay fuera de producción, CSP reducida, subidas rechazadas por tamaño antes de procesarse',
+    ],
+  },
   {
     version: '4.8.3',
     date: '2026-11-28',

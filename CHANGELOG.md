@@ -4,6 +4,70 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.9.0] — 2026-11-28: auditoría de seguridad y rendimiento aplicada
+
+#### Contexto
+Auditoría técnica externa (inspección estática del código, 30 hallazgos
+PG-01…PG-30). Este release implementa la remediación completa de los
+bloqueantes (fase 0) más la mayoría de los hallazgos P2/P3, en 10 bloques
+verificables con tests (672 al verde).
+
+#### Integridad de datos y sincronización
+- **PG-01** Sync push atómico: TODO el batch corre en UNA transacción con
+  advisory lock por usuario — la mutación de negocio y el registro
+  idempotente confirman juntos; cada op con savepoint (aislamiento por-op).
+- **PG-03** Cuota Free atómica: el conteo corre BAJO el lock — dos
+  solicitudes concurrentes ya no superan el límite.
+- **PG-02/PG-04** Dead-letter offline persistente: rechazos (tras 3
+  intentos) y conflictos se conservan en IndexedDB con trazabilidad y UI
+  en Configuración (reintentar/descartar) — nunca se pierden en silencio.
+
+#### Autenticación y sesión
+- **PG-07** verifyJWT con contrato estricto: exp entero obligatorio y
+  futuro, iat válido, userId no vacío, tv numérico, alg HS256.
+- **PG-08** AUTH_JWT_SECRET separable de LICENSE_SECRET_SEED (migración
+  suave) + alerta en runtime con secretos débiles.
+- **PG-28** Caché de usuarios LRU con tope duro (2000).
+- **PG-14** Rate limiting persistido atómico (advisory lock por clave).
+- **PG-09/PG-25** Challenges de un solo uso PERSISTIDOS en BD (tabla
+  step_up_challenges): export y borrado total funcionan entre instancias;
+  el reset exige palabra RESET + código (doble confirmación).
+
+#### Distribución APK
+- **PG-15** SHA-256 obligatorio en 3 capas: /api/release no ofrece
+  releases sin digest (ni a clientes antiguos), el cliente valida el
+  digest antes de descargar y el plugin nativo rechaza la descarga sin él.
+
+#### Respaldo y restauración
+- **PG-17** Import simétrico: restaura treatmentPigeons (con remapeo de
+  ids), monthlyStatistics y profileHistory. Bug latente corregido: el
+  import usaba nombres de sección en plural contra modelos singulares —
+  tratamientos, capturas y transacciones NUNCA se importaban.
+- **PG-16 (parcial)** Manifiesto del respaldo: conteos por sección,
+  truncados explícitos (notifications 500 / profileHistory 1000) y
+  secciones referenciales documentadas. (Streaming NDJSON: fase siguiente.)
+
+#### Rendimiento
+- **PG-20** Estadísticas 100% agregadas en PostgreSQL (count/groupBy/sum/
+  date_trunc, top-N con take) — misma forma de respuesta, sin cargar
+  colecciones en memoria.
+- **PG-23** Upload rechaza por Content-Length (413) antes de leer/parsear.
+
+#### Privacidad y limpieza
+- **PG-24** Ficha pública: observaciones excluidas POR DEFECTO
+  (Pigeon.shareIncludeObservations, opt-in), noindex y aviso de alcance.
+- **PG-26** Aviso veterinario en el catálogo médico (API + UI).
+- **PG-11/PG-12 (parcial)/PG-13/PG-27/PG-29** Simulador QvaPay solo en
+  desarrollo, CSP sin qvapay.com en script-src (prod), identificador CSS
+  validado en charts, GET /api eliminado, wildcard CORS con dominio raíz.
+
+#### Verificación
+tsc 0 errores · ESLint 0 errores · 672/672 tests · migraciones:
+step_up_challenges, pigeon_shareIncludeObservations (deploy automático
+en el build de Vercel).
+
+---
+
 ## [4.8.3] — 2026-11-28: fix estético — nombre completo en las tarjetas de Mi Palomar
 
 #### Contexto (reporte del dueño)
