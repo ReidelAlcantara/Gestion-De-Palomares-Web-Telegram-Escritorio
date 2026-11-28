@@ -257,10 +257,12 @@ export async function POST(request: NextRequest) {
             // El accessor se tipa explícito: la unión de firmas create de
             // los tres modelos no es directamente asignable a un callable
             // único para TS (las tres aceptan exactamente estos args).
-            const model = tx[SECTION_MODELS[key]] as unknown as {
+            // (OJO: nunca llamarla `model` — regla de Next
+            // no-assign-module-variable.)
+            const targetModel = tx[SECTION_MODELS[key]] as unknown as {
               create: (args: { data: Record<string, unknown>; select?: { id: true } }) => Promise<{ id: string }>;
             };
-            const created = await model.create({
+            const created = await targetModel.create({
               data: { ...(data as Record<string, unknown>), userId: user.id },
               select: { id: true },
             });
