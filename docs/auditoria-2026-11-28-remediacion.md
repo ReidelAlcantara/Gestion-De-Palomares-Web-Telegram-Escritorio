@@ -119,3 +119,14 @@ La recomendación de "verificar la versión RSC realmente empaquetada y añadir 
 La auditoría **procede**: los 30 hallazgos se confirmaron contra el código real (y la verificación destapó un bug adicional que la propia auditoría no detectó: el import roto para tratamientos/capturas/transacciones). La remediación v4.9.0 cubre el 100 % de los bloqueantes de la fase 0 — *ninguna operación offline se pierde silenciosamente, ninguna operación se duplica por replay y ninguna APK se instala sin validar su integridad* — más 13 hallazgos P2/P3 adicionales, con los restantes acotados y planificados por fases.
 
 Las pruebas dinámicas en staging (concurrency real contra Neon, Playwright de producción, DAST) recomendadas por la auditoría para declarar aptitud de producción siguen pendientes — este release deja la base estática verificada al 100 %.
+
+## 7. Verificación de despliegue y release (2026-11-28)
+
+| Verificación | Resultado |
+|---|---|
+| CI del repo principal (estado final `61131cf`) | ✅ success (typecheck + 672 tests + lint + build + audit + e2e-flows) |
+| Deploy de producción Vercel (`c3acd3a`, v4.9.0) | ✅ READY — `gestiondepalomares.cu/api/version` = 4.9.0 |
+| Migraciones aplicadas (build → migrate-deploy) | ✅ `step_up_challenges` + `pigeon_share_include_observations` (deploy READY exige migrate exitoso) |
+| Release APK | ✅ https://github.com/ReidelAlcantara/PalomaGest-APK/releases/tag/v4.9.0 — asset 7.2 MB, digest `sha256:d0cdd789…ae6df`, firmada por CI (keystore v2) |
+| Cadena de actualización (PG-15 en vivo) | ✅ `/api/release` → available:true, source:github, apkSha256 presente — las APKs instaladas solo ofrecerán la actualización CON verificación de integridad |
+| Sin digest → sin instalación (PG-15 en vivo) | ✅ verificado durante la ventana pre-release: `available:false, reason:'digest-unavailable'`, sin apkUrl |
