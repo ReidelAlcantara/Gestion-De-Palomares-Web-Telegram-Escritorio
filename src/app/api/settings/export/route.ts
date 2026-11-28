@@ -55,16 +55,20 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
-    const verdict = verifyExportCode(userId, code);
+    // v4.9.0 (PG-09): challenge PERSISTIDO en BD — la verificación ya
+    // no depende de qué instancia serverless atienda la petición.
+    const verdict = await verifyExportCode(userId, code);
     if (!verdict.ok) {
       const messages: Record<typeof verdict.reason, string> = {
         'no-challenge': 'No hay código activo: pide uno nuevo e inténtalo de nuevo',
         expired: 'El código caducó (10 min): pide uno nuevo',
         'too-many': 'Demasiados intentos fallidos: pide un código nuevo',
         mismatch: 'Código incorrecto',
+        'already-used': 'Ese código ya se usó: pide uno nuevo',
+        'store-error': 'No se pudo verificar el código ahora mismo — inténtalo de nuevo',
       };
       return NextResponse.json(
-        { error: messages[verdict.reason], code: 'STEP_UP_' + verdict.reason.toUpperCase() },
+        { error: messages[verdict.reason], code: 'STEP_UP_' + verdict.reason.toUpperCase().replace(/-/g, '_') },
         { status: 400 }
       );
     }
@@ -158,6 +162,12 @@ export async function POST(request: NextRequest) {
     ]);
 
     // Construir el objeto de exportación
+    // v4.9.0 (PG-16/PG-17, auditoría 2026-11-28): MANIFIESTO del
+    // respaldo — qué se exporta, cuántos registros por sección, qué
+    // se puede restaurar y qué queda truncado. Antes el usuario no
+    // tenía forma de saber que notifications (500) y profileHistory
+    // (1000) se exportaban truncados, ni que algunas secciones no se
+    // restauraban al importar.
     const exportData = {
       // Metadatos de la exportación
       exportDate: new Date().toISOString(),
@@ -166,8 +176,43 @@ export async function POST(request: NextRequest) {
       // v4.3.3 (P1-22): versión del ESQUEMA de respaldo — el import la
       // valida para rechazar formatos incompatibles con un mensaje claro
       // (1 = respaldos pre-v4.3.3 sin schemaVersion, 2 = sin anilla,
-      // 3 = incluye Pigeon.ringNumber — v4.3.19, N-01)
-      schemaVersion: 3,
+      // 3 = incluye Pigeon.ringNumber — v4.3.19, N-01,
+      // 4 = incluye manifest — v4.9.0, PG-16/PG-17)
+      schemaVersion: 4,
+      // v4.9.0: manifiesto — conteos, truncados y restorabilidad por
+      // sección. La restauración verifica contra estos conteos.
+      manifest: {
+        generatedAt: new Date().toISOString(),
+        recordCounts: {
+          pigeons: pigeons.length,
+          breedings: breedings.length,
+          treatments: treatments.length,
+          treatmentPigeons: treatmentPigeons.length,
+          captures: captures.length,
+          transactions: transactions.length,
+          configurableLists: configurableLists.length,
+          monthlyStatistics: monthlyStatistics.length,
+          notifications: notifications.length,
+          licenses: licenses.length,
+          profileHistory: profileHistory.length,
+        },
+        // Secciones truncadas en el export (límites explícitos):
+        truncatedSections: {
+          notifications: { exported: notifications.length, limit: 500 },
+          profileHistory: { exported: profileHistory.length, limit: 1000 },
+        },
+        // Qué restaura el import (simetría documentada — PG-17):
+        restorableSections: [
+          'pigeons', 'breedings', 'treatments', 'treatmentPigeons',
+          'captures', 'transactions', 'configurableLists',
+          'monthlyStatistics', 'profileHistory',
+        ],
+        // Secciones incluidas SOLO como referencia (no se restauran):
+        informationalSections: {
+          notifications: 'Histórico de avisos — se regenera con el uso',
+          licenses: 'Credenciales de licencia excluidas por seguridad (licenseKey es un secreto)',
+        },
+      },
       // Datos del usuario
       user: {
         username: user.username,

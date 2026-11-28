@@ -6,17 +6,14 @@
 // lo re-introduce): la sesión robada no ve la pantalla donde aparece.
 // El challenge pisa al anterior — un código vivo por usuario.
 //
-// v4.3.19 (P1-07, 5ª verificación externa) — dos ajustes honestos:
-//   1. RATE LIMIT (5 challenges / 10 min / usuario): cada llamada pisa
-//      el challenge anterior; sin límite, un atacante con el token
-//      podía invalidar en bucle el código del usuario legítimo.
-//   2. REDACCIÓN: esto es una CONFIRMACIÓN EXPLÍCITA de presencia ante
-//      la UI, no una reautenticación — un atacante con el token robado
-//      puede pedir su propio challenge y usarlo (el código viaja por
-//      el mismo canal HTTP). La app no tiene contraseñas (Google/
-//      Telegram/QvaPay OAuth), no hay factor de conocimiento que
-//      exigir; la promesa real es obligar a una interacción humana
-//      con la pantalla antes de descargar TODO el palomar.
+// v4.3.19 (P1-07, 5ª verificación externa): rate limit (5 challenges
+// / 10 min / usuario) — sin límite, un atacante con el token podía
+// invalidar en bucle el código del usuario legítimo.
+//
+// v4.9.0 (PG-09, auditoría 2026-11-28): el challenge ahora se
+// PERSISTE en BD (tabla step_up_challenges) — antes vivía en un Map
+// por instancia serverless y verificar en otra instancia fallaba de
+// forma intermitente.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { extractUserId } from '@/lib/auth';
@@ -47,7 +44,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { code, expiresInSeconds } = createExportChallenge(userId);
+    const { code, expiresInSeconds } = await createExportChallenge(userId);
     return NextResponse.json({ code, expiresInSeconds });
   } catch (error) {
     console.error('Error creando challenge de export:', error);

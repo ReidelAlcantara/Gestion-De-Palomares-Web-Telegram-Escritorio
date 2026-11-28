@@ -17,6 +17,15 @@ vi.mock('@/lib/auth', () => ({
   extractUserId: vi.fn().mockResolvedValue('user-reset-1'),
 }));
 
+// v4.9.0 (PG-25): el reset exige step-up con código de un solo uso —
+// se mockea el verificador (la persistencia del challenge tiene sus
+// propios tests de contrato en export-stepup) para probar el flujo
+// del BORRADO en sí.
+const stepUpMock = vi.hoisted(() => ({ verifyStepUpCode: vi.fn() }));
+vi.mock('@/lib/export-stepup', () => ({
+  verifyStepUpCode: stepUpMock.verifyStepUpCode,
+}));
+
 // ==== Capturador de la transacción: ve TODO lo que el reset pide ====
 const txCalls: { model: string; op: string; args: unknown }[] = [];
 const tx = new Proxy(
@@ -76,11 +85,13 @@ function calls(model: string) {
 
 beforeEach(() => {
   txCalls.length = 0;
+  stepUpMock.verifyStepUpCode.mockReset();
+  stepUpMock.verifyStepUpCode.mockResolvedValue({ ok: true });
 });
 
 describe('v4.3.10 — reset: cuenta, licencia y trial sobreviven; datos no', () => {
   it('el usuario NO se borra: se hace update del perfil, nunca delete', async () => {
-    const res = await resetPOST(jsonReq({ confirm: 'RESET' }));
+    const res = await resetPOST(jsonReq({ confirm: 'RESET', code: '123456' }));
     expect(res.status).toBe(200);
 
     // user.delete JAMÁS; user.update SÍ (perfil del palomar a null)
@@ -96,12 +107,12 @@ describe('v4.3.10 — reset: cuenta, licencia y trial sobreviven; datos no', () 
   });
 
   it('las licencias NO se borran (deleteMany sobre license: cero)', async () => {
-    await resetPOST(jsonReq({ confirm: 'RESET' }));
+    await resetPOST(jsonReq({ confirm: 'RESET', code: '123456' }));
     expect(calls('license')).toHaveLength(0);
   });
 
   it('los datos del palomar SÍ se borran (palomas, crías, capturas…)', async () => {
-    const res = await resetPOST(jsonReq({ confirm: 'RESET' }));
+    const res = await resetPOST(jsonReq({ confirm: 'RESET', code: '123456' }));
     expect(res.status).toBe(200);
 
     for (const model of [
@@ -130,13 +141,33 @@ describe('v4.3.10 — reset: cuenta, licencia y trial sobreviven; datos no', () 
 
   it('sin confirm RESET → 400 y sin tocar la BD', async () => {
     txCalls.length = 0;
-    const res = await resetPOST(jsonReq({ confirm: 'no' }));
+    const res = await resetPOST(jsonReq({ confirm: 'no', code: '123456' }));
     expect(res.status).toBe(400);
     expect(txCalls).toHaveLength(0);
   });
 
-  it('respuesta: informa conservación de cuenta y licencia', async () => {
+  it('v4.9.0 (PG-25): sin código de un solo uso → 401 STEP_UP_REQUIRED sin tocar la BD', async () => {
+    txCalls.length = 0;
     const res = await resetPOST(jsonReq({ confirm: 'RESET' }));
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.code).toBe('STEP_UP_REQUIRED');
+    expect(txCalls).toHaveLength(0);
+    expect(stepUpMock.verifyStepUpCode).not.toHaveBeenCalled();
+  });
+
+  it('v4.9.0 (PG-25): código inválido/caducado → 400 con motivo y SIN borrar nada', async () => {
+    txCalls.length = 0;
+    stepUpMock.verifyStepUpCode.mockResolvedValue({ ok: false, reason: 'mismatch' });
+    const res = await resetPOST(jsonReq({ confirm: 'RESET', code: '000000' }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('STEP_UP_MISMATCH');
+    expect(txCalls).toHaveLength(0);
+  });
+
+  it('respuesta: informa conservación de cuenta y licencia', async () => {
+    const res = await resetPOST(jsonReq({ confirm: 'RESET', code: '123456' }));
     const body = await res.json();
     expect(body.message).toMatch(/cuenta y tu licencia/i);
     expect(body.resetUser).toBe('Dueño');

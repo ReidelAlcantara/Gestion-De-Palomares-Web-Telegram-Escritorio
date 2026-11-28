@@ -265,6 +265,9 @@ export function ConfiguracionScreen() {
   // Diálogos
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
+  // v4.9.0 (PG-25, auditoría 2026-11-28): step-up del borrado total —
+  // código de un solo uso además del confirm textual "RESET".
+  const [resetStepUp, setResetStepUp] = useState<{ code: string; input: string; error: string } | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importFileName, setImportFileName] = useState<string | null>(null);
@@ -469,12 +472,37 @@ export function ConfiguracionScreen() {
     }
   };
 
+  // v4.9.0 (PG-25): «Proceder» ya no borra directo — primero pide el
+  // código de un solo uso (challenge persistido en BD) y el usuario lo
+  // re-introduce. Confirm textual "RESET" + código = doble defensa.
+  const handleResetRequest = async () => {
+    if (resetConfirm !== 'RESET') return;
+    try {
+      const res = await apiFetch('/api/settings/reset/challenge', { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'No se pudo iniciar el borrado', {
+          description: res.status === 401 ? 'Tu sesión expiró — inicia sesión de nuevo.' : 'Revisa tu conexión e inténtalo otra vez.',
+        });
+        return;
+      }
+      const { code } = (await res.json()) as { code: string };
+      setResetStepUp({ code, input: '', error: '' });
+    } catch {
+      toast.error('Error de conexión al pedir el código');
+    }
+  };
+
   const handleReset = async () => {
     // v4.3.1 (auditoría): ANTES del POST se limpia el espejo local
     // (IndexedDB) — si el reset del servidor borraba la cuenta pero aquí
     // quedaban las filas, el usuario veía datos fantasma offline.
     // NOTA: el POST /api/settings/reset borra TODA la cuenta (documentado);
     // tras el éxito se redirige como antes (navigate('splash')).
+    if (!resetStepUp || resetStepUp.input.trim().length !== 6) {
+      setResetStepUp(resetStepUp ? { ...resetStepUp, error: 'Introduce el código de 6 dígitos que ves arriba' } : null);
+      return;
+    }
     try {
       const db = getLocalDb();
       if (db) {
@@ -495,7 +523,8 @@ export function ConfiguracionScreen() {
       const res = await apiFetch('/api/settings/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: 'RESET' }),
+        // v4.9.0 (PG-25): confirm textual + código de un solo uso
+        body: JSON.stringify({ confirm: 'RESET', code: resetStepUp.input.trim() }),
       });
       if (res.ok) {
         toast.success('Datos del palomar eliminados — tu cuenta y tu licencia se conservan');
@@ -509,11 +538,18 @@ export function ConfiguracionScreen() {
         setUserData({ loftName: null, username: '', loftPhoto: null, location: null });
         setRegistered(false);
         setTipsCompleted(false);
-        // Cerrar diálogo y navegar
+        // Cerrar diálogos y navegar
+        setResetStepUp(null);
         setResetDialogOpen(false);
         navigate('splash');
       } else {
         const errorData = await res.json();
+        if (errorData.code && String(errorData.code).startsWith('STEP_UP') && resetStepUp) {
+          // código incorrecto/caducado: el challenge sigue vivo salvo
+          // agotar intentos — mostrar el error dentro del diálogo
+          setResetStepUp({ ...resetStepUp, error: errorData.error || 'Código incorrecto' });
+          return;
+        }
         toast.error(errorData.error || 'Error al reiniciar datos');
       }
     } catch (error) {
@@ -1305,7 +1341,48 @@ export function ConfiguracionScreen() {
                 <Input className="h-14 rounded-2xl bg-destructive/5 border-none shadow-none text-center font-black tracking-widest text-destructive" placeholder="RESET" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)} />
                 <div className="flex gap-3">
                    <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setResetDialogOpen(false)}>Abortar</Button>
-                   <Button variant="destructive" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-destructive/20" disabled={resetConfirm !== 'RESET'} onClick={handleReset}>Proceder</Button>
+                   <Button variant="destructive" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-destructive/20" disabled={resetConfirm !== 'RESET'} onClick={handleResetRequest}>Proceder</Button>
+                </div>
+             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Step-up del borrado total (v4.9.0, PG-25 — auditoría 2026-11-28):
+          segundo factor de confirmación — código de un solo uso que el
+          servidor devuelve y el usuario re-introduce, además del "RESET"
+          textual. Un token robado no ve esta pantalla. */}
+      <AnimatePresence>
+        {resetStepUp && (
+          <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => setResetStepUp(null)}>
+             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="w-full max-w-sm glass-card p-8 rounded-[3rem] space-y-6 text-center border-white/10" onClick={e => e.stopPropagation()}>
+                <div className="size-16 rounded-full bg-destructive/10 flex items-center justify-center text-destructive mx-auto">
+                   <Trash2 className="size-8" />
+                </div>
+                <div className="space-y-2">
+                   <h3 className="text-xl font-black uppercase tracking-tight">Última Confirmación</h3>
+                   <p className="text-xs text-muted-foreground font-bold leading-relaxed">
+                     Re-introduce el código para eliminar TODO el palomar. Esta acción es irreversible. El código caduca en 10 minutos.
+                   </p>
+                   <div className="py-3 bg-muted/30 rounded-2xl">
+                     <p className="text-[9px] text-muted-foreground/70 font-bold uppercase tracking-[0.2em] mb-1">Tu código de confirmación</p>
+                     <p className="text-3xl font-black tracking-[0.3em] text-destructive">{resetStepUp.code}</p>
+                   </div>
+                </div>
+                <Input
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="h-14 rounded-2xl bg-destructive/5 border-none shadow-none text-center font-black tracking-[0.3em] text-2xl text-destructive"
+                  placeholder="······"
+                  value={resetStepUp.input}
+                  onChange={e => setResetStepUp({ ...resetStepUp, input: e.target.value.replace(/\D/g, '').slice(0, 6), error: '' })}
+                />
+                {resetStepUp.error && (
+                  <p className="text-[10px] text-destructive font-black uppercase tracking-widest">{resetStepUp.error}</p>
+                )}
+                <div className="flex gap-3">
+                   <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px]" onClick={() => setResetStepUp(null)}>Cancelar</Button>
+                   <Button variant="destructive" className="flex-1 h-14 rounded-2xl font-black uppercase text-[10px] shadow-xl shadow-destructive/20" disabled={resetStepUp.input.length !== 6} onClick={handleReset}>Borrar todo</Button>
                 </div>
              </motion.div>
           </div>

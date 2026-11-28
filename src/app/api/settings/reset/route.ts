@@ -6,6 +6,13 @@
 // ⚠️ ESTA OPERACIÓN ES IRREVERSIBLE ⚠️
 // Se requiere el parámetro "confirm" con valor "RESET" en el cuerpo.
 //
+// v4.9.0 (PG-25, auditoría 2026-11-28): STEP-UP además del confirm
+// textual — la operación destructiva exige un CÓDIGO DE UN SOLO USO
+// (POST /api/settings/reset/challenge lo crea, la UI lo muestra y el
+// usuario lo re-introduce). El confirm textual "RESET" se mantiene
+// como segunda defensa, tal como recomienda la auditoría. Un token
+// robado ya no basta: necesita presencia activa ante la pantalla.
+//
 // v4.3.10 (bug reportado por el dueño): ANTES borraba también la CUENTA
 // y la LICENCIA. Ahora SOBREVIVEN:
 //   - La cuenta (User): el re-login por telegramId / qvaPayUuid /
@@ -29,6 +36,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
+import { verifyStepUpCode } from "@/lib/export-stepup";
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,6 +61,34 @@ export async function POST(request: NextRequest) {
           error:
             'Se requiere confirmación. Envía { "confirm": "RESET" } en el cuerpo de la solicitud.',
         },
+        { status: 400 },
+      );
+    }
+
+    // ── v4.9.0 (PG-25): step-up con código de un solo uso ──
+    const code = typeof body.code === "string" ? body.code : "";
+    if (!code) {
+      return NextResponse.json(
+        {
+          error:
+            "Se requiere confirmación adicional: solicita el código en la pantalla de borrado y reintrodúcelo",
+          code: "STEP_UP_REQUIRED",
+        },
+        { status: 401 },
+      );
+    }
+    const verdict = await verifyStepUpCode(userId, "RESET", code);
+    if (!verdict.ok) {
+      const messages: Record<typeof verdict.reason, string> = {
+        "no-challenge": "No hay código activo: pide uno nuevo en la pantalla de borrado",
+        expired: "El código caducó (10 min): pide uno nuevo",
+        "too-many": "Demasiados intentos fallidos: pide un código nuevo",
+        mismatch: "Código incorrecto",
+        "already-used": "Ese código ya se usó: pide uno nuevo",
+        "store-error": "No se pudo verificar el código ahora mismo — inténtalo de nuevo",
+      };
+      return NextResponse.json(
+        { error: messages[verdict.reason], code: "STEP_UP_" + verdict.reason.toUpperCase().replace(/-/g, "_") },
         { status: 400 },
       );
     }

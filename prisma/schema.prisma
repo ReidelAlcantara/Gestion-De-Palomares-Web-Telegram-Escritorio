@@ -1029,3 +1029,31 @@ model SyncOpLog {
   @@index([userId, createdAt])
   @@map("sync_op_log")
 }
+
+// ============================================
+// STEP-UP CHALLENGES PERSISTENTES (v4.9.0 — PG-09, auditoría 2026-11-28)
+// ============================================
+// Códigos de un solo uso para acciones sensibles (exportar respaldo,
+// borrar todo el palomar). ANTES vivían en un Map POR INSTANCIA
+// serverless: crear el challenge en una instancia y verificarlo en
+// otra fallaba de forma intermitente. AHORA persisten en BD (todas
+// las instancias ven el mismo challenge), con:
+//   - codeHash: SHA-256 del código (nunca el código en claro en BD)
+//   - TTL y límite de intentos
+//   - consumo atómico (consumedAt) — un código no sirve dos veces
+//   - un challenge vivo por (userId, purpose)
+// ============================================
+model StepUpChallenge {
+  id          String    @id @default(cuid())
+  userId      String                                        // Usuario que pidió el código
+  purpose     String                                        // 'EXPORT' | 'RESET'
+  codeHash    String                                        // SHA-256 hex del código
+  attempts    Int       @default(0)                         // Intentos fallidos de verificación
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime                                      // Caducidad (10 min)
+  consumedAt  DateTime?                                     // Consumo (un solo uso)
+
+  @@unique([userId, purpose])   // Un challenge vivo por usuario y propósito
+  @@index([expiresAt])          // Limpieza de expirados
+  @@map("step_up_challenges")
+}

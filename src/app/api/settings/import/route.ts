@@ -22,7 +22,6 @@ import { extractUserId } from "@/lib/auth";
 import { requireProFeature } from "@/lib/freemium";
 
 const MAX_TOTAL_RECORDS = 5000;
-
 // Whitelists por entidad (mass-assignment seguro — paridad con las
 // WHITELISTS de /api/sync/push)
 const WHITELISTS: Record<
@@ -109,13 +108,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // v4.3.3 (P1-22 del informe): versión del ESQUEMA de respaldo. Los
-    // respaldos pre-v4.3.3 no traen schemaVersion → se tratan como 1.
+    // v4.3.3 (P1-22) + v4.9.0 (PG-17): versión del ESQUEMA de respaldo.
+    // Los respaldos pre-v4.3.3 no traen schemaVersion → se tratan como 1.
     // Un respaldo de una versión FUTURA no se importa a ciegas: el
     // formato puede ser incompatible y fallar a mitad con estado parcial.
-    // v4.3.19 (N-01): v3 = respaldos que incluyen Pigeon.ringNumber
-    // (añadido en v4.3.15). Retrocompatible: un v1/v2 importa sin anilla.
-    const IMPORT_SCHEMA_VERSION = 3;
+    // v4.3.19 (N-01): v3 = respaldos que incluyen Pigeon.ringNumber.
+    // v4.9.0 (PG-16/PG-17): v4 = incluye manifest (conteos/truncados).
+    const IMPORT_SCHEMA_VERSION = 4;
     const schemaVersion = typeof body.schemaVersion === "number" ? body.schemaVersion : 1;
     if (schemaVersion > IMPORT_SCHEMA_VERSION) {
       return NextResponse.json(
@@ -131,7 +130,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const sections = (["pigeons", "breedings", "treatments", "captures", "transactions", "configurableLists"] as const)
+    // v4.9.0 (PG-17, auditoría 2026-11-28): secciones restaurables
+    // AMPLIADAS — el respaldo y la restauración vuelven a ser simétricos
+    // (los respaldos v3 traían treatmentPigeons/monthlyStatistics/
+    // profileHistory sin que el import los restaurara). notifications y
+    // licenses siguen siendo solo referencia (documentado en el manifest
+    // del respaldo: el licenseKey es un secreto y los avisos se
+    // regeneran con el uso).
+    const sections = (["pigeons", "breedings", "treatments", "captures", "transactions", "configurableLists", "treatmentPigeons", "monthlyStatistics", "profileHistory"] as const)
       .map((k) => ({
         k,
         rows: Array.isArray(body[k])
@@ -154,6 +160,7 @@ export async function POST(request: NextRequest) {
     let skippedCount = 0;
     const issues: ImportIssue[] = [];
     const pigeonIdMap = new Map<string, string>();
+    const treatmentIdMap = new Map<string, string>();
 
     await db.$transaction(async (tx) => {
       const pigeonsSection = sections.find((s) => s.k === "pigeons")!;
@@ -217,6 +224,20 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // v4.9.0 (PG-17, bug latente descubierto al implementar la
+      // restauración simétrica): el código usaba tx[key] con el nombre
+      // de la SECCIÓN en plural ('treatments', 'captures',
+      // 'transactions') — los modelos Prisma son SINGULARES (tx.treatment,
+      // tx.capture, tx.transaction), así que tx[key] era undefined y
+      // TODAS las filas de esas tres secciones saltaban al catch y se
+      // contaban como «omitidas»: el import real nunca restauró
+      // tratamientos, capturas ni transacciones.
+      const SECTION_MODELS = {
+        treatments: 'treatment',
+        captures: 'capture',
+        transactions: 'transaction',
+      } as const;
+
       for (const key of ["treatments", "captures", "transactions"] as const) {
         const section = sections.find((s) => s.k === key)!;
         for (let i = 0; i < section.rows.length; i++) {
@@ -233,7 +254,21 @@ export async function POST(request: NextRequest) {
               }
               data.value = value;
             }
-            await tx[key].create({ data: { ...(data as Record<string, unknown>), userId: user.id } as never });
+            // El accessor se tipa explícito: la unión de firmas create de
+            // los tres modelos no es directamente asignable a un callable
+            // único para TS (las tres aceptan exactamente estos args).
+            const model = tx[SECTION_MODELS[key]] as unknown as {
+              create: (args: { data: Record<string, unknown>; select?: { id: true } }) => Promise<{ id: string }>;
+            };
+            const created = await model.create({
+              data: { ...(data as Record<string, unknown>), userId: user.id },
+              select: { id: true },
+            });
+            // v4.9.0 (PG-17): id map de tratamientos — lo usa la
+            // restauración de treatmentPigeons más abajo
+            if (key === "treatments" && typeof row.id === "string") {
+              treatmentIdMap.set(row.id, created.id);
+            }
             importedCount++;
           } catch (err) {
             skippedCount++;
@@ -267,9 +302,133 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+
+      // ─────────────────────────────────────────────
+      // v4.9.0 (PG-17, auditoría 2026-11-28): secciones que el export
+      // incluía pero el import DESCARTABA en silencio. Ahora se
+      // restauran con remapeo de ids (las FK apuntan a los registros
+      // NUEVOS creados arriba, no a los ids viejos del respaldo).
+      // ─────────────────────────────────────────────
+
+      // treatmentPigeons: asociaciones tratamiento↔paloma (remapeadas)
+      {
+        const tpSection = sections.find((s) => s.k === "treatmentPigeons")!;
+        for (let i = 0; i < tpSection.rows.length; i++) {
+          const tp = tpSection.rows[i];
+          try {
+            const oldTreatmentId = typeof tp.treatmentId === "string" ? tp.treatmentId : null;
+            const oldPigeonId = typeof tp.pigeonId === "string" ? tp.pigeonId : null;
+            if (!oldTreatmentId || !oldPigeonId) throw new Error("treatmentId/pigeonId ausentes");
+            const treatmentId = treatmentIdMap.get(oldTreatmentId);
+            const pigeonId = pigeonIdMap.get(oldPigeonId);
+            if (!treatmentId || !pigeonId) {
+              throw new Error("tratamiento o paloma referenciados no están en el respaldo");
+            }
+            await tx.treatmentPigeon.create({
+              data: { treatmentId, pigeonId },
+            });
+            importedCount++;
+          } catch (err) {
+            skippedCount++;
+            if (issues.length < 5) {
+              issues.push({ entity: "treatmentPigeons", index: i, error: err instanceof Error ? err.message : String(err) });
+            }
+          }
+        }
+      }
+
+      // monthlyStatistics: snapshots mensuales (upsert por año/mes)
+      {
+        const msSection = sections.find((s) => s.k === "monthlyStatistics")!;
+        for (let i = 0; i < msSection.rows.length; i++) {
+          const ms = msSection.rows[i];
+          try {
+            const year = Number(ms.year);
+            const month = Number(ms.month);
+            if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+              throw new Error("year/month inválidos");
+            }
+            const fields = [
+              "totalPigeons", "activePigeons", "inactivePigeons", "totalCaptures",
+              "totalBreeding", "completedBreeding", "totalTreatments",
+            ] as const;
+            const data: Record<string, number> = {};
+            for (const f of fields) {
+              const n = Number(ms[f]);
+              data[f] = Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+            }
+            const money = (v: unknown) => {
+              const n = Number(v);
+              return Number.isFinite(n) && n >= 0 ? n : 0;
+            };
+            await tx.monthlyStatistics.upsert({
+              where: { userId_year_month: { userId: user.id, year, month } },
+              update: {
+                ...data,
+                totalIncome: money(ms.totalIncome),
+                totalExpenses: money(ms.totalExpenses),
+              },
+              create: {
+                userId: user.id,
+                year,
+                month,
+                ...data,
+                totalIncome: money(ms.totalIncome),
+                totalExpenses: money(ms.totalExpenses),
+              },
+            });
+            importedCount++;
+          } catch (err) {
+            skippedCount++;
+            if (issues.length < 5) {
+              issues.push({ entity: "monthlyStatistics", index: i, error: err instanceof Error ? err.message : String(err) });
+            }
+          }
+        }
+      }
+
+      // profileHistory: historial de vida de cada paloma (pigeonId remapeado)
+      {
+        const phSection = sections.find((s) => s.k === "profileHistory")!;
+        for (let i = 0; i < phSection.rows.length; i++) {
+          const ph = phSection.rows[i];
+          try {
+            const oldPigeonId = typeof ph.pigeonId === "string" ? ph.pigeonId : null;
+            if (!oldPigeonId) throw new Error("pigeonId ausente");
+            const pigeonId = pigeonIdMap.get(oldPigeonId);
+            if (!pigeonId) throw new Error("paloma referenciada no está en el respaldo");
+            const module = typeof ph.module === "string" ? ph.module : "";
+            const action = typeof ph.action === "string" ? ph.action : "";
+            const summary = typeof ph.summary === "string" ? ph.summary.slice(0, 500) : "";
+            if (!module || !action || !summary) throw new Error("module/action/summary ausentes");
+            const relatedId = typeof ph.relatedId === "string" ? ph.relatedId.slice(0, 64) : null;
+            const metadata = typeof ph.metadata === "string" ? ph.metadata.slice(0, 4000) : null;
+            const createdAt =
+              typeof ph.createdAt === "string" && !Number.isNaN(Date.parse(ph.createdAt))
+                ? new Date(ph.createdAt)
+                : new Date();
+            await tx.pigeonProfileHistory.create({
+              data: { pigeonId, module: module as never, action: action as never, summary, relatedId, metadata, createdAt },
+            });
+            importedCount++;
+          } catch (err) {
+            skippedCount++;
+            if (issues.length < 5) {
+              issues.push({ entity: "profileHistory", index: i, error: err instanceof Error ? err.message : String(err) });
+            }
+          }
+        }
+      }
     });
 
     const success = skippedCount === 0;
+    // v4.9.0 (PG-17): el resumen reporta también qué secciones del
+    // respaldo NO se restauran (referenciales), para que el usuario
+    // sepa exactamente qué recuperó.
+    const informational = {
+      notifications: "no se restauran (histórico de avisos — se regeneran con el uso)",
+      licenses: "no se restauran (credenciales excluidas del respaldo por seguridad)",
+    };
     return NextResponse.json(
       {
         message: success
@@ -279,6 +438,7 @@ export async function POST(request: NextRequest) {
         imported: importedCount,
         skipped: skippedCount,
         issues,
+        notRestored: informational,
         exportDate: body.exportDate || "Desconocida",
         appVersion: body.appVersion || "Desconocida",
       },

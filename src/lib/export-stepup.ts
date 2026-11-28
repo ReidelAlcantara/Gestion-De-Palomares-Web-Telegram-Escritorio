@@ -1,93 +1,187 @@
 // ============================================
-// STEP-UP AUTHENTICATION PARA /api/settings/export (P1-07)
+// STEP-UP AUTHENTICATION PARA ACCIONES SENSIBLES
+// (export de respaldo · borrado total del palomar)
 // ============================================
-// 3ª verificación externa (2026-11-24): el export descarga TODO el
-// palomar (palomas, reproducciones, tratamientos, capturas, transac-
-// ciones, notificaciones, historial) solo con el JWT de la sesión —
-// un token robado o una sesión abierta bastaba. Ahora se exige un
-// CÓDIGO DE UN SOLO USO generado en el servidor y mostrado al usuario
-// por un canal distinto al de la petición:
+// v4.3.14 (P1-07, 3ª verificación externa): el export descarga TODO el
+// palomar solo con el JWT de la sesión — se exige un CÓDIGO DE UN SOLO
+// USO que el servidor crea y la UI muestra; el usuario lo re-introduce.
 //
-//   1. POST /api/settings/export/challenge  → crea el código (6 dígitos),
-//      lo devuelve al cliente y este lo MUESTRA en un diálogo de
-//      confirmación (canal UI ≠ canal HTTP del export en sí: la sesión
-//      que roba el token no ve la pantalla). El usuario lo re-introduce.
-//   2. POST /api/settings/export  con { code } → se valida y consume.
+// v4.9.0 (PG-09 + PG-25, auditoría 2026-11-28): los challenges ahora son
+// PERSISTENTES (tabla step_up_challenges) y multi-propósito:
+//   - ANTES: un Map EN MEMORIA POR INSTANCIA serverless — crear el
+//     challenge en una instancia y verificarlo en otra fallaba de forma
+//     intermitente (el propio diseño reconocía el defecto).
+//   - AHORA: BD compartida (todas las instancias ven el mismo código),
+//     hash del código (nunca en claro), TTL de 10 min, máx. 5 intentos,
+//     consumo ATÓMICO (un código no sirve dos veces) y limpieza de
+//     expirados.
+//   - El borrado total (reset) usa el MISMO mecanismo con propósito
+//     'RESET' (PG-25): además del confirm textual "RESET" se exige un
+//     código de un solo uso.
 //
-// Nota de diseño: la app NO tiene contraseñas (Google/Telegram/QvaPay
-// OAuth — no hay factor de conocimiento que preguntar). El código
-// corto actúa como confirmación explícita del usuario (presencia real
-// ante la UI), con expiración de 10 minutos y máx. 5 intentos. Todo
-// acceso queda registrado para auditoría (userId, timestamp, intentos).
+// Nota de diseño honesta (heredada): la app NO tiene contraseñas
+// (Google/Telegram/QvaPay OAuth — no hay factor de conocimiento que
+// preguntar). El código actúa como confirmación explícita de presencia
+// ante la UI por un canal visible al usuario; viaja por el mismo HTTP,
+// así que NO debe presentarse como reautenticación fuerte — para eso
+// haría falta un segundo canal (bot de Telegram / otro dispositivo),
+// documentado como mejora futura en el informe.
 // ============================================
-import { randomInt } from 'crypto';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
 
-type StepUp = {
-  code: string;
-  expiresAt: number;
-  attempts: number;
-  challengedAt: number;
-};
+// Tipo del cliente Prisma (import dinámico — evita arrastrar la BD a los
+// bundles que solo importan este módulo por tipos)
+type DbClient = (typeof import('@/lib/db'))['db'];
 
-// Por usuario: un solo challenge vivo (el nuevo pisa al viejo)
-const challenges = new Map<string, StepUp>();
+export type StepUpPurpose = 'EXPORT' | 'RESET';
+
+type StepUpVerdict =
+  | { ok: true }
+  | { ok: false; reason: 'no-challenge' | 'expired' | 'too-many' | 'mismatch' | 'already-used' | 'store-error' };
 
 const TTL_MS = 10 * 60 * 1000; // 10 minutos
 const MAX_ATTEMPTS = 5;
 
-/** Crea (o renueva) el challenge de export del usuario. Devuelve el código. */
-export function createExportChallenge(userId: string): { code: string; expiresInSeconds: number } {
+/** Hash estable del código (nunca se guarda el código en claro). */
+function hashCode(userId: string, purpose: StepUpPurpose, code: string): string {
+  return createHash('sha256').update(`${purpose}:${userId}:${code}`).digest('hex');
+}
+
+/** Comparación timing-safe de hashes hex (misma longitud siempre). */
+function safeHashEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'hex');
+  const bufB = Buffer.from(b, 'hex');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Crea (o renueva) el challenge del usuario para un propósito.
+ * Devuelve el código en claro (la UI lo muestra y el usuario lo
+ * re-introduce); en BD queda solo su hash. Pisa al anterior.
+ */
+export async function createStepUpChallenge(
+  userId: string,
+  purpose: StepUpPurpose
+): Promise<{ code: string; expiresInSeconds: number }> {
+  const { db } = await import('@/lib/db');
   const code = String(randomInt(100000, 1000000)); // 6 dígitos cripto-random
-  challenges.set(userId, {
-    code,
-    expiresAt: Date.now() + TTL_MS,
-    attempts: 0,
-    challengedAt: Date.now(),
+  const now = new Date();
+
+  // Limpieza oportunista de expirados (>1h): barata y amortizada
+  await db.stepUpChallenge
+    .deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 60 * 60 * 1000) } } })
+    .catch(() => { /* best-effort */ });
+
+  // Un challenge vivo por (userId, purpose): el nuevo pisa al viejo
+  await db.stepUpChallenge.upsert({
+    where: { userId_purpose: { userId, purpose } },
+    update: {
+      codeHash: hashCode(userId, purpose, code),
+      attempts: 0,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + TTL_MS),
+      consumedAt: null,
+    },
+    create: {
+      userId,
+      purpose,
+      codeHash: hashCode(userId, purpose, code),
+      attempts: 0,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + TTL_MS),
+    },
   });
-  console.log('[EXPORT STEP-UP] challenge creado', {
+
+  console.log(`[STEP-UP ${purpose}] challenge creado`, {
     userId,
-    at: new Date().toISOString(),
+    at: now.toISOString(),
     expiresInSeconds: TTL_MS / 1000,
   });
   return { code, expiresInSeconds: TTL_MS / 1000 };
 }
 
 /**
- * Valida y CONSUME el código. true → autorizado a exportar.
- * false con reason → rechazo (caducado, sin challenge, agotados
- * intentos, código incorrecto). El consumo es de un solo uso:
- * exportar dos veces exige dos challenges.
+ * Valida y CONSUME el código (un solo uso). ok → autorizado.
+ * El consumo es atómico (updateMany condicionado): dos verificaciones
+ * concurrentes con el mismo código no pueden pasar ambas.
  */
-export function verifyExportCode(
+export async function verifyStepUpCode(
   userId: string,
+  purpose: StepUpPurpose,
   input: string
-): { ok: true } | { ok: false; reason: 'no-challenge' | 'expired' | 'too-many' | 'mismatch' } {
-  const challenge = challenges.get(userId);
+): Promise<StepUpVerdict> {
+  try {
+    const { db } = await import('@/lib/db');
+    return await verifyWithDb(db, userId, purpose, input);
+  } catch {
+    return { ok: false, reason: 'store-error' };
+  }
+}
+
+/** Verificación contra un cliente Prisma ya resuelto (separa I/O de lógica). */
+async function verifyWithDb(
+  db: DbClient,
+  userId: string,
+  purpose: StepUpPurpose,
+  input: string
+): Promise<StepUpVerdict> {
+
+  const challenge = await db.stepUpChallenge.findUnique({
+    where: { userId_purpose: { userId, purpose } },
+  });
   if (!challenge) {
-    console.warn('[EXPORT STEP-UP] verificación sin challenge', { userId, at: new Date().toISOString() });
+    console.warn(`[STEP-UP ${purpose}] verificación sin challenge`, { userId, at: new Date().toISOString() });
     return { ok: false, reason: 'no-challenge' };
   }
-  if (Date.now() > challenge.expiresAt) {
-    challenges.delete(userId);
-    console.warn('[EXPORT STEP-UP] código caducado', { userId, at: new Date().toISOString() });
+  if (challenge.consumedAt) {
+    return { ok: false, reason: 'already-used' };
+  }
+  if (Date.now() > challenge.expiresAt.getTime()) {
+    await db.stepUpChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
+    console.warn(`[STEP-UP ${purpose}] código caducado`, { userId, at: new Date().toISOString() });
     return { ok: false, reason: 'expired' };
   }
   if (challenge.attempts >= MAX_ATTEMPTS) {
-    challenges.delete(userId);
-    console.warn('[EXPORT STEP-UP] intentos agotados', { userId, at: new Date().toISOString() });
+    await db.stepUpChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
+    console.warn(`[STEP-UP ${purpose}] intentos agotados`, { userId, at: new Date().toISOString() });
     return { ok: false, reason: 'too-many' };
   }
-  if (input.trim() !== challenge.code) {
-    challenge.attempts++;
-    console.warn('[EXPORT STEP-UP] código incorrecto', {
+
+  const matches = safeHashEqual(hashCode(userId, purpose, input.trim()), challenge.codeHash);
+  if (!matches) {
+    await db.stepUpChallenge.update({
+      where: { id: challenge.id },
+      data: { attempts: { increment: 1 } },
+    });
+    console.warn(`[STEP-UP ${purpose}] código incorrecto`, {
       userId,
-      attempts: challenge.attempts,
+      attempts: challenge.attempts + 1,
       at: new Date().toISOString(),
     });
     return { ok: false, reason: 'mismatch' };
   }
-  // Correcto: consumir y registrar el éxito para auditoría
-  challenges.delete(userId);
-  console.log('[EXPORT STEP-UP] autorizado', { userId, at: new Date().toISOString() });
+
+  // Consumo ATÓMICO: solo la primera verificación correcta gana;
+  // un replay concurrente ve consumedAt ≠ null y se rechaza.
+  const consumed = await db.stepUpChallenge.updateMany({
+    where: { id: challenge.id, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  if (consumed.count !== 1) {
+    return { ok: false, reason: 'already-used' };
+  }
+
+  console.log(`[STEP-UP ${purpose}] autorizado`, { userId, at: new Date().toISOString() });
   return { ok: true };
+}
+
+// ── Compatibilidad con la API histórica del export (nombres originales) ──
+
+export async function createExportChallenge(userId: string): Promise<{ code: string; expiresInSeconds: number }> {
+  return createStepUpChallenge(userId, 'EXPORT');
+}
+
+export async function verifyExportCode(userId: string, input: string): Promise<StepUpVerdict> {
+  return verifyStepUpCode(userId, 'EXPORT', input);
 }

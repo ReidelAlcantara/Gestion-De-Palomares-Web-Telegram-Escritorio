@@ -77,10 +77,17 @@ function makeTx() {
       })),
     },
     breeding: { create: vi.fn(async () => ({ id: 'b1' })) },
-    treatment: { create: vi.fn(async () => ({ id: 't1' })) },
+    treatment: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: data.id ? `new-t-${String(data.disease).toLowerCase()}` : 't1',
+      ...data,
+    })) },
     capture: { create: vi.fn(async () => ({ id: 'c1' })) },
     transaction: { create: vi.fn(async () => ({ id: 'tx1' })) },
     configurableList: { upsert: vi.fn(async () => ({ id: 'cl1' })) },
+    // v4.9.0 (PG-17): secciones restaurables nuevas
+    treatmentPigeon: { create: vi.fn(async () => ({ id: 'tp1' })) },
+    monthlyStatistics: { upsert: vi.fn(async () => ({ id: 'ms1' })) },
+    pigeonProfileHistory: { create: vi.fn(async () => ({ id: 'ph1' })) },
   };
 }
 
@@ -149,17 +156,55 @@ describe('POST /api/settings/import — N-01: la anilla sobrevive al restore', (
     expect(tx.pigeon.create).toHaveBeenCalled();
   });
 
-  it('respaldo con esquema v4 (futuro) → 422 con mensaje claro', async () => {
+  it('respaldo con esquema v5 (futuro) → 422 con mensaje claro', async () => {
     const res = await importPOST(
       req('/api/settings/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appName: 'PalomaGest', schemaVersion: 4, pigeons: [] }),
+        body: JSON.stringify({ appName: 'PalomaGest', schemaVersion: 5, pigeons: [] }),
       })
     );
     expect(res.status).toBe(422);
     const body = await res.json();
-    expect(body.error).toContain('esquema v4');
+    expect(body.error).toContain('esquema v5');
+  });
+
+  it('v4.9.0 (PG-17): respaldo v4 con treatmentPigeons/monthlyStatistics/profileHistory → se restauran', async () => {
+    // Esquema v4 (con manifest): el import restaura las secciones que
+    // antes se descartaban en silencio (PG-17).
+    const res = await importPOST(
+      req('/api/settings/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          appName: 'PalomaGest',
+          schemaVersion: 4,
+          pigeons: [
+            { id: 'pigeon-backup-01', name: 'Aurora', color: 'Azul', sex: 'FEMALE', role: 'VUELO' },
+          ],
+          treatments: [
+            { id: 'treatment-backup-01', disease: 'Tricomoniasis', medication: 'Metronidazol', dosage: '1', frequency: 'Diaria', startDate: '2026-01-01', endDate: '2026-01-05' },
+          ],
+          treatmentPigeons: [
+            { treatmentId: 'treatment-backup-01', pigeonId: 'pigeon-backup-01' },
+          ],
+          monthlyStatistics: [
+            { year: 2026, month: 1, totalPigeons: 5, totalIncome: '100.50' },
+          ],
+          profileHistory: [
+            { pigeonId: 'pigeon-backup-01', module: 'GENERAL', action: 'CREATED', summary: 'Registrada', createdAt: '2026-01-01T10:00:00.000Z' },
+          ],
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // 5 filas: paloma + tratamiento + treatmentPigeon + monthlyStatistics
+    // + profileHistory (todas restauradas — incluidas las 3 secciones
+    // que el import descartaba antes de v4.9.0)
+    expect(body.imported).toBe(5);
+    expect(body.skipped).toBe(0);
+    expect(body.notRestored).toBeDefined();
   });
 });
 
