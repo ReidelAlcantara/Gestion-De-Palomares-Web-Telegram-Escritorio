@@ -399,10 +399,10 @@ export async function POST(request: NextRequest) {
             if (!oldPigeonId) throw new Error("pigeonId ausente");
             const pigeonId = pigeonIdMap.get(oldPigeonId);
             if (!pigeonId) throw new Error("paloma referenciada no está en el respaldo");
-            const module = typeof ph.module === "string" ? ph.module : "";
+            const historyModule = typeof ph.module === "string" ? ph.module : "";
             const action = typeof ph.action === "string" ? ph.action : "";
             const summary = typeof ph.summary === "string" ? ph.summary.slice(0, 500) : "";
-            if (!module || !action || !summary) throw new Error("module/action/summary ausentes");
+            if (!historyModule || !action || !summary) throw new Error("module/action/summary ausentes");
             const relatedId = typeof ph.relatedId === "string" ? ph.relatedId.slice(0, 64) : null;
             const metadata = typeof ph.metadata === "string" ? ph.metadata.slice(0, 4000) : null;
             const createdAt =
@@ -410,7 +410,7 @@ export async function POST(request: NextRequest) {
                 ? new Date(ph.createdAt)
                 : new Date();
             await tx.pigeonProfileHistory.create({
-              data: { pigeonId, module: module as never, action: action as never, summary, relatedId, metadata, createdAt },
+              data: { pigeonId, module: historyModule as never, action: action as never, summary, relatedId, metadata, createdAt },
             });
             importedCount++;
           } catch (err) {
