@@ -22,23 +22,34 @@ import {
 // v4.3.3 (P1-14): los helpers sensibles son ASYNC y persisten en la
 // tabla rate_limit_hits (dbCheckRateLimit). Mock de la BD con un
 // contador real por key para ejercitar el camino persistente.
+// v4.9.0 (PG-14): el camino persistente corre en UNA $transaction con
+// advisory lock — el mock expone $transaction (invoca el callback con
+// un cliente transaccional) y los raw como no-ops.
 const dbHits = vi.hoisted(() => new Map<string, number>());
 const dbFailing = vi.hoisted(() => ({ failing: false }));
-vi.mock('@/lib/db', () => ({
-  db: {
-    rateLimitHit: {
-      count: vi.fn(async (args: { where: { key: string } }) => {
-        if (dbFailing.failing) throw new Error('BD caída (test)');
-        return dbHits.get(args.where.key) ?? 0;
-      }),
-      create: vi.fn(async (args: { data: { key: string } }) => {
-        if (dbFailing.failing) throw new Error('BD caída (test)');
-        dbHits.set(args.data.key, (dbHits.get(args.data.key) ?? 0) + 1);
-      }),
-      deleteMany: vi.fn(async () => { /* limpieza: irrelevante aquí */ }),
+vi.mock('@/lib/db', () => {
+  const raw = async () => 0;
+  const rateLimitHit = {
+    count: vi.fn(async (args: { where: { key: string } }) => {
+      if (dbFailing.failing) throw new Error('BD caída (test)');
+      return dbHits.get(args.where.key) ?? 0;
+    }),
+    create: vi.fn(async (args: { data: { key: string } }) => {
+      if (dbFailing.failing) throw new Error('BD caída (test)');
+      dbHits.set(args.data.key, (dbHits.get(args.data.key) ?? 0) + 1);
+    }),
+    deleteMany: vi.fn(async () => { /* limpieza: irrelevante aquí */ }),
+  };
+  const tx = { rateLimitHit, $executeRaw: raw, $executeRawUnsafe: raw };
+  return {
+    db: {
+      rateLimitHit,
+      $executeRaw: raw,
+      $executeRawUnsafe: raw,
+      $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     },
-  },
-}));
+  };
+});
 
 beforeEach(() => {
   dbHits.clear();

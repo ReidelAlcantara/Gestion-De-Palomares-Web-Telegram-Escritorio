@@ -125,24 +125,46 @@ export async function dbCheckRateLimit(
     const now = new Date();
     const windowStart = new Date(now.getTime() - windowMs);
 
-    const count = await db.rateLimitHit.count({
-      where: { key, createdAt: { gte: windowStart } },
-    });
+    // v4.9.0 (PG-14, auditoría 2026-11-28): CONTEO + INSERCIÓN ATÓMICOS.
+    // ANTES: count y create corrían sueltos — dos instancias (o dos
+    // requests paralelas) leían el mismo conteo y AMBAS pasaban el
+    // tope por ±1–2 (el propio comentario lo aceptaba).
+    // AHORA: advisory lock POR CLAVE dentro de una transacción → la
+    // ventana deslizante es exacta entre instancias de Vercel.
+    //
+    // Política de fallo (explícita, evaluada contra fail-closed): si
+    // la BD no responde se degrada 30 s al limitador en memoria POR
+    // INSTANCIA. Se descartó el fail-closed total: Neon free suspende
+    // el compute con frecuencia y bloquear login/pagos de TODOS
+    // durante un cold-start es peor que relajar el tope
+    // temporalmente en las instancias nuevas.
+    const verdict = await db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rl:' + key}))`;
 
-    if (count >= maxRequests) {
-      // Ya está al tope: NO insertar otra fila (el contador no crece
-      // sin necesidad y el bloqueo dura exactamente la ventana)
+        const count = await tx.rateLimitHit.count({
+          where: { key, createdAt: { gte: windowStart } },
+        });
+
+        if (count >= maxRequests) {
+          // Ya está al tope: NO insertar otra fila (el contador no
+          // crece sin necesidad y el bloqueo dura exactamente la ventana)
+          return { allowed: false as const, count };
+        }
+
+        await tx.rateLimitHit.create({ data: { key } });
+        return { allowed: true as const, count };
+      },
+      { timeout: 10_000, maxWait: 5_000 }
+    );
+
+    if (!verdict.allowed) {
       return {
         allowed: false,
         retryAfter: Math.ceil(windowMs / 1000),
         remaining: 0,
       };
     }
-
-    // Registrar el hit dentro de una microtransacción best-effort:
-    // si dos instancias insertan a la vez, el conteo puede superar el
-    // tope por ±1–2 — aceptable para un limitador anti-flood.
-    await db.rateLimitHit.create({ data: { key } });
 
     // Limpieza oportunista (sin bloquear la respuesta: se lanza y se
     // olvida; un fallo aquí no afecta el flujo)
@@ -154,7 +176,7 @@ export async function dbCheckRateLimit(
         .catch(() => { /* limpieza best-effort */ });
     }
 
-    return { allowed: true, remaining: Math.max(0, maxRequests - count - 1) };
+    return { allowed: true, remaining: Math.max(0, maxRequests - verdict.count - 1) };
   } catch {
     // BD no accesible (cold start, timeout): degradar al limitador en
     // memoria por instancia durante 30 s — mejor un límite relajado
