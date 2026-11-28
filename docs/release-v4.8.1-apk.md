@@ -30,11 +30,12 @@ keystore v2** (rotada en la sesión 14 tras la purga del historial).
 | `./gradlew assembleRelease` — 204 tareas, compila completo; solo falla (por diseño) en `packageRelease` sin `storeFile` | ✅ pipeline validado |
 | vitest **646/646** · tsc 0 errores · eslint 0 errores | ✅ |
 | Verificación cadena de actualización: `/api/release` en producción ya anuncia v4.8.1 (fallback con patrón de asset) · GitHub devuelve `digest: sha256:…` en los assets · allowlist del ApkUpdaterPlugin incluye `github.com` + redirecciones + `gestiondepalomares.cu` · botón del landing apunta a `releases/latest` (2 usos) | ✅ |
-| Firma con `palomagest-release-v2.jks`: `apksigner verify --print-certs` → huella `2F:16:CA…7F:2A` EXACTA (DN `CN=PalomaGest, O=Reidel Alcantara`), esquema v2/v3 · `zipalign -c` OK · `aapt2` → `40801/4.8.1` | ✅ 2026-11-28 |
+| Firma con `palomagest-release-v2.jks`: `apksigner verify --print-certs` → huella `2F:16:CA…7F:2A` EXACTA (DN `CN=PalomaGest, O=Reidel Alcantara`), esquema v2 · `zipalign -c` OK · `aapt2` → `40801/4.8.1` | ✅ 2026-11-28 |
 | Publicación release `v4.8.1` + asset `PalomaGest-v4.8.1.apk` (7 538 966 B ≈ 7,2 MB · digest `sha256:656420…6315`) en PalomaGest-APK | ✅ release `461300527` |
 | CHANGELOG-APK.md (sección 4.8.1 con aviso de instalación limpia) + README.md renovado (tabla de descargas al día, login Telegram/Google, huella de la firma, advertencia de reinstalación) | ✅ commit `5875119` |
 | FIX del canal de actualización: el `GITHUB_TOKEN` de Vercel estaba **revocado** (GitHub respondía 401 con él) → `/api/release` caía SIEMPRE al fallback (sin digest ni tamaño: la APK descargaba sin verificación P0-A2); actualizado al token activo por API de Vercel y desplegado con este commit | ✅ |
 | Verificación final: sha256 local == digest del asset en GitHub · `releases/latest` → 302 → `v4.8.1` (botón del landing) · asset 200 OK (MIME apk) · `/api/release` → `source: "github"` con digest y tamaño | ✅ verificado |
+| Renovación del `GITHUB_TOKEN` (2026-11-28, posterior al release): PAT classic nuevo scope `public_repo` **sin vencimiento** (verificado contra la API: 200, límite 5000 req/h); la entrada de Vercel era `type:encrypted` (sobre E2E: un PATCH con texto plano aplica, pero la relectura devuelve el sobre cifrado y no permite verificar) → **borrada y recreada `type:plain`** para production/preview/development por API, verificada por relectura; entra en producción con el deploy de este ajuste de docs. Corrección menor: el esquema de firma real es **v2** (v3 no está activo), ajustado aquí y en el README del repo APK | ✅ |
 
 ## Impacto para los usuarios de la APK
 
