@@ -4,6 +4,36 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.8.2] — 2026-11-28: releases de la APK 100% automáticas desde CI
+
+#### Qué cambia
+- **Nuevo pipeline `release-apk.yml` en el repo público `PalomaGest-APK`**:
+  al subir la versión, GitHub Actions compila el bundle web estático
+  (`mobile:build`), sincroniza Capacitor (`cap sync android`), firma la APK
+  con la keystore v2 (desde GitHub Secrets, nunca en ningún repo) y publica
+  la release `v{X.Y.Z}` con el asset `PalomaGest-v{X.Y.Z}.apk` — sin pasos
+  manuales y sin tokens personales (usa el `GITHUB_TOKEN` efímero de Actions,
+  así que revocar PATs no afecta la automatización).
+
+#### Garantías del pipeline (verifica antes de publicar)
+- **Sincronía**: la versión solicitada debe coincidir con el `versionName` de
+  `android/app/build.gradle` en `main` de este repo.
+- **versionCode**: regla `major·10000 + minor·100 + patch` (4.8.2 → `40802`).
+- **Firma**: huella SHA-256 del certificado `2F:16:CA:…:7F:2A` (keystore v2),
+  `apksigner verify` y `zipalign`.
+- **Idempotencia**: si la release ya existe, termina en verde sin compilar
+  (opción `force` en el lanzamiento manual para re-publicar).
+
+#### Cómo publicar a partir de ahora
+1. Subir la versión aquí (`src/lib/version.ts`, `package.json`,
+   `android/app/build.gradle`) → push a `main` (Vercel despliega solo).
+2. Actualizar `VERSION` (+ entrada en `CHANGELOG-APK.md`) en `PalomaGest-APK`
+   → push → la release se compila y publica sola.
+3. Las APKs instaladas la detectan vía `/api/release` (caché ISR de 5 min) y
+   ofrecen la actualización in-app con verificación SHA-256 del asset.
+
+---
+
 ## [4.8.1] — 2026-11-27: fix crítico — el login de Telegram rebotaba para TODAS las cuentas
 
 #### Contexto (bug reportado por el dueño)

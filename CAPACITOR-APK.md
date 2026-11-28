@@ -181,14 +181,35 @@ APK al iniciar ──► GET /api/release (Vercel) ──► proxy GitHub Releas
 | Plugin nativo | `android/app/src/main/java/.../ApkUpdaterPlugin.java` | DownloadManager + FileProvider + instalador |
 | Chequeo manual | `ConfiguracionScreen.tsx` | Botón "Comprobar actualizaciones" |
 
-### Publicar una actualización (procedimiento)
+### Publicar una actualización (AUTOMÁTICO desde v4.8.2)
+
+Desde la v4.8.2 la publicación es **automática**: el workflow
+[`release-apk.yml`](https://github.com/ReidelAlcantara/PalomaGest-APK/blob/main/.github/workflows/release-apk.yml)
+del repo público `PalomaGest-APK` compila, firma y publica solo, usando el
+`GITHUB_TOKEN` efímero de Actions (sin tokens personales):
+
+1. **Sube la versión** en `src/lib/version.ts` (`APP_VERSION`), `package.json`
+   y `android/app/build.gradle` (`versionName` + `versionCode` con la regla
+   `major·10000 + minor·100 + patch`, p. ej. 4.8.2 → `40802`) — push a `main`
+   (el deploy de Vercel sale solo).
+2. **Actualiza `VERSION`** en `PalomaGest-APK` con la misma versión (y su
+   entrada en `CHANGELOG-APK.md`, que se usa como notas de la release) — push.
+3. El CI hace el resto: build estático → `cap sync` → `assembleRelease`
+   firmada (keystore v2 desde Secrets) → verificación de huella y versionCode
+   → release `vX.Y.Z` con asset `PalomaGest-vX.Y.Z.apk`.
+
+Las APKs instaladas la detectan vía `/api/release` (caché de 5 min) y ofrecen
+la actualización in-app. El pipeline es idempotente (release existente = verde
+sin compilar) y tiene opción `force` y lanzamiento manual desde la pestaña
+Actions. El procedimiento manual de abajo queda como **respaldo**.
+
+### Publicar una actualización (procedimiento manual — respaldo)
 
 Para que las APKs instaladas detecten e instalen una nueva versión:
 
 1. **Sube la versión** en `src/lib/version.ts` (`APP_VERSION`) y en `package.json`
 2. **Compila la APK** nueva (pasos de arriba) con la misma keystore de firma
-3. **Despliega el backend** a Vercel (`/api/version` y `/api/release` deben
-   conocer la versión nueva)
+3. **Despliega el backend** a Vercel (`/api/release` debe conocer la versión nueva)
 4. **Crea el release** en el repo público `ReidelAlcantara/PalomaGest-APK`:
    - Tag: `vX.Y.Z` (exactamente la misma versión que compilaste)
    - Asset: `PalomaGest-vX.Y.Z.apk` (el .apk firmado)
@@ -212,11 +233,18 @@ descargar e instalar la actualización directamente.
 
 ## 🔐 Firma de releases (keystore)
 
-La APK se firma con `android-signing/palomagest-release.jks` (repo privado).
-La configuración de firma vive en `android/app/build.gradle` vía
-`palomagest.properties` (o variables de entorno). **IMPORTANTE**: usa siempre
-la misma keystore — si cambias la firma, Android exigirá desinstalar la app
-antes de instalar la actualización (los usuarios pierden la sesión local).
+La APK se firma con la keystore **v2** (`palomagest-release-v2.jks`, renovada
+el 2026-11-10 tras tratar la anterior como comprometida — ver el `LEEME.txt`
+que la acompaña; huella pública SHA-256
+`2F:16:CA:7B:56:53:0A:75:AF:6B:2C:5F:01:1F:04:FA:96:C5:D7:14:EB:F4:13:84:AE:E5:A0:04:92:EE:7F:2A`).
+La configuración de firma vive en `android/app/build.gradle` y lee
+`android/palomagest.properties` (**local, fuera de git**; plantilla en
+`palomagest.properties.example`). En CI, la keystore y las contraseñas viven en
+los **GitHub Secrets** del repo `PalomaGest-APK` (nunca en ningún repo) y el
+pipeline verifica la huella del certificado antes de publicar.
+**IMPORTANTE**: usa siempre la misma keystore — si cambias la firma, Android
+exigirá desinstalar la app antes de instalar la actualización (los usuarios
+pierden la sesión local).
 
 ## 🐛 Solución de problemas
 

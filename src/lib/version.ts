@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.8.1';
+export const APP_VERSION = '4.8.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.8.2',
+    date: '2026-11-28',
+    title: 'Releases de la APK 100% automáticas: el CI compila, firma y publica',
+    changes: [
+      '🤖 Nuevo pipeline release-apk.yml en el repo público PalomaGest-APK: al subir la versión, GitHub Actions compila el bundle web, sincroniza Capacitor, firma con la keystore v2 (desde Secrets, nunca en el repo) y publica la release con el asset — sin pasos manuales y sin tokens personales',
+      '🛡️ El pipeline verifica ANTES de publicar: sincronía de versión con este repo, regla del versionCode (major·10000 + minor·100 + patch), huella SHA-256 del certificado (2F:16:CA:…:7F:2A), apksigner y zipalign — imposible publicar una APK desalineada o mal firmada',
+      '📲 La actualización in-app llega sola: release publicada → /api/release (caché de 5 min) → diálogo de actualización con verificación SHA-256 del asset',
+      '🔁 Idempotente y re-publicable: si la release ya existe no hace nada; con «force» reemplaza el asset; lanzamiento manual disponible en la pestaña Actions',
+    ],
+  },
   {
     version: '4.8.1',
     date: '2026-11-27',
