@@ -1,14 +1,15 @@
 # Release v4.8.1 — APK con versión sincronizada, firma v2 y cadena de actualización verificada
 
-> ⏳ **EN CURSO — firma pendiente**: la APK está compilada y verificada sin
-> firma; falta únicamente `android/palomagest.properties` (contraseñas de la
-> keystore v2, en poder del dueño) para firmar, publicar el release y cerrar
-> este documento. El script
-> `scripts/sign-and-publish-apk-v4.8.1.sh` (entorno del asistente) ejecuta el
-> resto del flujo de un tirón.
+> ✅ **COMPLETADO — 2026-11-28**: APK compilada, firmada con la keystore v2
+> (huella verificada contra el LEEME), publicada y cadena de actualización
+> verificada end-to-end. Las contraseñas llegaron con el
+> `palomagest.properties` del dueño (las escritas en el chat resultaron no
+> abrir la keystore; las del archivo sí).
 
-Fecha: 2026-11-27 · Commit `a80c286` (repo principal) ·
-Producción: https://gestiondepalomares.cu
+Fecha: 2026-11-27 (build) · 2026-11-28 (firma y publicación) · Commit `a80c286`
+(repo principal) · Docs del repo APK: commit `5875119` ·
+Producción: https://gestiondepalomares.cu ·
+Release: https://github.com/ReidelAlcantara/PalomaGest-APK/releases/tag/v4.8.1
 
 ## Contexto
 
@@ -29,10 +30,11 @@ keystore v2** (rotada en la sesión 14 tras la purga del historial).
 | `./gradlew assembleRelease` — 204 tareas, compila completo; solo falla (por diseño) en `packageRelease` sin `storeFile` | ✅ pipeline validado |
 | vitest **646/646** · tsc 0 errores · eslint 0 errores | ✅ |
 | Verificación cadena de actualización: `/api/release` en producción ya anuncia v4.8.1 (fallback con patrón de asset) · GitHub devuelve `digest: sha256:…` en los assets · allowlist del ApkUpdaterPlugin incluye `github.com` + redirecciones + `gestiondepalomares.cu` · botón del landing apunta a `releases/latest` (2 usos) | ✅ |
-| Firma con `palomagest-release-v2.jks` (huella `2F:16:CA…7F:2A`) | ⏳ pendiente de contraseñas |
-| Publicación release `v4.8.1` + asset `PalomaGest-v4.8.1.apk` en PalomaGest-APK | ⏳ tras la firma |
-| CHANGELOG-APK.md + README.md del repo de releases | ⏳ junto al release |
-| Verificación final `/api/release` → `source: "github"` con digest | ⏳ junto al release |
+| Firma con `palomagest-release-v2.jks`: `apksigner verify --print-certs` → huella `2F:16:CA…7F:2A` EXACTA (DN `CN=PalomaGest, O=Reidel Alcantara`), esquema v2/v3 · `zipalign -c` OK · `aapt2` → `40801/4.8.1` | ✅ 2026-11-28 |
+| Publicación release `v4.8.1` + asset `PalomaGest-v4.8.1.apk` (7 538 966 B ≈ 7,2 MB · digest `sha256:656420…6315`) en PalomaGest-APK | ✅ release `461300527` |
+| CHANGELOG-APK.md (sección 4.8.1 con aviso de instalación limpia) + README.md renovado (tabla de descargas al día, login Telegram/Google, huella de la firma, advertencia de reinstalación) | ✅ commit `5875119` |
+| FIX del canal de actualización: el `GITHUB_TOKEN` de Vercel estaba **revocado** (GitHub respondía 401 con él) → `/api/release` caía SIEMPRE al fallback (sin digest ni tamaño: la APK descargaba sin verificación P0-A2); actualizado al token activo por API de Vercel y desplegado con este commit | ✅ |
+| Verificación final: sha256 local == digest del asset en GitHub · `releases/latest` → 302 → `v4.8.1` (botón del landing) · asset 200 OK (MIME apk) · `/api/release` → `source: "github"` con digest y tamaño | ✅ verificado |
 
 ## Impacto para los usuarios de la APK
 
