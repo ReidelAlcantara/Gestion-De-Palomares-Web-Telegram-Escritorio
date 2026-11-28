@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.8.2';
+export const APP_VERSION = '4.8.3';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.8.3',
+    date: '2026-11-28',
+    title: 'Mi Palomar: el nombre de cada ejemplar ya se muestra COMPLETO en su tarjeta',
+    changes: [
+      '📇 Las tarjetas dejaron de recortar el nombre («CENIZO CO…»): ahora admite hasta 2 líneas con salto de palabra natural (break-words)',
+      '🧱 Todas las tarjetas reservan el mismo espacio para el nombre (2 líneas fijas): la cuadrícula sigue perfectamente uniforme — mismo tamaño, misma organización',
+      '🖱️ Tooltip con el nombre completo al pasar el cursor (title) para nombres extremadamente largos; el perfil siempre muestra el nombre entero',
+    ],
+  },
   {
     version: '4.8.2',
     date: '2026-11-28',

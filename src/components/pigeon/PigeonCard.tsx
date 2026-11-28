@@ -131,11 +131,19 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
 
           {/* Info Principal */}
           <div className="flex-1 min-w-0 space-y-1">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-foreground truncate tracking-tight uppercase group-hover:text-primary transition-colors duration-300">
+            {/* Nombre completo: hasta 2 líneas con el espacio SIEMPRE
+                reservado (min-h de 2 líneas) — sin recortes tipo
+                "CENIZO CO…" y con todas las tarjetas de la misma
+                altura; el title muestra el nombre entero en hover
+                para los casos extremos que excedan 2 líneas */}
+            <div className="flex items-center justify-between gap-1">
+              <h3
+                title={pigeon.name}
+                className="flex-1 min-w-0 text-sm font-black text-foreground tracking-tight uppercase group-hover:text-primary transition-colors duration-300 leading-tight break-words line-clamp-2 min-h-[2.5em]"
+              >
                 {pigeon.name}
               </h3>
-              <ChevronRight className="size-4 text-muted-foreground/30 group-hover:translate-x-1 group-hover:text-primary transition-all duration-300" />
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground/30 group-hover:translate-x-1 group-hover:text-primary transition-all duration-300" />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">

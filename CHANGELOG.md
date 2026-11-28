@@ -4,6 +4,25 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.8.3] — 2026-11-28: fix estético — nombre completo en las tarjetas de Mi Palomar
+
+#### Contexto (reporte del dueño)
+Al registrar una paloma «Cenizo Colu», la tarjeta mostraba «CENIZO CO…»:
+el nombre estaba forzado a una sola línea con `truncate`, y en cuanto no
+cabía en el ancho disponible (que varía con las columnas de la cuadrícula)
+se recortaba con elipsis.
+
+#### Cambio
+- `PigeonCard.tsx`: el nombre admite hasta **2 líneas** (`line-clamp-2` +
+  `break-words`), con el espacio de 2 líneas **siempre reservado**
+  (`min-h-[2.5em]` + `leading-tight`) — todas las tarjetas conservan la
+  misma altura y la cuadrícula no se rompe.
+- Tooltip `title` con el nombre completo en hover (casos que excedan 2
+  líneas); el perfil siempre muestra el nombre entero.
+- Verificado: tsc 0 errores · ESLint 0 errores · 646/646 tests.
+
+---
+
 ## [4.8.2] — 2026-11-28: releases de la APK 100% automáticas desde CI
 
 #### Qué cambia
