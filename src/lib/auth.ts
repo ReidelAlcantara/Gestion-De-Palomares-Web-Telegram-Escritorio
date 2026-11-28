@@ -10,27 +10,64 @@ import { db } from '@/lib/db';
 import { validateInitData, initdataRejectionHint } from '@/lib/telegram-initdata';
 
 // ============================================
-// Secreto JWT (usar LICENSE_SECRET_SEED existente)
+// Secreto JWT (v4.9.0, PG-08 — auditoría 2026-11-28)
 // ============================================
-const JWT_SECRET = process.env.LICENSE_SECRET_SEED;
+// AHORA: AUTH_JWT_SECRET propio del dominio de sesión. Si no está
+// definido se degrada a LICENSE_SECRET_SEED (migración suave: las
+// sesiones emitidas con la semilla siguen válidas; al configurar
+// AUTH_JWT_SECRET en Vercel con el MISMO valor inicial no se corta a
+// nadie, y después puede rotarse de forma independiente de las
+// licencias). Dominios criptográficos separados: licencias, cron y
+// firmas de sesión ya no comparten semilla por diseño.
+const JWT_SECRET = process.env.AUTH_JWT_SECRET || process.env.LICENSE_SECRET_SEED;
 if (!JWT_SECRET) {
-  throw new Error('LICENSE_SECRET_SEED environment variable is required for JWT signing');
+  throw new Error(
+    'AUTH_JWT_SECRET (o LICENSE_SECRET_SEED como respaldo) es obligatorio para firmar JWT de sesión'
+  );
 }
 // Aserción de tipo: después del throw arriba, JWT_SECRET es string (no undefined)
 const JWT_SECRET_STRING: string = JWT_SECRET;
 
+// v4.9.0 (PG-08): rechazo explícito de placeholders conocidos en
+// RUNTIME de producción (NO en build: el CI compila con semillas
+// dummy y el módulo se importa durante el prerender — un throw rompería
+// el build; los placeholders del ejemplo nunca deben llegar a prod).
+const KNOWN_WEAK_SECRETS = new Set([
+  'tu-semilla-secreta-muy-segura-aqui-2025', // .env.example
+  'ci-dummy-seed-for-build-only', // CI (solo build)
+  'changeme',
+  'secret',
+  'test',
+]);
+if (
+  process.env.NODE_ENV === 'production' &&
+  process.env.VERCEL === '1' &&
+  (KNOWN_WEAK_SECRETS.has(JWT_SECRET_STRING) || JWT_SECRET_STRING.length < 32)
+) {
+  console.error(
+    '[AUTH] El secreto de firma JWT es débil (placeholder conocido o <32 chars). ' +
+      'Configura AUTH_JWT_SECRET en Vercel con un valor aleatorio de 32+ caracteres. ' +
+      'Las sesiones firmadas con este secreto NO son seguras.'
+  );
+}
+
 // ============================================
-// Cache en memoria para extractUserId
-// Reduce queries a la BD cuando múltiples endpoints
-// validan al mismo usuario en la misma invocation.
-// TTL: 60 segundos (balance entre frescura y rendimiento).
+// Cache en memoria para extractUserId (v4.9.0, PG-28: LRU con tope duro)
+// ============================================
+// Reduce queries a la BD cuando múltiples endpoints validan al mismo
+// usuario en la misma invocation. TTL: 60 segundos (balance entre
+// frescura y rendimiento).
 //
-// Nota: en Vercel serverless Functions, este cache es por
-// instancia (cada instancia tiene su propio mapa). Aun así
-// reduce drásticamente las queries en requests concurrentes.
+// Nota: en Vercel serverless Functions este cache es por instancia.
+// ANTES la limpieza solo eliminaba entradas expiradas al superar 1.000:
+// con >1.000 entradas activas el mapa crecía sin límite absoluto.
+// AHORA es un LRU con tope duro: al superar MAX_CACHE_ENTRIES se
+// desaloja la entrada menos recientemente usada (los Map conservan el
+// orden de inserción; cada get re-inserta para refrescar la recencia).
 // ============================================
 const userIdCache = new Map<string, { userId: string; expiresAt: number }>();
 const CACHE_TTL_MS = 60 * 1000; // 60 segundos
+const MAX_CACHE_ENTRIES = 2000; // tope duro (LRU)
 
 function getCachedUserId(key: string): string | null {
   const entry = userIdCache.get(key);
@@ -39,19 +76,30 @@ function getCachedUserId(key: string): string | null {
     userIdCache.delete(key);
     return null;
   }
+  // LRU: refrescar recencia (borrar + reinsertar manda la clave al final)
+  userIdCache.delete(key);
+  userIdCache.set(key, entry);
   return entry.userId;
 }
 
 function setCachedUserId(key: string, userId: string): void {
+  // LRU: si ya existía, refrescar; si no, insertar
+  userIdCache.delete(key);
   userIdCache.set(key, {
     userId,
     expiresAt: Date.now() + CACHE_TTL_MS,
   });
-  // Limpieza periódica del mapa para evitar memory leaks
-  if (userIdCache.size > 1000) {
-    const now = Date.now();
-    for (const [k, v] of userIdCache) {
-      if (now > v.expiresAt) userIdCache.delete(k);
+  // Tope duro: desalojar la entrada menos recientemente usada (la
+  // primera del Map) y de paso barrer las expiradas si aún sobra tamaño.
+  if (userIdCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = userIdCache.keys().next().value;
+    if (oldest !== undefined) userIdCache.delete(oldest);
+    if (userIdCache.size > MAX_CACHE_ENTRIES) {
+      const now = Date.now();
+      for (const [k, v] of userIdCache) {
+        if (userIdCache.size <= MAX_CACHE_ENTRIES) break;
+        if (now > v.expiresAt) userIdCache.delete(k);
+      }
     }
   }
 }
@@ -89,6 +137,16 @@ function safeEqual(a: string, b: string): boolean {
 
 // ============================================
 // Verificar y decodificar token JWT
+// v4.9.0 (PG-07, auditoría 2026-11-28): contrato ESTRICTO de claims.
+// ANTES solo se rechazaba si exp era truthy Y pasado — un token firmado
+// SIN exp (o con exp string/Infinity/null) pasaba como válido para
+// siempre. AHORA el verificador exige el contrato completo del token:
+//   - exp: entero finito OBLIGATORIO y en el futuro
+//   - iat: si viene, entero finito (y no en el futuro + margen)
+//   - userId: cadena no vacía (el claim que consume extractUserId)
+//   - tv: si viene, número finito (revocación)
+//   - header: alg HS256 exacto (la firma se verifica igual, pero el
+//     contrato del token se valida expresamente)
 // ============================================
 export function verifyJWT(token: string): Record<string, unknown> | null {
   try {
@@ -97,6 +155,17 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 
     const [headerB64, payloadB64, signature] = parts;
 
+    // Header: el verificador solo acepta el algoritmo que usa para
+    // verificar (HS256). Un header con otro alg ya fallaría la firma,
+    // pero el rechazo explícito documenta el contrato.
+    let header: { alg?: unknown; typ?: unknown };
+    try {
+      header = JSON.parse(Buffer.from(headerB64, 'base64url').toString());
+    } catch {
+      return null;
+    }
+    if (header.alg !== 'HS256') return null;
+
     const expectedSignature = createHmac('sha256', JWT_SECRET_STRING)
       .update(`${headerB64}.${payloadB64}`)
       .digest('base64url');
@@ -104,9 +173,35 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
     // Comparación timing-safe (antes era `!==`, vulnerable a timing attacks)
     if (!safeEqual(signature, expectedSignature)) return null;
 
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
+    } catch {
+      return null;
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
 
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    // exp OBLIGATORIO: entero finito y en el futuro
+    const exp = payload.exp;
+    if (typeof exp !== 'number' || !Number.isInteger(exp) || !Number.isFinite(exp)) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (exp <= nowSec) return null;
+
+    // iat (si viene): entero finito, no absurdamente en el futuro
+    // (margen de 60 s por relojes rezagados)
+    const iat = payload.iat;
+    if (iat !== undefined) {
+      if (typeof iat !== 'number' || !Number.isInteger(iat) || !Number.isFinite(iat)) return null;
+      if (iat > nowSec + 60) return null;
+    }
+
+    // userId: cadena no vacía (claim que consume extractUserId)
+    const userId = payload.userId;
+    if (typeof userId !== 'string' || userId.length === 0 || userId.length > 128) return null;
+
+    // tv (revocación): si viene, número finito
+    const tv = payload.tv;
+    if (tv !== undefined && (typeof tv !== 'number' || !Number.isFinite(tv))) return null;
 
     return payload;
   } catch {
