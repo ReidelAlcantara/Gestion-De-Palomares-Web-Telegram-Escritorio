@@ -1,6 +1,6 @@
 # Plan Fase 1 — Sesiones propias: cookie HttpOnly + canje initData + App Links
 
-> **Fecha:** 29 de noviembre de 2026 · **Estado:** aprobado para desarrollo
+> **Fecha:** 28 de noviembre de 2026 · **Estado:** aprobado para desarrollo
 > **Alcance:** hallazgos **PG-05, PG-06 y PG-10** de la auditoría 2026-11-28 (ítems 1, 2 y 6 de la Fase 1 del plan de la auditoría), pendientes acotados en el informe de remediación v4.9.0 (§5.1).
 > **Base:** v4.9.0 (`36c7f4e`) · **Dictamen v4.9.0:** JWT con contrato estricto (PG-07), secreto separable (PG-08), revocación por `tokenVersion` y rate-limit atómico (PG-14) ya operativos — este plan construye sobre esa base.
 
