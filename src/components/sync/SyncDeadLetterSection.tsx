@@ -63,10 +63,23 @@ export function SyncDeadLetterSection() {
     }
   }, []);
 
-  // Cargar al montar, al cambiar el contador y al abrir el desplegable
+  // Cargar al montar, al cambiar el contador y al abrir el desplegable.
+  // El setState vive en la continuación de la promesa (asíncrona), no
+  // en el cuerpo síncrono del effect (regla set-state-in-effect de
+  // react-hooks v6): el effect solo DISPARA la carga externa.
   useEffect(() => {
-    void reload();
-  }, [reload, failed, open]);
+    let cancelled = false;
+    deadLetterList()
+      .then((rows) => {
+        if (!cancelled) setRows(rows);
+      })
+      .catch(() => {
+        /* sin almacenamiento local: no hay dead-letter que gestionar */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [failed, open]);
 
   // Nada que mostrar hasta que existan operaciones fallidas
   if (failed === 0 || (rows !== null && rows.length === 0)) return null;
