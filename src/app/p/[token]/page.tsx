@@ -46,7 +46,13 @@ async function loadPublicPigeon(token: string) {
       select: {
         id: true, name: true, ringNumber: true, color: true, breed: true,
         sex: true, birthDate: true, role: true, photo: true, status: true,
-        observations: true, shareToken: true, deletedAt: true,
+        shareToken: true, deletedAt: true,
+        // v4.9.0 (PG-24, auditoría 2026-11-28): las observaciones solo se
+        // publican si el dueño lo activó expresamente (opt-in por enlace;
+        // default FALSE). ANTES se exponían siempre — podían contener
+        // notas médicas o privadas que el dueño no pretendía publicar.
+        shareIncludeObservations: true,
+        observations: true,
         user: { select: { loftName: true } },
         mother: { select: { name: true, breed: true, color: true } },
         father: { select: { name: true, breed: true, color: true } },
@@ -58,6 +64,12 @@ async function loadPublicPigeon(token: string) {
         },
       },
     });
+    if (pigeon && !pigeon.shareIncludeObservations) {
+      // Privacidad por defecto: sin opt-in, la ficha pública no lleva
+      // observaciones (el select las trae para decidir aquí, en un solo
+      // round-trip, y NO se envían al render).
+      return { ...pigeon, observations: null };
+    }
     return pigeon;
   } catch {
     // BD inalcanzable (cold start) → 404 discreto antes que un 500 feo
@@ -78,6 +90,10 @@ export async function generateMetadata({
   return {
     title: `${pigeon.name} · Ficha de Ejemplar`,
     description: `${pigeon.ringNumber ? `Anilla ${pigeon.ringNumber} · ` : ''}${desc}`,
+    // v4.9.0 (PG-24): ficha pública NO indexable por buscadores — el
+    // enlace es para compartirlo manualmente, no para rankear en Google
+    // datos de ejemplares del palomar.
+    robots: { index: false, follow: false },
     openGraph: {
       title: `${pigeon.name} · PalomaGest`,
       description: desc,

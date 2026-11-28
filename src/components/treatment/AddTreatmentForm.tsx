@@ -356,6 +356,13 @@ export function AddTreatmentForm() {
                 <Stethoscope className="size-4 text-orange-500" />
                 <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Diagnóstico y Terapia</h2>
              </div>
+
+             {/* v4.9.0 (PG-26, auditoría 2026-11-28): aviso de alcance
+                 veterinario junto al catálogo médico — orientativo, no
+                 diagnóstico ni prescripción. */}
+             <p className="text-[9px] leading-snug font-bold text-muted-foreground/60 bg-orange-500/5 border border-orange-500/20 rounded-xl px-3 py-2">
+                ℹ️ El catálogo de enfermedades y medicamentos es orientativo para criadores: no sustituye el diagnóstico ni la prescripción de un veterinario. Ante signos clínicos, consulta a un especialista antes de medicar.
+             </p>
              
              <div className="glass-card rounded-[2.5rem] p-6 space-y-6 shadow-xl">
                 {/* Diagnóstico */}

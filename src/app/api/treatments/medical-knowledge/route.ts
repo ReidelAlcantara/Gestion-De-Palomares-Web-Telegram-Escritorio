@@ -117,6 +117,13 @@ export async function GET() {
       medications: MEDICATIONS,
       categories: CATEGORIES,
       frequencies: FREQUENCIES,
+      // v4.9.0 (PG-26, auditoría 2026-11-28): aviso de alcance
+      // veterinario — el catálogo es orientativo (relación
+      // enfermedades↔síntomas↔medicamentos de uso común en columbarios)
+      // y NO constituye diagnóstico ni prescripción. La UI lo muestra
+      // visible junto al catálogo.
+      disclaimer:
+        'Información orientativa para criadores: no sustituye el diagnóstico ni la prescripción de un veterinario. Ante signos clínicos, consulta a un especialista antes de medicar.',
     });
   } catch (error) {
     console.error('Error al obtener base de conocimiento médica:', error);

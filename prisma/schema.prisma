@@ -261,6 +261,10 @@ model Pigeon {
   // share desde el perfil; revocar = poner NULL. Sin FK ni relación
   // inversa: se consulta puntualmente por el token único.
   shareToken             String?      @unique
+  // v4.9.0 (PG-24, auditoría 2026-11-28): las observaciones médicas
+  // privadas del ejemplar NO se publican en la ficha compartida salvo
+  // decisión explícita del dueño (opt-in por enlace). Default: false.
+  shareIncludeObservations Boolean     @default(false)
 
   // Índices para optimizar consultas frecuentes
   @@index([userId])        // Búsqueda por propietario

@@ -4,6 +4,9 @@
 // POST   — crea (o devuelve) el token del enlace público del ejemplar.
 //          Idempotente: si ya hay token, se devuelve el existente.
 //          Respuesta: { token, url } para copiar/compartir/QR.
+//          v4.9.0 (PG-24): body opcional { includeObservations?: boolean }
+//          — las observaciones privadas solo se publican si el dueño lo
+//          activa expresamente (default: excluidas).
 // DELETE — revoca el enlace (shareToken → NULL). La página /p/[token]
 //          deja de existir inmediatamente; el QR impreso en PDFs
 //          anteriores deja de resolver (comportamiento deseable si el
@@ -40,6 +43,17 @@ export async function POST(
 
     // P0-C3: paywall del servidor también en la creación del enlace
 
+    // v4.9.0 (PG-24): flag opt-in de observaciones (default: excluidas)
+    let includeObservations: boolean | null = null;
+    try {
+      const body = (await request.json()) as { includeObservations?: unknown };
+      if (typeof body?.includeObservations === 'boolean') {
+        includeObservations = body.includeObservations;
+      }
+    } catch {
+      /* cuerpo vacío → mantener el flag actual */
+    }
+
     const pigeon = await db.pigeon.findUnique({
       where: { id },
       select: { id: true, userId: true, shareToken: true, deletedAt: true },
@@ -48,14 +62,27 @@ export async function POST(
       return NextResponse.json({ error: 'Paloma no encontrada' }, { status: 404 });
     }
 
-    // Idempotente: reutilizar el token vivo
+    // Idempotente: reutilizar el token vivo (y actualizar el flag de
+    // observaciones si el dueño lo cambió en la hoja de compartir)
     if (pigeon.shareToken) {
+      if (includeObservations !== null) {
+        await db.pigeon.update({
+          where: { id },
+          data: { shareIncludeObservations: includeObservations },
+        });
+      }
       return NextResponse.json({ token: pigeon.shareToken, url: publicUrl(pigeon.shareToken) });
     }
 
     // 192 bits de entropía; base64url (sin +/ ni = para URLs limpias)
     const token = randomBytes(24).toString('base64url');
-    await db.pigeon.update({ where: { id }, data: { shareToken: token } });
+    await db.pigeon.update({
+      where: { id },
+      data: {
+        shareToken: token,
+        ...(includeObservations !== null ? { shareIncludeObservations: includeObservations } : {}),
+      },
+    });
 
     return NextResponse.json({ token, url: publicUrl(token) });
   } catch (error) {

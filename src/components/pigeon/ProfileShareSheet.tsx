@@ -57,6 +57,12 @@ export function ProfileShareSheet({ open, onOpenChange, pigeon, lists }: Profile
   // actualiza al activar/desactivar sin recargar la pantalla)
   const [shareToken, setShareToken] = useState<string | null>(pigeon.shareToken ?? null);
   const [copied, setCopied] = useState(false);
+  // v4.9.0 (PG-24, auditoría 2026-11-28): las observaciones del
+  // ejemplar NO se publican en el enlace público salvo opt-in del
+  // dueño (default OFF — privacidad por defecto).
+  const [includeObservations, setIncludeObservations] = useState<boolean>(
+    Boolean((pigeon as { shareIncludeObservations?: boolean }).shareIncludeObservations)
+  );
 
   if (!open) return null;
 
@@ -98,6 +104,8 @@ export function ProfileShareSheet({ open, onOpenChange, pigeon, lists }: Profile
     try {
       const res = await apiFetch(`/api/pigeons/${pigeon.id}/share`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ includeObservations }),
         signal: AbortSignal.timeout(20_000),
       });
       if (res.ok) {
@@ -272,6 +280,57 @@ export function ProfileShareSheet({ open, onOpenChange, pigeon, lists }: Profile
                     {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                   </button>
                 </div>
+
+                {/* v4.9.0 (PG-24): opt-in de observaciones en la ficha
+                    pública — OFF por defecto (privacidad). El cambio se
+                    persiste en el enlace vivo al instante. */}
+                <label className="flex items-start gap-2.5 rounded-xl bg-muted/30 p-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeObservations}
+                    disabled={busy !== null}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIncludeObservations(next);
+                      // Persistir el flag en el enlace vivo (best-effort;
+                      // si falla, se revierte el interruptor)
+                      void (async () => {
+                        try {
+                          const res = await apiFetch(`/api/pigeons/${pigeon.id}/share`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ includeObservations: next }),
+                            signal: AbortSignal.timeout(20_000),
+                          });
+                          if (!res.ok) {
+                            setIncludeObservations(!next);
+                            const d = await res.json().catch(() => ({}));
+                            toast.error(d.error || 'No se pudo actualizar el enlace');
+                          } else {
+                            toast.success(next
+                              ? 'Las observaciones se mostrarán en la ficha pública'
+                              : 'Las observaciones quedaron excluidas de la ficha pública');
+                          }
+                        } catch {
+                          setIncludeObservations(!next);
+                          toast.error('Error de red al actualizar el enlace');
+                        }
+                      })();
+                    }}
+                    className="mt-0.5 size-4 accent-primary shrink-0"
+                  />
+                  <span className="text-[10px] leading-snug font-bold text-muted-foreground">
+                    Incluir las observaciones del ejemplar en la ficha pública
+                    <span className="block text-muted-foreground/60 font-medium mt-0.5">
+                      Desactivado por defecto: las notas médicas y privadas no se publican salvo que lo actives.
+                    </span>
+                  </span>
+                </label>
+
+                <p className="text-[9px] leading-snug font-bold text-muted-foreground/60">
+                  Cualquier persona con el enlace puede ver esta ficha (no se publica tu nombre, ubicación ni contacto). Puedes desactivarlo cuando quieras.
+                </p>
+
                 <button
                   onClick={() => { void disablePublicLink(); }}
                   disabled={busy !== null}
