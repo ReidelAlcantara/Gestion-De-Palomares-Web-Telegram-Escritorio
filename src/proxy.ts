@@ -68,13 +68,26 @@ const CORS_HEADERS: Record<string, string> = {
 function extraOriginAllowed(origin: string): boolean {
   const raw = process.env.CORS_EXTRA_ORIGINS;
   if (!raw) return false;
+  // Normalizar una vez: minúsculas, sin barra final — la comparación
+  // nunca debe depender del casing o formato que envíe el cliente
+  // (PG-29, auditoría 2026-11-28).
+  const normalized = origin.trim().toLowerCase().replace(/\/+$/, '');
+  if (!normalized) return false;
   for (const part of raw.split(',')) {
-    const entry = part.trim();
+    const entry = part.trim().toLowerCase();
     if (!entry) continue;
     if (entry.startsWith('*.')) {
-      // "*.dominio.com" → subdominios (y el dominio raíz)
-      if (origin.toLowerCase().endsWith(entry.slice(1).toLowerCase())) return true;
-    } else if (entry.toLowerCase() === origin.toLowerCase()) {
+      // "*.dominio.com" → subdominios Y el dominio raíz. v4.9.0 (PG-29):
+      // ANTES solo "endsWith('.dominio.com')" excluía al raíz exacto
+      // (https://dominio.com) pese a que el comentario prometía lo
+      // contrario — el wildcard ahora también casa el dominio pelado.
+      const domain = entry.slice(2); // "dominio.com"
+      if (normalized === `https://${domain}` || normalized === `http://${domain}`) return true;
+      if (normalized.endsWith(`.${domain}`)) {
+        // …y el esquema debe seguir siendo http(s)://algo.dominio.com
+        return /^https?:\/\/[^/]+\.[^/]+$/.test(normalized);
+      }
+    } else if (entry === normalized) {
       return true;
     }
   }

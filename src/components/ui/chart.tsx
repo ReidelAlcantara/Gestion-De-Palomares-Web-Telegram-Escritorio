@@ -90,6 +90,15 @@ ${colorConfig
     const color =
       itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
       itemConfig.color
+    // v4.9.0 (PG-13, auditoría 2026-11-28): además del color, validar
+    // el IDENTIFICADOR de la clave — se interpolan tanto en el nombre
+    // de la variable CSS (--color-<key>) como en selectores; solo
+    // [A-Za-z0-9_-] es aceptable. Aunque hoy las claves vienen del
+    // código de la app, la defensa evita que una futura fuente
+    // dinámica inyecte CSS.
+    if (!/^[A-Za-z0-9_-]+$/.test(key)) {
+      return null
+    }
     // Validate color is a valid CSS color (hex, rgb, rgba, named color)
     // Prevent injection of malicious CSS
     if (!color || !/^#([0-9a-fA-F]{3}){1,2}$|^rgb\(|^rgba\(|^hsl\(|^hsla\(|^[a-zA-Z]+$/.test(color)) {

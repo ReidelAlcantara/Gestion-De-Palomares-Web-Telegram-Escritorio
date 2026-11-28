@@ -109,12 +109,26 @@ const nextConfig: NextConfig = {
   //    para SharedArrayBuffer, que no usamos.
   // ============================================
   async headers() {
+    // v4.9.0 (PG-11 + PG-12 parcial, auditoría 2026-11-28):
+    //  - script-src: https://www.qvapay.com SOLO en desarrollo (ahí es
+    //    donde el layout carga el sdk-sim del simulador). En producción
+    //    el simulador ya no se carga y la mini-app REAL de QvaPay
+    //    inyecta su propio puente (sin script nuestro) → el origen
+    //    sale de la lista de scripts ejecutables (reducción de
+    //    superficie de cadena de suministro).
+    //  - img/frame de qvapay.com se mantienen: avatares de perfil y la
+    //    mini-app real corre embebida en un iframe de qvapay.com.
+    //  - 'unsafe-inline' en scripts se mantiene documentado como deuda:
+    //    Next.js inyecta scripts inline de hidratación y los anti-flash
+    //    del layout; migrar a CSP con nonce por respuesta es la fase 2
+    //    de endurecimiento (requiere middleware por-request).
+    const isDev = process.env.NODE_ENV === 'development';
     const csp = [
       "default-src 'self'",
       // accounts.google.com: Google Identity Services (botón "Continuar
       // con Google" del login). Solo se usa si NEXT_PUBLIC_GOOGLE_CLIENT_ID
       // está configurado; listar el origen es inofensivo si no lo está.
-      "script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com https://www.qvapay.com",
+      `script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com${isDev ? ' https://www.qvapay.com' : ''}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org https://lh3.googleusercontent.com https://*.qvapay.com",
       "font-src 'self' data:",
@@ -127,7 +141,7 @@ const nextConfig: NextConfig = {
       // embeba la app para reproducir el simulador sin desplegar (el
       // sdk-sim oficial acepta localhost como origen simulador). En
       // producción el header queda exactamente igual que antes.
-      ...(process.env.NODE_ENV === 'development'
+      ...(isDev
         ? ["frame-ancestors 'self' http://localhost:3311 http://127.0.0.1:3311 https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]
         : ["frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]),
       // accounts.google.com en form-action: el script de GIS (Google
