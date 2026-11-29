@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.10.0';
+export const APP_VERSION = '4.11.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.11.0',
+    date: '2026-11-29',
+    title: 'Canje initData → sesión propia: la webview de Telegram viaja con cookie HttpOnly',
+    changes: [
+      '🔁 Al abrir la mini-app, tus datos de Telegram se canjean UNA sola vez por una sesión propia con cookie HttpOnly: la initData firmada deja de viajar en cada petición — ya no es reutilizable durante días (PG-06)',
+      '🔒 La sesión de la webview rota y caduca sola (7 días deslizantes, 30 de tope) y se revoca al cerrar sesión — el servidor controla la vida de la credencial, no el cliente',
+      '🚪 Cerrar sesión se respeta al 100%: la initData sigue presente tras el logout, pero nunca se canjea en automático — vuelves a entrar solo desde la pantalla de identidad',
+      '🆘 Si el canje falla (conexión, initData muy vieja), la app sigue autenticando como siempre durante la migración — nada se rompe para nadie',
+    ],
+  },
   {
     version: '4.10.0',
     date: '2026-11-29',

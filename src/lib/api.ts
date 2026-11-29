@@ -205,6 +205,60 @@ export async function refreshSession(transport: 'cookie' | 'native'): Promise<bo
   }
 }
 
+// ============================================
+// CANJE INITDATA → SESIÓN (B3, plan fase 1 — PG-06)
+// ============================================
+
+/**
+ * Canje de initData → sesión propia en el canal Telegram (B3).
+ *
+ * Al arrancar la mini-app, si no hay sesión válida y la elección de
+ * identidad NO es 'logged-out', se presenta UNA vez la initData al
+ * servidor (`POST /api/auth/telegram/exchange`, intent 'web') que la
+ * valida y fija la cookie HttpOnly '__Host-palomagest-session' con
+ * una sesión opaca rotatoria. A partir de ahí la webview viaja con
+ * sesión propia: la initData deja de viajar en CADA petición y su
+ * ventana de 7 días pasa a importar solo en el momento del canje.
+ *
+ * - Devuelve { ok: true, user } cuando el canje dejó sesión activa.
+ * - { ok: false, reason } cuando la initData fue rechazada (401 del
+ *   servidor con el `reason` sanitizado) — el caller decide la guía.
+ * - null en error de red (offline: se reintenta en el próximo
+ *   arranque; el fallback legacy initData sigue autenticando).
+ */
+export async function exchangeTelegramInitData(): Promise<
+  { ok: true; user?: SessionUser } | { ok: false; reason?: string } | null
+> {
+  const initData = getTelegramInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/telegram/exchange'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        // Contexto de plataforma (mismo convenio que apiFetch): el
+        // servidor lo usa para telemetría, no para autenticar.
+        'X-Palomagest-Platform': 'telegram',
+      },
+      body: JSON.stringify({ initData, intent: 'web' }),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      return { ok: true, user: data?.user };
+    }
+    if (res.status === 401) {
+      const data = await res.json().catch(() => null);
+      return { ok: false, reason: data?.reason };
+    }
+    // 429/5xx: sin sesión nueva — el caller reintenta en el próximo
+    // arranque; NO se interpreta como initData inválida.
+    return null;
+  } catch {
+    return null; // sin red
+  }
+}
+
 /**
  * Revoca la sesión actual en el servidor (logout, B2): la cookie se
  * expira (Set-Cookie Max-Age=0) y la fila de sesión se revoca. Fire
@@ -242,6 +296,7 @@ const AUTH_SESSION_ENDPOINTS = [
   '/api/auth/qvapay',
   '/api/auth/telegram-link',
   '/api/auth/telegram',
+  '/api/auth/telegram/exchange',
   '/api/auth/exchange',
   '/api/auth/link-code',
   '/api/auth/refresh',

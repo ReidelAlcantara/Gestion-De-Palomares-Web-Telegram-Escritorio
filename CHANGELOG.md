@@ -4,6 +4,54 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.11.0] — 2026-11-29: canje initData → sesión propia en Telegram
+
+#### Contexto
+Bloque B3 de la fase 1 de sesiones (docs/plan-fase1-sesiones.md, hallazgo
+**PG-06** de la auditoría 2026-11-28). El endpoint del canje
+(`/api/auth/telegram/exchange`) llegó en B1 (PR #3); este bloque activa el
+lado cliente: la webview de Telegram canjea UNA vez su initData firmada por
+una sesión propia y a partir de ahí viaja con la cookie HttpOnly
+`__Host-palomagest-session`. **Dual-mode intacto**: la initData por header
+(`X-Telegram-Init-Data`) sigue autenticando como fallback durante toda la
+migración (B6 la retira).
+
+#### B3 — Canje initData → sesión (Telegram)
+- Al arrancar la mini-app, si NO hay sesión propia válida y la elección de
+  identidad no es `logged-out`, el `AuthProvider` hace **un** canje
+  automático `POST /api/auth/telegram/exchange {initData, intent:'web'}`:
+  el servidor valida la initData UNA sola vez (ventana vigente), garantiza
+  la fila del usuario (upsert sin tocar perfil) y fija la cookie HttpOnly
+  con una sesión opaca rotatoria (`platform:'telegram'`, `kind:'cookie'`).
+- La initData **deja de viajar en cada request** (PG-06): su ventana de
+  7 días pasa a importar solo en el momento del canje; la vida útil de la
+  sesión la controla el servidor (TTL deslizante 7 d + absoluto 30 d,
+  rotación y revocación de B1).
+- El logout explícito se **preserva**: con elección `logged-out` nunca se
+  canjea en automático (la initData sigue presente en el webview tras
+  cerrar sesión, pero no cuenta como sesión) — el usuario vuelve a entrar
+  solo desde la pantalla de elección de identidad, como hoy.
+- Degrada con elegancia: initData rechazada (401 con `reason`), sin red o
+  rate-limit → el canal sigue autenticando por el fallback legacy
+  (initData en cada request) y el canje se reintenta en el próximo
+  arranque. `isAuthenticated` en Telegram también acepta la sesión por
+  cookie tras el canje.
+- `api.ts`: `exchangeTelegramInitData()` (fetch con `credentials:
+  same-origin`, sin Bearer ni initData) + `/api/auth/telegram/exchange`
+  añadido a la lista de endpoints de login (su 401 no dispara la cascada
+  de sesión muerta — F2-fix).
+
+#### Tests
+- +11 unitarios (`session-b3-telegram-exchange.test.ts`: contrato del
+  endpoint — Set-Cookie/token native/reason/400/upsert — y del cliente
+  — body exacto, {ok,user}/{ok,reason}/null) → **suite 744**.
+- E2E flows: nuevo spec `telegram-exchange.flows.spec.ts` con el puente
+  `window.Telegram.WebApp` stubbeado (canje único → cookie + llamadas sin
+  initData ni Bearer; cookie válida → sin re-canje; `logged-out` → nunca
+  canje; initData rechazada → fallback legacy sin bucle). **22/22**.
+
+---
+
 ## [4.10.0] — 2026-11-29: sesiones propias opacas + cookie HttpOnly en web/QvaPay
 
 #### Contexto
