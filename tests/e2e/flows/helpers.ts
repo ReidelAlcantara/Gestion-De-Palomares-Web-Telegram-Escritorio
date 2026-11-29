@@ -137,7 +137,27 @@ function json(route: Route, status: number, body: unknown) {
 /** Datos capturados por los mocks (para asserts de los tests). */
 export interface CapturedRequests {
   authHeaders: string[];
+  /** Modo de auth de cada petición capturada: 'cookie' (solo cookie de
+   *  sesión, sin Bearer — modo B2), 'bearer' (Authorization) o 'none'. */
+  authModes: Array<'cookie' | 'bearer' | 'none'>;
   bodies: Record<string, unknown[]>;
+}
+
+/** Cookie de sesión opaca simulada (B2): el valor nunca pasa por JS. */
+export const E2E_SESSION_COOKIE = '__Host-palomagest-session';
+export const E2E_OPAQUE_TOKEN = 'e2e.opaque-token-de-sesion';
+
+/** Clasifica el modo de auth de una petición capturada (cookie vs Bearer). */
+function authModeOf(headers: Record<string, string>): 'cookie' | 'bearer' | 'none' {
+  const auth = headers['authorization'] ?? '';
+  if (auth) return 'bearer';
+  if ((headers['cookie'] ?? '').includes(`${E2E_SESSION_COOKIE}=`)) return 'cookie';
+  return 'none';
+}
+
+/** ¿La petición está autenticada por cookie de sesión o Bearer? (B2) */
+function hasSessionAuth(headers: Record<string, string>): boolean {
+  return authModeOf(headers) !== 'none';
 }
 
 /**
@@ -149,7 +169,7 @@ export async function installFlowsMocks(
   page: Page,
   opts: FlowsMockOptions = {}
 ): Promise<CapturedRequests> {
-  const captured: CapturedRequests = { authHeaders: [], bodies: {} };
+  const captured: CapturedRequests = { authHeaders: [], authModes: [], bodies: {} };
   const session = opts.session ?? { status: 200, user: E2E_USERS.existing };
   const license = opts.license ?? 'trial';
 
@@ -164,6 +184,12 @@ export async function installFlowsMocks(
   const record = (url: string, body: unknown) => {
     const key = new URL(url).pathname;
     (captured.bodies[key] ??= []).push(body);
+  };
+
+  /** Captura headers de auth de una petición del navegador. */
+  const capture = (headers: Record<string, string>) => {
+    captured.authHeaders.push(headers['authorization'] ?? '');
+    captured.authModes.push(authModeOf(headers));
   };
 
   // --- Plataformas externas: hermético y rápido. En pestaña normal
@@ -181,22 +207,46 @@ export async function installFlowsMocks(
   //     total: el dev server nunca toca rutas /api ni la BD).
   await page.route('**/api/**', (route) => route.abort());
 
-  // --- Sesión web (revalidación del JWT) ---
+  // --- Sesión web (revalidación del JWT legacy) ---
   await page.route('**/api/auth/desktop/session', (route) => {
     const req = route.request();
     record(req.url(), null);
-    captured.authHeaders.push(req.headers()['authorization'] ?? '');
+    capture(req.headers());
     if (session.status !== 200) {
       return json(route, session.status, { error: 'Token inválido, expirado o revocado' });
     }
     return json(route, 200, { success: true, user: session.user });
   });
 
+  // --- Sesión propia opaca (B2): cookie '__Host-' HttpOnly o Bearer.
+  //     Refleja el contrato del servidor real: cookie opaca → 200
+  //     sessionMode 'opaque'; Bearer → 200 con su modo; sin auth → 401.
+  //     Con session.status 401 se simula una sesión muerta en ambos
+  //     transportes (el test "token muerto" lo cubre igual que antes).
+  await page.route('**/api/auth/session', (route) => {
+    const req = route.request();
+    record(req.url(), null);
+    capture(req.headers());
+    const mode = authModeOf(req.headers());
+    if (mode === 'none') {
+      return json(route, 401, { error: 'Token inválido, expirado o revocado' });
+    }
+    if (session.status !== 200) {
+      return json(route, session.status, { error: 'Token inválido, expirado o revocado' });
+    }
+    return json(route, 200, {
+      success: true,
+      user: session.user,
+      sessionMode: mode === 'cookie' ? 'opaque' : 'legacy-jwt',
+    });
+  });
+
   // --- Perfil (LoftSetupScreen hace prefill al montarse) ---
   await page.route('**/api/settings/profile', (route) => {
-    const auth = route.request().headers()['authorization'] ?? '';
-    captured.authHeaders.push(auth);
-    if (!auth) return json(route, 401, { error: 'No autorizado' });
+    capture(route.request().headers());
+    if (!hasSessionAuth(route.request().headers())) {
+      return json(route, 401, { error: 'No autorizado' });
+    }
     const user = session.user ?? E2E_USERS.existing;
     return json(route, 200, {
       loftName: user.loftName,
@@ -245,15 +295,15 @@ export async function installFlowsMocks(
     entities: {},
   };
   await page.route('**/api/sync/pull**', (route) => {
-    captured.authHeaders.push(route.request().headers()['authorization'] ?? '');
-    if (!route.request().headers()['authorization']) {
+    capture(route.request().headers());
+    if (!hasSessionAuth(route.request().headers())) {
       return json(route, 401, { error: 'No autorizado' });
     }
     return json(route, 200, pullPayload);
   });
   await page.route('**/api/sync/push', (route) => {
-    captured.authHeaders.push(route.request().headers()['authorization'] ?? '');
-    if (!route.request().headers()['authorization']) {
+    capture(route.request().headers());
+    if (!hasSessionAuth(route.request().headers())) {
       return json(route, 401, { error: 'No autorizado' });
     }
     return json(route, 200, { results: [] });
@@ -265,7 +315,9 @@ export async function installFlowsMocks(
 // ============================================
 // SEMILLAS DE localStorage
 // ============================================
-/** Siembra una sesión web completa (token + usuario) ANTES de cargar la app. */
+/**
+ * Siembra una sesión web completa (token + usuario) ANTES de cargar la app.
+ */
 export async function seedWebSession(page: Page, token: string, user: E2EUser) {
   await page.addInitScript(
     ([t, u]) => {
@@ -273,6 +325,36 @@ export async function seedWebSession(page: Page, token: string, user: E2EUser) {
       localStorage.setItem('palomagest-web-user', JSON.stringify(u));
     },
     [token, user]
+  );
+}
+
+/**
+ * Siembra una sesión por COOKIE HttpOnly (B2): se visita una ruta mockeada
+ * que fija la cookie con Set-Cookie real — mismo mecanismo que producción.
+ * (context.addCookies no sirve para '__Host-': Playwright/CDP asigna
+ * domain y el prefijo __Host- exige el atributo Domain AUSENTE; Chromium
+ * sí acepta el Set-Cookie de una respuesta real sobre localhost.) Además
+ * queda la marca no sensible en localStorage que detectPlatform usa para
+ * reconocer la plataforma 'web'. El token de sesión NO existe para el JS.
+ */
+export async function seedCookieSession(page: Page, user: E2EUser) {
+  await page.route('**/e2e/seed-cookie', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      headers: {
+        'Set-Cookie': `${E2E_SESSION_COOKIE}=${E2E_OPAQUE_TOKEN}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+      },
+      body: '<html><body></body></html>',
+    })
+  );
+  await page.goto('/e2e/seed-cookie', { waitUntil: 'domcontentloaded' });
+  await page.addInitScript(
+    ([u]) => {
+      localStorage.setItem('palomagest-web-session', 'cookie');
+      localStorage.setItem('palomagest-web-user', JSON.stringify(u));
+    },
+    [user]
   );
 }
 

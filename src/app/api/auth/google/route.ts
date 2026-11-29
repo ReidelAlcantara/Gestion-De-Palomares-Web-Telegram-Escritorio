@@ -23,6 +23,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createJWT } from '@/lib/auth';
 import { checkGoogleLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { resolveGoogleAccount, verifyGoogleIdToken } from '@/lib/google-auth-server';
+import { buildSessionCookie, createSession } from '@/lib/session';
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,6 +75,18 @@ export async function POST(request: NextRequest) {
     // Resolver cuenta (login / linking / creación)
     const account = await resolveGoogleAccount(info);
 
+    // B2 (plan fase 1, PG-05): además del JWT legacy en el body —
+    // compatibilidad con APK y clientes ya desplegados — se emite la
+    // sesión propia opaca y viaja como cookie '__Host-' HttpOnly: el
+    // navegador la guarda, el JS NUNCA la toca y un XSS ya no puede
+    // leer ni exfiltrar la credencial. El cliente que soporte cookie
+    // deja de persistir el token (dual-mode hasta B6).
+    const session = await createSession({
+      userId: account.userId,
+      kind: 'cookie',
+      platform: 'web',
+    });
+
     // Sesión JWT idéntica a la de telegram: 30 días, revocable
     // con tokenVersion (bump en /api/auth/revoke-tokens)
     const token = createJWT(
@@ -81,18 +94,25 @@ export async function POST(request: NextRequest) {
       30
     );
 
-    return NextResponse.json({
-      success: true,
-      token,
-      user: {
-        id: account.userId,
-        username: account.username,
-        loftName: account.loftName,
-        location: account.location,
-        tipsCompleted: account.tipsCompleted,
-        telegramId: account.telegramId,
+    return NextResponse.json(
+      {
+        success: true,
+        token,
+        user: {
+          id: account.userId,
+          username: account.username,
+          loftName: account.loftName,
+          location: account.location,
+          tipsCompleted: account.tipsCompleted,
+          telegramId: account.telegramId,
+        },
       },
-    });
+      {
+        // La cookie HttpOnly de la sesión opaca (B2) — Max-Age = TTL
+        // deslizante de 7 días; el servidor la renueva en cada uso.
+        headers: { 'Set-Cookie': buildSessionCookie(session.token, session.expiresAt) },
+      }
+    );
   } catch (error) {
     console.error('Error en login Google:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });

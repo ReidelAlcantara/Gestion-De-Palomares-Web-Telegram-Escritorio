@@ -1,21 +1,26 @@
 // ============================================
 // E2E F7 — LOGIN GOOGLE EN WEB
 // ============================================
-// Cubre los DOS caminos de "Continuar con Google" (v4.2.0):
+// Cubre los DOS caminos de "Continuar con Google" (v4.2.0) YA con la
+// sesión propia opaca de B2 (cookie '__Host-' HttpOnly):
 //
 //  1. Callback interactivo de GIS (popup/FedCM): el botón oficial
-//     entrega {credential} → POST /api/auth/google → JWT 30 días
-//     → cuenta nueva sin palomar → "Configurar Palomar".
+//     entrega {credential} → POST /api/auth/google → desde B2 la
+//     respuesta fija la cookie HttpOnly de sesión opaca (Set-Cookie)
+//     ADEMÁS del token legacy en el body → el cliente NO persiste el
+//     token (PG-05: ilegible para XSS) y la cookie no aparece en
+//     document.cookie. Cuenta nueva sin palomar → "Configurar Palomar".
 //     El script de accounts.google.com se stubbea con el contrato
 //     exacto (initialize + renderButton + callback).
 //
-//  2. Retorno del modo REDIRECT: el callback del servidor aterriza
-//     en /#palomagest-token=… (el fragment que consume AuthProvider
-//     al arrancar) → validación contra /api/auth/desktop/session
-//     → sesión aplicada → dashboard del usuario existente.
+//  2. Retorno del modo REDIRECT sin cookie utilizable (p. ej. cookies
+//     bloqueadas): el callback del servidor aterriza en
+//     /#palomagest-token=… (el fragment que consume AuthProvider al
+//     arrancar) → el sondeo de cookie falla → degradación elegante a
+//     Bearer: el token se valida contra /api/auth/session y viaja como
+//     Authorization en las llamadas (fallback documentado del plan §5).
 //
-// Además verifica que las llamadas posteriores viajan con el header
-// Authorization: Bearer (apiFetch + JWT de 30 días).
+// Además cubre la sesión legacy ya guardada (recarga normal).
 // ============================================
 import { test, expect } from '@playwright/test';
 import {
@@ -24,29 +29,34 @@ import {
   seedWebSession,
   seedRegisteredUser,
   stubGoogleIdentityServices,
-  queueResponses,
   E2E_GOOGLE_CREDENTIAL,
   E2E_TOKEN,
   E2E_USERS,
+  E2E_SESSION_COOKIE,
+  E2E_OPAQUE_TOKEN,
 } from './helpers';
 
 test.beforeAll(() => requireLocalFlowsServer());
 
 test.describe('Login Google — camino interactivo (GIS callback)', () => {
-  test('botón GIS → POST /api/auth/google → sesión JWT → Configurar Palomar', async ({ page }) => {
+  test('botón GIS → POST /api/auth/google → cookie HttpOnly → Configurar Palomar (B2)', async ({ page }) => {
     await installFlowsMocks(page, { session: { status: 200, user: E2E_USERS.fresh } });
     await stubGoogleIdentityServices(page);
 
-    // POST /api/auth/google: exige la credencial del stub y devuelve JWT
-    await queueResponses(page, '**/api/auth/google', [
-      {
+    // POST /api/auth/google con el contrato REAL de B2: Set-Cookie de la
+    // sesión opaca (HttpOnly) + token legacy en el body (compatibilidad)
+    await page.route('**/api/auth/google', (route) => {
+      const body = route.request().postDataJSON();
+      expect(body).toEqual({ credential: E2E_GOOGLE_CREDENTIAL });
+      return route.fulfill({
         status: 200,
-        body: { token: E2E_TOKEN, user: E2E_USERS.fresh },
-        onRequest: (body) => {
-          expect(body).toEqual({ credential: E2E_GOOGLE_CREDENTIAL });
+        contentType: 'application/json; charset=utf-8',
+        headers: {
+          'Set-Cookie': `${E2E_SESSION_COOKIE}=${E2E_OPAQUE_TOKEN}; Path=/; Secure; HttpOnly; SameSite=Lax`,
         },
-      },
-    ]);
+        body: JSON.stringify({ success: true, token: E2E_TOKEN, user: E2E_USERS.fresh }),
+      });
+    });
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
@@ -63,9 +73,17 @@ test.describe('Login Google — camino interactivo (GIS callback)', () => {
     // Cuenta nueva sin palomar → post-auth es "Configurar Palomar"
     await expect(page.getByText('Configurar Palomar')).toBeVisible({ timeout: 10_000 });
 
-    // La sesión quedó persistida (JWT de 30 días)
+    // B2/PG-05: el token del body NO se persiste — la sesión vive en la
+    // cookie HttpOnly que el JS no puede leer
     const stored = await page.evaluate(() => localStorage.getItem('palomagest-web-token'));
-    expect(stored).toBe(E2E_TOKEN);
+    expect(stored).toBeNull();
+    // La marca no sensible de sesión por cookie queda para detectPlatform
+    const flag = await page.evaluate(() => localStorage.getItem('palomagest-web-session'));
+    expect(flag).toBe('cookie');
+    // La cookie de sesión es HttpOnly: document.cookie NO la expone
+    const visibleCookies = await page.evaluate(() => document.cookie);
+    expect(visibleCookies).not.toContain('palomagest-session');
+    // El usuario quedó como copia local (fallback offline)
     const storedUser = await page.evaluate(() =>
       JSON.parse(localStorage.getItem('palomagest-web-user') || 'null')
     );
@@ -74,7 +92,7 @@ test.describe('Login Google — camino interactivo (GIS callback)', () => {
 });
 
 test.describe('Login Google — retorno del modo redirect (#palomagest-token)', () => {
-  test('el token del fragment valida contra /session y abre el dashboard', async ({ page }) => {
+  test('token del fragment SIN cookie → fallback Bearer → dashboard', async ({ page }) => {
     const captured = await installFlowsMocks(page, {
       session: { status: 200, user: E2E_USERS.existing },
       license: 'trial',

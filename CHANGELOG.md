@@ -4,6 +4,59 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.10.0] — 2026-11-29: sesiones propias opacas + cookie HttpOnly en web/QvaPay
+
+#### Contexto
+Bloques B0–B2 de la fase 1 de sesiones (docs/plan-fase1-sesiones.md,
+hallazgos PG-05/PG-06/PG-10 de la auditoría 2026-11-28). B0: `AUTH_JWT_SECRET`
+en Vercel (operativo, migración sin corte). B1 (vía PR #3): núcleo de sesiones
+— modelo `Session` (token opaco de 32 B, solo hash SHA-256 en BD, TTL
+deslizante 7 d + absoluto 30 d, familia de rotación con detección de replay),
+endpoints `/api/auth/session|refresh|logout|telegram/exchange|link-code|exchange`
+con rate-limit atómico. B2: cookie HttpOnly en web/QvaPay. **Dual-mode**: el
+Bearer JWT legacy sigue activo para la APK y clientes instalados hasta el
+teardown (B6).
+
+#### B2 — Cookie HttpOnly en web/QvaPay
+- Los 4 emisores de sesión web (`/api/auth/google`, `google/callback`,
+  `qvapay` y `telegram-link/status`) fijan `Set-Cookie:
+  __Host-palomagest-session` (HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age
+  = TTL deslizante de 7 d) además del token legacy en el body
+  (compatibilidad dual). El callback de Google la fija sobre la propia
+  redirección 303.
+- El cliente web deja de persistir el token en localStorage (**PG-05**: un
+  XSS ya no puede leer ni exfiltrar la credencial). Arranque con prioridad
+  cookie: sondeo sin Bearer contra `/api/auth/session`; localStorage queda
+  como legacy/migración y los JWT previos se promueven a cookie al validar
+  (arranque) o al caducar (refresh con migración a token opaco rotatorio).
+- `apiFetch`: al 401 con sesión, UN único intento de `/api/auth/refresh` y
+  reenvío de la petición original — rotación de cookie (Set-Cookie) o
+  migración `kind:'native'` (token opaco rotatorio en el body: transporte
+  alternativo si el webview no persistiera cookies — riesgo documentado del
+  plan §5). Sin bucles (flag interno `retriedAuth`) y sin cascadas en
+  logins (F2-fix preservado).
+- **CSRF central**: `extractAuthContext` rechaza cookie + método mutante +
+  Origin fuera de la allowlist — cubre TODAS las rutas de una vez (defensa
+  en profundidad sobre SameSite=Lax; sin Origin/Referer pasa: clientes no
+  navegador; el Bearer no se afecta).
+- Logout: revoca la sesión en el servidor (fila + cookie expirada) además
+  del estado local. Marca no sensible `palomagest-web-session` para
+  `detectPlatform`/`apiFetch` (la cookie es ilegible por diseño: el cliente
+  necesita saber que HAY sesión).
+- La APK y el webview del Google-redirect conservan el flujo legacy
+  intacto (persistencia + deep link): su migración a token opaco en
+  almacenamiento seguro es B5.
+
+#### Tests
+- +16 unitarios (`session-b2-cookie-web.test.ts`: emisores con Set-Cookie,
+  CSRF central, reintento con refresh sin bucles) → **suite 733/733**.
+- E2E flows: nuevo spec `session-cookie.flows.spec.ts` (recarga con cookie,
+  401→refresh→reintento, login QvaPay en modo cookie con aserción de flags
+  ilegibles por `document.cookie`) + `login-google` actualizado al contrato
+  B2 (GIS con Set-Cookie; redirect sin cookie = fallback Bearer). 18/18.
+
+---
+
 ## [4.9.0] — 2026-11-28: auditoría de seguridad y rendimiento aplicada
 
 #### Contexto

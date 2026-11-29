@@ -31,6 +31,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createJWT } from '@/lib/auth';
 import { checkGoogleLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { resolveGoogleAccount, verifyGoogleIdToken } from '@/lib/google-auth-server';
+import { buildSessionCookie, createSession } from '@/lib/session';
 
 /** Redirige a la app con un error legible (el login lo muestra). */
 function redirectError(request: NextRequest, message: string): NextResponse {
@@ -86,6 +87,19 @@ export async function POST(request: NextRequest) {
 
     const account = await resolveGoogleAccount(info);
 
+    // B2 (plan fase 1, PG-05): el redirect entrega DOS transportes a la
+    // vez: la cookie HttpOnly de la sesión opaca (Set-Cookie sobre la
+    // propia respuesta 303 — el navegador la guarda antes de seguir la
+    // redirección, el JS jamás la toca) y el JWT legacy en el fragment
+    // (compatibilidad con la APK, que aún recibe la sesión por deep
+    // link — se retira en B6). El cliente web que soporte cookie deja
+    // de persistir el token del fragment.
+    const session = await createSession({
+      userId: account.userId,
+      kind: 'cookie',
+      platform: 'web',
+    });
+
     const token = createJWT(
       { userId: account.userId, email: account.email, tv: account.tokenVersion },
       30
@@ -95,7 +109,10 @@ export async function POST(request: NextRequest) {
     // en el fragment (nunca en query string)
     const url = new URL('/', request.nextUrl.origin);
     url.hash = `palomagest-token=${encodeURIComponent(token)}`;
-    return NextResponse.redirect(url, 303);
+    return NextResponse.redirect(url, {
+      status: 303,
+      headers: { 'Set-Cookie': buildSessionCookie(session.token, session.expiresAt) },
+    });
   } catch (error) {
     console.error('Error en callback de Google:', error);
     return redirectError(request, 'Error interno del servidor');

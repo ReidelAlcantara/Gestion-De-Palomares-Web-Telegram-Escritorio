@@ -78,7 +78,14 @@ export function detectPlatform(): Platform {
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
-  const hasWebSession = !!localStorage.getItem('palomagest-web-token');
+  // B2 (plan fase 1): la sesión web ya NO vive en localStorage (cookie
+  // '__Host-' HttpOnly ilegible por JS). Además del token legacy —
+  // clientes durante la migración — se cuenta la marca NO sensible de
+  // sesión por cookie: sin ella, un navegador con sesión válida se
+  // detectaría como 'browser' y el AuthProvider no restauraría nada.
+  const hasWebSession =
+    !!localStorage.getItem('palomagest-web-token') ||
+    localStorage.getItem('palomagest-web-session') === 'cookie';
 
   if (isStandalone || hasWebSession) {
     return 'web';

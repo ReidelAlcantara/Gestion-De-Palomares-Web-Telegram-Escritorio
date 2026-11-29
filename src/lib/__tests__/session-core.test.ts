@@ -710,7 +710,7 @@ describe('POST /api/auth/refresh', () => {
     expect(await validateSession(newToken)).toBe('u-rot-ep');
   });
 
-  it('cookie con Origin AJENO → 403 (CSRF, defensa en profundidad)', async () => {
+  it('cookie con Origin AJENO → 401 (CSRF central de B2: extractAuthContext la rechaza)', async () => {
     const { token } = await createSession({ userId: 'u-csrf', kind: 'cookie', platform: 'web' });
     const res = await refreshPOST(
       req('/api/auth/refresh', {
@@ -718,7 +718,11 @@ describe('POST /api/auth/refresh', () => {
         headers: { cookie: `${SESSION_COOKIE_NAME}=${token}`, origin: 'https://evil.example.com' },
       })
     );
-    expect(res.status).toBe(403);
+    // B2: la verificación de Origin para cookie+mutante vive AHORA en
+    // extractAuthContext (src/lib/auth.ts) — cubre TODAS las rutas de una
+    // vez. La petición no llega a autenticar: 401 "no autorizada" (antes
+    // el propio /refresh respondía 403 con su chequeo local).
+    expect(res.status).toBe(401);
   });
 });
 

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.9.0';
+export const APP_VERSION = '4.10.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.10.0',
+    date: '2026-11-29',
+    title: 'Sesión propia con cookie HttpOnly: el token ya no vive en el navegador',
+    changes: [
+      '🍪 El login web/QvaPay emite una cookie HttpOnly (Secure, SameSite=Lax) con un token opaco rotatorio: el JavaScript ya no puede leer la credencial — un ataque XSS ya no puede robarla ni suplantarte (PG-05)',
+      '♻️ La sesión se refresca sola: si una petición caduca (401), la app rota la sesión UNA vez y reintenta automáticamente — el TTL deslizante de 7 días se renueva sin que lo notes',
+      '🚪 Cerrar sesión revoca también la sesión del servidor (cookie expirada + sesión revocada), no solo el estado local',
+      '🛡️ Protección CSRF central: toda petición que modifica datos autenticada por cookie exige un origen permitido (defensa en profundidad sobre SameSite=Lax)',
+      '📱 La APK y los clientes ya instalados siguen funcionando igual (modo dual: el JWT de 30 días sigue activo durante la migración y se retira en próximas versiones)',
+    ],
+  },
   {
     version: '4.9.0',
     date: '2026-11-28',

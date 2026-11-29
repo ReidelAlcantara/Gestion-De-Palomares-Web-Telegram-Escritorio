@@ -1,10 +1,12 @@
 // ============================================
 // API UTILS - PalomaGest
 // Wrapper alrededor de fetch para manejar:
-// - Headers de autenticación automáticos (JWT para Web/PWA/Capacitor/
-//   mini-app QvaPay y Telegram con identidad QvaPay — F6)
-// - Headers de Telegram (initData) cuando la identidad del canal es
-//   la de Telegram (comportamiento histórico)
+// - Headers de autenticación automáticos: cookie '__Host-' HttpOnly de
+//   sesión propia (B2, plan fase 1 — web/PWA/QvaPay), JWT Bearer para
+//   Web/PWA/APK/mini-app QvaPay durante la migración (dual-mode) y
+//   Telegram con initData cuando la identidad del canal es Telegram
+// - Reintento único de 401 con /api/auth/refresh (rotación de la
+//   cookie o migración legacy→opaco) — B2
 // - Detección de Capacitor (APK) para usar URL absoluta de Vercel
 // ============================================
 
@@ -16,6 +18,17 @@ const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
 const LEGACY_DESKTOP_USER_KEY = 'palomagest-desktop-user';
 export const WEB_USER_KEY = 'palomagest-web-user';
+
+// B2 (plan fase 1): marca NO sensible de que existe una sesión por
+// cookie HttpOnly. El token de esa sesión es ilegible por diseño
+// (HttpOnly), pero el cliente necesita saber que HAY sesión para:
+//   - detectPlatform(): distinguir 'web' de 'browser' en un navegador
+//     limpio (antes contaba el token en localStorage)
+//   - apiFetch(): decidir si un 401 es «sesión muerta» (reintentar con
+//     refresh / limpiar) o una petición anónima sin sesión (no hacer
+//     nada — F2-fix)
+// El valor ('cookie') no permite autenticar nada: es solo un flag.
+export const WEB_SESSION_FLAG_KEY = 'palomagest-web-session';
 
 // ============================================
 // Detección de Capacitor (APK Android)
@@ -31,6 +44,19 @@ function isCapacitor(): boolean {
 // URL del backend en Vercel — se usa cuando estamos en Capacitor (APK)
 // o cuando la app se sirve desde un origen distinto al backend
 const API_BASE_URL = process.env.NEXT_PUBLIC_APP_URL || '';
+
+/** Construye la URL completa de un endpoint relativo (misma regla que apiFetch). */
+function buildApiUrl(url: string): string {
+  const capacitor = isCapacitor();
+  const platform = detectPlatform();
+  if (capacitor && !url.startsWith('http') && API_BASE_URL) {
+    return `${API_BASE_URL}${url}`;
+  }
+  if (platform === 'web' && !url.startsWith('http') && API_BASE_URL) {
+    return `${API_BASE_URL}${url}`;
+  }
+  return url;
+}
 
 // P0-I3: timeout por defecto de apiFetch (30 s). Los callers con
 // operaciones largas (upload de imágenes, sync/push con lotes)
@@ -57,12 +83,35 @@ function readWebToken(): string | null {
   return null;
 }
 
+/** ¿El cliente cree tener una sesión (cookie HttpOnly o Bearer)? (B2) */
+export function hasClientSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    !!localStorage.getItem(WEB_TOKEN_KEY) ||
+    localStorage.getItem(WEB_SESSION_FLAG_KEY) === 'cookie'
+  );
+}
+
+/** Marca la existencia de la sesión por cookie (flag no sensible, B2). */
+export function markCookieSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(WEB_SESSION_FLAG_KEY, 'cookie');
+  } catch {
+    /* localStorage bloqueado */
+  }
+}
+
 export function clearWebSession(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(WEB_TOKEN_KEY);
   localStorage.removeItem(WEB_USER_KEY);
   localStorage.removeItem(LEGACY_DESKTOP_TOKEN_KEY);
   localStorage.removeItem(LEGACY_DESKTOP_USER_KEY);
+  // B2: también la marca de la sesión por cookie — tras logout/401 no
+  // debe quedar ninguna huella de sesión (detectPlatform/apiFetch
+  // volverían a creer que hay una).
+  localStorage.removeItem(WEB_SESSION_FLAG_KEY);
   // v4.2.0 (auditoría B-1): la caché de catálogos de localStorage y los
   // flags de onboarding son datos de la SESIÓN — tras un logout/cambio de
   // cuenta no deben sobrevivir (el siguiente usuario vería el catálogo y
@@ -71,7 +120,153 @@ export function clearWebSession(): void {
   clearOnboardingFlags();
 }
 
+// ============================================
+// Sesión propia opaca (B2, plan fase 1)
+// ============================================
+
+/** Usuario tal como lo devuelven /api/auth/session y los emisores. */
+export interface SessionUser {
+  id: string;
+  telegramId: string | null;
+  username: string;
+  loftName: string | null;
+  loftPhoto: string | null;
+  location: string | null;
+  tipsCompleted: boolean;
+}
+
+export interface CookieSessionProbe {
+  /** ¿Hay una cookie HttpOnly de sesión válida? */
+  ok: boolean;
+  user?: SessionUser;
+  sessionMode?: 'opaque' | 'legacy-jwt' | 'legacy-initdata';
+}
+
+/**
+ * SONDEO de sesión por cookie (B2): GET /api/auth/session SIN Bearer y
+ * SIN initData — solo lo que el navegador adjunte solo (la cookie). Es
+ * la única forma que tiene el JS de saber si la cookie HttpOnly existe
+ * y es válida: no se puede leer de document.cookie por diseño.
+ *
+ * Devuelve null en error de red (el caller decide el fallback offline);
+ * { ok: false } cuando no hay cookie utilizable (401 del servidor).
+ */
+export async function probeCookieSession(): Promise<CookieSessionProbe | null> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/session'), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-Palomagest-Platform': detectPlatform() === 'qvapay' ? 'qvapay' : 'web' },
+    });
+    if (!res.ok) return { ok: false };
+    const data = await res.json();
+    return { ok: true, user: data.user, sessionMode: data.sessionMode };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rota/migra la sesión vía POST /api/auth/refresh (B2).
+ *
+ * - `transporte 'cookie'` (sin Bearer): rota la cookie actual — el
+ *   servidor responde con Set-Cookie y el navegador la reemplaza.
+ * - `transporte 'native'` (había Bearer): pide kind 'native' — el token
+ *   opaco NUEVO llega en el body y se persiste como Bearer. Sirve para
+ *   la migración legacy→opaco Y como transporte alternativo si las
+ *   cookies del webview no persisten (riesgo documentado del plan §5:
+ *   mismo backend, dos transportes).
+ *
+ * Devuelve true si la sesión quedó renovada (vale la pena reintentar
+ * la petición original).
+ */
+export async function refreshSession(transport: 'cookie' | 'native'): Promise<boolean> {
+  const init: RequestInit = {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Palomagest-Platform': detectPlatform() === 'qvapay' ? 'qvapay' : 'web' },
+  };
+  if (transport === 'native') {
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' } as Record<string, string>;
+    init.body = JSON.stringify({ kind: 'native' });
+  }
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/refresh'), init);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    // Transporte nativo: el token rotado viaja en el body — persistirlo
+    // reemplaza al viejo (legacy u opaco anterior) en el mismo slot.
+    if (data?.token && typeof data.token === 'string') {
+      localStorage.setItem(WEB_TOKEN_KEY, data.token);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Revoca la sesión actual en el servidor (logout, B2): la cookie se
+ * expira (Set-Cookie Max-Age=0) y la fila de sesión se revoca. Fire
+ * and forget: el estado local ya se limpia siempre; si esto falla
+ * (offline, sesión legacy) no hay consecuencia — la fila expira sola.
+ *
+ * El Bearer se lee AQUÍ, antes de que logout() limpie localStorage
+ * (apiFetch es async y perdería la carrera con clearWebSession).
+ */
+export function revokeSessionOnServer(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const token = localStorage.getItem(WEB_TOKEN_KEY);
+    const hasCookieFlag = localStorage.getItem(WEB_SESSION_FLAG_KEY) === 'cookie';
+    if (!token && !hasCookieFlag) return; // no había sesión que revocar
+    void fetch(buildApiUrl('/api/auth/logout'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }).catch(() => {
+      /* offline: la fila expira sola en el servidor */
+    });
+  } catch {
+    /* localStorage bloqueado: sin revocación remota */
+  }
+}
+
+// ============================================
+// Endpoints de AUTENTICACIÓN (login/emisión): su 401 NO significa
+// «sesión muerta» — es credencial rechazada (F2-fix). Ninguno dispara
+// el reintento con refresh ni la cascada de logout.
+// ============================================
+const AUTH_SESSION_ENDPOINTS = [
+  '/api/auth/google',
+  '/api/auth/qvapay',
+  '/api/auth/telegram-link',
+  '/api/auth/telegram',
+  '/api/auth/exchange',
+  '/api/auth/link-code',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/revoke-tokens',
+  '/api/auth/admin-check',
+];
+
+function isAuthSessionEndpoint(url: string): boolean {
+  let path: string;
+  try {
+    path = new URL(url, 'http://local.invalid').pathname;
+  } catch {
+    return false;
+  }
+  return AUTH_SESSION_ENDPOINTS.some((p) => path === p || path.startsWith(`${p}/`));
+}
+
 export async function apiFetch(url: string, options: FetchOptions = {}) {
+  // B2: el reintento con refresh se control con este flag interno — la
+  // firma pública no cambia y los callers no pueden reintentar a mano.
+  return apiFetchInner(url, options, false);
+}
+
+async function apiFetchInner(url: string, options: FetchOptions, retriedAuth: boolean) {
   const platform = detectPlatform();
   const capacitor = isCapacitor();
   const headers = new Headers(options.headers || {});
@@ -108,12 +303,7 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
 
   // En Capacitor (APK), las API calls van a la URL de Vercel
   // porque los assets estáticos se cargan desde file:// o localhost
-  let fullUrl = url;
-  if (capacitor && !url.startsWith('http') && API_BASE_URL) {
-    fullUrl = `${API_BASE_URL}${url}`;
-  } else if (platform === 'web' && !url.startsWith('http') && API_BASE_URL) {
-    fullUrl = `${API_BASE_URL}${url}`;
-  }
+  const fullUrl = buildApiUrl(url);
 
   // Contexto de plataforma para soporte/diagnóstico (2026-11-21, lo
   // consume /api/feedback): valor NO crítico — si un cliente viejo
@@ -144,19 +334,42 @@ export async function apiFetch(url: string, options: FetchOptions = {}) {
     signal,
   });
 
-  // 401 = sesión JWT muerta (revocada/expirada): limpiar y avisar.
-  // Aplica a web/qvapay/APK (sesión JWT). El canal Telegram autentica
-  // por initData (no produce 401s de este tipo: se valida fresca en
-  // cada request — v4.6.0: sin identidad QvaPay en el canal).
-  // F2-fix: SOLO cuando la petición llevó sesión (sentBearer). Un 401
-  // sin token no invalida nada (no había sesión) y NO debe cerrar la
-  // mini-app — p. ej. un login fallido de /api/auth/qvapay responde
-  // 401 sin que eso signifique «sesión caducada».
-  if (response.status === 401 && sentBearer && (platform === 'web' || platform === 'qvapay' || capacitor)) {
-    clearWebSession();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));
+  // ============================================
+  // 401 — gestión de sesión (B2 + F2-fix + APK)
+  // ============================================
+  if (response.status === 401 && !isAuthSessionEndpoint(url)) {
+    // ¿El cliente cree tener sesión? Con Bearer enviado, sí. Sin Bearer,
+    // puede haber una cookie HttpOnly (ilegible): la marca no sensible
+    // de WEB_SESSION_FLAG_KEY es lo único que permite distinguir «sesión
+    // muerta» de «petición anónima» (F2-fix).
+    const clientHasSession = sentBearer || hasClientSession();
+
+    if (clientHasSession) {
+      // B2: UN único reintento con rotación/migración. Solo web/qvapay
+      // SIN Capacitor — el APK migra su transporte en B5 (su 401 sigue
+      // siendo «sesión muerta» como hasta ahora).
+      const webLike = (platform === 'web' || platform === 'qvapay') && !capacitor;
+      if (webLike && !retriedAuth) {
+        // Con Bearer muerto se pide 'native' (token opaco rotatorio en
+        // el body: funciona aunque las cookies no persistan — webview
+        // de QvaPay — y migra el legacy de una vez). Sin Bearer, la
+        // cookie rota en sitio (Set-Cookie).
+        const refreshed = await refreshSession(sentBearer ? 'native' : 'cookie');
+        if (refreshed) {
+          return apiFetchInner(url, options, true);
+        }
+      }
+
+      // Sin reintento posible (ya se reintento, falló el refresh, o es
+      // APK): la sesión está muerta de verdad — limpiar y avisar.
+      clearWebSession();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('palomagest-unauthorized'));
+      }
     }
+    // Sin sesión conocida (anónimo): el 401 no invalida nada — el
+    // comportamiento F2-fix se conserva (p. ej. license/status al abrir
+    // sin login, o un login fallido).
   }
 
   return response;
