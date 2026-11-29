@@ -211,8 +211,10 @@ npm run test:e2e             # e2e (Playwright, requiere app corriendo)
 | Monitoreo | Sentry + Vercel Analytics | DSN en env |
 
 Flujo: push a `main` → CI (lint + tests) → deploy Vercel (`vercel-build`) → migraciones
-aplicadas automáticamente. La APK se compila y firma manualmente (ver
-[`docs/release-v4.2.0-apk.md`](docs/release-v4.2.0-apk.md) y [`CAPACITOR-APK.md`](CAPACITOR-APK.md)).
+aplicadas automáticamente. La APK se compila, firma y publica automáticamente al subir
+`VERSION` en el repo [PalomaGest-APK](https://github.com/ReidelAlcantara/PalomaGest-APK)
+(ver [`docs/release-v4.8.1-apk.md`](docs/release-v4.8.1-apk.md) y
+[`docs/CAPACITOR-APK.md`](docs/CAPACITOR-APK.md)).
 
 ## 🗂️ Estructura del proyecto
 
@@ -236,7 +238,8 @@ src/
 prisma/                   # schema.prisma + migraciones
 android/                  # Proyecto Capacitor (APK)
 scripts/                  # build-mobile, generate-icons…
-docs/                     # Auditorías, guías de release, plan QvaPay…
+docs/                     # TODA la documentación: biblia (AGENTS-palomagest.md), auditorías,
+                          # guías de release/deploy, planes — ver AGENTS.md (directrices)
 tests/                    # e2e (Playwright)
 ```
 
@@ -244,12 +247,13 @@ tests/                    # e2e (Playwright)
 
 | Documento | Contenido |
 |---|---|
-| [`AGENTS-palomagest.md`](AGENTS-palomagest.md) | Biblia del producto: diseño, reglas de negocio, esquema, rutas API |
+| [`AGENTS.md`](AGENTS.md) | **Directrices del repositorio**: reglas vinculantes de desarrollo, versionado, flujo git/CI/Vercel y APK |
+| [`docs/AGENTS-palomagest.md`](docs/AGENTS-palomagest.md) | Biblia del producto: diseño, reglas de negocio, esquema, rutas API |
 | [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md) | **Plan maestro**: mini-app QvaPay, auth, monetización Free/Pro 1 qUSD |
 | [`docs/ESTADO-DESARROLLO.md`](docs/ESTADO-DESARROLLO.md) | **Estado de ejecución fase a fase** (F0–F9) y decisiones técnicas del plan QvaPay |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historial de versiones |
-| [`DEPLOY.md`](DEPLOY.md) / [`INSTRUCCIONES-INSTALACION.md`](INSTRUCCIONES-INSTALACION.md) | Despliegue e instalación |
-| [`CAPACITOR-APK.md`](CAPACITOR-APK.md) / `docs/release-*-apk.md` | Build y firma de la APK |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) / [`docs/INSTRUCCIONES-INSTALACION.md`](docs/INSTRUCCIONES-INSTALACION.md) | Despliegue e instalación |
+| [`docs/CAPACITOR-APK.md`](docs/CAPACITOR-APK.md) / `docs/release-*-apk.md` | Build y firma de la APK |
 | [`docs/auditoria-v4.2.0.md`](docs/auditoria-v4.2.0.md) | Auditoría de seguridad/calidad v4.2.0 |
 
 ## 🤝 Contribución y convenciones
@@ -259,7 +263,7 @@ tests/                    # e2e (Playwright)
 - **Commits**: Conventional Commits con alcance y descripción en español
   (`feat(auth): …`, `fix(sync): …`, `docs: …`).
 - **Reglas de negocio** (reproducción, bajas, duplicados de tratamiento) son **absolutas**: ver
-  `AGENTS-palomagest.md` §7–§9 antes de tocar módulos.
+  `docs/AGENTS-palomagest.md` §7–§9 antes de tocar módulos.
 - Toda mutación de datos pasa por `syncMutate()` (offline-first). No llamar a la API REST
   directamente desde UI nueva.
 - PRs a `main` con CI verde (lint + unit). Los cambios de esquema requieren migración Prisma
