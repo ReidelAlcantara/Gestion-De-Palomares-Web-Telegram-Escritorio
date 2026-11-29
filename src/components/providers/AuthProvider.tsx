@@ -19,11 +19,16 @@
 
 import {
   apiFetch,
+  buildAuthCompleteUrl,
   clearWebSession,
+  exchangeLinkCode,
   exchangeTelegramInitData,
+  getOrCreateShellNonce,
   markCookieSession,
   probeCookieSession,
+  readShellNonceFromUrl,
   refreshSession,
+  requestLinkCode,
   revokeSessionOnServer,
   WEB_USER_KEY,
 } from '@/lib/api';
@@ -148,7 +153,10 @@ function consumeAuthHash(): { token: string | null; error: string | null } {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const token = params.get(HASH_TOKEN_PARAM);
   const error = params.get(HASH_ERROR_PARAM);
-  // El token nunca debe quedar en la barra de direcciones/historial
+  // El token nunca debe quedar en la barra de direcciones/historial.
+  // El query se CONSERVA (window.location.search): en el webview de la
+  // APK puede viajar ?shell-nonce=… (B4 — lo entregó el shell al abrir
+  // el login) y tryNativeReturn lo necesita para pedir el link-code.
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
   return { token, error };
 }
@@ -165,19 +173,64 @@ function tokenFromUrlLike(url: string): string | null {
 }
 
 /**
- * Retorno al shell nativo de la APK: al completar el flujo Google en
- * modo redirect, el WebView de la APK aterriza en la WEB (origen
- * público) sin puente Capacitor. Lo detectamos por heurística (UA con
- * "; wv" del WebView de Android y sin bridge) y disparamos el deep
- * link palomagest://auth#palomagest-token=… que MainActivity
- * (singleTask) recibe como appUrlOpen. Si nadie atiende el link
- * (p. ej. WebView de terceros), la página permanece como sesión web
- * normal: sin costo, sin bucles.
+ * Retorno al shell nativo de la APK tras el login con Google (modo
+ * redirect): el WebView de la APK completa el flujo en el origen
+ * público (sin puente Capacitor ahí) y la sesión debe volver al shell.
+ *
+ * B4 (plan fase 1, PG-10) — App Link verificado con link-code:
+ *   1. Pide UN link-code con la sesión recién creada + el nonce que el
+ *      shell entregó por la URL de entrada (POST /api/auth/link-code —
+ *      la cookie de B2 autentica; el nonce NO viaja por localStorage
+ *      porque el webview corre en el origen público).
+ *   2. Navega al App Link https://gestiondepalomares.cu/auth/complete?code=…
+ *      Android lo entrega a la APK SOLO si el origen publica nuestra
+ *      huella en /.well-known/assetlinks.json; el shell canjea el code
+ *      por una sesión NATIVA propia en /api/auth/exchange. Ni el JWT
+ *      ni el token opaco viajan por URL: viaja un código de un solo
+ *      uso de 60 s con eco de nonce.
+ *   3. FALLBACK (2 versiones de APK, adopción de App Links): si el
+ *      link-code falla (sin sesión, sin nonce, sin red, rate-limit),
+ *      se conserva el deep link legacy palomagest://auth#palomagest-token=…
+ *      con el JWT en el fragment. Se retira en B6.
+ *
+ * Si nadie atiende el link (p. ej. WebView de terceros), la página
+ * permanece como sesión web normal: sin costo, sin bucles.
  */
-function tryNativeReturn(token: string): void {
+
+/**
+ * Nonce del shell disponible para el login en curso (B4): el shell de
+ * la APK (puente Capacitor) lo guarda en localStorage y el botón de
+ * Google lo anexa al login_uri (?shell-nonce=…) — la redirección de
+ * vuelta de Google conserva el query, así el webview del origen
+ * público puede leerlo para pedir el link-code (el webview NO comparte
+ * localStorage con el shell: corre en el origen público). Fuera del
+ * shell devuelve '' (sin nonce → retorno legacy).
+ */
+export function shellNonceForLogin(): string {
+  if (typeof window === 'undefined') return '';
+  if (!isCapacitorNative()) return ''; // solo el shell de la APK
+  return getOrCreateShellNonce();
+}
+
+async function tryNativeReturn(token: string): Promise<void> {
   try {
     if (isCapacitorNative()) return; // ya estamos en el shell nativo
     if (!isAndroidWebView()) return; // navegador normal: sesión web
+
+    // B4: intentar PRIMERO el App Link verificado (código, no token).
+    // El nonce llega por la URL de entrada (?shell-nonce=…) — el shell
+    // lo escribió al abrir el login y el webview corre en el origen
+    // público (sin localStorage compartido con el shell).
+    const shellNonce = readShellNonceFromUrl();
+    const linkCode = shellNonce ? await requestLinkCode(shellNonce) : null;
+    if (linkCode) {
+      // Navegación al App Link: code + eco del nonce en el query — el
+      // código es de un solo uso y de 60 s; el token NUNCA está aquí.
+      window.location.href = buildAuthCompleteUrl(linkCode.code, shellNonce);
+      return; // la navegación entrega la URL a la APK (assetlinks.json)
+    }
+
+    // Fallback legacy (se retira en B6): deep link custom con el JWT
     window.location.href = `palomagest://auth#${HASH_TOKEN_PARAM}=${encodeURIComponent(token)}`;
   } catch {
     /* heurística best-effort */
@@ -475,8 +528,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
                 loftPhoto: data.user?.loftPhoto ?? null,
                 location: data.user?.location ?? null,
               });
-              // APK: devolver la sesión al shell nativo por deep link
-              tryNativeReturn(hashToken);
+              // APK: devolver la sesión al shell nativo. B4: App Link
+              // verificado con link-code (el código viaja, no el token);
+              // si el link-code falla → fallback legacy palomagest://auth.
+              await tryNativeReturn(hashToken);
             } else {
               logout();
             }
@@ -657,6 +712,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // La APK recibe aquí la sesión que la web obtuvo tras el flujo
   // Google redirect (el WebView nativo no puede recibirla por
   // postMessage). Solo en el shell nativo (bridge presente).
+  //
+  // B4 (plan fase 1, PG-10) — App Link verificado: el retorno nuevo
+  // navega a https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+  // (verificado contra assetlinks.json): MainActivity lo recibe como
+  // appUrlOpen y AQUÍ el shell canjea code+nonce en /api/auth/exchange
+  // por una sesión NATIVA propia (token opaco rotatorio — el JWT ya no
+  // viaja por deep link). El esquema custom palomagest://auth queda
+  // como fallback legacy (2 versiones de APK; se retira en B6).
   // ============================================
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -664,11 +727,80 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const hasBridge = !!(window as any).Capacitor?.isNativePlatform?.();
     if (!hasBridge) return;
 
+    // B4: el nonce del shell vive en localStorage del origen https://localhost
+    // (compartido con el webview que abre el login del origen público —
+    // getOrCreateShellNonce es idempotente y lo crea si no existe).
+    getOrCreateShellNonce();
+
     let disposed = false;
     import('@capacitor/app')
       .then(({ App }) => {
         if (disposed) return;
         App.addListener('appUrlOpen', ({ url }: { url: string }) => {
+          // ============================================
+          // B4: App Link https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+          // ============================================
+          let appLinkCode: string | null = null;
+          let appLinkNonce: string | null = null;
+          try {
+            const parsed = new URL(url);
+            if (
+              parsed.protocol === 'https:' &&
+              parsed.pathname === '/auth/complete'
+            ) {
+              appLinkCode = parsed.searchParams.get('code');
+              appLinkNonce = parsed.searchParams.get('nonce');
+            }
+          } catch {
+            /* URL malformada: cae al caso legacy */
+          }
+
+          if (appLinkCode && appLinkNonce) {
+            // Canje del código por la sesión NATIVA (el eco del nonce se
+            // verifica en el servidor, timing-safe sobre los hashes).
+            (async () => {
+              const exchanged = await exchangeLinkCode(appLinkCode as string, appLinkNonce as string);
+              if (!exchanged) {
+                // Código inválido/consumido/expirado o nonce incorrecto:
+                // sin sesión nueva — el login completo se reintenta.
+                return;
+              }
+              try {
+                localStorage.setItem(WEB_TOKEN_KEY, exchanged.token);
+              } catch {
+                return;
+              }
+              // Validar la sesión opaca contra el servidor y fijar usuario
+              try {
+                const res = await apiFetch('/api/auth/session');
+                if (res.ok) {
+                  const data = await res.json();
+                  setToken(exchanged.token);
+                  setUser(data.user);
+                  const store = useAppStore.getState();
+                  store.setRegistered(true);
+                  store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
+                  store.setUserData({
+                    username: data.user?.username ?? '',
+                    loftName: data.user?.loftName ?? null,
+                    loftPhoto: data.user?.loftPhoto ?? null,
+                    location: data.user?.location ?? null,
+                  });
+                } else {
+                  clearWebSession();
+                  setToken(null);
+                  setUser(null);
+                }
+              } catch {
+                /* offline: el token queda para el próximo arranque */
+              }
+            })();
+            return; // App Link atendido: NO continuar al caso legacy
+          }
+
+          // ============================================
+          // Legacy: palomagest://auth#palomagest-token=… (fallback, B6 lo retira)
+          // ============================================
           const deepToken = tokenFromUrlLike(url);
           if (!deepToken) return;
           try {

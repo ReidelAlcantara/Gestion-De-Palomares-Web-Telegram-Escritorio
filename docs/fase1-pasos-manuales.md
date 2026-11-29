@@ -62,3 +62,26 @@ El workflow de notificaciones sigue funcionando con el alias `*.vercel.app`. Si 
 | `@telegram-apps/sdk-react` 3.x (ReDoS valibot) | ⚠️ Aceptada: sin parche en 3.x, el "fix" sugerido es un downgrade que rompe la MiniApp; la entrada afectada solo procesa initData firmado por Telegram. Revisar cuando salga versión parcheada |
 | `prisma` 6.x (CLI) | ⚠️ Aceptada: solo ejecuta en build-time, sin versión estable parcheada |
 | Resto (27) | Dev-only (vitest, vite, toolchain) — sin exposición en producción |
+
+---
+
+## 6. Matriz de prueba manual — App Links verificados (B4, v4.12.0) — tras la release APK de B5
+
+El flujo App Link (`https://gestiondepalomares.cu/auth/complete?code=…&nonce=…`) se
+activa de verdad con la APK que incluya el `intent-filter autoVerify` (release de B5).
+El CI cubre el lado web (assetlinks servido, link-code, canje); **esto solo se
+puede verificar en un dispositivo Android real**:
+
+| # | Escenario | Comando/paso | Resultado esperado |
+|---|-----------|--------------|--------------------|
+| 1 | Verificación de dominio por Android | `adb shell pm get-app-links com.ada.palomagest.com` | `gestiondepalomares.cu` listado como `verified` (tras ~1 min de conexión a internet desde el dispositivo) |
+| 2 | assetlinks servido por el origen | `curl -s https://gestiondepalomares.cu/.well-known/assetlinks.json` | JSON 200 con la huella `2F:16:CA:…:7F:2A` y package `com.ada.palomagest.com` |
+| 3 | Login APK WebView (Google redirect) | En la APK: cerrar sesión → «Continuar con Google» | La app vuelve del navegador/webview SIN quedarse colgada y la sesión queda activa (canje invisible) |
+| 4 | Login en navegador del sistema | Abrir la web en Chrome/Edge Android → login Google → observar la URL de retorno | La barra muestra `gestiondepalomares.cu/auth/complete?code=…` UN instante y Android salta a la app (o muestra la página «Abriendo PalomaGest» si la app no está instalada) |
+| 5 | PWA instalada | Login Google dentro de la PWA instalada | Flujo web normal por cookie (el App Link NO interfiere: sin UA «; wv», la sesión es web) |
+| 6 | APK vieja (sin intent-filter) instalada | Repetir el login con la APK v4.11.0 | Retorno por el deep link legacy `palomagest://auth` (fallback conservado 2 versiones) |
+
+Si (1) no muestra `verified`: reinstalar la APK, esperar el ciclo de verificación de
+Android (reinicio o ~1 min de uso) y verificar que el dominio responde assetlinks
+sin redirects (paso 2). La verificación es de Android contra el origen — no de la
+APK contra el origen.

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.11.0';
+export const APP_VERSION = '4.12.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.12.0',
+    date: '2026-11-29',
+    title: 'App Links verificados: la sesión vuelve a la APK por un código temporal, nunca por el token',
+    changes: [
+      '🔗 El retorno del login con Google a la app Android usa ahora un App Link VERIFICADO (assetlinks.json + huella del certificado): solo nuestra APK puede atenderlo — ninguna app maliciosa puede interceptar el retorno (PG-10)',
+      '🎫 Ni el JWT ni el token de sesión vuelven a viajar por URL: viaja un código de un solo uso de 60 segundos con eco de nonce, que la app canjea por su propia sesión opaca rotatoria',
+      '🛟 El esquema interno palomagest:// se conserva como respaldo temporal mientras los usuarios adoptan la nueva versión — nada se rompe para nadie',
+      '📱 La app de Android recibirá la parte nativa (manifiesto con verificación y almacenamiento seguro) en la próxima release APK',
+    ],
+  },
   {
     version: '4.11.0',
     date: '2026-11-29',
