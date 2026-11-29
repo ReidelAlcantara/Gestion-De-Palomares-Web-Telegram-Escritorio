@@ -38,9 +38,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Script from 'next/script';
-import { useAuth } from '@/components/providers/AuthProvider';
+import { useAuth, shellNonceForLogin } from '@/components/providers/AuthProvider';
 import { useAppStore } from '@/store/app-store';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, SHELL_NONCE_PARAM } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
 import { postAuthScreen } from '@/lib/flow';
 import { Loader2 } from 'lucide-react';
@@ -50,11 +50,22 @@ const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 // login_uri del modo redirect: el backend que recibe el POST de Google.
 // En la APK (origen https://localhost) y en web usamos la URL pública
 // horneada en build; si no está definida, el mismo origen de la página.
+// B4 (plan fase 1, PG-10): cuando el botón corre DENTRO del shell de la
+// APK (puente Capacitor) se anexa ?shell-nonce=… al login_uri — la
+// redirección de vuelta de Google conserva el query y el webview del
+// origen público lo necesita para pedir el link-code del App Link de
+// retorno (el webview NO comparte localStorage con el shell: corre en
+// el origen público). Fuera del shell el login_uri queda intacto.
 function googleLoginUri(): string {
   const base =
     process.env.NEXT_PUBLIC_APP_URL ||
     (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${base}/api/auth/google/callback`;
+  const uri = new URL('/api/auth/google/callback', base);
+  const shellNonce = shellNonceForLogin();
+  if (shellNonce) {
+    uri.searchParams.set(SHELL_NONCE_PARAM, shellNonce);
+  }
+  return uri.toString();
 }
 
 // Tipado mínimo del objeto global de Google Identity Services

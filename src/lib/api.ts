@@ -259,6 +259,160 @@ export async function exchangeTelegramInitData(): Promise<
   }
 }
 
+// ============================================
+// CANJE WEB → APK POR CÓDIGO DE ENLACE (B4, plan fase 1 — PG-10)
+// ============================================
+//
+// Flujo nuevo de retorno del login con Google al shell de la APK:
+//   1. El SHELL genera un nonce aleatorio y lo guarda en su
+//      localStorage (getOrCreateShellNonce — origen https://localhost).
+//   2. El login con Google corre EN EL ORIGEN PÚBLICO: el webview de
+//      la APK navega a accounts.google.com y vuelve al callback de
+//      gestiondepalomares.cu (cookie HttpOnly de B2 + JWT legacy en el
+//      fragment, dual-mode). El webview NO comparte localStorage con el
+//      shell: el nonce le llega por la URL de ENTRADA al login
+//      (?shell-nonce=…) — parámetro público sin valor sensible (solo
+//      lo presenta el shell real; el servidor verifica su eco con
+//      comparación timing-safe sobre los hashes).
+//   3. El arranque del webview (AuthProvider, caso A) pide UN
+//      link-code con su sesión + el nonce (POST /api/auth/link-code)
+//      y navega al App Link verificado
+//      https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+//      (ni el JWT ni el token opaco viajan por URL — viaja un código
+//      de un solo uso de 60 s).
+//   4. Android entrega la URL a la APK (assetlinks.json + autoVerify)
+//      → appUrlOpen → el shell canjea code+nonce en /api/auth/exchange
+//      → sesión NATIVA propia (token opaco rotatorio).
+//
+// El esquema custom palomagest://auth queda como FALLBACK durante 2
+// versiones de APK (adopción de App Links): si el link-code o el App
+// Link fallan, el retorno legacy con el JWT en el deep link se
+// conserva.
+
+/** Clave del nonce del shell en localStorage (solo el shell lo escribe). */
+export const SHELL_NONCE_KEY = 'palomagest-shell-nonce';
+
+/** Parámetro de entrada que entrega el nonce al login del origen público. */
+export const SHELL_NONCE_PARAM = 'shell-nonce';
+
+/**
+ * Nonce del shell de la APK (B4): lo genera/lee el SHELL (puente
+ * Capacitor presente) y vive en localStorage del origen
+ * https://localhost. El login del origen público lo recibe por URL
+ * (param SHELL_NONCE_PARAM) para pedir el link-code; el shell lo
+ * re-presenta en el canje (eco verificado por el servidor con
+ * comparación timing-safe sobre los hashes).
+ *
+ * Base64url de 16 bytes (22 chars) — dentro del rango 8-256 de la ruta.
+ */
+export function getOrCreateShellNonce(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const existing = localStorage.getItem(SHELL_NONCE_KEY);
+    if (existing) return existing;
+    const bytes = new Uint8Array(16);
+    (window.crypto || (window as unknown as { msCrypto?: Crypto }).msCrypto)?.getRandomValues(
+      bytes
+    );
+    const nonce = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    localStorage.setItem(SHELL_NONCE_KEY, nonce);
+    return nonce;
+  } catch {
+    return ''; // localStorage bloqueado: el flujo legacy cubre
+  }
+}
+
+/**
+ * Lee el nonce que el shell entregó al login por la URL de entrada
+ * (?shell-nonce=… — el webview de la APK NO comparte localStorage con
+ * el shell). Devuelve '' si no viene (navegador normal, PWA, web):
+ * sin nonce no hay link-code y el retorno legacy cubre.
+ */
+export function readShellNonceFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const nonce = new URLSearchParams(window.location.search).get(SHELL_NONCE_PARAM);
+    return nonce && nonce.length >= 8 && nonce.length <= 256 ? nonce : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Pide un link-code con la sesión actual (cookie preferentemente) y el
+ * nonce del shell (B4). Devuelve el code en claro o null (sin sesión,
+ * sin nonce o error de red — el caller cae al retorno legacy).
+ */
+export async function requestLinkCode(nonce: string): Promise<{ code: string; expiresIn: number } | null> {
+  if (!nonce) return null;
+  // Bearer legacy si existe (dual-mode): la cookie viaja sola por
+  // credentials; el JWT del fragment aún no se ha validado aquí.
+  const bearer = readWebToken();
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/link-code'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+      body: JSON.stringify({ nonce }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (data?.success && typeof data.code === 'string') {
+      return { code: data.code, expiresIn: Number(data.expiresIn) || 60 };
+    }
+    return null;
+  } catch {
+    return null; // sin red: retorno legacy
+  }
+}
+
+/**
+ * Construye la URL del App Link de retorno (B4): el webview navega aquí
+ * tras pedir el link-code; Android la entrega a la APK (verificada por
+ * assetlinks.json) como appUrlOpen con el code (UN solo uso, 60 s) y el
+ * eco del nonce. Sin token en la URL en NINGÚN caso.
+ */
+export function buildAuthCompleteUrl(code: string, nonce: string): string {
+  const base = process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
+  const url = new URL('/auth/complete', base);
+  url.searchParams.set('code', code);
+  url.searchParams.set('nonce', nonce);
+  return url.toString();
+}
+
+/**
+ * Canje code+nonce → sesión NATIVA (B4, lado shell): el shell de la APK
+ * llama esto al recibir el appUrlOpen con https://…/auth/complete.
+ * Devuelve el token opaco (una sola vez) o null (código inválido,
+ * consumido, expirado o nonce incorrecto).
+ */
+export async function exchangeLinkCode(
+  code: string,
+  nonce: string
+): Promise<{ token: string; expiresAt: string } | null> {
+  try {
+    const res = await fetch(buildApiUrl('/api/auth/exchange'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, nonce }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (data?.success && typeof data.token === 'string') {
+      return { token: data.token, expiresAt: String(data.expiresAt) };
+    }
+    return null;
+  } catch {
+    return null; // sin red: se reintenta el login completo
+  }
+}
+
 /**
  * Revoca la sesión actual en el servidor (logout, B2): la cookie se
  * expira (Set-Cookie Max-Age=0) y la fila de sesión se revoca. Fire

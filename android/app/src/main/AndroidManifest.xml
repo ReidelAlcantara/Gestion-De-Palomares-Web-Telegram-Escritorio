@@ -30,6 +30,23 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="palomagest" android:host="auth" />
             </intent-filter>
+            <!-- B4 (plan fase 1, PG-10): App Link VERIFICADO para el
+                 retorno del login. El retorno navega a
+                 https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+                 (ni JWT ni token opaco viajan por URL — viaja un código
+                 de un solo uso) y Android lo entrega a la APK SOLO si el
+                 origen publica nuestra huella en
+                 /.well-known/assetlinks.json (huella pública de la
+                 keystore v2, verificada en cada build por
+                 release-apk.yml). El esquema custom palomagest:// se
+                 conserva ARRIBA como fallback durante 2 versiones de APK
+                 (adopción de App Links). Requiere release APK (B5). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="gestiondepalomares.cu" android:pathPrefix="/auth" />
+            </intent-filter>
         </activity>
 
         <provider

@@ -4,6 +4,73 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.12.0] — 2026-11-29: App Links verificados + código temporal web→APK
+
+#### Contexto
+Bloque **B4 (parte web)** de la fase 1 de sesiones (docs/plan-fase1-sesiones.md,
+hallazgo **PG-10** de la auditoría 2026-11-28). El esquema custom
+`palomagest://auth#token=…` no es verificable (cualquier app puede
+registrar el esquema) y transporta el JWT completo en el deep link. Con
+B4, el retorno del login con Google a la APK viaja por un **App Link
+verificado** (`https://gestiondepalomares.cu/auth/complete?code=…&nonce=…`)
+y la credencial NUNCA viaja por URL: viaja un **código de un solo uso
+(60 s)** con eco de nonce, canjeado por una sesión nativa propia. Los
+endpoints (`/api/auth/link-code`, `/api/auth/exchange`) llegaron en B1
+(PR #3); este bloque completa el flujo cliente y sirve la verificación
+de dominio. **Dual-mode intacto**: el deep link custom queda como
+fallback durante 2 versiones de APK (adopción); B6 lo retira.
+
+#### B4 — App Links verificados (web)
+- `public/.well-known/assetlinks.json`: huella pública del keystore v2
+  (`2F:16:CA:…:7F:2A`) servida por el origen sin redirects — Android
+  solo entrega `https://…/auth/…` a `com.ada.palomagest.com` si el
+  origen publica esta declaración. E2E smoke: `GET
+  /.well-known/assetlinks.json` → 200 con la huella correcta
+  (regresión de la verificación de App Links).
+- **Flujo completo del canje**: el shell de la APK genera un nonce
+  (localStorage del origen `https://localhost`) y lo anexa al
+  `login_uri` del botón de Google (`?shell-nonce=…`) — Google conserva
+  el query al redirigir de vuelta al callback, así el webview de la APK
+  (que corre en el **origen público**, sin localStorage compartido con
+  el shell) puede leerlo. Tras validar el JWT del fragment, el webview
+  pide UN link-code (`POST /api/auth/link-code {nonce}` — la cookie de
+  B2 autentica) y navega al App Link `/auth/complete?code=…&nonce=…`.
+- `tryNativeReturn` sustituido: **primero** el App Link con link-code;
+  si el nonce no llegó, el link-code falla o no hay red → **fallback
+  legacy** `palomagest://auth#palomagest-token=…` (se conserva 2
+  versiones de APK; B6 lo retira).
+- **Lado shell** (`appUrlOpen`): maneja `https://…/auth/complete` —
+  canjea `code+nonce` en `/api/auth/exchange` → sesión **nativa**
+  (token opaco rotatorio `kind:'native'`, `platform:'android'`) y
+  valida el usuario. El esquema legacy sigue atendido en paralelo.
+- Página `/auth/complete`: aterrizaje del App Link en navegador (APK no
+  instalada / verificación pendiente) — limpia el query de la barra
+  (el code no queda expuesto) y guía al usuario.
+- `AndroidManifest.xml`: nuevo `intent-filter` con
+  `android:autoVerify="true"` para `https://gestiondepalomares.cu/auth`
+  — **requiere release APK, coordinada con B5** (el pipeline firma con
+  la keystore v2 cuya huella pública publica assetlinks.json).
+- `consumeAuthHash`: el query (`?shell-nonce=…`) se **conserva** al
+  limpiar el fragment (el webview lo necesita para el link-code).
+- **Matriz de prueba manual** (docs/fase1-pasos-manuales.md): APK
+  WebView-login, navegador del sistema, PWA instalada y `adb shell pm
+  get-app-links com.ada.palomagest.com` — no reproducible en CI.
+
+#### Tests
+- +18 unitarios (`session-b4-app-links.test.ts`): assetlinks/manifest,
+  emisión (401 sin sesión, 400 nonce malformado, hash-only en BD),
+  canje (nativo sin Set-Cookie, replay → `consumed`, nonce
+  incorrecto → **fail-closed** el código queda quemado, `expired`,
+  `invalid-code`, 400) y helpers del cliente (nonce idempotente,
+  shell-nonce por URL, body exacto de link-code/exchange, null en
+  fallos) → **suite 762/762**.
+- E2E flows: `app-links.flows.spec.ts` (webview APK simulado con UA
+  «; wv»: link-code → App Link SIN token en la URL; sin nonce →
+  fallback legacy; `/auth/complete` limpia el query; smoke de
+  assetlinks.json 200 con huella) → **25/25**.
+
+---
+
 ## [4.11.0] — 2026-11-29: canje initData → sesión propia en Telegram
 
 #### Contexto
