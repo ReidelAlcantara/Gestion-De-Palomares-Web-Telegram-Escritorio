@@ -8,6 +8,11 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { validateInitData, initdataRejectionHint } from '@/lib/telegram-initdata';
+import {
+  getSessionTokenFromBearer,
+  getSessionTokenFromCookie,
+  validateSession,
+} from '@/lib/session';
 
 // ============================================
 // Secreto JWT (v4.9.0, PG-08 — auditoría 2026-11-28)
@@ -210,23 +215,56 @@ export function verifyJWT(token: string): Record<string, unknown> | null {
 }
 
 // ============================================
-// Extraer userId de la request (soporta ambos métodos)
-// 1. initData de Telegram (header X-Telegram-Init-Data)
-// 2. JWT token (header Authorization: Bearer <token>)
+// Extraer el contexto de autenticación de la request
+// (plan fase 1, bloque B1 — docs/plan-fase1-sesiones.md)
 //
-// Usa cache en memoria para reducir queries a la BD.
+// Cadena de métodos, EN ORDEN:
+//   1. Cookie opaca '__Host-palomagest-session' (web/PWA/QvaPay) —
+//      HttpOnly, el JS nunca la toca (PG-05)
+//   2. Bearer opaco (APK/nativo — mismo token, otro transporte)
+//   3. Bearer JWT legacy (SOLO durante la migración dual-mode; B6 lo retira)
+//   4. X-Telegram-Init-Data (legacy, se retira en B6; mientras tanto
+//      cada request lo revalida con la ventana vigente)
 //
-// REVOCACIÓN (Fase 2): los JWT llevan tv (tokenVersion) en el
-// payload; se valida contra users.tokenVersion en BD. Un bump
-// del valor (endpoint /api/auth/revoke-tokens) invalida todas
-// las sesiones JWT emitidas con versiones anteriores, con una
-// latencia máxima de CACHE_TTL_MS (60s) por el cache.
-// Los JWT antiguos sin tv se tratan como 0 (migración suave:
-// las sesiones existentes siguen válidas).
+// Cada método que no resuelve cae al siguiente (compatibilidad total:
+// los tres canales + Google OAuth siguen funcionando igual).
+//
+// El token opaco (32 bytes base64url) NO lleva puntos; el JWT legacy
+// lleva 2 — la distinción es trivial y sin ambigüedad.
+//
+// REVOCACIÓN (dual): los JWT legacy llevan tv (tokenVersion) validado
+// contra users.tokenVersion (latencia ≤60 s por el cache); las sesiones
+// opacas se validan contra su fila en Session (revocación por fila,
+// TTL deslizante/absoluto, detección de replay — misma latencia ≤60 s
+// por el cache de session.ts).
 // ============================================
-export async function extractUserId(request: Request): Promise<string | null> {
+
+/** Método con el que la request autenticó. */
+export type AuthMethod = 'cookie' | 'bearer-opaque' | 'bearer-jwt' | 'initdata';
+
+/** Resultado de la autenticación: userId + método que lo resolvió. */
+export interface AuthContext {
+  userId: string;
+  method: AuthMethod;
+}
+
+export async function extractAuthContext(request: Request): Promise<AuthContext | null> {
   try {
-    // Método 1: JWT token (web/PWA)
+    // Método 1: cookie opaca (web/PWA/QvaPay — HttpOnly)
+    const cookieToken = getSessionTokenFromCookie(request);
+    if (cookieToken) {
+      const userId = await validateSession(cookieToken);
+      if (userId) return { userId, method: 'cookie' };
+    }
+
+    // Método 2: Bearer opaco (APK/nativo)
+    const bearerToken = getSessionTokenFromBearer(request);
+    if (bearerToken) {
+      const userId = await validateSession(bearerToken);
+      if (userId) return { userId, method: 'bearer-opaque' };
+    }
+
+    // Método 3: Bearer JWT legacy (solo durante la migración dual-mode)
     const authHeader = request.headers.get('Authorization');
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
@@ -240,7 +278,10 @@ export async function extractUserId(request: Request): Promise<string | null> {
         const cachedVersion = getCachedUserId(cacheKey);
         if (cachedVersion !== null) {
           // cachedVersion almacena el tokenVersion como string
-          return Number(cachedVersion) === tokenVersion ? userId : null;
+          if (Number(cachedVersion) === tokenVersion) {
+            return { userId, method: 'bearer-jwt' };
+          }
+          return null;
         }
 
         const user = await db.user.findUnique({
@@ -250,13 +291,18 @@ export async function extractUserId(request: Request): Promise<string | null> {
 
         if (user) {
           setCachedUserId(cacheKey, String(user.tokenVersion));
-          return user.tokenVersion === tokenVersion ? userId : null;
+          if (user.tokenVersion === tokenVersion) {
+            return { userId, method: 'bearer-jwt' };
+          }
         }
+        // JWT válido pero tv antiguo (revocado): no cae a initData —
+        // un header Authorization explícito que falla NO debe
+        // autenticar por otro método.
         return null;
       }
     }
 
-    // Método 2: initData de Telegram
+    // Método 4: initData de Telegram (legacy)
     const initDataHeader = request.headers.get('X-Telegram-Init-Data');
     if (initDataHeader) {
       // v4.8.1: validación centralizada (lib/telegram-initdata) —
@@ -282,7 +328,7 @@ export async function extractUserId(request: Request): Promise<string | null> {
           const cacheKey = `tg:${telegramId}`;
           const cached = getCachedUserId(cacheKey);
           if (cached) {
-            return cached;
+            return { userId: cached, method: 'initdata' };
           }
 
           const user = await db.user.findUnique({
@@ -292,7 +338,7 @@ export async function extractUserId(request: Request): Promise<string | null> {
 
           if (user?.id) {
             setCachedUserId(cacheKey, user.id);
-            return user.id;
+            return { userId: user.id, method: 'initdata' };
           }
           return null;
         }
@@ -304,6 +350,19 @@ export async function extractUserId(request: Request): Promise<string | null> {
     console.error('[AUTH] Error extracting userId:', error);
     return null;
   }
+}
+
+// ============================================
+// Extraer userId de la request (soporta los 4 métodos)
+// ============================================
+// Wrapper de compatibilidad: TODOS los endpoints existentes siguen
+// llamando extractUserId; los endpoints nuevos de sesión usan
+// extractAuthContext cuando necesitan saber el método (p. ej.
+// /api/auth/session informa sessionMode, /api/auth/refresh decide
+// rotar vs. migrar según venga por cookie/Bearer opaco o JWT legacy).
+// ============================================
+export async function extractUserId(request: Request): Promise<string | null> {
+  return (await extractAuthContext(request))?.userId ?? null;
 }
 
 // ============================================

@@ -29,6 +29,11 @@ const users: Record<string, { tokenVersion: number }> = {
 
 vi.mock('@/lib/db', () => ({
   db: {
+    // v4.10 (plan fase 1 B1): revoke-tokens además revoca las filas de
+    // Session (doble defensa) — el mock necesita el delegate.
+    session: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const u = users[where.id];
