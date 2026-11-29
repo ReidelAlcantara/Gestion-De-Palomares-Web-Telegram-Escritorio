@@ -94,9 +94,13 @@ export function AccountScreen() {
         });
         const data = await res.json();
         if (res.ok) {
-          // El canal Telegram autentica por initData en cada petición: la
-          // ruta NO emite JWT. login(null, …) persiste el usuario sin
-          // contaminar localStorage con un token inexistente (2026-11-14).
+          // B3 (plan fase 1): el tap explícito en la pantalla de elección
+          // usa la MISMA ruta legacy /api/auth/telegram (upsert sin sesión)
+          // — el arranque del AuthProvider ya habrá canjeado initData→
+          // cookie en la mayoría de las entradas; esta llamada solo
+          // garantiza la fila del usuario y refleja el perfil en el
+          // store. login(null, …) persiste el usuario sin contaminar
+          // localStorage con un token inexistente (2026-11-14).
           login(null, data.user);
           setRegistered(true);
           setTipsCompleted(Boolean(data.user?.tipsCompleted));

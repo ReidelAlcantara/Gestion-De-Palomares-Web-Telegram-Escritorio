@@ -1,30 +1,26 @@
-// ============================================
-// AUTH PROVIDER - PalomaGest
-// Proveedor de autenticación unificado multiplataforma.
-// - Telegram: initData del TelegramProvider (automática) O sesión
-//   JWT QvaPay a elección del usuario (F6, plan v1.1 §7-F6)
-// - Web/PWA/mini-app QvaPay (B2, plan fase 1): sesión propia opaca en
-//   cookie '__Host-' HttpOnly — el token NUNCA está al alcance del JS
-//   (PG-05). El JWT en localStorage queda como legacy/migración y el
-//   arranque promuebe legacy→cookie al validarlo.
-// - APK (Capacitor) y webview de la APK: JWT en localStorage (legacy
-//   hasta B5, que lo muda a almacenamiento seguro con token opaco).
-// - Browser: sin autenticación (modo desarrollo)
-//
-// v4.2.0 — bootstrap de sesión por hash (#palomagest-token=…):
-//   el login con Google en modo redirect vuelve del servidor con el
-//   JWT en el fragment de la URL. Aquí se consume al arrancar y se
-//   limpia la URL antes de continuar. En el navegador normal el
-//   callback ya fijó TAMBIÉN la cookie HttpOnly (B2) — el fragment es
-//   solo compatibilidad con la APK. Si el WebView es el de la APK
-//   (sin puente Capacitor en el origen público), se devuelve la
-//   sesión al shell nativo por deep link palomagest://auth.
-// ============================================
+  // ============================================
+  // AUTH PROVIDER - PalomaGest
+  // Proveedor de autenticación unificado multiplataforma.
+  // - Telegram (B3, plan fase 1): al arrancar, UN canje initData →
+  //   sesión propia (cookie HttpOnly); la initData deja de viajar en
+  //   cada request y queda como fallback legacy (B6 lo retira). El
+  //   logout explícito ('logged-out') NUNCA se canjea en automático.
+  // - Telegram (legacy, durante la migración): initData del
+  //   TelegramProvider en cada petición.
+  // - Web/PWA/mini-app QvaPay (B2, plan fase 1): sesión propia opaca en
+  //   cookie '__Host-' HttpOnly — el token NUNCA está al alcance del JS
+  //   (PG-05). El JWT en localStorage queda como legacy/migración y el
+  //   arranque promueve legacy→cookie al validarlo.
+  // - APK (Capacitor) y webview de la APK: JWT en localStorage (legacy
+  //   hasta B5, que lo muda a almacenamiento seguro con token opaco).
+  // - Browser: sin autenticación (modo desarrollo)
+  // ============================================
 'use client';
 
 import {
   apiFetch,
   clearWebSession,
+  exchangeTelegramInitData,
   markCookieSession,
   probeCookieSession,
   refreshSession,
@@ -40,6 +36,7 @@ import { clearOnboardingFlags } from '@/lib/flow';
 import {
   setTelegramIdentityChoice,
   clearTelegramIdentityChoice,
+  getTelegramIdentityChoice,
   isTelegramAuthenticated,
 } from '@/lib/telegram-identity';
 import { useTelegramIdentityChoice } from '@/components/hooks/useTelegramIdentity';
@@ -134,6 +131,14 @@ interface AuthProviderProps {
  * webview de la APK o fallback sin cookie) la toma el arranque según
  * el contexto. El hash SIEMPRE se limpia de la barra/historial.
  */
+// ============================================
+// v4.2.0 — bootstrap de sesión por hash (#palomagest-token=…):
+// el login con Google en modo redirect vuelve del servidor con el
+// JWT en el fragment de la URL. consumeAuthHash() lo consume al
+// arrancar y limpia la URL; si el WebView es el de la APK (sin puente
+// Capacitor en el origen público), la sesión se devuelve al shell
+// nativo por deep link (tryNativeReturn).
+// ============================================
 function consumeAuthHash(): { token: string | null; error: string | null } {
   if (typeof window === 'undefined') return { token: null, error: null };
   const hash = window.location.hash;
@@ -363,6 +368,64 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // Telegram autentica SOLO con la identidad de Telegram — la
         // initData (validada con firma en cada request). Sin restauración
         // de JWT en este canal (la identidad QvaPay se retiró del canal).
+        //
+        // B3 (plan fase 1, PG-06): si NO hay sesión propia válida y la
+        // elección de identidad NO es 'logged-out', se hace UN canje
+        // automático initData→sesión: el servidor valida la initData UNA
+        // vez y fija la cookie HttpOnly — a partir de ahí la webview viaja
+        // con sesión propia y la initData deja de viajar en cada request.
+        // El logout EXPLÍCITO se preserva: con 'logged-out' nunca se
+        // canjea en automático (la initData sigue presente en el webview,
+        // pero no cuenta como sesión hasta el tap en la pantalla de
+        // elección). Sin red o rechazo: el fallback legacy initData
+        // sigue autenticando (B6 lo retira).
+        const choice = getTelegramIdentityChoice();
+        if (choice === 'logged-out') {
+          setIsLoading(false);
+          return;
+        }
+
+        // ¿Ya hay sesión propia? Sondeo sin initData ni Bearer: solo la
+        // cookie HttpOnly puede autenticar el sondeo.
+        const probe = await probeCookieSession();
+        if (probe && probe.ok) {
+          setUser(probe.user ?? null);
+          setToken(null);
+          setSessionMode('cookie');
+          markCookieSession();
+          if (probe.user) {
+            try {
+              localStorage.setItem(WEB_USER_KEY, JSON.stringify(probe.user));
+            } catch {
+              /* localStorage bloqueado */
+            }
+          }
+          setIsLoading(false);
+          return;
+        }
+
+        const exchanged = await exchangeTelegramInitData();
+        if (exchanged && exchanged.ok) {
+          // Canje exitoso: la cookie quedó fijada por el Set-Cookie del
+          // servidor (transporte 'web'). La sesión opaca rota en el
+          // servidor; el token NO existe para el JS (PG-05).
+          setUser(exchanged.user ?? null);
+          setToken(null);
+          setSessionMode('cookie');
+          markCookieSession();
+          if (exchanged.user) {
+            try {
+              localStorage.setItem(WEB_USER_KEY, JSON.stringify(exchanged.user));
+            } catch {
+              /* localStorage bloqueado */
+            }
+          }
+        }
+        // Canje rechazado (initData inválida/expirada), sin red o sin
+        // sesión previa: el canal sigue operando con el fallback legacy
+        // (initData en cada request) — la pantalla de elección volverá
+        // a guiar al usuario si hace falta. isAuthenticated sigue
+        // dependiendo de la initData presente (comportamiento histórico).
         setIsLoading(false);
         return;
       }
@@ -662,8 +725,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // 'logged-out' → ninguna; resto → comportamiento histórico).
   // B2: fuera de Telegram, autenticado = sesión por cookie operativa
   // (el token es null por diseño) O Bearer presente (APK/fallback).
+  // B3: en Telegram, una sesión propia por cookie tras el canje
+  // también cuenta como autenticado (la initData queda como fallback).
   const isAuthenticated = platform === 'telegram'
-    ? isTelegramAuthenticated({
+    ? sessionMode === 'cookie' ||
+      isTelegramAuthenticated({
         choice: telegramIdentityChoice,
         hasTelegramUser: !!telegram.user,
       })

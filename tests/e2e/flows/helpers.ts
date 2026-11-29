@@ -223,11 +223,22 @@ export async function installFlowsMocks(
   //     sessionMode 'opaque'; Bearer → 200 con su modo; sin auth → 401.
   //     Con session.status 401 se simula una sesión muerta en ambos
   //     transportes (el test "token muerto" lo cubre igual que antes).
+  //     B3 (canal Telegram): el sondeo del arranque va SIN initData y
+  //     SIN Bearer — solo la cookie — así que la initData NO puede
+  //     autenticar el sondeo (misma semántica que probeCookieSession:
+  //     solo lo que el navegador adjunta solo cuenta).
   await page.route('**/api/auth/session', (route) => {
     const req = route.request();
     record(req.url(), null);
     capture(req.headers());
     const mode = authModeOf(req.headers());
+    const initDataHeader = req.headers()['x-telegram-init-data'] ?? '';
+    if (initDataHeader) {
+      // El sondeo NUNCA debe llevar initData (B3): si llega, la initData
+      // legacy autenticaría y el canje parecería innecesario — se
+      // rechaza para reflejar el contrato del probe sin credenciales.
+      return json(route, 401, { error: 'Token inválido, expirado o revocado' });
+    }
     if (mode === 'none') {
       return json(route, 401, { error: 'Token inválido, expirado o revocado' });
     }
