@@ -23,6 +23,7 @@ import { db } from '@/lib/db';
 import { createJWT } from '@/lib/auth';
 import { checkTelegramLinkStatusRateLimit, getClientIP } from '@/lib/rate-limit';
 import { normalizeLinkCode } from '@/lib/telegram-link-server';
+import { buildSessionCookie, createSession } from '@/lib/session';
 
 export async function GET(request: NextRequest) {
   try {
@@ -97,20 +98,35 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'pending' });
     }
 
-    return NextResponse.json({
-      status: 'linked',
-      token,
-      user: {
-        id: user.id,
-        username: user.username,
-        loftName: user.loftName,
-        loftPhoto: user.loftPhoto,
-        location: user.location,
-        tipsCompleted: user.tipsCompleted,
-        telegramId: user.telegramId,
-        qvaPayUsername: user.qvaPayUsername,
-      },
+    // B2 (plan fase 1, PG-05): el login web «Continuar con Telegram»
+    // también emite la sesión propia opaca como cookie HttpOnly (este
+    // endpoint es el 4º emisor de sesión web). El JWT legacy sigue en
+    // el body por compatibilidad con la APK durante la migración.
+    const session = await createSession({
+      userId: user.id,
+      kind: 'cookie',
+      platform: 'web',
     });
+
+    return NextResponse.json(
+      {
+        status: 'linked',
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          loftName: user.loftName,
+          loftPhoto: user.loftPhoto,
+          location: user.location,
+          tipsCompleted: user.tipsCompleted,
+          telegramId: user.telegramId,
+          qvaPayUsername: user.qvaPayUsername,
+        },
+      },
+      {
+        headers: { 'Set-Cookie': buildSessionCookie(session.token, session.expiresAt) },
+      }
+    );
   } catch (error) {
     console.error('[TELEGRAM-LINK] Error consultando estado:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });

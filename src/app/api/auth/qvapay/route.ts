@@ -33,6 +33,7 @@ import { createJWT } from '@/lib/auth';
 import { checkQvaPayLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { verifyQvaPayInitData } from '@/lib/qvapay';
 import { resolveQvaPayAccount } from '@/lib/qvapay-auth-server';
+import { buildSessionCookie, createSession } from '@/lib/session';
 
 export async function POST(request: NextRequest) {
   try {
@@ -101,6 +102,19 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // B2 (plan fase 1, PG-05): además del JWT legacy en el body —
+    // compatibilidad con clientes desplegados y fallback documentado
+    // del webview de QvaPay si no persistiera cookies — se emite la
+    // sesión propia opaca como cookie '__Host-' HttpOnly sobre ESTE
+    // mismo origen (la mini-app sirve la app desde aquí). El token del
+    // body queda como transporte alternativo (mismo backend, dos
+    // transportes: plan §5, riesgo «webview sin cookies»).
+    const session = await createSession({
+      userId: account.userId,
+      kind: 'cookie',
+      platform: 'qvapay',
+    });
+
     // Sesión JWT idéntica a la de Google: 30 días, revocable con
     // tokenVersion (bump en /api/auth/revoke-tokens). Sin email: la
     // identidad de QvaPay es el uuid (dentro del usuario en BD).
@@ -109,20 +123,25 @@ export async function POST(request: NextRequest) {
       30
     );
 
-    return NextResponse.json({
-      success: true,
-      token,
-      isNewAccount: account.isNewAccount,
-      user: {
-        id: account.userId,
-        username: account.username,
-        loftName: account.loftName,
-        location: account.location,
-        tipsCompleted: account.tipsCompleted,
-        telegramId: account.telegramId,
-        qvaPayUsername: account.qvaPayUsername,
+    return NextResponse.json(
+      {
+        success: true,
+        token,
+        isNewAccount: account.isNewAccount,
+        user: {
+          id: account.userId,
+          username: account.username,
+          loftName: account.loftName,
+          location: account.location,
+          tipsCompleted: account.tipsCompleted,
+          telegramId: account.telegramId,
+          qvaPayUsername: account.qvaPayUsername,
+        },
       },
-    });
+      {
+        headers: { 'Set-Cookie': buildSessionCookie(session.token, session.expiresAt) },
+      }
+    );
   } catch (error) {
     console.error('Error en login QvaPay:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });

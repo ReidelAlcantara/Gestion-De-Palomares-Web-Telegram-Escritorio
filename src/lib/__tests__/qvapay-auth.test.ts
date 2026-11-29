@@ -50,6 +50,11 @@ let failNextCreateOnce = false;
 
 vi.mock('@/lib/db', () => ({
   db: {
+    // B2 (plan fase 1): los emisores de sesión web crean la fila opaca
+    // (createSession de src/lib/session.ts) — el mock solo materializa la fila.
+    session: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...data })),
+    },
     user: {
       findUnique: vi.fn(async ({ where }: { where: Record<string, string> }) => {
         if (where.qvaPayUuid) return users.find((u) => u.qvaPayUuid === where.qvaPayUuid) || null;

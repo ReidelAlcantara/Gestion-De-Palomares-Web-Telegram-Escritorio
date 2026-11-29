@@ -11,6 +11,7 @@ import { validateInitData, initdataRejectionHint } from '@/lib/telegram-initdata
 import {
   getSessionTokenFromBearer,
   getSessionTokenFromCookie,
+  isAllowedWebOrigin,
   validateSession,
 } from '@/lib/session';
 
@@ -248,11 +249,35 @@ export interface AuthContext {
   method: AuthMethod;
 }
 
+// ============================================
+// CSRF para sesiones por cookie (plan fase 1, bloque B2)
+// ============================================
+// La cookie '__Host-palomagest-session' es una credencial AMBIENTE: el
+// navegador la adjunta solo, así que un sitio malicioso podría intentar
+// que el usuario dispare un POST contra la API con su sesión. SameSite=Lax
+// ya bloquea el caso general (los POST cross-site no llevan la cookie);
+// esta verificación central añade la segunda barrera para TODAS las rutas
+// de una sola vez: si la petición autentica POR COOKIE y es mutante
+// (POST/PUT/PATCH/DELETE), el Origin/Referer — si el navegador lo envía —
+// debe estar en la allowlist de orígenes web.
+//
+// Peticiones SIN Origin ni Referer (APK con Bearer, curl, server-to-server)
+// pasan sin fricción: no son sujetos de CSRF. El canal Bearer no se toca
+// (no es una credencial ambiente). Los métodos seguros (GET/HEAD/OPTIONS)
+// tampoco: no mutan estado.
+const CSRF_SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 export async function extractAuthContext(request: Request): Promise<AuthContext | null> {
   try {
     // Método 1: cookie opaca (web/PWA/QvaPay — HttpOnly)
     const cookieToken = getSessionTokenFromCookie(request);
     if (cookieToken) {
+      // B2 (CSRF): cookie + método mutante → exigir Origin permitido.
+      // Se evalúa ANTES de validar la sesión: el rechazo es barato y no
+      // gasta el presupuesto de la BD ni renueva el TTL deslizante.
+      if (!CSRF_SAFE_METHODS.has(request.method.toUpperCase()) && !isAllowedWebOrigin(request)) {
+        return null;
+      }
       const userId = await validateSession(cookieToken);
       if (userId) return { userId, method: 'cookie' };
     }

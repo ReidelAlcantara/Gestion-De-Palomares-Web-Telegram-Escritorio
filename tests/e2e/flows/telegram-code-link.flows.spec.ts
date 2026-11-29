@@ -82,9 +82,13 @@ test.describe('Login web con Telegram por código', () => {
     await expect(page.getByText('¡Conectado!')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Configurar Palomar')).toBeVisible({ timeout: 10_000 });
 
-    // JWT persistido + una sola llamada a start (el polling no re-pide)
-    const stored = await page.evaluate(() => localStorage.getItem('palomagest-web-token'));
-    expect(stored).toBe(E2E_TOKEN);
+    // B2: el login fija la cookie HttpOnly; este mock NO la simula (sin
+    // Set-Cookie) → el sondeo falla y el cliente degrada a Bearer con el
+    // token del body (fallback documentado del plan §5). La persistencia
+    // es asíncrona (llega tras el sondeo): se espera con poll.
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('palomagest-web-token')))
+      .toBe(E2E_TOKEN);
     expect(startCalls).toBe(1);
   });
 
