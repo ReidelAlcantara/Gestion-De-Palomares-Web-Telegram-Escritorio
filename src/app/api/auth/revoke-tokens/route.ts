@@ -4,21 +4,21 @@
 // POST - Invalida TODOS los JWT emitidos para el usuario
 //        autenticado (web/PWA/email y desktop).
 //
-// Mecanismo (Fase 2): incrementa users.tokenVersion; los JWT
-// llevan tv en el payload y extractUserId los rechaza si no
-// coincide con el valor vigente en BD.
+// Mecanismo (Fase 2 + plan fase 1 B1, Doble defensa):
+//   1. Incrementa users.tokenVersion → invalida todos los JWT legacy
+//      (extrae tv del payload y extractUserId lo rechaza si no coincide).
+//   2. Revoca TODAS las filas de Session del usuario → invalida todas
+//      las sesiones propias opacas (cookie web y Bearer nativo).
 //
-// Latencia: el cache de autorización (60s por instancia
-// serverless) hace que la revocación se aplique en menos de
-// un minuto — las sesiones no duran más de 60s tras el bump.
-//
-// NOTA: no afecta sesiones de Telegram initData (se validan
-// contra la BD en cada request, no emiten JWT).
+// Latencia: el cache de autorización (60s por instancia serverless)
+// hace que la revocación se aplique en menos de un minuto — las
+// sesiones no duran más de 60s tras el bump/revocación.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { revokeAllForUser } from '@/lib/session';
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,18 +40,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Incrementar tokenVersion: invalida todos los JWT previos
+    // 1. Incrementar tokenVersion: invalida todos los JWT previos
     const updated = await db.user.update({
       where: { id: userId },
       data: { tokenVersion: { increment: 1 } },
       select: { tokenVersion: true },
     });
 
+    // 2. Revocar todas las sesiones propias del usuario (plan fase 1
+    // B1): cookie web + Bearer nativo, fila a fila.
+    const revokedSessions = await revokeAllForUser(userId);
+
     return NextResponse.json({
       success: true,
       tokenVersion: updated.tokenVersion,
+      revokedSessions,
       message:
-        'Sesiones revocadas. Los tokens anteriores dejan de validar en menos de 60 segundos.',
+        'Sesiones revocadas (JWT legacy y sesiones propias). Los tokens anteriores dejan de validar en menos de 60 segundos.',
     });
   } catch (error) {
     console.error('Error al revocar tokens:', error);

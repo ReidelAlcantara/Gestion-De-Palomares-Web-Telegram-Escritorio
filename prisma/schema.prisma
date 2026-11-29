@@ -198,6 +198,7 @@ model User {
   marketListings    MarketListing[]                      // Publicaciones de venta en el mercado
   purchases         MarketListing[]    @relation("MarketPurchase")  // Compras realizadas en el mercado
   emailAccount      EmailAccount?                        // Cuenta de email (login sin Telegram)
+  sessions          Session[]                            // Sesiones propias opacas (plan fase 1 — PG-05/06/10)
 
   @@map("users")
 }
@@ -1060,4 +1061,79 @@ model StepUpChallenge {
   @@unique([userId, purpose])   // Un challenge vivo por usuario y propósito
   @@index([expiresAt])          // Limpieza de expirados
   @@map("step_up_challenges")
+}
+
+// ============================================
+// SESIONES PROPIAS OPACAS (plan fase 1 — PG-05/PG-06/PG-10 del
+// informe de remediación v4.9.0 §5.1, docs/plan-fase1-sesiones.md)
+// ============================================
+// Una sola credencial, dos transportes:
+//   - cookie '__Host-palomagest-session' HttpOnly (web/PWA/QvaPay)
+//   - Bearer opaco en almacenamiento seguro del APK
+// El token opaco (32 bytes base64url, SIN puntos — distinguible del
+// JWT legacy que lleva 2) viaja UNA vez al cliente; la BD guarda solo
+// su hash SHA-256 como PK. TTL deslizante de 7 d (se renueva al usarse)
+// con vencimiento absoluto de 30 d.
+//
+// Rotación y detección de robo: cada login crea una FAMILIA nueva
+// (familyId) y cada /api/auth/refresh rota el token — la fila ANTIGUA
+// queda marcada con replacedById + retiredAt. Si un token ya retirado
+// se vuelve a presentar (replay — señal de token robado: el legítimo
+// rotó y el atacante conserva la copia vieja), se revoca la familia
+// COMPLETA. El estado de rotación vive en la fila RETIRADA, nunca en
+// la nueva: la nueva siempre nace limpia (un rotatedFromId en la fila
+// nueva daría falsos positivos al primer uso tras el refresh).
+//
+// Revocación doble defensa: tokenVersion (bump global) se MANTIENE y
+// /api/auth/revoke-tokens además revoca todas las filas del usuario.
+// ============================================
+model Session {
+  id               String    @id                                // hash SHA-256 del token opaco (nunca el token)
+  userId           String                                       // Dueño de la sesión
+  user             User      @relation(fields: [userId], references: [id])
+  familyId         String                                       // Grupo de rotación (login → familia nueva)
+  kind             String                                       // 'cookie' | 'native'
+  platform         String                                       // 'web' | 'qvapay' | 'android' | 'telegram'
+  deviceLabel      String?                                      // Etiqueta visible para "sesiones activas" (futuro)
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())                     // Último uso real (renueva el TTL deslizante)
+  expiresAt        DateTime                                      // Deslizante (now + 7 d en cada uso)
+  absoluteExpiresAt DateTime                                     // Tope duro (createdAt + 30 d)
+  revokedAt        DateTime?                                     // Revocada (logout / revoke-tokens / replay de familia)
+  replacedById     String?                                      // (fila RETIRADA) id del token que la reemplazó — replay = presentar una fila con este campo
+  retiredAt        DateTime?                                     // Momento de la rotación (fila antigua)
+
+  @@index([userId])           // revokeAllForUser (logout global / revoke-tokens)
+  @@index([familyId])         // revocación por familia (detección de robo)
+  @@index([absoluteExpiresAt]) // limpieza de expiradas
+  @@map("sessions")
+}
+
+// ============================================
+// CÓDIGOS DE ENLACE WEB → APK (plan fase 1, bloques B1/B4 — PG-10)
+// ============================================
+// Código de un solo uso (60 s) para canjear la sesión web del
+// navegador por un token nativo del shell de la APK. El JWT/token
+// NUNCA vuelve a viajar por URL, fragment o deep link: viaja un
+// código opaco + nonce generado por el shell (eco verificado — quien
+// intercepte solo el código no puede canjearlo).
+//
+// Sin FK a users/sessions (mismo criterio que step_up_challenges):
+// filas de vida cortísima (60 s + limpieza), la integridad
+// referencial no aporta y el borrado de un usuario no debe frenar
+// por un código ya muerto.
+// ============================================
+model SessionLinkCode {
+  id                String    @id @default(cuid())
+  userId            String                                       // Usuario con sesión web válida que lo emitió
+  creatingSessionId String?                                      // Fila Session emisora (auditoría; null si venía de JWT legacy)
+  codeHash          String    @unique                            // SHA-256 hex del código (nunca el código en claro)
+  nonceHash         String                                       // SHA-256 hex del nonce generado por el shell (eco)
+  createdAt         DateTime  @default(now())
+  expiresAt         DateTime                                      // Caducidad (60 s)
+  consumedAt        DateTime?                                     // Consumo (un solo uso; se consume también con nonce erróneo — fail-closed)
+
+  @@index([userId])           // Telemetría/auditoría por usuario
+  @@index([expiresAt])        // Limpieza de expirados
+  @@map("session_link_codes")
 }
