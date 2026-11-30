@@ -18,29 +18,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- v4.2.0: deep link de retorno del login con Google (modo
-                 redirect). El WebView de la APK completa el flujo en el
-                 origen público y la web devuelve la sesión con
-                 palomagest://auth#palomagest-token=… — MainActivity
-                 (singleTask) lo recibe como appUrlOpen y AuthProvider
-                 persiste el token en el shell local. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="palomagest" android:host="auth" />
-            </intent-filter>
             <!-- B4 (plan fase 1, PG-10): App Link VERIFICADO para el
                  retorno del login. El retorno navega a
                  https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
-                 (ni JWT ni token opaco viajan por URL — viaja un código
-                 de un solo uso) y Android lo entrega a la APK SOLO si el
-                 origen publica nuestra huella en
+                 (ni el JWT ni el token opaco viajan por URL — viaja un
+                 código de un solo uso) y Android lo entrega a la APK SOLO
+                 si el origen publica nuestra huella en
                  /.well-known/assetlinks.json (huella pública de la
                  keystore v2, verificada en cada build por
-                 release-apk.yml). El esquema custom palomagest:// se
-                 conserva ARRIBA como fallback durante 2 versiones de APK
-                 (adopción de App Links). Requiere release APK (B5). -->
+                 release-apk.yml).
+
+                 B6 (teardown): el esquema custom palomagest:// se RETIRÓ
+                 del manifest (tras 2 versiones de APK con dual soporte:
+                 v4.12.0/v4.13.0 — el esquema no era verificable y
+                 transportaba el JWT completo en el deep link). El
+                 retorno del login de Google SOLO puede entrar por este
+                 App Link verificado. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

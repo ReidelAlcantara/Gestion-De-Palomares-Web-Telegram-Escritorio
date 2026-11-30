@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.13.0';
+export const APP_VERSION = '4.14.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.14.0',
+    date: '2026-12-01',
+    title: 'Endurecimiento final: ninguna credencial vuelve a viajar por una URL',
+    changes: [
+      '🚫 El login con Google ya NO pone el token en la dirección de la página: la sesión llega SOLO como cookie protegida (HttpOnly) — cierra el último punto donde un token podía quedar en la barra, el historial o un enlace compartido (PG-05)',
+      '🔗 El esquema interno palomagest:// se RETIRA de la app de Android: el retorno del login entra ÚNICAMENTE por el App Link verificado del certificado de la APK — ninguna app maliciosa puede suplantar el retorno (PG-10)',
+      '⏱️ Los datos de Telegram caducan a las 24 horas (antes 7 días): se presentan UNA sola vez al entrar y la sesión propia (7 días deslizantes) hace el resto — un dato copiado ya no sirve durante días (PG-06)',
+      '🧹 Fin del modo dual: las credenciales antiguas (JWT de 30 días) ya no autentican — solo sirven UNA vez para canjearse por la nueva sesión al actualizar la app',
+      '📱 IMPORTANTE para la APK: para entrar con Google se requiere la versión 4.12.0 o superior de la app (la actualización llega sola desde la propia app)',
+    ],
+  },
   {
     version: '4.13.0',
     date: '2026-11-30',
@@ -378,7 +390,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       '👆 KPIs clicables: cada tarjeta del Resumen Global lleva directo a su módulo (Palomas → Mi Palomar, En Cría → Cría, Salud → Tratamientos, Capturas → Capturas)',
       '💊 KPI "Salud" honesto: ahora cuenta los tratamientos VIGENTES hoy (antes contaba los creados en 30 días, sumando tratamientos ya terminados)',
       '📴 Sin conexión: si la red falla, el dashboard lo dice claro y ofrece un botón Reintentar (antes mostraba "registra tu primera paloma" aunque el palomar estuviera lleno)',
-      '✏️ Corregida la errata "reproducciónes" y el plural en los mensajes del Insight; el sello PRIME solo se muestra con licencia activa',
+      '✏️ Corregida la errata "reproducciónés" y el plural en los mensajes del Insight; el sello PRIME solo se muestra con licencia activa',
       '🔔 El acceso a la suscripción usa un icono de corona honesto — antes era una campana con punto rojo falso de "notificaciones sin leer"',
       '🧪 Suite ampliada a 481 tests automáticos (+25: feed de actividad, KPIs y tiempos relativos)',
     ],
@@ -496,7 +508,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       '↩️ FIX Android: el botón de retroceso del sistema ya no cierra la app — retrocede a la pantalla anterior (palomas, capturas, tratamientos, reproducción, formularios, etc.)',
       '🗂️ Si el menú lateral está abierto, el botón de retroceso lo cierra primero',
-      '🚪 En la pantalla principal, doble pulsación de retroceso para salir (con aviso, para evitar salidas accidentales)'
+      '🚪 En la pantalla principal, doble pulsación de retroceso para salir (con aviso, para evitar salidas accidentales)',
     ],
   },
   {
@@ -579,7 +591,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       '💎 Sistema de puntos acumulables canjeables por licencia (500pts = 1 año)',
       '🥇 Premiación automática: 1º=200pts, 2º=120pts, 3º=80pts',
       '🏪 Mercado común: publica y compra palomas/artículos de todos los usuarios',
-      '🔔 Dialog de actualización automática al detectar nueva versión',
+      '🔔 Dialog de actualización automático al detectar nueva versión',
     ],
   },
   {
