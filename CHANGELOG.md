@@ -4,6 +4,66 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.13.0] — 2026-11-30: APK con almacenamiento seguro + migración transparente del legacy
+
+#### Contexto
+Bloque **B5** de la fase 1 de sesiones (docs/plan-fase1-sesiones.md,
+hallazgo **PG-05**). El shell de la APK guardaba el token en el
+localStorage del WebView (legible por cualquier código con acceso al
+contenedor, y sobrevive en backups de apps). B5 lo lleva al
+**almacenamiento seguro respaldado por el Keystore de Android** y
+migra transparentemente a los usuarios existentes.
+
+#### B5 — Almacenamiento seguro (Keystore) + migración
+- **Plugin `capacitor-secure-storage-plugin@0.14.2`** (decisión de
+  dependencia documentada: `@capacitor-community/secure-storage` NO
+  existe en npm; este es el equivalente Keystore-backed con peer
+  `@capacitor/core >=8.0.0` compatible con Capacitor 8 del proyecto;
+  verificado: cifra con clave del AndroidKeyStore no exportable).
+  Registrado por el `cap sync` del pipeline de release-apk.yml.
+- **`src/lib/native-token.ts` (nuevo)**: el token opaco rotatorio del
+  shell vive en el storage seguro — caché en memoria (apiFetch la lee
+  al construir headers de forma síncrona) + escritura async
+  best-effort (offline no rompe la sesión). El token NUNCA vuelve a
+  tocar localStorage: `readWebToken` prefiere el nativo,
+  `refreshSession('native')` persiste al storage seguro en el shell,
+  `revokeSessionOnServer` lo lee antes del wipe, `clearWebSession`
+  limpia caché + storage + marca de migración.
+- **Migración transparente** (`migrateLegacyToSecureStorage`, al
+  arranque del shell): JWT legacy en localStorage → canje
+  `POST /api/auth/refresh {kind:'native',platform:'android'}` con el
+  Bearer legacy → token opaco al storage seguro → **WIPE** de
+  localStorage + marca no sensible de migración. 401 limpia el residuo
+  muerto; 429/5xx/sin red conservan el legacy (reintento al próximo
+  arranque; el Bearer legacy sigue autenticando mientras tanto). El
+  usuario no ve nada: la sesión sigue viva con el transporte nuevo.
+- **`login()` / `appUrlOpen` (App Link y deep link legacy) /
+  `refreshSession`**: el shell escribe TODO token al storage seguro;
+  localStorage queda para usuario/no-sensible.
+- `detectPlatform`: el token nativo en caché cuenta como sesión web
+  (el shell se restaura como 'web' tras migrar).
+- **appUrlOpen robusto**: el rechazo async de `App.addListener` se
+  captura (un shell sin plugin App ya no rompe la cola de microtareas
+  del arranque — hallazgo del E2E).
+
+#### Tests
+- **+14 unitarios** (`session-b5-secure-storage.test.ts`): storage
+  seguro (set/init/clear, token jamás en localStorage), migración
+  (canje con contrato exacto, wipe + marca, idempotencia, 401 vs
+  429/sin red, residuo con token ya presente, no-op fuera del shell)
+  e integración con api.ts (prioridad del nativo, revoke con nativo,
+  clearWebSession limpia todo). **Suite 776/776.**
+- **E2E flows** (`secure-storage.flows.spec.ts`, shell simulado con
+  `androidBridge` + `PluginHeaders` + `nativePromise` — el mecanismo
+  REAL de enrutamiento de @capacitor/core): migración completa (canje +
+  storage + wipe + dashboard), arranque post-migración autenticando
+  con el opaco SIN localStorage, JWT muerto sin bucle, logout limpia el
+  storage, web intacta. **31/31** en la suite completa.
+- **v4.13.0** en los 5 puntos: `version.ts`, `package.json`,
+  `build.gradle` (41300), `CHANGELOG.md`, lockfile.
+
+---
+
 ## [4.12.0] — 2026-11-29: App Links verificados + código temporal web→APK
 
 #### Contexto

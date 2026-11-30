@@ -32,6 +32,12 @@ import {
   revokeSessionOnServer,
   WEB_USER_KEY,
 } from '@/lib/api';
+import {
+  initNativeToken,
+  getNativeTokenSync,
+  migrateLegacyToSecureStorage,
+  setNativeToken,
+} from '@/lib/native-token';
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback, useRef } from 'react';
 import { detectPlatform, type Platform } from '@/lib/platform';
 import { useTelegram } from './TelegramProvider';
@@ -289,10 +295,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setSessionMode(newToken ? 'bearer' : null);
       setToken(newToken);
       if (newToken) {
-        try {
-          localStorage.setItem(WEB_TOKEN_KEY, newToken);
-        } catch {
-          /* localStorage bloqueado */
+        if (capacitor) {
+          // B5 (plan fase 1): el shell de la APK escribe el token en el
+          // ALMACENAMIENTO SEGURO (Keystore) — localStorage queda solo
+          // para el usuario (no sensible) y el fallback legacy de la
+          // migración. Best-effort async: la caché ya lo tiene para
+          // apiFetch al instante.
+          void setNativeToken(newToken);
+          try {
+            localStorage.removeItem(WEB_TOKEN_KEY);
+          } catch {
+            /* localStorage bloqueado */
+          }
+        } else {
+          // Webview de la APK en el origen público (retorno Google) o
+          // fallback sin cookie: localStorage transitorio (la sesión
+          // del webview se devuelve al shell por link-code/deep link).
+          try {
+            localStorage.setItem(WEB_TOKEN_KEY, newToken);
+          } catch {
+            /* localStorage bloqueado */
+          }
         }
       } else {
         localStorage.removeItem(WEB_TOKEN_KEY);
@@ -390,6 +413,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     const initAuth = async () => {
+      // B5 (plan fase 1, PG-05): en el SHELL de la APK, cargar el token
+      // nativo del almacenamiento seguro (Keystore) a la caché en memoria
+      // y correr la MIGRACIÓN transparente del legacy: JWT en
+      // localStorage → canje /api/auth/refresh (kind native) → token
+      // opaco en storage seguro + WIPE del localStorage. El usuario no
+      // ve nada: la sesión sigue viva con el transporte nuevo. Fuera del
+      // shell (web/PWA/Telegram/QvaPay) ambos son no-ops.
+      await initNativeToken();
+      await migrateLegacyToSecureStorage();
+
       // F7 (2026-11-09, hallazgo E2E "login Google redirect en navegador
       // limpio"): consumir el hash de retorno de Google ANTES de detectar
       // la plataforma. consumeAuthHash() guarda el JWT en localStorage, y
@@ -497,8 +530,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // ---- Caso A (legacy, intacto): webview de la APK volviendo del
         // Google-redirect. La cookie de ESTE origen no le sirve al shell
         // nativo (cross-origin): se persiste el token del fragment, se
-        // valida y se devuelve la sesión al shell por deep link. La APK
-        // migra a sesión propia en B5 — este flujo NO se toca aquí.
+        // valida y se devuelve la sesión al shell por link-code/App Link
+        // (B4) con deep link legacy como fallback. La APK ya tiene
+        // sesión propia nativa (B5) — este flujo NO se toca aquí.
         if (hashToken && apkWebview) {
           try {
             localStorage.setItem(WEB_TOKEN_KEY, hashToken);
@@ -595,7 +629,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // puede llegar SIN usuario guardado (primera sesión del
         // dispositivo) — el token se valida igual y el usuario que
         // responde se persiste como copia local.
-        const legacyToken = hashToken || savedToken;
+        // B5: el SHELL de la APK ya tiene su token en el storage seguro
+        // (caché, cargado al arrancar — la migración legacy→opaco ya
+        // corrió o no había legacy). Con token nativo NO hay caso
+        // "cookie": el Bearer nativo es EL transporte del shell.
+        const nativeToken = capacitor ? getNativeTokenSync() : null;
+        const legacyToken = hashToken || savedToken || nativeToken;
         if (!legacyToken) {
           // Sin sesión de ningún tipo: pantalla de acceso (histórico).
           setIsLoading(false);
@@ -605,10 +644,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // Persistir como fallback: la cookie no está disponible, así que
         // el Bearer es el transporte de esta sesión (qvapay sin cookies:
         // permanente; web: transicional hasta el próximo login).
-        try {
-          localStorage.setItem(WEB_TOKEN_KEY, legacyToken);
-        } catch {
-          /* localStorage bloqueado */
+        // B5: en el SHELL no se escribe localStorage — el token ya vive
+        // en el storage seguro (setNativeToken lo escribió al migrar, o
+        // el canje App Link lo hará); localStorage queda sin token.
+        if (capacitor) {
+          try {
+            localStorage.removeItem(WEB_TOKEN_KEY);
+          } catch {
+            /* localStorage bloqueado */
+          }
+        } else {
+          try {
+            localStorage.setItem(WEB_TOKEN_KEY, legacyToken);
+          } catch {
+            /* localStorage bloqueado */
+          }
         }
 
         try {
@@ -736,6 +786,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     import('@capacitor/app')
       .then(({ App }) => {
         if (disposed) return;
+        // El addListener es async en el puente nativo: un rechazo (p. ej.
+        // plugin App ausente en un shell incompleto) NO debe quedar como
+        // unhandledRejection rompiendo la cola de microtareas del
+        // arranque — se captura y el deep link simplemente no atiende.
         App.addListener('appUrlOpen', ({ url }: { url: string }) => {
           // ============================================
           // B4: App Link https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
@@ -765,11 +819,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
                 // sin sesión nueva — el login completo se reintenta.
                 return;
               }
-              try {
-                localStorage.setItem(WEB_TOKEN_KEY, exchanged.token);
-              } catch {
-                return;
-              }
+              // B5: el token NATIVO se escribe al almacenamiento seguro
+              // (Keystore) — nunca a localStorage. La caché en memoria
+              // queda lista para apiFetch al instante.
+              await setNativeToken(exchanged.token);
               // Validar la sesión opaca contra el servidor y fijar usuario
               try {
                 const res = await apiFetch('/api/auth/session');
@@ -803,11 +856,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
           // ============================================
           const deepToken = tokenFromUrlLike(url);
           if (!deepToken) return;
-          try {
-            localStorage.setItem(WEB_TOKEN_KEY, deepToken);
-          } catch {
-            return;
-          }
+          // B5: el shell escribe el JWT legacy al storage seguro como
+          // paso intermedio — la MIGRACIÓN transparente del próximo
+          // arranque lo canjea por opaco (o apiFetch lo autentica tal
+          // cual mientras viva). localStorage NO recibe el token.
+          void setNativeToken(deepToken);
           // Validar la sesión contra el servidor y fijar el usuario
           (async () => {
             try {
@@ -834,6 +887,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
               /* offline: el token queda para el próximo arranque */
             }
           })();
+        }).catch(() => {
+          /* addListener no disponible (shell sin plugin App): sin deep
+             link — NO dejar la excepción romper el arranque. */
         });
       })
       .catch(() => {
