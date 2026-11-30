@@ -2,17 +2,17 @@
   // AUTH PROVIDER - PalomaGest
   // Proveedor de autenticación unificado multiplataforma.
   // - Telegram (B3, plan fase 1): al arrancar, UN canje initData →
-  //   sesión propia (cookie HttpOnly); la initData deja de viajar en
-  //   cada request y queda como fallback legacy (B6 lo retira). El
-  //   logout explícito ('logged-out') NUNCA se canjea en automático.
-  // - Telegram (legacy, durante la migración): initData del
-  //   TelegramProvider en cada petición.
+  //   sesión propia (cookie HttpOnly); la initData ya no autentica por
+  //   header (B6: solo importa en el canje, ventana 24 h). El logout
+  //   explícito ('logged-out') NUNCA se canjea en automático.
   // - Web/PWA/mini-app QvaPay (B2, plan fase 1): sesión propia opaca en
   //   cookie '__Host-' HttpOnly — el token NUNCA está al alcance del JS
-  //   (PG-05). El JWT en localStorage queda como legacy/migración y el
-  //   arranque promueve legacy→cookie al validarlo.
-  // - APK (Capacitor) y webview de la APK: JWT en localStorage (legacy
-  //   hasta B5, que lo muda a almacenamiento seguro con token opaco).
+  //   (PG-05). El Bearer opaco de localStorage queda como transporte
+  //   alternativo (webview de QvaPay sin cookies / transicional en web).
+  // - APK (Capacitor): token opaco rotatorio en el ALMACENAMIENTO SEGURO
+  //   (Keystore — B5). El retorno del login con Google llega por App
+  //   Link verificado (B4: link-code + nonce) — el esquema custom
+  //   palomagest:// y el JWT por URL se RETIRARON en B6 (PG-10).
   // - Browser: sin autenticación (modo desarrollo)
   // ============================================
 'use client';
@@ -27,7 +27,6 @@ import {
   markCookieSession,
   probeCookieSession,
   readShellNonceFromUrl,
-  refreshSession,
   requestLinkCode,
   revokeSessionOnServer,
   WEB_USER_KEY,
@@ -75,7 +74,7 @@ interface AuthContextType {
    * B2 (plan fase 1): transporte de la sesión activa.
    * - 'cookie': sesión opaca en cookie HttpOnly — el token NO existe
    *   para el JS (token queda null); web/PWA/QvaPay con cookies operativas.
-   * - 'bearer': JWT legacy u opaco en localStorage — APK, webview de
+   * - 'bearer': token opaco en Bearer — APK (storage seguro), webview de
    *   la APK y fallback (cookies bloqueadas / webview de QvaPay).
    * - null: sin sesión.
    */
@@ -109,7 +108,6 @@ const AuthContext = createContext<AuthContextType>({
 export const useAuth = () => useContext(AuthContext);
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
-const HASH_TOKEN_PARAM = 'palomagest-token';
 const HASH_ERROR_PARAM = 'palomagest-auth-error';
 export const GOOGLE_ERROR_KEY = 'palomagest-google-error';
 
@@ -123,7 +121,7 @@ function isCapacitorNative(): boolean {
 /**
  * ¿Estamos en el WebView de Android del ORIGEN PÚBLICO (login Google de
  * la APK)? Se detecta por el UA «; wv» SIN puente Capacitor — la misma
- * heurística histórica de tryNativeReturn, ahora compartida.
+ * heurística histórica del retorno al shell, ahora compartida.
  */
 function isAndroidWebView(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -135,73 +133,68 @@ interface AuthProviderProps {
 }
 
 /**
- * Consume el token/error de autenticación que el callback de Google
- * (modo redirect) dejó en el fragment de la URL. B2: ya NO persiste el
- * token — en el navegador el callback fijó la cookie HttpOnly y el
- * fragment es mera compatibilidad; la decisión de persistir (solo
- * webview de la APK o fallback sin cookie) la toma el arranque según
- * el contexto. El hash SIEMPRE se limpia de la barra/historial.
+ * Consume el marcador de retorno del login con Google (modo redirect) y
+ * los errores que el callback dejó en el fragment de la URL.
+ *
+ * B6 (teardown, PG-05/PG-10): el JWT YA NO viaja por la URL — el
+ * callback de Google fija la cookie HttpOnly de la sesión opaca y deja
+ * solo un marcador NO sensible (#auth-return=google) que fuerza la
+ * plataforma 'web' del arranque (la cookie es ilegible para
+ * detectPlatform y sin sesión previa el arranque caería en 'browser',
+ * saltándose la restauración del primer login).
+ *
+ * El hash SIEMPRE se limpia de la barra/historial; el query se
+ * CONSERVA (window.location.search): en el webview de la APK viaja el
+ * ?shell-nonce=… (B4 — lo entregó el shell al abrir el login) que el
+ * arranque necesita para pedir el link-code del retorno por App Link.
  */
-// ============================================
-// v4.2.0 — bootstrap de sesión por hash (#palomagest-token=…):
-// el login con Google en modo redirect vuelve del servidor con el
-// JWT en el fragment de la URL. consumeAuthHash() lo consume al
-// arrancar y limpia la URL; si el WebView es el de la APK (sin puente
-// Capacitor en el origen público), la sesión se devuelve al shell
-// nativo por deep link (tryNativeReturn).
-// ============================================
-function consumeAuthHash(): { token: string | null; error: string | null } {
-  if (typeof window === 'undefined') return { token: null, error: null };
+function consumeAuthHash(): { googleReturn: boolean; error: string | null } {
+  if (typeof window === 'undefined') return { googleReturn: false, error: null };
   const hash = window.location.hash;
-  if (!hash || (!hash.includes(HASH_TOKEN_PARAM) && !hash.includes(HASH_ERROR_PARAM))) {
-    return { token: null, error: null };
-  }
+  if (!hash) return { googleReturn: false, error: null };
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
-  const token = params.get(HASH_TOKEN_PARAM);
+  const googleReturn = params.get('auth-return') === 'google';
   const error = params.get(HASH_ERROR_PARAM);
-  // El token nunca debe quedar en la barra de direcciones/historial.
-  // El query se CONSERVA (window.location.search): en el webview de la
-  // APK puede viajar ?shell-nonce=… (B4 — lo entregó el shell al abrir
-  // el login) y tryNativeReturn lo necesita para pedir el link-code.
+  if (!googleReturn && !error) return { googleReturn: false, error: null };
+  // El marcador/error nunca debe quedar en la barra de direcciones/historial.
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
-  return { token, error };
-}
-
-/** Extrae un token de un hash/URL tipo #palomagest-token=… */
-function tokenFromUrlLike(url: string): string | null {
-  const m = (url || '').match(/[#&]palomagest-token=([^&]+)/);
-  if (!m) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
+  return { googleReturn, error };
 }
 
 /**
- * Retorno al shell nativo de la APK tras el login con Google (modo
- * redirect): el WebView de la APK completa el flujo en el origen
- * público (sin puente Capacitor ahí) y la sesión debe volver al shell.
+ * Retorno de la sesión del webview de la APK al SHELL tras el login con
+ * Google (modo redirect) — B4/B6 (PG-10):
  *
- * B4 (plan fase 1, PG-10) — App Link verificado con link-code:
- *   1. Pide UN link-code con la sesión recién creada + el nonce que el
- *      shell entregó por la URL de entrada (POST /api/auth/link-code —
- *      la cookie de B2 autentica; el nonce NO viaja por localStorage
- *      porque el webview corre en el origen público).
- *   2. Navega al App Link https://gestiondepalomares.cu/auth/complete?code=…
+ *   1. El webview completa el flujo en el ORIGEN PÚBLICO (sin puente
+ *      Capacitor ahí): el callback fijó la cookie HttpOnly de la sesión
+ *      opaca y dejó el eco del ?shell-nonce=… que el shell entregó al
+ *      abrir el login (el webview NO comparte localStorage con el shell).
+ *   2. Con la sesión web ya activa (cookie), se pide UN link-code
+ *      (POST /api/auth/link-code {nonce}) y se navega al App Link
+ *      https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
  *      Android lo entrega a la APK SOLO si el origen publica nuestra
  *      huella en /.well-known/assetlinks.json; el shell canjea el code
- *      por una sesión NATIVA propia en /api/auth/exchange. Ni el JWT
- *      ni el token opaco viajan por URL: viaja un código de un solo
- *      uso de 60 s con eco de nonce.
- *   3. FALLBACK (2 versiones de APK, adopción de App Links): si el
- *      link-code falla (sin sesión, sin nonce, sin red, rate-limit),
- *      se conserva el deep link legacy palomagest://auth#palomagest-token=…
- *      con el JWT en el fragment. Se retira en B6.
+ *      por una sesión NATIVA propia en /api/auth/exchange. Ni el JWT ni
+ *      el token opaco viajan por URL: viaja un código de un solo uso de
+ *      60 s con eco de nonce.
  *
- * Si nadie atiende el link (p. ej. WebView de terceros), la página
- * permanece como sesión web normal: sin costo, sin bucles.
+ * B6: el esquema custom palomagest:// se RETIRÓ — si el link-code falla
+ * (sin nonce — APK vieja que no lo anexa —, sin red, rate-limit), la
+ * sesión queda como web normal en el webview y el usuario reintenta el
+ * login desde el shell. Ninguna credencial viaja por deep link nunca.
  */
+async function returnSessionToShell(nonce: string): Promise<boolean> {
+  try {
+    const linkCode = await requestLinkCode(nonce);
+    if (!linkCode) return false;
+    // Navegación al App Link: code + eco del nonce en el query — el
+    // código es de un solo uso y de 60 s; el token NUNCA está aquí.
+    window.location.href = buildAuthCompleteUrl(linkCode.code, nonce);
+    return true;
+  } catch {
+    return false; // la sesión queda como web en el webview
+  }
+}
 
 /**
  * Nonce del shell disponible para el login en curso (B4): el shell de
@@ -210,37 +203,12 @@ function tokenFromUrlLike(url: string): string | null {
  * vuelta de Google conserva el query, así el webview del origen
  * público puede leerlo para pedir el link-code (el webview NO comparte
  * localStorage con el shell: corre en el origen público). Fuera del
- * shell devuelve '' (sin nonce → retorno legacy).
+ * shell devuelve '' (sin nonce la sesión queda como web).
  */
 export function shellNonceForLogin(): string {
   if (typeof window === 'undefined') return '';
   if (!isCapacitorNative()) return ''; // solo el shell de la APK
   return getOrCreateShellNonce();
-}
-
-async function tryNativeReturn(token: string): Promise<void> {
-  try {
-    if (isCapacitorNative()) return; // ya estamos en el shell nativo
-    if (!isAndroidWebView()) return; // navegador normal: sesión web
-
-    // B4: intentar PRIMERO el App Link verificado (código, no token).
-    // El nonce llega por la URL de entrada (?shell-nonce=…) — el shell
-    // lo escribió al abrir el login y el webview corre en el origen
-    // público (sin localStorage compartido con el shell).
-    const shellNonce = readShellNonceFromUrl();
-    const linkCode = shellNonce ? await requestLinkCode(shellNonce) : null;
-    if (linkCode) {
-      // Navegación al App Link: code + eco del nonce en el query — el
-      // código es de un solo uso y de 60 s; el token NUNCA está aquí.
-      window.location.href = buildAuthCompleteUrl(linkCode.code, shellNonce);
-      return; // la navegación entrega la URL a la APK (assetlinks.json)
-    }
-
-    // Fallback legacy (se retira en B6): deep link custom con el JWT
-    window.location.href = `palomagest://auth#${HASH_TOKEN_PARAM}=${encodeURIComponent(token)}`;
-  } catch {
-    /* heurística best-effort */
-  }
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
@@ -258,19 +226,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const sessionSeqRef = useRef(0);
 
   // 2026-11-14 (auditoría): el token puede ser null — el canal Telegram
-  // autentica por initData en cada petición (X-Telegram-Init-Data) y NO
-  // emite JWT. Antes, AccountScreen llamaba login(data.token, …) con un
-  // token inexistente y localStorage quedaba contaminado con el literal
+  // viaja con su sesión propia (cookie del canje B3) y NO persiste token.
+  // Antes, AccountScreen llamaba login(data.token, …) con un token
+  // inexistente y localStorage quedaba contaminado con el literal
   // "undefined" (restauraciones futuras de identidad QvaPay en el canal
   // fallaban al validar ese JWT fantasma).
   //
   // B2 (plan fase 1, PG-05): elección del transporte según contexto. Los
-  // emisores ya fijan la cookie HttpOnly junto al token del body; el
-  // cliente que PUEDE usar cookie deja de persistir el token en
-  // localStorage (ilegible para XSS). El shell nativo de la APK
-  // (origen https://localhost, cross-origin con la API), el webview de
-  // la APK (retorno del Google-redirect) y el canal Telegram conservan
-  // el comportamiento legacy (su migración es B3/B5).
+  // emisores fijan la cookie HttpOnly junto al token opaco del body (B6:
+  // ya NO emiten JWT — el body lleva el MISMO token de la cookie como
+  // transporte alternativo); el cliente que PUEDE usar cookie deja de
+  // persistir el token en localStorage (ilegible para XSS). El shell
+  // nativo de la APK (origen https://localhost, cross-origin con la API),
+  // el webview de la APK (retorno del Google-redirect) y el canal
+  // Telegram conservan el Bearer (el shell con storage seguro: B5).
   const login = useCallback((newToken: string | null, newUser: AuthUser) => {
     const seq = ++sessionSeqRef.current;
     setUser(newUser);
@@ -289,18 +258,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
       (detected === 'web' || detected === 'qvapay' || detected === 'browser');
 
     if (!cookieCapable || !newToken) {
-      // Legacy (APK/webview de la APK) o Telegram (token null): el
-      // token se persiste como hasta ahora — la APK no puede usar la
-      // cookie (cross-origin) y su migración a token opaco es B5.
+      // APK (Bearer con token opaco en el storage seguro: B5), webview de
+      // la APK o Telegram (token null): el token se persiste como hasta
+      // ahora — la APK no puede usar la cookie (cross-origin).
       setSessionMode(newToken ? 'bearer' : null);
       setToken(newToken);
       if (newToken) {
         if (capacitor) {
           // B5 (plan fase 1): el shell de la APK escribe el token en el
           // ALMACENAMIENTO SEGURO (Keystore) — localStorage queda solo
-          // para el usuario (no sensible) y el fallback legacy de la
-          // migración. Best-effort async: la caché ya lo tiene para
-          // apiFetch al instante.
+          // para el usuario (no sensible). Best-effort async: la caché
+          // ya lo tiene para apiFetch al instante.
           void setNativeToken(newToken);
           try {
             localStorage.removeItem(WEB_TOKEN_KEY);
@@ -310,7 +278,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         } else {
           // Webview de la APK en el origen público (retorno Google) o
           // fallback sin cookie: localStorage transitorio (la sesión
-          // del webview se devuelve al shell por link-code/deep link).
+          // del webview se devuelve al shell por link-code/App Link).
           try {
             localStorage.setItem(WEB_TOKEN_KEY, newToken);
           } catch {
@@ -339,10 +307,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // La cookie es HttpOnly: imposible confirmarla leyéndola. Se sondea
     // el servidor SIN Bearer: si no quedó almacenada (cookies bloqueadas
     // o webview de QvaPay sin persistencia — riesgo documentado en el
-    // plan §5), se degrada con elegancia a Bearer con el token del body:
-    // mejor sesión legacy que ninguna. En QvaPay este fallback es
-    // permanente (se re-evalúa en cada arranque); en web es transicional
-    // (el arranque promueve legacy→cookie al validar la sesión).
+    // plan §5), se degrada con elegancia a Bearer con el token del body
+    // (B6: opaco — el servidor lo acepta como transporte alternativo):
+    // mejor sesión que ninguna. En QvaPay este fallback es permanente
+    // (se re-evalúa en cada arranque); en web es transicional.
     const fallbackToken = newToken;
     void probeCookieSession().then((probe) => {
       if (seq !== sessionSeqRef.current) return; // otra sesión tomó el relevo
@@ -364,8 +332,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     sessionSeqRef.current++;
     // B2: revocar la sesión opaca en el SERVIDOR (cookie expirada + fila
     // revocada) ANTES de limpiar localStorage — el fetch necesita el
-    // token que aún está guardado. Fire-and-forget: si falla (offline o
-    // sesión legacy sin fila) la fila expira sola en el servidor.
+    // token que aún está guardado. Fire-and-forget: si falla (offline)
+    // la fila expira sola en el servidor.
     revokeSessionOnServer();
     // Limpiar cachés de usuario ANTES de borrar la identidad (los
     // limpiadores la necesitan para saber qué borrar)
@@ -423,15 +391,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await initNativeToken();
       await migrateLegacyToSecureStorage();
 
-      // F7 (2026-11-09, hallazgo E2E "login Google redirect en navegador
-      // limpio"): consumir el hash de retorno de Google ANTES de detectar
-      // la plataforma. consumeAuthHash() guarda el JWT en localStorage, y
-      // detectPlatform() cuenta la sesión del localStorage para decidir
-      // 'web' vs 'browser'. Antes, en un navegador SIN sesión previa el
-      // hash se consumía dentro de la rama 'web'… que nunca se ejecutaba
-      // (plataforma 'browser'), así que el usuario volvía del pago/Google
-      // al landing SIN sesión aunque traía un JWT válido en el fragment.
-      const { token: hashToken, error: authError } = consumeAuthHash();
+      // F7 (2026-11-09): el marcador/errores del retorno de Google se
+      // consumen ANTES de detectar la plataforma. B6: el retorno ya no
+      // trae token en el fragment — solo el marcador #auth-return=google
+      // (que fuerza 'web' en el primer login de un dispositivo limpio)
+      // o el error legible del callback.
+      const { googleReturn, error: authError } = consumeAuthHash();
       if (authError) {
         try {
           sessionStorage.setItem(GOOGLE_ERROR_KEY, authError);
@@ -440,31 +405,32 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
       }
 
-      // B2 (plan fase 1, PG-05): un retorno del Google-redirect ES un
-      // navegador web (o el webview de la APK, que va por su caso
-      // legacy) — pero en el PRIMER login el dispositivo aún no tiene ni
-      // token en localStorage ni marca de cookie, así que detectPlatform
-      // devolvería 'browser' y la sesión nunca se aplicaría. Con hash
-      // presente, la plataforma del arranque es 'web' por definición.
-      const detectedPlatform = hashToken ? 'web' : detectPlatform();
+      // B6: un retorno del Google-redirect ES un contexto web — el
+      // callback fijó la cookie HttpOnly (ilegible para detectPlatform)
+      // y sin sesión previa el arranque se detectaría 'browser',
+      // saltándose la restauración del primer login. Con el marcador,
+      // la plataforma del arranque es 'web' por definición.
+      const detectedPlatform = googleReturn ? 'web' : detectPlatform();
       setPlatform(detectedPlatform);
 
       if (detectedPlatform === 'telegram') {
         // v4.6.0 (auth exclusiva por plataforma): la mini-app de
-        // Telegram autentica SOLO con la identidad de Telegram — la
-        // initData (validada con firma en cada request). Sin restauración
-        // de JWT en este canal (la identidad QvaPay se retiró del canal).
+        // Telegram viaja con su SESIÓN PROPIA (cookie del canje B3).
         //
         // B3 (plan fase 1, PG-06): si NO hay sesión propia válida y la
         // elección de identidad NO es 'logged-out', se hace UN canje
         // automático initData→sesión: el servidor valida la initData UNA
-        // vez y fija la cookie HttpOnly — a partir de ahí la webview viaja
-        // con sesión propia y la initData deja de viajar en cada request.
-        // El logout EXPLÍCITO se preserva: con 'logged-out' nunca se
-        // canjea en automático (la initData sigue presente en el webview,
-        // pero no cuenta como sesión hasta el tap en la pantalla de
-        // elección). Sin red o rechazo: el fallback legacy initData
-        // sigue autenticando (B6 lo retira).
+        // vez (ventana 24 h desde B6) y fija la cookie HttpOnly — a
+        // partir de ahí la webview viaja con sesión propia y la initData
+        // deja de viajar en cada request. El logout EXPLÍCITO se
+        // preserva: con 'logged-out' nunca se canjea en automático (la
+        // initData sigue presente en el webview, pero no cuenta como
+        // sesión hasta el tap en la pantalla de elección).
+        //
+        // B6: el fallback legacy por header (X-Telegram-Init-Data) se
+        // RETIRÓ — un canje fallido (sin red, initData de más de 24 h)
+        // deja el canal en la pantalla de identidad; el usuario re-canjea
+        // al reabrir desde el bot, que trae initData fresca.
         const choice = getTelegramIdentityChoice();
         if (choice === 'logged-out') {
           setIsLoading(false);
@@ -507,79 +473,33 @@ export function AuthProvider({ children }: AuthProviderProps) {
             }
           }
         }
-        // Canje rechazado (initData inválida/expirada), sin red o sin
-        // sesión previa: el canal sigue operando con el fallback legacy
-        // (initData en cada request) — la pantalla de elección volverá
-        // a guiar al usuario si hace falta. isAuthenticated sigue
-        // dependiendo de la initData presente (comportamiento histórico).
+        // Canje rechazado (initData inválida/expirada) o sin red: sin
+        // sesión — la pantalla de elección guía al usuario (y el próximo
+        // arranque reintenta el canje con initData fresca del bot).
         setIsLoading(false);
         return;
       }
 
       // Mini-app QvaPay y Web/PWA comparten la MISMA sesión (B2: cookie
       // HttpOnly '__Host-' de sesión opaca; localStorage queda como
-      // legacy/migración y fallback del webview de QvaPay).
+      // transporte alternativo del webview de QvaPay / transicional en
+      // web: el token persistido es el OPACO de la sesión, B6).
       if (detectedPlatform === 'web' || detectedPlatform === 'qvapay') {
-        // v4.2.0: sesión entregada por el callback de Google (redirect);
-        // F7: ya consumida arriba (antes de detectar plataforma).
         const savedToken = localStorage.getItem(WEB_TOKEN_KEY);
         const savedUser = localStorage.getItem(WEB_USER_KEY);
         const capacitor = isCapacitorNative();
         const apkWebview = !capacitor && isAndroidWebView();
+        // B4/B6: el nonce solo existe en la URL si el login lo trajo del
+        // shell de la APK (el webview corre en el origen público y no
+        // comparte localStorage con el shell).
+        const shellNonce = apkWebview ? readShellNonceFromUrl() : '';
 
-        // ---- Caso A (legacy, intacto): webview de la APK volviendo del
-        // Google-redirect. La cookie de ESTE origen no le sirve al shell
-        // nativo (cross-origin): se persiste el token del fragment, se
-        // valida y se devuelve la sesión al shell por link-code/App Link
-        // (B4) con deep link legacy como fallback. La APK ya tiene
-        // sesión propia nativa (B5) — este flujo NO se toca aquí.
-        if (hashToken && apkWebview) {
-          try {
-            localStorage.setItem(WEB_TOKEN_KEY, hashToken);
-          } catch {
-            /* localStorage bloqueado */
-          }
-          try {
-            const res = await apiFetch('/api/auth/desktop/session');
-            if (res.ok) {
-              const data = await res.json();
-              setSessionMode('bearer');
-              setToken(hashToken);
-              setUser(data.user);
-              if (!savedUser) {
-                try {
-                  localStorage.setItem(WEB_USER_KEY, JSON.stringify(data.user));
-                } catch {
-                  /* localStorage bloqueado */
-                }
-              }
-              const store = useAppStore.getState();
-              store.setRegistered(true);
-              store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
-              store.setUserData({
-                username: data.user?.username ?? '',
-                loftName: data.user?.loftName ?? null,
-                loftPhoto: data.user?.loftPhoto ?? null,
-                location: data.user?.location ?? null,
-              });
-              // APK: devolver la sesión al shell nativo. B4: App Link
-              // verificado con link-code (el código viaja, no el token);
-              // si el link-code falla → fallback legacy palomagest://auth.
-              await tryNativeReturn(hashToken);
-            } else {
-              logout();
-            }
-          } catch {
-            /* offline: el token queda guardado para el próximo arranque */
-          }
-          setIsLoading(false);
-          return;
-        }
-
-        // ---- Caso B (B2): PRIORIDAD COOKIE. Sondeo del servidor SIN
+        // ---- Caso A (B2/B6): PRIORIDAD COOKIE. Sondeo del servidor SIN
         // Bearer: solo la cookie HttpOnly (si existe) viaja en la
         // petición — es la única forma de saber si está operativa, porque
-        // el JS no puede leerla por diseño.
+        // el JS no puede leerla por diseño. El webview de la APK vuelve
+        // del Google-redirect con la cookie recién fijada por el
+        // callback (B6: sin token en la URL).
         const probe = await probeCookieSession();
 
         if (probe && probe.ok) {
@@ -596,9 +516,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
               /* localStorage bloqueado */
             }
           }
-          // Promoción: si quedaba un token legacy (sesión pre-B2 o
-          // fallback de QvaPay), la cookie demostró estar operativa —
-          // el token se retira: la cookie es la credencial única.
+          // Un Bearer alternativo que hubiera quedado es redundante: la
+          // cookie demostró estar operativa — se retira.
           if (savedToken) {
             try {
               localStorage.removeItem(WEB_TOKEN_KEY);
@@ -606,9 +525,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
               /* localStorage bloqueado */
             }
           }
-          if (hashToken) {
-            // Login completo vía Google-redirect: reflejar los flags
-            // del store igual que los handlers interactivos
+          if (googleReturn) {
+            // Login completo vía Google-redirect: reflejar los flags del
+            // store igual que los handlers interactivos.
             const store = useAppStore.getState();
             store.setRegistered(true);
             store.setTipsCompleted(Boolean(probe.user?.tipsCompleted));
@@ -618,35 +537,40 @@ export function AuthProvider({ children }: AuthProviderProps) {
               loftPhoto: probe.user?.loftPhoto ?? null,
               location: probe.user?.location ?? null,
             });
+            // Webview de la APK volviendo del Google-redirect: devolver
+            // la sesión al SHELL por App Link verificado (link-code +
+            // nonce — B4). Navega a /auth/complete?code=…&nonce=… SIN
+            // token en la URL (B6: sin deep link legacy).
+            if (apkWebview && shellNonce) {
+              await returnSessionToShell(shellNonce);
+              // Si el link-code falló, la sesión queda como web normal
+              // en el webview (el usuario reintenta desde el shell).
+            }
           }
           setIsLoading(false);
           return;
         }
 
-        // ---- Caso C: sin cookie utilizable (no existe, expiró o el
-        // navegador la bloqueó). ¿Hay token legacy? (hash del redirect
-        // o sesión pre-B2 en localStorage). F7: un retorno de Google
-        // puede llegar SIN usuario guardado (primera sesión del
-        // dispositivo) — el token se valida igual y el usuario que
-        // responde se persiste como copia local.
+        // ---- Caso B: sin cookie utilizable (no existe, expiró o el
+        // navegador la bloqueó). ¿Hay token alternativo? (sesión previa
+        // en localStorage — opaco — o el token nativo del shell).
         // B5: el SHELL de la APK ya tiene su token en el storage seguro
         // (caché, cargado al arrancar — la migración legacy→opaco ya
         // corrió o no había legacy). Con token nativo NO hay caso
         // "cookie": el Bearer nativo es EL transporte del shell.
         const nativeToken = capacitor ? getNativeTokenSync() : null;
-        const legacyToken = hashToken || savedToken || nativeToken;
-        if (!legacyToken) {
+        const fallbackToken = savedToken || nativeToken;
+        if (!fallbackToken) {
           // Sin sesión de ningún tipo: pantalla de acceso (histórico).
           setIsLoading(false);
           return;
         }
 
-        // Persistir como fallback: la cookie no está disponible, así que
-        // el Bearer es el transporte de esta sesión (qvapay sin cookies:
-        // permanente; web: transicional hasta el próximo login).
+        // Persistir como transporte alternativo: la cookie no está
+        // disponible, así que el Bearer sostiene esta sesión (qvapay sin
+        // cookies: permanente; web: transicional hasta el próximo login).
         // B5: en el SHELL no se escribe localStorage — el token ya vive
-        // en el storage seguro (setNativeToken lo escribió al migrar, o
-        // el canje App Link lo hará); localStorage queda sin token.
+        // en el storage seguro; localStorage queda sin token.
         if (capacitor) {
           try {
             localStorage.removeItem(WEB_TOKEN_KEY);
@@ -655,21 +579,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
           }
         } else {
           try {
-            localStorage.setItem(WEB_TOKEN_KEY, legacyToken);
+            localStorage.setItem(WEB_TOKEN_KEY, fallbackToken);
           } catch {
             /* localStorage bloqueado */
           }
         }
 
         try {
-          // Validar el legacy CONTRA EL SERVIDOR con Bearer (apiFetch lo
-          // adjunta solo; el endpoint acepta legacy-jwt y opaco).
+          // Validar la sesión CONTRA EL SERVIDOR con Bearer (apiFetch lo
+          // adjunta solo; el endpoint acepta el token opaco — B6).
           const res = await apiFetch('/api/auth/session');
 
           if (res.ok) {
             const data = await res.json();
             setSessionMode('bearer');
-            setToken(legacyToken);
+            setToken(fallbackToken);
             setUser(data.user);
             if (!savedUser) {
               // Copia local del usuario recién autenticado (fallback
@@ -680,62 +604,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
                 /* localStorage bloqueado */
               }
             }
-            if (hashToken) {
-              // Login completo vía Google-redirect: reflejar los flags
-              // del store igual que los handlers interactivos
-              const store = useAppStore.getState();
-              store.setRegistered(true);
-              store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
-              store.setUserData({
-                username: data.user?.username ?? '',
-                loftName: data.user?.loftName ?? null,
-                loftPhoto: data.user?.loftPhoto ?? null,
-                location: data.user?.location ?? null,
-              });
-            }
-
-            // Promoción legacy→cookie (solo web: navegador estándar con
-            // cookies fiables; en QvaPay se deja para el reintento lazy
-            // de apiFetch al 401 — así un webview sin persistencia de
-            // cookies no crea filas huérfanas en cada arranque). El
-            // refresh migra el JWT a sesión opaca y fija la cookie; el
-            // segundo sondeo confirma que el navegador la guardó antes
-            // de retirar el token legacy.
-            if (detectedPlatform === 'web') {
-              const migrated = await refreshSession('cookie');
-              if (migrated) {
-                const confirm = await probeCookieSession();
-                if (confirm && confirm.ok) {
-                  try {
-                    localStorage.removeItem(WEB_TOKEN_KEY);
-                  } catch {
-                    /* localStorage bloqueado */
-                  }
-                  setToken(null);
-                  setSessionMode('cookie');
-                  markCookieSession();
-                }
-              }
-            }
           } else {
             logout();
           }
         } catch {
           // Sin red: usar la copia local (fallback offline).
-          // F7: si venimos del hash de Google sin copia previa, NO se
-          // hace logout — el token recién obtenido se conserva para que
-          // el próximo arranque con red lo valide (hacer logout aquí
-          // tiraría el login que el usuario acaba de completar).
           if (savedUser) {
             try {
               const parsedUser = JSON.parse(savedUser);
               setSessionMode('bearer');
-              setToken(legacyToken);
+              setToken(fallbackToken);
               setUser(parsedUser);
             } catch {
               logout();
             }
-          } else if (!hashToken) {
+          } else {
             logout();
           }
         }
@@ -758,18 +641,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // (p. ej. «Continuar con Telegram» autentica con initData al instante).
   const telegramIdentityChoice = useTelegramIdentityChoice();
 
-  // v4.2.0 — Deep link palomagest://auth#palomagest-token=…
-  // La APK recibe aquí la sesión que la web obtuvo tras el flujo
-  // Google redirect (el WebView nativo no puede recibirla por
-  // postMessage). Solo en el shell nativo (bridge presente).
-  //
-  // B4 (plan fase 1, PG-10) — App Link verificado: el retorno nuevo
-  // navega a https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+  // B4/B6 (plan fase 1, PG-10) — App Link verificado: el retorno del
+  // login navega a https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
   // (verificado contra assetlinks.json): MainActivity lo recibe como
   // appUrlOpen y AQUÍ el shell canjea code+nonce en /api/auth/exchange
-  // por una sesión NATIVA propia (token opaco rotatorio — el JWT ya no
-  // viaja por deep link). El esquema custom palomagest://auth queda
-  // como fallback legacy (2 versiones de APK; se retira en B6).
+  // por una sesión NATIVA propia (token opaco rotatorio). El esquema
+  // custom palomagest:// se RETIRÓ en B6 — el JWT ya no vuelve a viajar
+  // por deep link (tras 2 versiones de APK con dual soporte).
+  // Solo en el shell nativo (bridge presente).
   // ============================================
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -792,7 +671,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // arranque — se captura y el deep link simplemente no atiende.
         App.addListener('appUrlOpen', ({ url }: { url: string }) => {
           // ============================================
-          // B4: App Link https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+          // B4/B6: App Link https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
+          // (único retorno atendido: el esquema custom palomagest:// se
+          // retiró del manifest y del cliente en B6)
           // ============================================
           let appLinkCode: string | null = null;
           let appLinkNonce: string | null = null;
@@ -806,68 +687,30 @@ export function AuthProvider({ children }: AuthProviderProps) {
               appLinkNonce = parsed.searchParams.get('nonce');
             }
           } catch {
-            /* URL malformada: cae al caso legacy */
+            /* URL malformada: se ignora */
           }
 
-          if (appLinkCode && appLinkNonce) {
-            // Canje del código por la sesión NATIVA (el eco del nonce se
-            // verifica en el servidor, timing-safe sobre los hashes).
-            (async () => {
-              const exchanged = await exchangeLinkCode(appLinkCode as string, appLinkNonce as string);
-              if (!exchanged) {
-                // Código inválido/consumido/expirado o nonce incorrecto:
-                // sin sesión nueva — el login completo se reintenta.
-                return;
-              }
-              // B5: el token NATIVO se escribe al almacenamiento seguro
-              // (Keystore) — nunca a localStorage. La caché en memoria
-              // queda lista para apiFetch al instante.
-              await setNativeToken(exchanged.token);
-              // Validar la sesión opaca contra el servidor y fijar usuario
-              try {
-                const res = await apiFetch('/api/auth/session');
-                if (res.ok) {
-                  const data = await res.json();
-                  setToken(exchanged.token);
-                  setUser(data.user);
-                  const store = useAppStore.getState();
-                  store.setRegistered(true);
-                  store.setTipsCompleted(Boolean(data.user?.tipsCompleted));
-                  store.setUserData({
-                    username: data.user?.username ?? '',
-                    loftName: data.user?.loftName ?? null,
-                    loftPhoto: data.user?.loftPhoto ?? null,
-                    location: data.user?.location ?? null,
-                  });
-                } else {
-                  clearWebSession();
-                  setToken(null);
-                  setUser(null);
-                }
-              } catch {
-                /* offline: el token queda para el próximo arranque */
-              }
-            })();
-            return; // App Link atendido: NO continuar al caso legacy
-          }
+          if (!appLinkCode || !appLinkNonce) return;
 
-          // ============================================
-          // Legacy: palomagest://auth#palomagest-token=… (fallback, B6 lo retira)
-          // ============================================
-          const deepToken = tokenFromUrlLike(url);
-          if (!deepToken) return;
-          // B5: el shell escribe el JWT legacy al storage seguro como
-          // paso intermedio — la MIGRACIÓN transparente del próximo
-          // arranque lo canjea por opaco (o apiFetch lo autentica tal
-          // cual mientras viva). localStorage NO recibe el token.
-          void setNativeToken(deepToken);
-          // Validar la sesión contra el servidor y fijar el usuario
+          // Canje del código por la sesión NATIVA (el eco del nonce se
+          // verifica en el servidor, timing-safe sobre los hashes).
           (async () => {
+            const exchanged = await exchangeLinkCode(appLinkCode as string, appLinkNonce as string);
+            if (!exchanged) {
+              // Código inválido/consumido/expirado o nonce incorrecto:
+              // sin sesión nueva — el login completo se reintenta.
+              return;
+            }
+            // B5: el token NATIVO se escribe al almacenamiento seguro
+            // (Keystore) — nunca a localStorage. La caché en memoria
+            // queda lista para apiFetch al instante.
+            await setNativeToken(exchanged.token);
+            // Validar la sesión opaca contra el servidor y fijar usuario
             try {
-              const res = await apiFetch('/api/auth/desktop/session');
+              const res = await apiFetch('/api/auth/session');
               if (res.ok) {
                 const data = await res.json();
-                setToken(deepToken);
+                setToken(exchanged.token);
                 setUser(data.user);
                 const store = useAppStore.getState();
                 store.setRegistered(true);
@@ -914,7 +757,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // B2: fuera de Telegram, autenticado = sesión por cookie operativa
   // (el token es null por diseño) O Bearer presente (APK/fallback).
   // B3: en Telegram, una sesión propia por cookie tras el canje
-  // también cuenta como autenticado (la initData queda como fallback).
+  // también cuenta como autenticado.
   const isAuthenticated = platform === 'telegram'
     ? sessionMode === 'cookie' ||
       isTelegramAuthenticated({
