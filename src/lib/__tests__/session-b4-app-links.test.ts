@@ -6,6 +6,8 @@
 //   1. ASSETLINKS: public/.well-known/assetlinks.json — JSON válido
 //      con la huella pública del keystore v2 (la misma que verifica
 //      release-apk.yml en cada build) y el package_name del manifest.
+//      (B6: el esquema custom palomagest:// se RETIRÓ del manifest —
+//      el App Link verificado es el único retorno del login.)
 //   2. ENDPOINTS (llegaron en B1 — aquí se fija su contrato dentro
 //      del flujo B4):
 //      - POST /api/auth/link-code: requiere sesión (401 sin ella),
@@ -19,8 +21,8 @@
 //      - getOrCreateShellNonce: crea base64url de 16 bytes y es
 //        idempotente (persiste en localStorage del shell).
 //      - readShellNonceFromUrl: lee ?shell-nonce=… (8-256 chars).
-//      - requestLinkCode: body {nonce} + Bearer legacy si existe;
-//        null sin nonce o con 401/429/5xx/sin red.
+//      - requestLinkCode: body {nonce} + Bearer si existe; null sin
+//        nonce o con 401/429/5xx/sin red.
 //      - buildAuthCompleteUrl: /auth/complete?code=…&nonce=… sobre
 //        el origen público — SIN token en la URL.
 //      - exchangeLinkCode: body {code, nonce} → {token, expiresAt}.
@@ -102,7 +104,6 @@ vi.mock('@/lib/db', () => {
 });
 
 import { SESSION_COOKIE_NAME, hashToken, LINK_CODE_TTL_S } from '@/lib/session';
-import { createJWT } from '@/lib/auth';
 import { POST as linkCodePOST } from '@/app/api/auth/link-code/route';
 import { POST as exchangePOST } from '@/app/api/auth/exchange/route';
 import {
@@ -169,7 +170,7 @@ describe('B4 · /.well-known/assetlinks.json', () => {
     ]);
   });
 
-  it('AndroidManifest declara el intent-filter autoVerify para /auth', () => {
+  it('AndroidManifest: App Link autoVerify y SIN esquema custom (retirado en B6)', () => {
     const manifest = readFileSync(
       join(process.cwd(), 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
       'utf-8'
@@ -177,8 +178,9 @@ describe('B4 · /.well-known/assetlinks.json', () => {
     expect(manifest).toContain('android:autoVerify="true"');
     expect(manifest).toContain('android:host="gestiondepalomares.cu"');
     expect(manifest).toContain('android:pathPrefix="/auth"');
-    // El esquema custom se conserva como fallback (2 versiones de APK)
-    expect(manifest).toContain('android:scheme="palomagest"');
+    // B6 (teardown): el esquema custom palomagest:// se RETIRÓ — solo el
+    // App Link verificado puede devolver la sesión al shell (PG-10)
+    expect(manifest).not.toContain('android:scheme="palomagest"');
   });
 });
 
@@ -440,8 +442,8 @@ describe('B4 · helpers del cliente (api.ts)', () => {
     expect(readShellNonceFromUrl()).toBe('');
   });
 
-  it('requestLinkCode: body {nonce} (+Bearer legacy) y parsea la respuesta', async () => {
-    localStorage.setItem('palomagest-web-token', 'legacy.jwt.b4');
+  it('requestLinkCode: body {nonce} (+Bearer si existe) y parsea la respuesta', async () => {
+    localStorage.setItem('palomagest-web-token', 'token-de-sesion-en-bearer');
     const calls: Array<{ url: string; init: RequestInit }> = [];
     vi.stubGlobal(
       'fetch',
@@ -458,12 +460,12 @@ describe('B4 · helpers del cliente (api.ts)', () => {
     expect(linkCall).toBeDefined();
     expect((linkCall!.init as any).method).toBe('POST');
     expect(JSON.parse(String((linkCall!.init as any).body))).toEqual({ nonce: NONCE });
-    // Bearer legacy adjunto (dual-mode: el JWT del fragment aún vivo)
-    expect(new Headers((linkCall!.init as any).headers).get('authorization')).toBe('Bearer legacy.jwt.b4');
+    // Bearer adjunto si existe (la cookie viaja sola por credentials)
+    expect(new Headers((linkCall!.init as any).headers).get('authorization')).toBe('Bearer token-de-sesion-en-bearer');
     expect((linkCall!.init as any).credentials).toBe('same-origin');
   });
 
-  it('requestLinkCode: 401/429/sin red → null (retorno legacy cubre)', async () => {
+  it('requestLinkCode: 401/429/sin red → null (la sesión queda como web)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'No autorizado' })));
     expect(await requestLinkCode(NONCE)).toBeNull();
 

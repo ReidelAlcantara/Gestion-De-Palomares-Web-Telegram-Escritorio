@@ -10,23 +10,23 @@
 //      revocada → null
 //   4. rotateSession: token nuevo + fila antigua retirada
 //      (replacedById/retiredAt); REPLAY del token viejo → familia
-//      revocada COMPLETA (detección de robo)
+//      revocada COMPLETA (detección de roto)
 //   5. revokeSession / revokeAllForUser
 //   6. Cookie '__Host-': flags completos; expiración (logout)
 //   7. isAllowedWebOrigin: allowlist + previews Vercel + sin Origin
 //   8. link-code + exchange: emisión, canje OK, un solo uso, nonce
 //      (eco + fail-closed), expiración, código inválido
-//   9. extractAuthContext: cookie opaca → Bearer opaco → JWT legacy
-//      (prioridad y compatibilidad dual-mode)
+//   9. extractAuthContext (B6: SOLO cookie opaca → Bearer opaco; el
+//      JWT legacy y la initData por header ya no autentican)
 //  10. Endpoints: session (401/200+sessionMode), refresh (rotación y
-//      migración legacy→opaca), logout (revocación+cookie expirada),
+//      canje legacy→opaco), logout (revocación+cookie expirada),
 //      telegram/exchange (initData inválida → 401 con reason; válida
 //      web → Set-Cookie; válida native → token), CSRF Origin → 403,
 //      revoke-tokens (doble defensa: bump + filas revocadas)
 //
 // NOTA: los tokens/usuarios son DISTINTOS por test para no contaminar
-// los caches en memoria (60 s) de session.ts y auth.ts — mismo
-// criterio que jwt-revocation.test.ts.
+// los caches en memoria (60 s) de session.ts — mismo criterio que
+// jwt-revocation.test.ts.
 // ============================================
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -558,9 +558,9 @@ describe('link-code + exchange (consumeLinkCode)', () => {
 });
 
 // ============================================
-// 9. extractAuthContext: cadena de 4 métodos (dual-mode)
+// 9. extractAuthContext (B6: SOLO sesión propia opaca)
 // ============================================
-describe('extractAuthContext (cookie → Bearer opaco → JWT legacy)', () => {
+describe('extractAuthContext (cookie → Bearer opaco — teardown B6)', () => {
   beforeEach(h.reset);
 
   it('cookie opaca → method cookie', async () => {
@@ -575,34 +575,38 @@ describe('extractAuthContext (cookie → Bearer opaco → JWT legacy)', () => {
     expect(ctx).toEqual({ userId: 'u-bo', method: 'bearer-opaque' });
   });
 
-  it('JWT legacy sigue funcionando (compatibilidad dual-mode) → bearer-jwt', async () => {
+  it('JWT legacy YA NO autentica (B6: solo se canjea en /api/auth/refresh)', async () => {
     h.users.set('u-jwt-legacy', { id: 'u-jwt-legacy', tokenVersion: 0 });
     const jwt = createJWT({ userId: 'u-jwt-legacy', tv: 0 });
     const ctx = await extractAuthContext(reqWithBearer(jwt));
-    expect(ctx).toEqual({ userId: 'u-jwt-legacy', method: 'bearer-jwt' });
+    expect(ctx).toBeNull();
   });
 
-  it('prioridad: cookie presente y válida GANA sobre el Bearer JWT', async () => {
+  it('prioridad: cookie presente y válida GANA sobre el Bearer', async () => {
     const { token } = await createSession({ userId: 'u-prio', kind: 'cookie', platform: 'web' });
-    h.users.set('u-jwt-prio', { id: 'u-jwt-prio', tokenVersion: 0 });
-    const jwt = createJWT({ userId: 'u-jwt-prio', tv: 0 });
     const ctx = await extractAuthContext(
       req('/api/test', {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}`, Authorization: `Bearer ${jwt}` },
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${token}`,
+          Authorization: 'Bearer otro-opaco-de-otra-sesion',
+        },
       })
     );
     expect(ctx).toEqual({ userId: 'u-prio', method: 'cookie' });
   });
 
-  it('cookie opaca INVÁLIDA cae al siguiente método (Bearer JWT)', async () => {
+  it('cookie opaca INVÁLIDA + Bearer JWT legacy → null (dual-mode terminado)', async () => {
     h.users.set('u-fallback', { id: 'u-fallback', tokenVersion: 0 });
     const jwt = createJWT({ userId: 'u-fallback', tv: 0 });
     const ctx = await extractAuthContext(
       req('/api/test', {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=token-opaco-falso`, Authorization: `Bearer ${jwt}` },
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=token-opaco-falso`,
+          Authorization: `Bearer ${jwt}`,
+        },
       })
     );
-    expect(ctx).toEqual({ userId: 'u-fallback', method: 'bearer-jwt' });
+    expect(ctx).toBeNull();
   });
 });
 
@@ -746,16 +750,15 @@ describe('POST /api/auth/logout', () => {
     expect(h.sessions.get(hashToken(token)).revokedAt).not.toBeNull();
   });
 
-  it('JWT legacy → success con revoked:false (sin fila propia)', async () => {
+  it('JWT legacy → 401 (B6: ya no autentica — sin sesión propia que revocar)', async () => {
     h.users.set('u-out-legacy', { id: 'u-out-legacy', tokenVersion: 0 });
     const jwt = createJWT({ userId: 'u-out-legacy', tv: 0 });
     const res = await logoutPOST(
       req('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${jwt}` } })
     );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.success).toBe(true);
-    expect(body.revoked).toBe(false);
+    expect(res.status).toBe(401);
+    // Sin filas creadas ni tocadas
+    expect(h.sessions.size).toBe(0);
   });
 });
 
@@ -800,8 +803,8 @@ describe('POST /api/auth/telegram/exchange', () => {
     expect(h.sessions.size).toBe(0);
   });
 
-  it('initData expirada (8 días) → 401 con reason expired', async () => {
-    const initData = signedInitData(BOT_TOKEN, new Date(Date.now() - 8 * 24 * 3600 * 1000));
+  it('initData expirada (2 días, ventana de 24 h desde B6) → 401 con reason expired', async () => {
+    const initData = signedInitData(BOT_TOKEN, new Date(Date.now() - 2 * 24 * 3600 * 1000));
     const res = await telegramExchangePOST(
       req('/api/auth/telegram/exchange', {
         method: 'POST',
@@ -972,15 +975,22 @@ describe('POST /api/auth/link-code + POST /api/auth/exchange (integración)', ()
 describe('POST /api/auth/revoke-tokens (doble defensa)', () => {
   beforeEach(h.reset);
 
-  it('bump de tokenVersion + revoca TODAS las filas de Session', async () => {
+  it('bump de tokenVersion + revoca TODAS las filas de Session del usuario', async () => {
     h.users.set('u-revoke', { id: 'u-revoke', tokenVersion: 0 });
+    const { token } = await createSession({
+      userId: 'u-revoke',
+      kind: 'native',
+      platform: 'android',
+    });
     await createSession({ userId: 'u-revoke', kind: 'cookie', platform: 'web' });
-    await createSession({ userId: 'u-revoke', kind: 'native', platform: 'android' });
     await createSession({ userId: 'u-inocente', kind: 'cookie', platform: 'web' });
 
-    const jwt = createJWT({ userId: 'u-revoke', tv: 0 });
+    // B6: la revocación global autentica con la sesión propia (Bearer opaco)
     const res = await revokeTokensPOST(
-      req('/api/auth/revoke-tokens', { method: 'POST', headers: { Authorization: `Bearer ${jwt}` } })
+      req('/api/auth/revoke-tokens', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
     );
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -988,17 +998,15 @@ describe('POST /api/auth/revoke-tokens (doble defensa)', () => {
     expect(body.tokenVersion).toBe(1);
     expect(body.revokedSessions).toBe(2); // solo las de u-revoke
 
-    // El JWT viejo (tv=0) ya no valida tras el bump. El cache tv: quedó
-    // poblado con la versión PRE-bump durante el POST; se avanza el reloj
-    // más allá del TTL (60 s) para simular la propagación completa —
-    // misma técnica que jwt-revocation.test.ts.
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date(Date.now() + 61 * 1000));
-      const ctx = await extractAuthContext(reqWithBearer(jwt));
-      expect(ctx).toBeNull(); // tv desfasado tras el bump
-    } finally {
-      vi.useRealTimers();
-    }
+    // TODAS las filas de u-revoke quedaron revocadas
+    const revoked = [...h.sessions.values()].filter((r) => r.revokedAt !== null);
+    expect(revoked.length).toBe(2);
+    expect(revoked.every((r) => r.userId === 'u-revoke')).toBe(true);
+
+    // Y un JWT legacy del usuario (tv=0, pre-bump) YA NO autentica en
+    // ninguna parte (B6: la cadena lo rechaza de raíz; ni siquiera puede
+    // canjearse en refresh — su tv ya no coincide con la vigente).
+    const jwt = createJWT({ userId: 'u-revoke', tv: 0 });
+    expect(await extractAuthContext(reqWithBearer(jwt))).toBeNull();
   });
 });

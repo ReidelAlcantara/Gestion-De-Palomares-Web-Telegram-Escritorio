@@ -7,7 +7,8 @@
 //   3. Google rechaza el token (tokeninfo !ok) → 401
 //   4. aud de OTRA app → 401 (anti replay de tokens ajenos)
 //   5. email_verified false → 401 (sin linking: anti secuestro)
-//   6. googleId ya vinculado → login directo con JWT
+//   6. googleId ya vinculado → login directo con sesión opaca
+//      (B6: cookie HttpOnly + token OPACO en el body)
 //   7. Email existente → LINKING (updateMany con googleId: null,
 //      passwordHash conservado)
 //   8. Email nuevo → CREACIÓN (User + EmailAccount google sin hash)
@@ -20,7 +21,6 @@
 // ============================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { verifyJWT } from '@/lib/auth';
 
 const CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 
@@ -117,6 +117,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { POST as googlePOST } from '@/app/api/auth/google/route';
+import { SESSION_COOKIE_NAME } from '@/lib/session';
 
 type NextInit = ConstructorParameters<typeof NextRequest>[1];
 
@@ -228,7 +229,7 @@ describe('login con cuenta Google ya vinculada', () => {
     process.env.GOOGLE_CLIENT_ID = CLIENT_ID;
   });
 
-  it('devuelve token JWT válido + user, sin crear nada nuevo', async () => {
+  it('devuelve sesión opaca (cookie + token OPACO en el body) + user, sin crear nada', async () => {
     stubTokeninfo(VALID_TOKEN);
     users.push({
       id: 'user-1',
@@ -255,11 +256,16 @@ describe('login con cuenta Google ya vinculada', () => {
     expect(data.success).toBe(true);
     expect(txUserCreate).toBeNull(); // no creó nada
 
-    // El JWT es el mismo formato de sesión (verifyJWT lo valida)
-    const payload = verifyJWT(data.token);
-    expect(payload?.userId).toBe('user-1');
-    expect(payload?.email).toBe('reidel.test@gmail.com');
-    expect(payload?.tv).toBe(0);
+    // B6 (teardown): el body lleva el TOKEN OPACO de la sesión propia
+    // (43 chars base64url, SIN puntos) — ya NO el JWT legacy. La cookie
+    // HttpOnly lleva el MISMO token (una sesión, dos transportes).
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
+    expect(data.token).toHaveLength(43);
+    const setCookie = res.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain(data.token as string);
     expect(data.user.id).toBe('user-1');
   });
 });
@@ -335,9 +341,12 @@ describe('creación de cuenta solo-Google', () => {
     expect(txAccountCreate?.verified).toBe(true);
     expect(txAccountCreate?.email).toBe('reidel.test@gmail.com'); // normalizado
 
-    // Sesión operativa: el JWT valida
-    const payload = verifyJWT(data.token);
-    expect(payload?.userId).toBe('new-user-id');
+    // B6: sesión operativa — token OPACO en el body (transporte
+    // alternativo) + cookie HttpOnly con el MISMO token
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
+    expect(data.token).toHaveLength(43);
+    expect(res.headers.get('set-cookie')).toContain(data.token as string);
     expect(data.user.telegramId).toBe('google-1234567890');
   });
 

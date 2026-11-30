@@ -4,7 +4,9 @@
 // Cubre el bloque B2 del plan (docs/plan-fase1-sesiones.md §B2):
 //   1. EMISORES: los 4 emisores de sesión web fijan la cookie
 //      '__Host-palomagest-session' (HttpOnly; Secure; SameSite=Lax;
-//      Path=/) junto al token legacy en el body (compatibilidad dual)
+//      Path=/). B6 (teardown): el body lleva el TOKEN OPACO de la
+//      MISMA sesión (transporte alternativo de webviews sin cookies)
+//      — ya NO el JWT legacy (el Bearer legacy no autentica rutas).
 //      — /api/auth/google, /api/auth/google/callback (303),
 //      /api/auth/qvapay y /api/auth/telegram-link/status (linked).
 //      En BD queda SOLO el hash de la sesión opaca, kind 'cookie'.
@@ -18,8 +20,8 @@
 //      cascada en logins (F2-fix) ni en peticiones anónimas.
 //
 // NOTA: los tokens/usuarios son DISTINTOS por test para no contaminar
-// los caches en memoria (60 s) de session.ts y auth.ts — mismo
-// criterio que session-core.test.ts.
+// los caches en memoria (60 s) de session.ts — mismo criterio que
+// session-core.test.ts.
 // ============================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -165,7 +167,7 @@ function seedUser(id: string) {
 }
 
 // ============================================
-// 1. EMISORES — Set-Cookie '__Host-' + token legacy en el body
+// 1. EMISORES — Set-Cookie '__Host-' + token OPACO en el body
 // ============================================
 describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
   beforeEach(() => {
@@ -176,7 +178,7 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     process.env.QVAPAY_APP_UUID = 'test-qvapay-uuid';
   });
 
-  it('POST /api/auth/google: 200 con Set-Cookie __Host- + JWT legacy en el body', async () => {
+  it('POST /api/auth/google: 200 con Set-Cookie __Host- + token OPACO en el body', async () => {
     const user = seedUser('u-google-b2');
     ext.verifyGoogleIdToken.mockResolvedValue({ sub: 'g-1', email: 'a@b.c' });
     ext.resolveGoogleAccount.mockResolvedValue({
@@ -207,10 +209,14 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     expect(setCookie).toContain('Path=/');
 
     const body = await res.json();
-    // El JWT legacy (con puntos) sigue en el body: compatibilidad APK
+    // B6 (teardown): el body lleva el token OPACO (sin puntos —
+    // transporte alternativo), NO el JWT legacy
     expect(typeof body.token).toBe('string');
-    expect((body.token as string).split('.')).toHaveLength(3);
+    expect((body.token as string).includes('.')).toBe(false);
     expect(body.user.id).toBe(user.id);
+    // Es el MISMO token de la cookie (una sola sesión, dos transportes)
+    const cookieToken = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`))![1];
+    expect(body.token).toBe(cookieToken);
 
     // En BD quedó la sesión opaca: SOLO el hash como PK, kind cookie
     expect(h.sessions.size).toBe(1);
@@ -219,12 +225,11 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     expect(row.platform).toBe('web');
     expect(row.userId).toBe(user.id);
     // La PK es el hash del token de la cookie — NUNCA el token en claro
-    const cookieToken = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`))![1];
     expect(row.id).toBe(hashToken(cookieToken));
     expect(row.id).not.toBe(cookieToken);
   });
 
-  it('POST /api/auth/google/callback: 303 con Set-Cookie Y token en el fragment', async () => {
+  it('POST /api/auth/google/callback: 303 con Set-Cookie y SIN token en la URL (B6)', async () => {
     const user = seedUser('u-google-cb-b2');
     ext.verifyGoogleIdToken.mockResolvedValue({ sub: 'g-2', email: 'a@b.c' });
     ext.resolveGoogleAccount.mockResolvedValue({
@@ -258,8 +263,12 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
     expect(setCookie).toContain('HttpOnly');
     const location = res.headers.get('location') ?? '';
-    expect(location).toContain('#palomagest-token=');
-    // La sesión opaca quedó en BD (cookie) — el fragment lleva el legacy
+    // B6: el JWT (y cualquier token) YA NO viaja por la URL — solo el
+    // marcador no sensible del retorno
+    expect(location).not.toContain('palomagest-token');
+    expect(location).not.toContain('token=');
+    expect(location).toContain('#auth-return=google');
+    // La sesión opaca quedó en BD (cookie) — única credencial emitida
     expect(h.sessions.size).toBe(1);
     expect([...h.sessions.values()][0].kind).toBe('cookie');
   });
@@ -292,12 +301,13 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
     expect(setCookie).toContain('HttpOnly');
     const body = await res.json();
-    expect((body.token as string).split('.')).toHaveLength(3);
+    // B6: token OPACO en el body (transporte alternativo, no JWT legacy)
+    expect((body.token as string).includes('.')).toBe(false);
     expect(body.user.id).toBe(user.id);
     expect([...h.sessions.values()][0].platform).toBe('qvapay');
   });
 
-  it('GET /api/auth/telegram-link/status (linked): 200 con Set-Cookie + token legacy', async () => {
+  it('GET /api/auth/telegram-link/status (linked): 200 con Set-Cookie + token opaco', async () => {
     const user = seedUser('u-tglink-b2');
     h.telegramLinkCodes.set('AB3D7K', {
       code: 'AB3D7K',
@@ -311,7 +321,8 @@ describe('B2 · Emisores de sesión fijan la cookie HttpOnly', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.status).toBe('linked');
-    expect((body.token as string).split('.')).toHaveLength(3);
+    // B6: token OPACO en el body
+    expect((body.token as string).includes('.')).toBe(false);
     const setCookie = res.headers.get('set-cookie') ?? '';
     expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
     expect(setCookie).toContain('HttpOnly');
@@ -418,7 +429,7 @@ describe('B2 · CSRF central en extractAuthContext', () => {
     expect(ctx).toEqual({ userId: 'u-csrf-5', method: 'bearer-opaque' });
   });
 
-  it('JWT legacy + POST + Origin ajeno → NO se afecta (dual-mode intacto)', async () => {
+  it('JWT legacy + POST → null (B6: ya no autentica, con o sin Origin)', async () => {
     seedUser('u-csrf-6');
     const jwt = createJWT({ userId: 'u-csrf-6', tv: 0 });
     const ctx = await extractAuthContext(
@@ -427,7 +438,7 @@ describe('B2 · CSRF central en extractAuthContext', () => {
         headers: { Authorization: `Bearer ${jwt}`, origin: 'https://evil.example' },
       })
     );
-    expect(ctx).toEqual({ userId: 'u-csrf-6', method: 'bearer-jwt' });
+    expect(ctx).toBeNull();
   });
 });
 
@@ -450,8 +461,9 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
   }
 
   it('Bearer muerto → refresh {kind:native} → persiste el opaco y reintenta con él', async () => {
-    // Sesión legacy en localStorage: plataforma 'web' para apiFetch
-    localStorage.setItem('palomagest-web-token', 'legacy.jwt.dead');
+    // Token de sesión en localStorage (transporte alternativo):
+    // plataforma 'web' para apiFetch
+    localStorage.setItem('palomagest-web-token', 'opaco.muerto.de.sesion.prev');
     const calls: Array<{ url: string; init: RequestInit }> = [];
 
     vi.stubGlobal(
@@ -465,7 +477,7 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
         }
         const auth = new Headers(init.headers).get('authorization') ?? '';
         if (!auth) return jsonResponse(401, { error: 'No autorizado' });
-        if (auth === 'Bearer legacy.jwt.dead') return jsonResponse(401, { error: 'revoked' });
+        if (auth === 'Bearer opaco.muerto.de.sesion.prev') return jsonResponse(401, { error: 'revoked' });
         return jsonResponse(200, { ok: true });
       })
     );
@@ -473,7 +485,7 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
     const res = await apiFetch('/api/pigeons');
     expect(res.status).toBe(200);
 
-    // 1 petición original (legacy) + 1 refresh + 1 reintento (opaco)
+    // 1 petición original (token muerto) + 1 refresh + 1 reintento (opaco)
     expect(calls.filter((c) => c.url.endsWith('/api/pigeons'))).toHaveLength(2);
     const retry = calls.filter((c) => c.url.endsWith('/api/pigeons'))[1];
     expect(new Headers(retry.init.headers).get('authorization')).toBe('Bearer opaco-nuevo-rotado');
@@ -516,7 +528,7 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
   });
 
   it('refresh fallido → limpia la sesión y dispara palomagest-unauthorized (sin bucle)', async () => {
-    localStorage.setItem('palomagest-web-token', 'legacy.jwt.dead');
+    localStorage.setItem('palomagest-web-token', 'opaco.muerto.sin.refresco');
     markCookieSession();
     const unauthorized = vi.fn();
     window.addEventListener('palomagest-unauthorized', unauthorized);
@@ -544,7 +556,7 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
   });
 
   it('401 de un endpoint de LOGIN: ni refresh ni limpieza (F2-fix)', async () => {
-    localStorage.setItem('palomagest-web-token', 'legacy.jwt.stale');
+    localStorage.setItem('palomagest-web-token', 'opaco.stale.de.sesion');
     let refreshCalls = 0;
     const unauthorized = vi.fn();
     window.addEventListener('palomagest-unauthorized', unauthorized);
@@ -568,7 +580,7 @@ describe('B2 · apiFetch: reintento con refresh al 401', () => {
     expect(refreshCalls).toBe(0);
     expect(unauthorized).not.toHaveBeenCalled();
     // La sesión (aunque esté vieja) NO se limpia por un login fallido
-    expect(localStorage.getItem('palomagest-web-token')).toBe('legacy.jwt.stale');
+    expect(localStorage.getItem('palomagest-web-token')).toBe('opaco.stale.de.sesion');
     window.removeEventListener('palomagest-unauthorized', unauthorized);
     vi.unstubAllGlobals();
   });
