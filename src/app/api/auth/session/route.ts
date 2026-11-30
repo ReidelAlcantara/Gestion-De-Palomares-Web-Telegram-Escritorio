@@ -2,33 +2,31 @@
 // API: VALIDAR SESIÓN PROPIA (plan fase 1, bloque B1)
 // GET /api/auth/session
 //
-// Valida la sesión (cookie opaca, Bearer opaco, JWT legacy o initData)
-// y retorna los datos actualizados del usuario + el modo de sesión.
-// Reemplazo gradual de /api/auth/desktop/session (que se mantiene
-// durante toda la migración dual-mode).
+// Valida la sesión y retorna los datos actualizados del usuario +
+// el modo de sesión. Reemplazo gradual de /api/auth/desktop/session
+// (que se mantiene durante toda la migración dual-mode).
 //
 // Autenticación (en orden): cookie '__Host-palomagest-session' →
-// Bearer opaco → Bearer JWT legacy → X-Telegram-Init-Data.
+// Bearer opaco (B6: el Bearer JWT legacy y la initData por header
+// ya no autentican — el legacy se canjea en /api/auth/refresh y la
+// initData en /api/auth/telegram/exchange).
 //
-// Response: { success: true, user: object, sessionMode:
-//   'opaque' | 'legacy-jwt' | 'legacy-initdata' }
+// Response: { success: true, user: object, sessionMode: 'opaque' }
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractAuthContext, type AuthMethod } from '@/lib/auth';
 
-/** Mapa método → sessionMode informado al cliente (B2 decide con esto). */
-const SESSION_MODE_BY_METHOD: Record<AuthMethod, 'opaque' | 'legacy-jwt' | 'legacy-initdata'> = {
+/** Mapa método → sessionMode informado al cliente (B6: siempre opaco). */
+const SESSION_MODE_BY_METHOD: Record<AuthMethod, 'opaque'> = {
   cookie: 'opaque',
   'bearer-opaque': 'opaque',
-  'bearer-jwt': 'legacy-jwt',
-  initdata: 'legacy-initdata',
 };
 
 export async function GET(request: NextRequest) {
   try {
-    // Cadena completa de métodos (extractAuthContext, bloque B1)
+    // Cadena de sesión propia (extractAuthContext, bloque B1/B6)
     const ctx = await extractAuthContext(request);
 
     if (!ctx) {
@@ -61,9 +59,8 @@ export async function GET(request: NextRequest) {
         loftPhoto: user.loftPhoto,
         tipsCompleted: user.tipsCompleted,
       },
-      // Feature flag de respuesta (plan B1): el cliente aún NO cambia
-      // su comportamiento, pero ya puede SONDEAR el modo para la
-      // migración gradual de B2/B3.
+      // Modo de sesión (B6: la cadena ya solo resuelve opaco; el campo
+      // se conserva para los clientes que sondean el transporte).
       sessionMode: SESSION_MODE_BY_METHOD[ctx.method],
     });
   } catch (error) {
