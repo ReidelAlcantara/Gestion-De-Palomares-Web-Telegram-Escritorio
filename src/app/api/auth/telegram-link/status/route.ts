@@ -15,12 +15,12 @@
 //        token obligaría a generar otro código — aceptable y raro).
 //   400 / 429 / 500
 //
-// El JWT entregado es IDÉNTICO al de Google/QvaPay (30 días,
-// {userId, tv}, revocable): las rutas API no distinguen origen.
+// B6 (teardown, plan fase 1): el token entregado es el OPACO de la
+// sesión propia (cookie HttpOnly + transporte alternativo en el body)
+// — el JWT legacy ya no se emite ni autentica rutas.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { createJWT } from '@/lib/auth';
 import { checkTelegramLinkStatusRateLimit, getClientIP } from '@/lib/rate-limit';
 import { normalizeLinkCode } from '@/lib/telegram-link-server';
 import { buildSessionCookie, createSession } from '@/lib/session';
@@ -86,22 +86,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'invalid' });
     }
 
-    const token = createJWT({ userId: user.id, tv: user.tokenVersion ?? 0 }, 30);
-
     // GATE atómico — deleteMany decide la carrera entre polls
-    // concurrentes: SOLO el que borra la fila (count=1) emite el JWT;
+    // concurrentes: SOLO el que borra la fila (count=1) emite la sesión;
     // los demás reciben 'pending' (y el siguiente ciclo ya no ve la
     // fila). Sin doble entrega de sesión (mismo patrón que F5).
     const claimed = await db.telegramLinkCode.deleteMany({ where: { code } });
     if (claimed.count === 0) {
-      // Otro poll concurrente ganó la entrega: sin segundo JWT
+      // Otro poll concurrente ganó la entrega: sin segunda sesión
       return NextResponse.json({ status: 'pending' });
     }
 
-    // B2 (plan fase 1, PG-05): el login web «Continuar con Telegram»
-    // también emite la sesión propia opaca como cookie HttpOnly (este
-    // endpoint es el 4º emisor de sesión web). El JWT legacy sigue en
-    // el body por compatibilidad con la APK durante la migración.
+    // B2 (plan fase 1, PG-05): este endpoint también emite la sesión
+    // propia opaca como cookie HttpOnly. B6 (teardown): el body lleva
+    // el MISMO token opaco (transporte alternativo), no el JWT legacy.
     const session = await createSession({
       userId: user.id,
       kind: 'cookie',
@@ -111,7 +108,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'linked',
-        token,
+        token: session.token,
         user: {
           id: user.id,
           username: user.username,

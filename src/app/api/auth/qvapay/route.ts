@@ -13,7 +13,7 @@
 //              definitiva de la cuenta si no existe.
 //
 // Respuestas:
-//   200 { success:true, token, user, isNewAccount }  → sesión JWT 30 d
+//   200 { success:true, token, user, isNewAccount }  → sesión opaca
 //   200 { success:false, status:'unlinked' }         → identidad nueva
 //   400/401/429/503/500 según el fallo (ver abajo).
 //
@@ -25,11 +25,8 @@
 // - El nonce se quema SOLO en la llamada definitiva (create:true);
 //   el sondeo usa registerNonce:false para que el MISMO init_data
 //   sirva en la confirmación (ver comentario en src/lib/qvapay.ts).
-// - Sesión JWT idéntica a Google/Telegram: 30 días, revocable con
-//   tokenVersion (/api/auth/revoke-tokens).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
-import { createJWT } from '@/lib/auth';
 import { checkQvaPayLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { verifyQvaPayInitData } from '@/lib/qvapay';
 import { resolveQvaPayAccount } from '@/lib/qvapay-auth-server';
@@ -102,31 +99,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // B2 (plan fase 1, PG-05): además del JWT legacy en el body —
-    // compatibilidad con clientes desplegados y fallback documentado
-    // del webview de QvaPay si no persistiera cookies — se emite la
-    // sesión propia opaca como cookie '__Host-' HttpOnly sobre ESTE
-    // mismo origen (la mini-app sirve la app desde aquí). El token del
-    // body queda como transporte alternativo (mismo backend, dos
-    // transportes: plan §5, riesgo «webview sin cookies»).
+    // B2 (plan fase 1, PG-05): la sesión propia opaca viaja como
+    // cookie '__Host-' HttpOnly sobre ESTE mismo origen (la mini-app
+    // sirve la app desde aquí). B6 (teardown): el body ya NO lleva el
+    // JWT legacy — lleva el MISMO token opaco como transporte
+    // alternativo (mismo backend, dos transportes: plan §5, riesgo
+    // «webview sin cookies»; el Bearer legacy ya no autentica rutas).
     const session = await createSession({
       userId: account.userId,
       kind: 'cookie',
       platform: 'qvapay',
     });
 
-    // Sesión JWT idéntica a la de Google: 30 días, revocable con
-    // tokenVersion (bump en /api/auth/revoke-tokens). Sin email: la
-    // identidad de QvaPay es el uuid (dentro del usuario en BD).
-    const token = createJWT(
-      { userId: account.userId, tv: account.tokenVersion },
-      30
-    );
-
     return NextResponse.json(
       {
         success: true,
-        token,
+        token: session.token,
         isNewAccount: account.isNewAccount,
         user: {
           id: account.userId,
