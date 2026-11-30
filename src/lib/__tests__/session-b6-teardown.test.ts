@@ -140,7 +140,7 @@ const BOT_TOKEN = 'token-del-bot-para-b6';
 /** initData firmada como lo hace Telegram (misma técnica que telegram-initdata.test.ts). */
 function signedInitData(token: string, authDate: Date): string {
   return sign(
-    { user: { id: 646464, first_name: 'Criador' } } as Parameters<typeof sign>[0],
+    { user: { id: 646464, firstName: 'Criador' } } as Parameters<typeof sign>[0],
     token,
     authDate,
     signData as Parameters<typeof sign>[3]
