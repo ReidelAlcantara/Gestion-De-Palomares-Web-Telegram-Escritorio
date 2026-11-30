@@ -1,19 +1,21 @@
 // ============================================
-// E2E B4 — APP LINKS + CÓDIGO TEMPORAL WEB→APK (plan fase 1)
+// E2E B4/B6 — APP LINKS + RETORNO DEL WEBVIEW DE LA APK (plan fase 1)
 // ============================================
-// Cubre el bloque B4 (docs/plan-fase1-sesiones.md §B4) — PG-10. El
-// webview de la APK se simula con UA «; wv» (heuristic de
-// tryNativeReturn) SIN puente Capacitor, corriendo en el SERVIDOR
-// LOCAL de flujos (el origen público en producción):
+// Cubre el flujo del retorno del login con Google al SHELL de la APK
+// (B4 + teardown B6). El webview de la APK se simula con UA «; wv»
+// (heurística de isAndroidWebView) SIN puente Capacitor, corriendo en
+// el SERVIDOR LOCAL de flujos (el origen público en producción):
 //
-//   1. RETORNO DEL GOOGLE-REDIRECT con ?shell-nonce=… en la URL y
-//      token legacy en el fragment: el arranque pide UN link-code
-//      (POST /api/auth/link-code {nonce}) y navega al App Link
-//      /auth/complete?code=…&nonce=… — el JWT NUNCA viaja por la
-//      URL de retorno (aserción central de PG-10).
-//   2. SIN nonce en la URL (o link-code fallido): fallback legacy —
-//      deep link palomagest://auth#palomagest-token=… (se conserva
-//      durante 2 versiones de APK).
+//   1. RETORNO del Google-redirect (B6: SIN token en la URL): el
+//      callback fijó la cookie HttpOnly y dejó el eco del
+//      ?shell-nonce=… + el marcador #auth-return=google. El arranque
+//      aplica la sesión por cookie y devuelve la sesión al shell:
+//      pide UN link-code (POST /api/auth/link-code {nonce}) y navega
+//      al App Link /auth/complete?code=…&nonce=… — el token NUNCA
+//      viaja por la URL de retorno (aserción central de PG-10).
+//   2. SIN nonce en la URL (APK vieja que no lo anexa): NO se pide
+//      link-code y NO se navega a ningún esquema custom (retirado en
+//      B6) — la sesión queda como web normal en el webview.
 //   3. PÁGINA /auth/complete: aterriza limpia el query (el code no
 //      queda expuesto en la barra) y muestra la confirmación.
 //   4. SMOKE de verificación de App Links: el servidor local sirve
@@ -25,8 +27,8 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   requireLocalFlowsServer,
   installFlowsMocks,
+  seedCookieSession,
   seedRegisteredUser,
-  E2E_TOKEN,
   E2E_USERS,
 } from './helpers';
 
@@ -42,7 +44,7 @@ const APK_WEBVIEW_UA =
 /** Simula el webview de la APK corriendo en el origen público. */
 async function beApkWebView(page: Page): Promise<void> {
   // UA «; wv» del WebView de Android SIN puente Capacitor: la heurística
-  // de tryNativeReturn/isAndroidWebView lo detecta como webview de la APK.
+  // de isAndroidWebView lo detecta como webview de la APK.
   await page.addInitScript((ua: string) => {
     delete (window as unknown as { Capacitor?: unknown }).Capacitor;
     Object.defineProperty(navigator, 'userAgent', {
@@ -52,11 +54,14 @@ async function beApkWebView(page: Page): Promise<void> {
   }, APK_WEBVIEW_UA);
 }
 
-test.describe('B4 · Retorno del Google-redirect por App Link (webview de la APK)', () => {
-  test('con shell-nonce → link-code → navega a /auth/complete SIN token en la URL', async ({ page }: { page: Page }) => {
+test.describe('B6 · Retorno del Google-redirect por App Link (webview de la APK)', () => {
+  test('cookie + shell-nonce → link-code → navega a /auth/complete SIN token en la URL', async ({ page }: { page: Page }) => {
     await installFlowsMocks(page, { license: 'premium' });
     await beApkWebView(page);
     await seedRegisteredUser(page, E2E_USERS.existing);
+    // La cookie del callback (B6): Set-Cookie sobre la 303 del callback
+    // de Google, sembrada con el mecanismo real del navegador
+    await seedCookieSession(page, E2E_USERS.existing);
 
     // El servidor local responde el link-code con el contrato de B1
     let linkCodeCalls = 0;
@@ -70,11 +75,12 @@ test.describe('B4 · Retorno del Google-redirect por App Link (webview de la APK
       });
     });
 
-    // Aterrizar como el webview de la APK tras el Google-redirect: la
-    // cookie fijó la sesión (mock de /api/auth/session 200), el JWT
-    // legacy vino en el fragment y el ?shell-nonce=… quedó en el query.
+    // Aterrizar como el webview de la APK tras el Google-redirect (B6):
+    // el callback fijó la cookie (sembrada arriba) y dejó el eco del
+    // ?shell-nonce=… en el query + el marcador #auth-return=google en el
+    // fragment — SIN token en la URL en ningún sitio.
     await page.goto(
-      `/?shell-nonce=${E2E_SHELL_NONCE}#palomagest-token=${encodeURIComponent(E2E_TOKEN)}`,
+      `/?shell-nonce=${E2E_SHELL_NONCE}#auth-return=google`,
       { waitUntil: 'domcontentloaded' }
     );
 
@@ -91,13 +97,14 @@ test.describe('B4 · Retorno del Google-redirect por App Link (webview de la APK
       .toContain('/auth/complete?code=');
     expect(page.url()).toContain(`nonce=${E2E_SHELL_NONCE}`);
     expect(page.url()).not.toContain('palomagest-token');
-    expect(page.url()).not.toContain(E2E_TOKEN);
+    expect(page.url()).not.toContain('e2e.opaque-token');
   });
 
-  test('sin shell-nonce → fallback legacy: deep link palomagest://auth con el JWT', async ({ page }: { page: Page }) => {
+  test('sin shell-nonce (APK vieja): sin link-code, sin esquema custom — sesión web en el webview', async ({ page }: { page: Page }) => {
     await installFlowsMocks(page, { license: 'premium' });
     await beApkWebView(page);
     await seedRegisteredUser(page, E2E_USERS.existing);
+    await seedCookieSession(page, E2E_USERS.existing);
 
     let linkCodeCalls = 0;
     await page.route('**/api/auth/link-code', (route) => {
@@ -105,28 +112,29 @@ test.describe('B4 · Retorno del Google-redirect por App Link (webview de la APK
       return route.fulfill({ status: 200, body: '{}' });
     });
 
-    // Sin ?shell-nonce: el link-code NO se puede pedir (el webview no
-    // recibió el nonce del shell) → retorno legacy con el JWT.
-    await page.goto(`/#palomagest-token=${encodeURIComponent(E2E_TOKEN)}`, {
-      waitUntil: 'domcontentloaded',
-    });
-
-    // Ningún link-code pedido y la URL de retorno es el deep link custom.
-    // Chromium aborta la navegación a un esquema custom sin handler y
-    // RESTAURA location.href — así que el deep link se verifica por el
-    // intento de navegación (request a palomagest://), igual que haría
-    // Android al entregárselo a MainActivity como appUrlOpen.
+    // Vigilante ANTES de navegar: cualquier intento de deep link custom
+    // (palomagest://…) durante el arranque queda registrado — igual que
+    // haría Android al entregárselo a MainActivity como appUrlOpen.
     const deepLinkRequests: string[] = [];
     page.on('request', (req) => {
       if (req.url().startsWith('palomagest://')) deepLinkRequests.push(req.url());
     });
+
+    // Sin ?shell-nonce (APK ≤4.11 que no lo anexa): el marcador del
+    // retorno sigue aplicando la sesión web, pero NO hay link-code
+    // posible — B6 retiró el deep link legacy palomagest://auth.
+    await page.goto('/#auth-return=google', { waitUntil: 'domcontentloaded' });
+
+    // La sesión web quedó aplicada en el webview (dashboard)
+    await expect(page.getByRole('heading', { name: E2E_USERS.existing.username })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Ningún link-code pedido…
     await page.waitForTimeout(3_000);
     expect(linkCodeCalls).toBe(0);
-    expect(deepLinkRequests.length).toBeGreaterThan(0);
-    // El request navega al esquema (Chromium normaliza el fragment fuera
-    // de la URL del request: el JWT no viaja como parte visible — pero
-    // el destino ES palomagest://auth, el deep link de retorno legacy)
-    expect(deepLinkRequests[0]).toMatch(/^palomagest:\/\/auth(\?|#|$)/);
+    // …y NINGUNA navegación a un esquema custom (B6: retirado)
+    expect(deepLinkRequests.length).toBe(0);
   });
 
   test('página /auth/complete: limpia el query y muestra confirmación', async ({ page }: { page: Page }) => {

@@ -11,6 +11,9 @@
 //   4. Los headers de seguridad de Fase 1 siguen presentes
 //   5. El rate-limit global del proxy NO corta tráfico
 //      legítimo (ráfaga normal de la SPA)
+//   6. REGRESIÓN FASE 1 (plan de sesiones, B6): /api/auth/refresh
+//      sin sesión responde 401 (sin credencial no hay rotación
+//      ni canje — smoke diario del plan)
 // ============================================
 import { test, expect } from '@playwright/test';
 
@@ -94,6 +97,26 @@ test.describe('REGRESIÓN Fase 0: autorización en API privada', () => {
 
   test('POST /api/auth/revoke-tokens sin token → 401 (Fase 2)', async ({ request }) => {
     const res = await request.post('/api/auth/revoke-tokens', { data: {} });
+    expect(res.status()).toBe(401);
+  });
+});
+
+test.describe('REGRESIÓN Fase 1 (plan de sesiones, B6): sesión propia', () => {
+  // Smoke diario del plan (docs/plan-fase1-sesiones.md §B6): sin sesión
+  // (ni cookie ni Bearer) el refresh NO puede rotar ni canjear nada.
+  // El JWT legacy también debe fallar aquí: ya no autentica rutas (fin
+  // del dual-mode) — su única vía es el canje con tv vigente, y un token
+  // fabricado no pasa verifyJWT.
+  test('POST /api/auth/refresh sin sesión → 401', async ({ request }) => {
+    const res = await request.post('/api/auth/refresh', { data: {} });
+    expect(res.status()).toBe(401);
+  });
+
+  test('POST /api/auth/refresh con Bearer JWT legacy → 401 (fin del dual-mode)', async ({ request }) => {
+    const res = await request.post('/api/auth/refresh', {
+      headers: { Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.falso.sin-firma.sig' },
+      data: {},
+    });
     expect(res.status()).toBe(401);
   });
 });
