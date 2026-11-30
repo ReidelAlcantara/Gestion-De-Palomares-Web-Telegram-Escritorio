@@ -359,8 +359,12 @@ describe('B6 · AndroidManifest: sin esquema custom palomagest://', () => {
       join(process.cwd(), 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
       'utf-8'
     );
+    // El contrato real: NINGUN intent-filter declara el esquema custom
+    // (la cadena solo aparece en el comentario que documenta la retirada)
     expect(manifest).not.toContain('android:scheme="palomagest"');
-    expect(manifest).not.toContain('palomagest://');
+    expect(manifest).not.toContain('<data android:scheme="palomagest"');
+    // Y solo quedan dos intent-filters: MAIN/LAUNCHER y el App Link https
+    expect(manifest.match(/<intent-filter/g)?.length).toBe(2);
   });
 
   it('conserva el App Link verificado (autoVerify + host del origen público)', () => {
