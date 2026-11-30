@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.12.0';
+export const APP_VERSION = '4.13.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.13.0',
+    date: '2026-11-30',
+    title: 'Almacenamiento seguro en Android: tu sesión vive cifrada en el Keystore del dispositivo',
+    changes: [
+      '🔐 La app de Android guarda ahora la sesión CIFRADA en el Keystore del dispositivo (almacenamiento seguro nativo) — deja de vivir en el localStorage del WebView, legible por cualquier código con acceso al contenedor',
+      '🔁 Migración invisible: al actualizar, la sesión que ya tenías se canjea sola por la nueva en el primer arranque — no tienes que volver a iniciar sesión',
+      '🧹 Tu sesión vieja (JWT de 30 días) se retira y se limpia del almacenamiento antiguo de forma automática y segura',
+      '📱 El retorno del login con Google sigue entregando la sesión al almacenamiento seguro (App Link verificado de v4.12.0)',
+    ],
+  },
   {
     version: '4.12.0',
     date: '2026-11-29',

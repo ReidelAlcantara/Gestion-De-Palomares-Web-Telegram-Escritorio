@@ -8,6 +8,8 @@
 // - browser: navegador en desarrollo (sin auth)
 // ============================================
 
+import { getNativeTokenSync } from './native-token';
+
 export type Platform = 'qvapay' | 'telegram' | 'web' | 'browser';
 
 // ============================================
@@ -83,9 +85,13 @@ export function detectPlatform(): Platform {
   // clientes durante la migración — se cuenta la marca NO sensible de
   // sesión por cookie: sin ella, un navegador con sesión válida se
   // detectaría como 'browser' y el AuthProvider no restauraría nada.
+  // B5: en el SHELL de la APK el token nativo vive en el storage seguro
+  // (caché en memoria, cargado antes de detectar plataforma); también
+  // cuenta como sesión para la detección.
   const hasWebSession =
     !!localStorage.getItem('palomagest-web-token') ||
-    localStorage.getItem('palomagest-web-session') === 'cookie';
+    localStorage.getItem('palomagest-web-session') === 'cookie' ||
+    !!getNativeTokenSync();
 
   if (isStandalone || hasWebSession) {
     return 'web';

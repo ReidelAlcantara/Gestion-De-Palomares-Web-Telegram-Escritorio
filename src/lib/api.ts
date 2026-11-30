@@ -13,6 +13,7 @@
 import { detectPlatform } from './platform';
 import { clearOnboardingFlags } from './flow';
 import { getTelegramInitData } from './telegram-identity';
+import { clearNativeToken, getNativeTokenSync, setNativeToken } from './native-token';
 
 const WEB_TOKEN_KEY = 'palomagest-web-token';
 const LEGACY_DESKTOP_TOKEN_KEY = 'palomagest-desktop-token';
@@ -67,6 +68,12 @@ type FetchOptions = RequestInit;
 
 function readWebToken(): string | null {
   if (typeof window === 'undefined') return null;
+  // B5 (plan fase 1): en el shell de la APK el token opaco vive en el
+  // almacenamiento seguro (Keystore) — la caché en memoria es lo
+  // primero que se consulta; localStorage solo queda como fuente
+  // legacy DURANTE la migración de un arranque con JWT viejo.
+  const native = getNativeTokenSync();
+  if (native) return native;
   const token = localStorage.getItem(WEB_TOKEN_KEY);
   if (token) return token;
   const legacy = localStorage.getItem(LEGACY_DESKTOP_TOKEN_KEY);
@@ -87,6 +94,10 @@ function readWebToken(): string | null {
 export function hasClientSession(): boolean {
   if (typeof window === 'undefined') return false;
   return (
+    // B5: el shell de la APK tiene la sesión en el storage seguro
+    // (caché en memoria) — cuenta como «cliente con sesión» para el
+    // manejo del 401 (F2-fix).
+    !!getNativeTokenSync() ||
     !!localStorage.getItem(WEB_TOKEN_KEY) ||
     localStorage.getItem(WEB_SESSION_FLAG_KEY) === 'cookie'
   );
@@ -112,6 +123,12 @@ export function clearWebSession(): void {
   // debe quedar ninguna huella de sesión (detectPlatform/apiFetch
   // volverían a creer que hay una).
   localStorage.removeItem(WEB_SESSION_FLAG_KEY);
+  // B5 (plan fase 1): el token nativo del shell (storage seguro
+  // Keystore) también se limpia en logout/401 — la caché se resetea al
+  // instante y el storage seguro async best-effort (nunca bloquea el
+  // logout local).
+  localStorage.removeItem('palomagest-native-migrated');
+  void clearNativeToken();
   // v4.2.0 (auditoría B-1): la caché de catálogos de localStorage y los
   // flags de onboarding son datos de la SESIÓN — tras un logout/cambio de
   // cuenta no deben sobrevivir (el siguiente usuario vería el catálogo y
@@ -194,10 +211,17 @@ export async function refreshSession(transport: 'cookie' | 'native'): Promise<bo
     const res = await fetch(buildApiUrl('/api/auth/refresh'), init);
     if (!res.ok) return false;
     const data = await res.json().catch(() => null);
-    // Transporte nativo: el token rotado viaja en el body — persistirlo
-    // reemplaza al viejo (legacy u opaco anterior) en el mismo slot.
+    // Transporte nativo: el token rotado viaja en el body. En el SHELL
+    // de la APK (B5) se persiste al ALMACENAMIENTO SEGURO (Keystore) —
+    // localStorage ya no recibe tokens en el shell. En web/QvaPay se
+    // persiste como Bearer de localStorage (comportamiento histórico:
+    // fallback del webview de QvaPay / transicional en web).
     if (data?.token && typeof data.token === 'string') {
-      localStorage.setItem(WEB_TOKEN_KEY, data.token);
+      if (isCapacitor()) {
+        await setNativeToken(data.token);
+      } else {
+        localStorage.setItem(WEB_TOKEN_KEY, data.token);
+      }
     }
     return true;
   } catch {
@@ -425,7 +449,10 @@ export async function exchangeLinkCode(
 export function revokeSessionOnServer(): void {
   if (typeof window === 'undefined') return;
   try {
-    const token = localStorage.getItem(WEB_TOKEN_KEY);
+    // B5: en el shell de la APK el token está en el storage seguro
+    // (caché en memoria) — se lee AQUÍ antes de que clearWebSession
+    // limpie también esa caché.
+    const token = getNativeTokenSync() ?? localStorage.getItem(WEB_TOKEN_KEY);
     const hasCookieFlag = localStorage.getItem(WEB_SESSION_FLAG_KEY) === 'cookie';
     if (!token && !hasCookieFlag) return; // no había sesión que revocar
     void fetch(buildApiUrl('/api/auth/logout'), {

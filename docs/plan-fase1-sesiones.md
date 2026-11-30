@@ -135,6 +135,7 @@ Equivalente por CLI: `vercel env add AUTH_JWT_SECRET production` (pegar el valor
 ### B5 — APK: almacenamiento seguro + migración del token legacy · est. 1 día + release APK
 
 - Almacenamiento del token opaco con cifrado a nivel de dispositivo (Keystore): plugin `@capacitor-community/secure-storage` (o equivalente Keystore-backed) — decisión dentro del bloque validando la matriz de dependencias del lockfile; alternativa documentada: `@capacitor/preferences` sabiendo que NO cifra (el token opaco rotatorio y revocable ya es una mejora estricta vs. el JWT de 30d en localStorage, pero el cifrado nativo es el objetivo).
+  **Decisión tomada (v4.13.0)**: `@capacitor-community/secure-storage` NO existe en npm (404); el equivalente Keystore-backed compatible con el Capacitor 8 del proyecto es **`capacitor-secure-storage-plugin@0.14.2`** (peer `@capacitor/core >=8.0.0`, cifrado con clave del AndroidKeyStore no exportable, API get/set/remove/clear). Registrado en package.json; el `cap sync` del pipeline de release-apk.yml lo incorpora al bundle.
 - Migración transparente: primer arranque con token legacy en localStorage → canje silencioso por `/api/auth/refresh` (legacy→opaco) → wipe del localStorage y escritura al almacenamiento seguro.
 - `appUrlOpen` maneja la URL `https://…/auth/complete?code=…` además del esquema legacy.
 - Release APK vNext (manifest + storage): sube `versionName`/`versionCode` + CHANGELOG; el pipeline de PalomaGest-APK publica firmada con digest y `/api/release` la sirve con verificación SHA-256 (PG-15).
@@ -152,8 +153,9 @@ Equivalente por CLI: `vercel env add AUTH_JWT_SECRET production` (pegar el valor
 |---|---|---|
 | v4.10.0 | B0 (ops) + B1 + B2 | Núcleo de sesiones + cookie en web/QvaPay (dual-mode con Bearer legacy) |
 | v4.11.0 | B3 + B4 (parte web: assetlinks + link-code) | Canje initData + App Links servidos; APK aún con Bearer |
-| v4.12.0 (APK) | B4 (manifest) + B5 | APK con App Links + storage seguro + migración legacy |
-| v4.13.0 | B6 | Teardown: sin JWT en URLs, sin esquema custom, initData 24 h |
+| v4.12.0 (APK) | B4 (manifest) + B5 (parte web del flujo) | APK con manifest App Links publicado; assetlinks servido |
+| v4.13.0 (APK) | B5 (completo) | APK con storage seguro (Keystore) + migración legacy |
+| v4.14.0 | B6 | Teardown: sin JWT en URLs, sin esquema custom, initData 24 h |
 
 **Criterios de salida de la Fase 1 de la auditoría** (los que faltan): sesiones con expiración y revocación controladas por el servidor; initData no reutilizable indefinidamente (canje único + ventana 24 h); deep link verificado (App Links + nonce) sin transporte de credenciales por URL. (Los otros criterios — JWT estricto, rate limits atómicos, step-up — quedaron cubiertos en v4.9.0.)
 
