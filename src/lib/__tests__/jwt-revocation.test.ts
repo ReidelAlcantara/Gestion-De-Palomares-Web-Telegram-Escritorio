@@ -1,37 +1,51 @@
 // ============================================
-// TESTS DE REVOCACIÓN JWT - Fase 2
+// TESTS DE REVOCACIÓN JWT - Fase 2 (+ teardown B6)
 // ============================================
-// Verifica el ciclo completo de tokenVersion:
-//   1. JWT con tv vigente → autenticación aceptada
-//   2. JWT con tv antigua (tras bump) → rechazado (null)
-//   3. JWT sin tv (emitidos antes de Fase 2) → tratado como 0
-//      (migración suave: sesiones existentes siguen válidas)
-//   4. Firma inválida / token expirado → rechazado
-//   5. Endpoint /api/auth/revoke-tokens: 401 sin token, bump
-//      con autenticación, y el token revocado deja de validar
-//      al expirar el TTL del cache (60s)
+// Verifica el ciclo completo de tokenVersion tras el teardown (B6):
+//   1. createJWT/verifyJWT: contrato del token legacy (tv en el payload,
+//      expiración, firma, compatibilidad sin tv) — el contrato estricto
+//      de PG-07 sigue siendo el que valida los JWT
+//   2. extractUserId: un JWT YA NO autentica (fin del dual-mode) —
+//      solo se CANJEA en /api/auth/refresh
+//   3. /api/auth/refresh (canje legacy → opaco):
+//      - JWT con tv vigente → 200 + sesión opaca nueva
+//      - JWT emitido con tv antiguo (tras bump) → 401 (revocado)
+//      - JWT sin tv (pre-Fase 2) → tratado como tv 0
+//      - JWT recién emitido tras el bump → 200
+//   4. /api/auth/revoke-tokens: 401 sin token; bump con sesión propia
+//      (Bearer opaco); tras el bump, el JWT del usuario ya no canjea
 //
-// NOTA: cada test usa un userId DISTINTO para no contaminar el
-// cache en memoria de extractUserId (TTL 60s) entre casos.
+// NOTA: cada test usa un userId DISTINTO para no contaminar los caches
+// en memoria (TTL 60 s) entre casos.
 // ============================================
 import { describe, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-// BD mockeada con estado de tokenVersion por usuario
+// BD mockeada con estado de tokenVersion por usuario + sesiones
 const users: Record<string, { tokenVersion: number }> = {
   'user-a': { tokenVersion: 0 },
-  'user-b': { tokenVersion: 1 }, // bumped: sesión con tv=0 debe ser rechazada
+  'user-b': { tokenVersion: 1 }, // bumped: canje con tv=0 debe ser rechazado
   'user-c': { tokenVersion: 1 },
   'user-d': { tokenVersion: 0 },
   'user-e': { tokenVersion: 1 },
   'user-f': { tokenVersion: 0 },
 };
 
+// Filas de sesión opaca (para autenticar el revoke-tokens con sesión propia)
+const sessionRows = new Map<string, Record<string, unknown>>();
+
 vi.mock('@/lib/db', () => ({
   db: {
     // v4.10 (plan fase 1 B1): revoke-tokens además revoca las filas de
     // Session (doble defensa) — el mock necesita el delegate.
     session: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: `sess-${Math.random().toString(36).slice(2)}`,
+        ...data,
+      })),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+        sessionRows.get(where.id) ?? null
+      ),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
     user: {
@@ -54,10 +68,18 @@ vi.mock('@/lib/db', () => ({
         }
       ),
     },
+    rateLimitHit: {
+      // count=0 → dbCheckRateLimit siempre permite (no es el sujeto aquí)
+      count: vi.fn(async () => 0),
+      create: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
   },
 }));
 
 import { createJWT, verifyJWT, extractUserId } from '@/lib/auth';
+import { hashToken } from '@/lib/session';
+import { POST as refreshPOST } from '@/app/api/auth/refresh/route';
 import { POST as revokePOST } from '@/app/api/auth/revoke-tokens/route';
 
 type NextInit = ConstructorParameters<typeof NextRequest>[1];
@@ -70,6 +92,15 @@ function reqWithToken(token: string): NextRequest {
   return new NextRequest('https://palomagest.test/api/test', {
     headers: { Authorization: `Bearer ${token}` },
   });
+}
+
+function refreshWith(token: string): Promise<Response> {
+  return refreshPOST(
+    req('/api/auth/refresh', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  );
 }
 
 describe('createJWT / verifyJWT con tokenVersion', () => {
@@ -107,36 +138,10 @@ describe('createJWT / verifyJWT con tokenVersion', () => {
   });
 });
 
-describe('extractUserId: validación de tokenVersion contra BD', () => {
-  it('JWT con tv vigente → userId (autenticación OK)', async () => {
+describe('extractUserId tras el teardown (B6: fin del dual-mode)', () => {
+  it('JWT con tv vigente → null (ya NO autentica — solo se canjea)', async () => {
     const token = createJWT({ userId: 'user-a', tv: 0 }, 1);
     const result = await extractUserId(reqWithToken(token));
-    expect(result).toBe('user-a');
-  });
-
-  it('JWT emitido con tv antiguo tras bump → null (REVOCADO)', async () => {
-    // Sesión creada cuando user-b estaba en versión 0...
-    const token = createJWT({ userId: 'user-b', tv: 0 }, 1);
-    // ...pero la versión vigente ya es 1 (bump de revocación)
-    const result = await extractUserId(reqWithToken(token));
-    expect(result).toBeNull();
-  });
-
-  it('JWT recién emitido tras el bump → userId (sesión nueva OK)', async () => {
-    const freshToken = createJWT({ userId: 'user-c', tv: 1 }, 1);
-    const result = await extractUserId(reqWithToken(freshToken));
-    expect(result).toBe('user-c');
-  });
-
-  it('JWT antiguo sin tv (pre-Fase 2) con usuario en versión 0 → aceptado (migración suave)', async () => {
-    const legacyToken = createJWT({ userId: 'user-d' }, 1);
-    const result = await extractUserId(reqWithToken(legacyToken));
-    expect(result).toBe('user-d');
-  });
-
-  it('JWT antiguo sin tv tras bump → null (los legacy también revocan)', async () => {
-    const legacyToken = createJWT({ userId: 'user-e' }, 1);
-    const result = await extractUserId(reqWithToken(legacyToken));
     expect(result).toBeNull();
   });
 
@@ -146,21 +151,80 @@ describe('extractUserId: validación de tokenVersion contra BD', () => {
   });
 });
 
-describe('POST /api/auth/revoke-tokens', () => {
+describe('POST /api/auth/refresh — canje legacy con tokenVersion', () => {
+  it('JWT con tv VIGENTE → 200 + sesión opaca nueva (migración)', async () => {
+    const token = createJWT({ userId: 'user-a', tv: 0 }, 1);
+    const res = await refreshWith(token);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.sessionMode).toBe('opaque');
+  });
+
+  it('JWT emitido con tv ANTIGUO tras bump → 401 (revocado)', async () => {
+    // Sesión creada cuando user-b estaba en versión 0…
+    const token = createJWT({ userId: 'user-b', tv: 0 }, 1);
+    // …pero la versión vigente ya es 1 (bump de revocación): ni canjea
+    const res = await refreshWith(token);
+    expect(res.status).toBe(401);
+  });
+
+  it('JWT recién emitido tras el bump → 200 (sesión nueva OK)', async () => {
+    const freshToken = createJWT({ userId: 'user-c', tv: 1 }, 1);
+    const res = await refreshWith(freshToken);
+    expect(res.status).toBe(200);
+  });
+
+  it('JWT antiguo SIN tv con usuario en versión 0 → 200 (migración suave: tv = 0)', async () => {
+    const legacyToken = createJWT({ userId: 'user-d' }, 1);
+    const res = await refreshWith(legacyToken);
+    expect(res.status).toBe(200);
+  });
+
+  it('JWT antiguo SIN tv tras bump → 401 (los legacy también revocan)', async () => {
+    const legacyToken = createJWT({ userId: 'user-e' }, 1);
+    const res = await refreshWith(legacyToken);
+    expect(res.status).toBe(401);
+  });
+
+  it('request sin sesión → 401 (smoke diario del plan B6)', async () => {
+    const res = await refreshPOST(
+      req('/api/auth/refresh', { method: 'POST', body: '{}' })
+    );
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /api/auth/revoke-tokens (con sesión propia — B6)', () => {
   it('sin token → 401', async () => {
     const res = await revokePOST(req('/api/auth/revoke-tokens', { method: 'POST' }));
     expect(res.status).toBe(401);
   });
 
-  it('con token válido → 200 e incrementa tokenVersion', async () => {
-    const token = createJWT({ userId: 'user-f', tv: 0 }, 1);
+  it('con Bearer OPACO válido → 200 e incrementa tokenVersion', async () => {
+    // B6: la revocación global autentica con la sesión propia (el JWT
+    // legacy ya no autentica rutas — el canje único es /api/auth/refresh)
+    const opaque = 'token-opaco-de-sesion-para-revoke-b6';
+    sessionRows.set(hashToken(opaque), {
+      id: hashToken(opaque),
+      userId: 'user-f',
+      familyId: 'fam-revoke-b6',
+      kind: 'native',
+      platform: 'android',
+      createdAt: new Date(),
+      lastUsedAt: new Date(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+      absoluteExpiresAt: new Date(Date.now() + 3_600_000),
+      revokedAt: null,
+      replacedById: null,
+      retiredAt: null,
+    });
     const res = await revokePOST(
       req('/api/auth/revoke-tokens', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${opaque}` },
       })
     );
-
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
@@ -168,20 +232,15 @@ describe('POST /api/auth/revoke-tokens', () => {
     expect(users['user-f'].tokenVersion).toBe(1);
   });
 
-  it('tras revocar, el mismo JWT deja de autenticar al expirar el cache (≤60s)', async () => {
-    vi.useFakeTimers();
-    try {
-      const token = createJWT({ userId: 'user-f', tv: 0 }, 1);
+  it('tras revocar, el JWT del usuario (tv=0) ya no autentica NI canjea', async () => {
+    const token = createJWT({ userId: 'user-f', tv: 0 }, 1);
 
-      // El cache ya quedó poblado con la versión PRE-bump durante el
-      // test anterior (extractUserId dentro del POST). Avanzamos el
-      // reloj más allá del TTL para simular la propagación completa.
-      vi.setSystemTime(new Date(Date.now() + 61 * 1000));
+    // La cadena de autenticación lo rechaza de raíz (fin del dual-mode)
+    const result = await extractUserId(reqWithToken(token));
+    expect(result).toBeNull();
 
-      const result = await extractUserId(reqWithToken(token));
-      expect(result).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    // Y el canje de migración también: la tv vigente ya no coincide
+    const res = await refreshWith(token);
+    expect(res.status).toBe(401);
   });
 });

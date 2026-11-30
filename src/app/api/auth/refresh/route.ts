@@ -7,11 +7,15 @@
 //     token nuevo (misma familia, mismo transporte) → marca la fila
 //     antigua como retirada (replacedById). Un replay del token
 //     retirado revoca la familia completa (detección de robo).
-//   - JWT legacy (migración dual-mode): emite una sesión opaca NUEVA
-//     para el usuario del JWT (la usa el APK en B5 para migrar
-//     transparentemente localStorage → almacenamiento seguro).
-//   - initData: no hay sesión que rotar → 401 (el canal Telegram
-//     canjea por /api/auth/telegram/exchange).
+//   - JWT legacy (B6, ventana de migración): el Bearer legacy YA NO
+//     autentica rutas — solo sirve AQUÍ, UNA vez, para canjearse por
+//     una sesión opaca NUEVA (la usa el APK en B5 para migrar
+//     transparentemente localStorage → almacenamiento seguro, y las
+//     APK viejas que se actualizan tras el teardown). El contrato
+//     estricto de verifyJWT (PG-07) valida el token y su tv se
+//     comprueba contra users.tokenVersion (revocación global).
+//   - Sin sesión (ni opaca ni legacy válida): 401 — smoke diario del
+//     plan (B6): /api/auth/refresh sin sesión → 401.
 //
 // Transporte de la respuesta:
 //   - kind 'cookie' (web/PWA/QvaPay): Set-Cookie '__Host-' HttpOnly
@@ -28,8 +32,9 @@
 // ============================================
 
 import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
 import { dbCheckRateLimit } from '@/lib/rate-limit';
-import { extractAuthContext } from '@/lib/auth';
+import { extractAuthContext, verifyJWT } from '@/lib/auth';
 import {
   buildSessionCookie,
   createSession,
@@ -41,29 +46,41 @@ import {
   type SessionPlatform,
 } from '@/lib/session';
 
+/** Body opcional del canje legacy: transporte/plataforma de la sesión nueva. */
+async function readLegacyBodyKind(
+  request: NextRequest
+): Promise<{ kind: SessionKind; platform: SessionPlatform }> {
+  // kind/platform opcionales: el APK pide 'native', la web (localStorage)
+  // migra a 'cookie'. Defaults sensatos.
+  let kind: SessionKind = 'cookie';
+  let platform: SessionPlatform = 'web';
+  try {
+    const body = (await request.json()) as { kind?: unknown; platform?: unknown } | null;
+    if (body?.kind === 'native') kind = 'native';
+    if (body?.platform === 'android') platform = 'android';
+  } catch {
+    // Sin body / JSON inválido: defaults (cookie/web)
+  }
+  return { kind, platform };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const ctx = await extractAuthContext(request);
-    if (!ctx) {
-      return NextResponse.json(
-        { error: 'No autorizado: se requiere autenticación válida' },
-        { status: 401 }
-      );
-    }
-
-    // Rate limit atómico por usuario (BD, no memoria)
-    const rl = await dbCheckRateLimit(`auth-refresh:${ctx.userId}`, 30, 10 * 60 * 1000);
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Demasiadas rotaciones. Espera antes de reintentar.' },
-        { status: 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } }
-      );
-    }
 
     // ============================================
     // Caso 1: sesión opaca (cookie o Bearer nativo) → ROTAR
     // ============================================
-    if (ctx.method === 'cookie' || ctx.method === 'bearer-opaque') {
+    if (ctx && (ctx.method === 'cookie' || ctx.method === 'bearer-opaque')) {
+      // Rate limit atómico por usuario (BD, no memoria)
+      const rl = await dbCheckRateLimit(`auth-refresh:${ctx.userId}`, 30, 10 * 60 * 1000);
+      if (!rl.allowed) {
+        return NextResponse.json(
+          { error: 'Demasiadas rotaciones. Espera antes de reintentar.' },
+          { status: 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } }
+        );
+      }
+
       // CSRF: solo aplica cuando la credencial viajó por cookie (el
       // Bearer nativo no es afectado por CSRF).
       if (ctx.method === 'cookie' && !isAllowedWebOrigin(request)) {
@@ -110,56 +127,75 @@ export async function POST(request: NextRequest) {
     }
 
     // ============================================
-    // Caso 2: JWT legacy → MIGRAR a sesión opaca (dual-mode, B5)
+    // Caso 2 (B6): JWT legacy → CANJE por sesión opaca.
+    // El Bearer legacy YA NO autentica rutas (teardown del dual-mode):
+    // este es el ÚNICO punto donde sigue resolviendo, una sola vez,
+    // para que las APK que se actualizan tras el teardown migren su
+    // JWT sobreviviente sin volver a iniciar sesión.
     // ============================================
-    if (ctx.method === 'bearer-jwt') {
-      // kind/platform opcionales en el body: el APK pide 'native',
-      // la web (localStorage) migra a 'cookie'. Defaults sensatos.
-      let kind: SessionKind = 'cookie';
-      let platform: SessionPlatform = 'web';
-      try {
-        const body = (await request.json()) as {
-          kind?: unknown;
-          platform?: unknown;
-        } | null;
-        if (body?.kind === 'native') kind = 'native';
-        if (body?.platform === 'android') platform = 'android';
-      } catch {
-        // Sin body / JSON inválido: defaults (cookie/web)
-      }
+    const authHeader = request.headers.get('Authorization');
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (bearer && bearer.includes('.')) {
+      const payload = verifyJWT(bearer);
+      const legacyUserId = typeof payload?.userId === 'string' ? payload.userId : null;
 
-      const created = await createSession({
-        userId: ctx.userId,
-        kind,
-        platform,
-      });
+      if (legacyUserId) {
+        // Revocación global: el tv del JWT debe coincidir con el
+        // tokenVersion VIGENTE del usuario (lectura directa de BD: el
+        // canje es un evento raro de la ventana de migración — sin
+        // cache, el estado fresco es el contrato).
+        const user = await db.user.findUnique({
+          where: { id: legacyUserId },
+          select: { tokenVersion: true },
+        });
+        const tokenVersion = (payload!.tv as number | undefined) ?? 0;
+        if (user && user.tokenVersion === tokenVersion) {
+          // Rate limit atómico por usuario (BD, no memoria) — mismo
+          // presupuesto que la rotación.
+          const rl = await dbCheckRateLimit(`auth-refresh:${legacyUserId}`, 30, 10 * 60 * 1000);
+          if (!rl.allowed) {
+            return NextResponse.json(
+              { error: 'Demasiadas rotaciones. Espera antes de reintentar.' },
+              { status: 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } }
+            );
+          }
 
-      if (kind === 'cookie') {
-        return NextResponse.json(
-          {
+          const { kind, platform } = await readLegacyBodyKind(request);
+          const created = await createSession({ userId: legacyUserId, kind, platform });
+
+          if (kind === 'cookie') {
+            return NextResponse.json(
+              {
+                success: true,
+                sessionMode: 'opaque',
+                expiresAt: created.expiresAt.toISOString(),
+              },
+              { headers: { 'Set-Cookie': buildSessionCookie(created.token, created.expiresAt) } }
+            );
+          }
+          return NextResponse.json({
             success: true,
             sessionMode: 'opaque',
+            token: created.token,
             expiresAt: created.expiresAt.toISOString(),
-          },
-          { headers: { 'Set-Cookie': buildSessionCookie(created.token, created.expiresAt) } }
-        );
+          });
+        }
       }
-      return NextResponse.json({
-        success: true,
-        sessionMode: 'opaque',
-        token: created.token,
-        expiresAt: created.expiresAt.toISOString(),
-      });
+      // JWT inválido, expirado, revocado (tv) o usuario borrado: sin
+      // migración — el residuo legacy está muerto (el cliente de B5 lo
+      // limpia al recibir el 401).
+      return NextResponse.json(
+        { error: 'Sesión inválida, expirada o ya rotada' },
+        { status: 401 }
+      );
     }
 
     // ============================================
-    // Caso 3: initData → no hay sesión propia que rotar
+    // Caso 3: sin sesión de ningún tipo → 401
+    // (smoke diario del plan B6: refresh sin sesión → 401)
     // ============================================
     return NextResponse.json(
-      {
-        error:
-          'La initData no es una sesión rotatoria: canjéala por sesión propia en /api/auth/telegram/exchange',
-      },
+      { error: 'No autorizado: se requiere autenticación válida' },
       { status: 401 }
     );
   } catch (error) {

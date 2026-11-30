@@ -5,10 +5,11 @@
 //   1. Modo dormante: sin QVAPAY_APP_SECRET → 503 configured:false
 //   2. Sin initData / create no boolean → 400
 //   3. init_data con firma manipulada o app_uuid ajeno → 401
-//   4. Identidad ya vinculada (sondeo) → sesión JWT 30 d sin crear nada
+//   4. Identidad ya vinculada (sondeo) → sesión OPACA (B6: cookie
+//      HttpOnly + token opaco en el body) sin crear nada
 //   5. Sondeo sin cuenta → status 'unlinked' SIN crear (la UI decide)
 //   6. create:true → crea la cuenta (telegramId null, username del
-//      profile, tipsCompleted false) + JWT verificable
+//      profile, tipsCompleted false) + token opaco verificable
 //   7. El sondeo NO quema el nonce: create posterior con el MISMO
 //      init_data funciona (registerNonce:false)
 //   8. create:true con cuenta ya creada entre llamadas → login, sin
@@ -21,8 +22,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { createHmac } from 'crypto';
-import { verifyJWT } from '@/lib/auth';
 import { __resetSeenNoncesForTests } from '@/lib/qvapay';
+import { SESSION_COOKIE_NAME } from '@/lib/session';
 
 const APP_SECRET = 'test-app-secret-qvapay-auth';
 const APP_UUID = '11111111-2222-3333-4444-555555555555';
@@ -216,7 +217,7 @@ describe('verificación del init_data', () => {
 // 3) SONDEO: identidad ya vinculada → sesión directa
 // ============================================
 describe('login con identidad ya vinculada', () => {
-  it('sondeo → 200 con token y usuario, sin crear cuentas nuevas', async () => {
+  it('sondeo → 200 con sesión opaca y usuario, sin crear cuentas nuevas', async () => {
     users.push({
       id: 'existing-1',
       telegramId: 'google-999',
@@ -241,12 +242,16 @@ describe('login con identidad ya vinculada', () => {
     expect(data.user.telegramId).toBe('google-999');
     expect(users.length).toBe(1); // nada creado
 
-    // JWT verificable, 30 días, con tokenVersion para revocación
-    const payload = verifyJWT(data.token);
-    expect(payload).not.toBeNull();
-    expect(payload!.userId).toBe('existing-1');
-    expect(payload!.tv).toBe(0);
-    expect(Number(payload!.exp) - Number(payload!.iat)).toBe(30 * 24 * 60 * 60);
+    // B6 (teardown): el body lleva el TOKEN OPACO de la sesión propia
+    // (43 chars base64url, SIN puntos) — ya NO el JWT legacy. La cookie
+    // HttpOnly lleva el MISMO token (una sesión, dos transportes).
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
+    expect(data.token).toHaveLength(43);
+    const setCookie = res.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain(data.token as string);
   });
 
   it('refresca el @handle de QvaPay si cambió del lado de QvaPay', async () => {
@@ -317,9 +322,11 @@ describe('creación de cuenta', () => {
     expect(users[0].qvaPayUuid).toBe(QP_UUID);
     expect(users[0].tipsCompleted).toBe(false); // como Telegram: verá tips
 
-    // JWT verificable
-    const payload = verifyJWT(data.token);
-    expect(payload!.userId).toBe(users[0].id);
+    // B6: token OPACO verificable (sin puntos — ya no hay JWT en el body)
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
+    expect(data.token).toHaveLength(43);
+    expect(res.headers.get('set-cookie')).toContain(data.token as string);
   });
 
   it('create:true cuando la cuenta ya existe (carrera) → login sin duplicar', async () => {
@@ -345,8 +352,10 @@ describe('creación de cuenta', () => {
     expect(data.isNewAccount).toBe(false);
     expect(data.user.id).toBe('race-1');
     expect(users.length).toBe(1); // sin duplicados
-    // tokenVersion propagado al JWT (revocación)
-    expect(verifyJWT(data.token)!.tv).toBe(3);
+    // B6: sesión opaca (la revocación global vive en revoke-tokens: bump
+    // de tokenVersion + revokeAllForUser — ya no viaja en el token)
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
   });
 
   it('unique violation en create → re-lectura devuelve la cuenta ganadora', async () => {

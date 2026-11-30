@@ -20,7 +20,6 @@
 // - Account linking solo con email VERIFICADO por Google (email_verified).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
-import { createJWT } from '@/lib/auth';
 import { checkGoogleLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { resolveGoogleAccount, verifyGoogleIdToken } from '@/lib/google-auth-server';
 import { buildSessionCookie, createSession } from '@/lib/session';
@@ -75,29 +74,24 @@ export async function POST(request: NextRequest) {
     // Resolver cuenta (login / linking / creación)
     const account = await resolveGoogleAccount(info);
 
-    // B2 (plan fase 1, PG-05): además del JWT legacy en el body —
-    // compatibilidad con APK y clientes ya desplegados — se emite la
-    // sesión propia opaca y viaja como cookie '__Host-' HttpOnly: el
-    // navegador la guarda, el JS NUNCA la toca y un XSS ya no puede
-    // leer ni exfiltrar la credencial. El cliente que soporte cookie
-    // deja de persistir el token (dual-mode hasta B6).
+    // B2 (plan fase 1, PG-05): la sesión propia opaca viaja como
+    // cookie '__Host-' HttpOnly (el navegador la guarda, el JS NUNCA
+    // la toca y un XSS ya no puede leer ni exfiltrar la credencial).
+    // B6 (teardown): el body ya NO lleva el JWT legacy — lleva el
+    // MISMO token opaco de la cookie como transporte alternativo
+    // (fallback documentado del plan §5 para webviews sin
+    // persistencia de cookies; el Bearer legacy se canjea solo en
+    // /api/auth/refresh y ya no autentica rutas).
     const session = await createSession({
       userId: account.userId,
       kind: 'cookie',
       platform: 'web',
     });
 
-    // Sesión JWT idéntica a la de telegram: 30 días, revocable
-    // con tokenVersion (bump en /api/auth/revoke-tokens)
-    const token = createJWT(
-      { userId: account.userId, email: account.email, tv: account.tokenVersion },
-      30
-    );
-
     return NextResponse.json(
       {
         success: true,
-        token,
+        token: session.token,
         user: {
           id: account.userId,
           username: account.username,

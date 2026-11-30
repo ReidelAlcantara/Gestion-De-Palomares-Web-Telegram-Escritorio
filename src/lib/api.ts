@@ -2,12 +2,17 @@
 // API UTILS - PalomaGest
 // Wrapper alrededor de fetch para manejar:
 // - Headers de autenticación automáticos: cookie '__Host-' HttpOnly de
-//   sesión propia (B2, plan fase 1 — web/PWA/QvaPay), JWT Bearer para
-//   Web/PWA/APK/mini-app QvaPay durante la migración (dual-mode) y
-//   Telegram con initData cuando la identidad del canal es Telegram
+//   sesión propia (B2, plan fase 1 — web/PWA/QvaPay) y Bearer opaco
+//   (token de la sesión propia) para el shell de la APK y el fallback
+//   de webviews sin persistencia de cookies; Telegram canjea su
+//   initData UNA vez por sesión propia (B3) y viaja con la cookie
 // - Reintento único de 401 con /api/auth/refresh (rotación de la
 //   cookie o migración legacy→opaco) — B2
 // - Detección de Capacitor (APK) para usar URL absoluta de Vercel
+//
+// B6 (teardown, plan fase 1): el dual-mode terminó — el Bearer JWT
+// legacy ya no autentica (solo se canjea en /api/auth/refresh) y el
+// esquema custom palomagest:// se retiró.
 // ============================================
 
 import { detectPlatform } from './platform';
@@ -71,7 +76,8 @@ function readWebToken(): string | null {
   // B5 (plan fase 1): en el shell de la APK el token opaco vive en el
   // almacenamiento seguro (Keystore) — la caché en memoria es lo
   // primero que se consulta; localStorage solo queda como fuente
-  // legacy DURANTE la migración de un arranque con JWT viejo.
+  // legacy DURANTE la migración de un arranque con JWT viejo (B6: ese
+  // JWT ya no autentica — el arranque del shell lo canjea primero).
   const native = getNativeTokenSync();
   if (native) return native;
   const token = localStorage.getItem(WEB_TOKEN_KEY);
@@ -156,7 +162,8 @@ export interface CookieSessionProbe {
   /** ¿Hay una cookie HttpOnly de sesión válida? */
   ok: boolean;
   user?: SessionUser;
-  sessionMode?: 'opaque' | 'legacy-jwt' | 'legacy-initdata';
+  /** Modo de sesión del servidor (B6: la cadena ya solo resuelve opaco). */
+  sessionMode?: 'opaque';
 }
 
 /**
@@ -242,13 +249,14 @@ export async function refreshSession(transport: 'cookie' | 'native'): Promise<bo
  * valida y fija la cookie HttpOnly '__Host-palomagest-session' con
  * una sesión opaca rotatoria. A partir de ahí la webview viaja con
  * sesión propia: la initData deja de viajar en CADA petición y su
- * ventana de 7 días pasa a importar solo en el momento del canje.
+ * ventana (24 h desde B6) pasa a importar solo en el momento del canje.
  *
  * - Devuelve { ok: true, user } cuando el canje dejó sesión activa.
  * - { ok: false, reason } cuando la initData fue rechazada (401 del
  *   servidor con el `reason` sanitizado) — el caller decide la guía.
  * - null en error de red (offline: se reintenta en el próximo
- *   arranque; el fallback legacy initData sigue autenticando).
+ *   arranque; B6: ya NO hay fallback legacy por header — el usuario
+ *   re-canjea al reabrir desde el bot, con initData fresca).
  */
 export async function exchangeTelegramInitData(): Promise<
   { ok: true; user?: SessionUser } | { ok: false; reason?: string } | null
@@ -287,19 +295,19 @@ export async function exchangeTelegramInitData(): Promise<
 // CANJE WEB → APK POR CÓDIGO DE ENLACE (B4, plan fase 1 — PG-10)
 // ============================================
 //
-// Flujo nuevo de retorno del login con Google al shell de la APK:
+// Flujo de retorno del login con Google al shell de la APK:
 //   1. El SHELL genera un nonce aleatorio y lo guarda en su
 //      localStorage (getOrCreateShellNonce — origen https://localhost).
 //   2. El login con Google corre EN EL ORIGEN PÚBLICO: el webview de
 //      la APK navega a accounts.google.com y vuelve al callback de
-//      gestiondepalomares.cu (cookie HttpOnly de B2 + JWT legacy en el
-//      fragment, dual-mode). El webview NO comparte localStorage con el
-//      shell: el nonce le llega por la URL de ENTRADA al login
-//      (?shell-nonce=…) — parámetro público sin valor sensible (solo
-//      lo presenta el shell real; el servidor verifica su eco con
-//      comparación timing-safe sobre los hashes).
-//   3. El arranque del webview (AuthProvider, caso A) pide UN
-//      link-code con su sesión + el nonce (POST /api/auth/link-code)
+//      gestiondepalomares.cu (B6: cookie HttpOnly de B2 + eco del
+//      ?shell-nonce=… + marcador #auth-return=google — SIN token en la
+//      URL). El webview NO comparte localStorage con el shell: el nonce
+//      le llega por la URL de ENTRADA al login (?shell-nonce=… —
+//      parámetro público sin valor sensible; el servidor verifica su
+//      eco con comparación timing-safe sobre los hashes).
+//   3. El arranque del webview (AuthProvider, con la cookie ya válida)
+//      pide UN link-code con su sesión + el nonce (POST /api/auth/link-code)
 //      y navega al App Link verificado
 //      https://gestiondepalomares.cu/auth/complete?code=…&nonce=…
 //      (ni el JWT ni el token opaco viajan por URL — viaja un código
@@ -308,10 +316,11 @@ export async function exchangeTelegramInitData(): Promise<
 //      → appUrlOpen → el shell canjea code+nonce en /api/auth/exchange
 //      → sesión NATIVA propia (token opaco rotatorio).
 //
-// El esquema custom palomagest://auth queda como FALLBACK durante 2
-// versiones de APK (adopción de App Links): si el link-code o el App
-// Link fallan, el retorno legacy con el JWT en el deep link se
-// conserva.
+// B6 (teardown): el esquema custom palomagest:// se RETIRÓ (manifest y
+// cliente) — tras 2 versiones de APK con dual soporte (v4.12/v4.13),
+// si el link-code o el App Link fallan, la sesión queda como web en el
+// webview y el usuario reintenta el login desde el shell. Ninguna
+// credencial vuelve a viajar por deep link.
 
 /** Clave del nonce del shell en localStorage (solo el shell lo escribe). */
 export const SHELL_NONCE_KEY = 'palomagest-shell-nonce';
@@ -345,7 +354,7 @@ export function getOrCreateShellNonce(): string {
     localStorage.setItem(SHELL_NONCE_KEY, nonce);
     return nonce;
   } catch {
-    return ''; // localStorage bloqueado: el flujo legacy cubre
+    return ''; // localStorage bloqueado: sin link-code
   }
 }
 
@@ -353,7 +362,7 @@ export function getOrCreateShellNonce(): string {
  * Lee el nonce que el shell entregó al login por la URL de entrada
  * (?shell-nonce=… — el webview de la APK NO comparte localStorage con
  * el shell). Devuelve '' si no viene (navegador normal, PWA, web):
- * sin nonce no hay link-code y el retorno legacy cubre.
+ * sin nonce no hay link-code y la sesión queda como web.
  */
 export function readShellNonceFromUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -368,12 +377,11 @@ export function readShellNonceFromUrl(): string {
 /**
  * Pide un link-code con la sesión actual (cookie preferentemente) y el
  * nonce del shell (B4). Devuelve el code en claro o null (sin sesión,
- * sin nonce o error de red — el caller cae al retorno legacy).
+ * sin nonce o error de red — la sesión queda como web en el webview).
  */
 export async function requestLinkCode(nonce: string): Promise<{ code: string; expiresIn: number } | null> {
   if (!nonce) return null;
-  // Bearer legacy si existe (dual-mode): la cookie viaja sola por
-  // credentials; el JWT del fragment aún no se ha validado aquí.
+  // Bearer si existe (cookie preferida: viaja sola por credentials)
   const bearer = readWebToken();
   try {
     const res = await fetch(buildApiUrl('/api/auth/link-code'), {
@@ -392,7 +400,7 @@ export async function requestLinkCode(nonce: string): Promise<{ code: string; ex
     }
     return null;
   } catch {
-    return null; // sin red: retorno legacy
+    return null; // sin red: la sesión queda como web
   }
 }
 
@@ -441,7 +449,7 @@ export async function exchangeLinkCode(
  * Revoca la sesión actual en el servidor (logout, B2): la cookie se
  * expira (Set-Cookie Max-Age=0) y la fila de sesión se revoca. Fire
  * and forget: el estado local ya se limpia siempre; si esto falla
- * (offline, sesión legacy) no hay consecuencia — la fila expira sola.
+ * (offline) no hay consecuencia — la fila expira sola.
  *
  * El Bearer se lee AQUÍ, antes de que logout() limpie localStorage
  * (apiFetch es async y perdería la carrera con clearWebSession).
@@ -497,7 +505,7 @@ function isAuthSessionEndpoint(url: string): boolean {
 }
 
 export async function apiFetch(url: string, options: FetchOptions = {}) {
-  // B2: el reintento con refresh se control con este flag interno — la
+  // B2: el reintento con refresh se controla con este flag interno — la
   // firma pública no cambia y los callers no pueden reintentar a mano.
   return apiFetchInner(url, options, false);
 }
@@ -516,7 +524,9 @@ async function apiFetchInner(url: string, options: FetchOptions, retriedAuth: bo
   // cerrar↔reabrir diagnosticado en el harness del simulador).
   let sentBearer = false;
 
-  // En Capacitor (APK), Web/PWA o mini-app QvaPay: incluir JWT si existe.
+  // En Capacitor (APK), Web/PWA o mini-app QvaPay: adjuntar el token
+  // de la sesión propia si existe (opaco en el shell: B5 storage
+  // seguro; opaco en web/QvaPay como transporte alternativo: B6).
   // (qvapay usa el mismo Bearer que web — plan §7-F3; sin headers de Telegram)
   if (platform === 'web' || platform === 'qvapay' || capacitor) {
     const token = readWebToken();
@@ -528,9 +538,11 @@ async function apiFetchInner(url: string, options: FetchOptions, retriedAuth: bo
 
   if (platform === 'telegram') {
     // v4.6.0 (auth exclusiva por plataforma): la mini-app de Telegram
-    // autentica SOLO con la initData de Telegram (siempre).
-    // v4.3.7: helper robusto — puente nativo O tgWebAppData por URL
-    // (webviews sin el script de telegram.org cargado)
+    // viaja con su SESIÓN PROPIA (cookie del canje B3). La initData se
+    // sigue adjuntando como contexto del canal: desde B6 el servidor ya
+    // NO la acepta para autenticar (PG-06: se canjea UNA vez en
+    // /api/auth/telegram/exchange) — si la cookie no está, las llamadas
+    // salen anónimas y la pantalla de identidad guía el re-canje.
     const initData = getTelegramInitData();
     if (initData) {
       headers.set('X-Telegram-Init-Data', initData);
@@ -588,8 +600,7 @@ async function apiFetchInner(url: string, options: FetchOptions, retriedAuth: bo
       if (webLike && !retriedAuth) {
         // Con Bearer muerto se pide 'native' (token opaco rotatorio en
         // el body: funciona aunque las cookies no persistan — webview
-        // de QvaPay — y migra el legacy de una vez). Sin Bearer, la
-        // cookie rota en sitio (Set-Cookie).
+        // de QvaPay). Sin Bearer, la cookie rota en sitio (Set-Cookie).
         const refreshed = await refreshSession(sentBearer ? 'native' : 'cookie');
         if (refreshed) {
           return apiFetchInner(url, options, true);

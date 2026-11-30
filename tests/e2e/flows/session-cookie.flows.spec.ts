@@ -11,7 +11,10 @@
 //      cookie) → reintento automático de la petición original.
 //   3. LOGIN QVAPAY en la mini-app (puente window.QvaPay stubbeado):
 //      la tarjeta → POST /api/auth/qvapay con Set-Cookie → sesión en
-//      modo cookie (el token del body NO se persiste — PG-05).
+//      modo cookie (el token opaco del body NO se persiste — PG-05).
+//   4. B6 (smoke del plan): POST /api/auth/refresh SIN sesión → 401
+//      contra el servidor local REAL (el mock no puede probar el 401
+//      del contrato de sesión).
 //
 // Las aserciones de flags de la cookie (no legible por document.cookie)
 // son el criterio de salida del plan para este bloque.
@@ -22,10 +25,9 @@ import {
   installFlowsMocks,
   seedCookieSession,
   seedRegisteredUser,
-  E2E_TOKEN,
+  E2E_OPAQUE_TOKEN,
   E2E_USERS,
   E2E_SESSION_COOKIE,
-  E2E_OPAQUE_TOKEN,
 } from './helpers';
 
 test.beforeAll(() => requireLocalFlowsServer());
@@ -134,6 +136,13 @@ test.describe('B2 · Sesión por cookie HttpOnly — recarga y transporte', () =
     // Sin logout accidental: la sesión sigue viva
     expect(await page.evaluate(() => localStorage.getItem('palomagest-web-session'))).toBe('cookie');
   });
+
+  test('B6 (smoke del plan): POST /api/auth/refresh SIN sesión → 401 del servidor real', async ({ request }: { request: import('@playwright/test').APIRequestContext }) => {
+    // Contra el servidor local REAL (sin mocks): una petición sin cookie
+    // ni Bearer no puede rotar ni canjear nada (criterio del plan B6).
+    const res = await request.post('/api/auth/refresh', { data: {} });
+    expect(res.status()).toBe(401);
+  });
 });
 
 test.describe('B2 · Login QvaPay en la mini-app — cookie HttpOnly', () => {
@@ -144,8 +153,9 @@ test.describe('B2 · Login QvaPay en la mini-app — cookie HttpOnly', () => {
     });
     await stubQvaPayBridge(page);
 
-    // Contrato real de B2: Set-Cookie de sesión opaca + token legacy en
-    // el body (compatibilidad / fallback del webview)
+    // Contrato real de B6: Set-Cookie de sesión opaca + el MISMO token
+    // opaco en el body (transporte alternativo del webview — ya no hay
+    // JWT legacy)
     await page.route('**/api/auth/qvapay', (route) => {
       expect(route.request().postDataJSON()).toEqual({ initData: 'e2e-init-data-firmado' });
       return route.fulfill({
@@ -156,7 +166,7 @@ test.describe('B2 · Login QvaPay en la mini-app — cookie HttpOnly', () => {
         },
         body: JSON.stringify({
           success: true,
-          token: E2E_TOKEN,
+          token: E2E_OPAQUE_TOKEN,
           isNewAccount: false,
           user: E2E_USERS.existing,
         }),

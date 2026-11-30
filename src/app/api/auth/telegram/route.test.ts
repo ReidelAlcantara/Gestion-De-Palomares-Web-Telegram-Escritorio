@@ -8,11 +8,13 @@
 // → 'no-user' → 401 para TODAS las cuentas (desde 6932dad, 14-nov;
 // destapado por v4.6.0 al hacer de Telegram la única identidad de
 // la mini-app). La ruta ahora valida vía lib/telegram-initdata
-// (ventana de 7 días + multi-token) y expone el motivo del rechazo.
+// (ventana de 24 h desde B6 + multi-token) y expone el motivo del rechazo.
 //
-//   1. initData válida de 3 días (la ventana vieja de 24 h la
-//      rebotaba) → 200 — el login FUNCIONA (regresión del bug).
-//   2. initData de 8 días → 401 con reason 'expired'.
+//   1. initData válida de 23 h → 200 — el login FUNCIONA (regresión
+//      del bug: una firma válida SIEMPRE resuelve al usuario).
+//   2. initData de 25 h → 401 con reason 'expired' (B6: la initData
+//      solo se usa en el canje/login; el webview vivo queda cubierto
+//      por la sesión propia deslizante).
 //   3. initData firmada por un token desconocido → 401 con reason
 //      'invalid-signature'.
 //   4. initData firmada por TELEGRAM_BOT_TOKEN_ALT configurado → 200
@@ -89,9 +91,9 @@ afterEach(() => {
   delete process.env.TELEGRAM_BOT_TOKEN_ALT;
 });
 
-describe('ventana de 7 días (regresión del bug)', () => {
-  it('acepta la initData de 3 días que la ventana vieja de 24 h rebotaba', async () => {
-    const initData = signedInitData(PRIMARY, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+describe('ventana de 24 h (B6: la initData solo importa en el canje/login)', () => {
+  it('acepta la initData de 23 h (el webview vivo del día puede entrar)', async () => {
+    const initData = signedInitData(PRIMARY, new Date(Date.now() - 23 * 60 * 60 * 1000));
     const res = await POST(loginRequest('10.0.0.1', { initData }));
     expect(res.status).toBe(200);
     const data = await res.json();
@@ -99,8 +101,8 @@ describe('ventana de 7 días (regresión del bug)', () => {
     expect(data.user.telegramId).toBe('987654');
   });
 
-  it('rechaza la initData de 8 días con reason expired', async () => {
-    const initData = signedInitData(PRIMARY, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000));
+  it('rechaza la initData de 25 h con reason expired (re-canje al reabrir del bot)', async () => {
+    const initData = signedInitData(PRIMARY, new Date(Date.now() - 25 * 60 * 60 * 1000));
     const res = await POST(loginRequest('10.0.0.2', { initData }));
     expect(res.status).toBe(401);
     const data = await res.json();

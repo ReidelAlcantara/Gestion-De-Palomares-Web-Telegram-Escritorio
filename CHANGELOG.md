@@ -4,6 +4,107 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.14.0] — 2026-12-01: teardown final — fin del dual-mode, sin JWT en URLs ni esquema custom
+
+#### Contexto
+Bloque **B6 — Teardown y endurecimiento final** de la fase 1 de sesiones
+(docs/plan-fase1-sesiones.md). Cierra los hallazgos **PG-05, PG-06 y PG-10**
+que quedaban pendientes y **termina el dual-mode**: las credenciales legacy
+dejan de autenticar — solo sirven, una vez, para canjearse por una sesión
+propia. Con esto se **cierran los criterios de salida de la Fase 1** de la
+auditoría 2026-11-28.
+
+#### B6 — Sin JWT en las URLs (PG-05/PG-10)
+- **El callback de Google ya NO pone el token en el fragment**: la sesión
+  vuelve SOLO como cookie `__Host-` HttpOnly (Set-Cookie sobre la propia
+  303). El redirect lleva únicamente un **marcador no sensible**
+  (`#auth-return=google`) que fuerza la plataforma `web` del arranque en el
+  primer login de un dispositivo limpio (la cookie es ilegible para
+  `detectPlatform`) y se limpia de la barra, más el **eco del
+  `?shell-nonce=…`** cuando el login lo traía (lo anexa el shell de la APK
+  al botón; Google conserva el query al volver) — validado a 8-256 chars
+  antes de hacer eco.
+- **`consumeAuthHash` sin token**: solo consume el marcador del retorno y
+  los errores legibles del callback (`#palomagest-auth-error=…`); conserva
+  el query (el webview necesita el nonce).
+- **El webview de la APK** vuelve del Google-redirect CON la cookie ya
+  fijada: el arranque sondea la sesión, la aplica y — si trajo el nonce del
+  shell — pide UN link-code y navega al App Link
+  `https://gestiondepalomares.cu/auth/complete?code=…&nonce=…` (B4). Si el
+  link-code falla, la sesión queda como web normal en el webview (el
+  usuario reintenta desde el shell): **ninguna credencial viaja por deep
+  link**.
+- Fix implícito descubierto en el bloque: el callback anterior NO
+  preservaba el `?shell-nonce=…` al redirigir a `/` — el App Link de B4
+  nunca veía el nonce en producción y el retorno caía siempre al fallback
+  legacy. B6 lo preserva (validado) y el flujo verificado pasa a ser el
+  principal.
+
+#### B6 — Sin esquema custom `palomagest://` (PG-10)
+- **AndroidManifest**: se RETIRA el `intent-filter` del esquema custom
+  (tras 2 versiones de APK con dual soporte: v4.12.0/v4.13.0). El retorno
+  del login SOLO puede entrar por el **App Link verificado**
+  (`android:autoVerify` + `assetlinks.json` con la huella del keystore v2).
+- **`appUrlOpen` (shell)**: se retira la rama legacy
+  `palomagest://auth#palomagest-token=…` — solo atiende
+  `https://…/auth/complete?code=…&nonce=…` (canje por sesión nativa).
+- Nota de adopción: para entrar con Google desde la APK se requiere la
+  APK ≥ 4.12.0 (las anteriores se actualizan solas vía `/api/release`,
+  que no requiere sesión).
+
+#### B6 — initData: ventana de 24 h (PG-06)
+- `TELEGRAM_INITDATA_MAX_AGE_S`: **7 días → 24 h**. La initData ya solo se
+  usa en el **canje** (`/api/auth/telegram/exchange`) y el login: el caso
+  del webview vivo que motivó los 7 días queda cubierto por la sesión
+  propia deslizante de 7 días; el usuario re-canjea al reabrir desde el
+  bot (initData fresca). Parámetro conservado para ajuste fino con los
+  logs de `reason:'expired'`.
+
+#### B6 — extractUserId: retiro del Bearer JWT legacy (fin del dual-mode)
+- `extractAuthContext`/`extractUserId` aceptan **SOLO cookie opaca →
+  Bearer opaco**. El Bearer JWT legacy y el header `X-Telegram-Init-Data`
+  ya NO autentican ninguna ruta: sus vías únicas son los CANJES
+  (`refresh` y `telegram/exchange`).
+- `/api/auth/refresh` mantiene el **canje legacy → opaco** (con
+  `verifyJWT` de contrato estricto PG-07 + comprobación de
+  `tokenVersion`): las APK que se actualizan tras el teardown migran su
+  JWT sobreviviente sin re-login (la migración transparente de B5 sigue
+  viva).
+- Los emisores (`/api/auth/google`, `qvapay`, `telegram-link/status`)
+  devuelven en el body el **token OPACO** de la sesión (antes el JWT
+  legacy): el transporte alternativo de los webviews sin cookies sigue
+  operativo sin restaurar el dual-mode.
+- Se retira el cache LRU de `auth.ts` (solo servía a los métodos legacy
+  `tv:`/`tg:`); la caché de sesiones opacas de `session.ts` se conserva.
+
+#### Smoke diario (criterio del plan)
+- `POST /api/auth/refresh` sin sesión → **401** (aserción nueva del humo
+  diario de producción) y la cookie de una sesión nueva sigue siendo
+  ilegible desde JS (aserciones de flows de B2).
+
+#### Tests
+- **NUEVO `session-b6-teardown.test.ts`** (16): extractAuthContext
+  rechaza legacy (JWT + initData), prioridad y aislamiento por método,
+  refresh (401 sin sesión, canje legacy con tv vigente/antiguo, smoke del
+  contrato), emisión de initData a 24 h, manifest sin esquema custom,
+  emisores con token opaco en el body.
+- Actualizados: `session-core` (cadena de 2 métodos, logout/revoke con
+  sesión opaca), `jwt-revocation` (la revocación por tv vive ahora en el
+  canje de refresh), `session-b2` (emisores/callback al contrato opaco
+  sin fragment), `google-callback` (303 sin token en URL + eco de nonce
+  + marcador), `telegram-initdata` (ventana 24 h), `session-b4` (manifest
+  sin esquema custom).
+- E2E flows: `login-google` (retorno por marcador + cookie), `app-links`
+  (retorno del webview sin token en URL, sin deep link legacy),
+  `session-cookie` (refresh sin sesión → 401 contra el servidor local),
+  `helpers` (sessionMode opaco para Bearer).
+- **Nota lockfile**: `package-lock.json` conserva su campo `version`
+  4.13.0 en la raíz (meramente metadato que npm regenera; verificado que
+  `npm ci` no falla por ello). Los 5 puntos de versionado van
+  sincronizados.
+
+---
+
 ## [4.13.0] — 2026-11-30: APK con almacenamiento seguro + migración transparente del legacy
 
 #### Contexto
@@ -135,7 +236,7 @@ fallback durante 2 versiones de APK (adopción); B6 lo retira.
 
 #### Contexto
 Bloque B3 de la fase 1 de sesiones (docs/plan-fase1-sesiones.md, hallazgo
-**PG-06** de la auditoría 2026-11-28). El endpoint del canje
+PG-06 de la auditoría 2026-11-28). El endpoint del canje
 (`/api/auth/telegram/exchange`) llegó en B1 (PR #3); este bloque activa el
 lado cliente: la webview de Telegram canjea UNA vez su initData firmada por
 una sesión propia y a partir de ahí viaja con la cookie HttpOnly
@@ -151,8 +252,8 @@ migración (B6 la retira).
   la fila del usuario (upsert sin tocar perfil) y fija la cookie HttpOnly
   con una sesión opaca rotatoria (`platform:'telegram'`, `kind:'cookie'`).
 - La initData **deja de viajar en cada request** (PG-06): su ventana de
-  7 días pasa a importar solo en el momento del canje; la vida útil de la
-  sesión la controla el servidor (TTL deslizante 7 d + absoluto 30 d,
+  7 días pasa a importar solo en el momento del canje; la vida útil de
+  la sesión la controla el servidor (TTL deslizante 7 d + absoluto 30 d,
   rotación y revocación de B1).
 - El logout explícito se **preserva**: con elección `logged-out` nunca se
   canjea en automático (la initData sigue presente en el webview tras
@@ -211,7 +312,7 @@ teardown (B6).
   plan §5). Sin bucles (flag interno `retriedAuth`) y sin cascadas en
   logins (F2-fix preservado).
 - **CSRF central**: `extractAuthContext` rechaza cookie + método mutante +
-  Origin fuera de la allowlist — cubre TODAS las rutas de una vez (defensa
+  Origin fuera de la allowlist — cubre TODAS las rutas de una sola vez (defensa
   en profundidad sobre SameSite=Lax; sin Origin/Referer pasa: clientes no
   navegador; el Bearer no se afecta).
 - Logout: revoca la sesión en el servidor (fila + cookie expirada) además
@@ -349,8 +450,8 @@ se recortaba con elipsis.
 
 #### Contexto (bug reportado por el dueño)
 «Intenté iniciar sesión en Telegram con dos cuentas diferentes, la mía
-y otra, y las dos me ponen el mismo diálogo: "Tu sesión de Telegram no
-es válida o expiró. Cierra y vuelve a abrir la mini-app desde el bot e
+y otra, y las dos me ponen el mismo diálogo: "Tu sesión de Telegram no es
+válida o expiró. Cierra y vuelve a abrir la mini-app desde el bot e
 inténtalo de nuevo." Inicié desde el bot oficial en ambos casos.»
 
 #### Causa raíz (hallazgo con repro)
@@ -362,8 +463,8 @@ inténtalo de nuevo." Inicié desde el bot oficial en ambos casos.»
   `undefined` → rechazo `'no-user'` → **401 para todas las cuentas,
   siempre**, aunque la firma fuese perfecta.
 - Quedó enmascarado 13 días porque se entraba con identidad QvaPay o
-  Google; **v4.6.0** (mini-app de Telegram SOLO con Telegram) destapó
-  el bug al primer login real.
+  Google; **v4.6.0** (mini-app de Telegram SOLO con Telegram) destapó el
+  bug al primer login real.
 - Causa secundaria cubierta en el mismo fix: ventana de frescura de
   24 h para una initData que los webviews de Telegram mantienen vivos
   en segundo plano (al «reabrir desde el bot» no se recarga la página
@@ -436,7 +537,7 @@ default 1000 CUP) · e2e pago QvaPay con 4 qUSD.
 ## [4.7.0] — 2026-11-27: freemium real — Free para siempre con límites · Pro ilimitado
 
 #### Contexto (directriz del dueño)
-«Quiero que implementes modelo freemium real, o sea: la app gratuita
+«Quiero que implementes modelo freemium real, o sea, la app gratuita
 con funciones y registros limitados sin excederse — registro de 8
 palomas, 2 reproducciones, dos tratamientos, dos capturas, etc. —
 nivel Pro, acceso total sin límites.»
@@ -488,7 +589,7 @@ siguen visibles y editables, solo no puede crear más).
 - LicenciaScreen: banner del plan (Free/Pro), tarjeta «Tu Plan Free»
   con barras de uso por entidad, métodos de activación para Free.
 - Estadísticas: candado Pro con CTA a licencia (402 detectado).
-- Store: `plan`/`planLimits`/`planUsage` sustituyen a `trialInfo`.
+- Store: `plan`/`planLimits`/`planUsage` sustituyen `trialInfo`.
 - Landing: planes Free (límites explícitos) y Pro; FAQ del freemium.
 
 #### Migración de usuarios existentes
@@ -556,7 +657,7 @@ y la mini-app de Telegram ofrecía Telegram o QvaPay como identidad.
   como siempre en `X-Telegram-Init-Data`).
 - AccountScreen: mini-app de Telegram con UN solo botón
   «Continuar con Telegram»; web con Google + Telegram.
-- Landing y Guía actualizados con los métodos reales por plataforma.
+- Landing y Guía actualizadas con los métodos reales por plataforma.
 
 #### Migración
 `20261127100000_telegram_link_auth`: crea `telegram_link_codes` y
@@ -605,8 +706,8 @@ viva voz y no se fija en la solicitud.
   Morales): `/solicitudes` ahora muestra, para esas entradas legadas,
   el comando completo `/activar <userId>` listo para copiar
   (tap-to-copy en Telegram). Ninguna solicitud queda atrapada sin
-  salida por el bot — el administrador la aprueba sin tocar la base
-  de datos.
+  salida por el bot — el administrador la aprueba sin tocar la base de
+  datos.
 
 ---
 
@@ -792,7 +893,7 @@ de ese campo. "Roberto Morales" fue el caso real.
   quedaba congelado por ser create-only.
 - `bajaDate` se escribe en los DOS caminos que no lo hacían
   (`DELETE /api/pigeons/[id]` y `sync/push` delete, conservando la fecha
-  original si ya existía — idempotente): una INACTIVE sin bajaDate se
+  original si ya existía — idempotencia): una INACTIVE sin bajaDate se
   clasificaba como activa en todos los cierres, para siempre.
 - Nota honesta: `completedBreeding` sigue usando `updatedAt` (el modelo
   no tiene fecha de finalización) — deuda documentada del informe.
@@ -831,7 +932,7 @@ de ese campo. "Roberto Morales" fue el caso real.
 
 ## [4.3.18] — 2026-11-26: ficha PDF del perfil y compartir por WhatsApp/Telegram
 
-#### Funcionalidad (pedido del usuario, 26/11/2026)
+#### Funcionalidad (pedido del usuario, 26-11-2026)
 - **Hoja «Exportar / Compartir»** (botón superior derecho del perfil, antes
   descarga de TXT): un solo punto de salida para la ficha del ejemplar.
 - **Exportar PDF**: ficha profesional A4 generada EN EL CLIENTE con jsPDF
@@ -861,7 +962,7 @@ de ese campo. "Roberto Morales" fue el caso real.
 
 ## [4.3.17] — 2026-11-25: madre y padre editables desde el perfil de la paloma
 
-#### Funcionalidad (pedido del usuario, 25/11/2026)
+#### Funcionalidad (pedido del usuario, 25-11-2026)
 - **Perfil de la paloma (pestaña General → Editar Perfil)**: dos campos
   nuevos de genealogía, «Ascendencia Paterna (♂ Padre)» y «Ascendencia
   Materna (♀ Madre)», con el mismo patrón de SelectionDrawer con búsqueda
@@ -904,7 +1005,7 @@ de ese campo. "Roberto Morales" fue el caso real.
 
 ## [4.3.15] — 2026-11-25: No. de Anilla opcional en el registro de palomas
 
-#### Funcionalidad (pedido del usuario, 25/11/2026)
+#### Funcionalidad (pedido del usuario, 25-11-2026)
 - **Formulario Nueva Paloma**: campo «No. de Anilla» OPCIONAL (junto al
   nombre, en Identidad Vital). Placeholder «Ej: CU-2026-0345», máx. 40
   caracteres, normalización trim; vacío → NULL (retrocompatible con
@@ -1038,8 +1139,8 @@ puntos accionables; el conteo queda: **9/9 P0, 24/24 P1 accionables**.
 - `applyTreatmentOp`: create/update + TreatmentPigeons + historial en
   una sola `$transaction` (antes: escrituras separadas → estados
   parciales).
-- `applyBreedingOp`: create/update + historial de macho/hembra en una
-  sola `$transaction`.
+- `applyBreedingOp`: create/update + historial de macho/hembra en
+  una sola `$transaction`.
 
 #### P1-04 — carrera TOCTOU de pichones cerrada con lock real
 - `register-chick`: `SELECT ... FOR UPDATE` sobre la fila de la
@@ -1378,8 +1479,8 @@ Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
   a futuro, que aún no pueden haber tenido éxito).
 
 #### 🧹 P2-04/P2-06/P2-07 · Limpieza honesta
-- Eliminado el helper `breedingsCount` (era `list.length`); KPI de huevos etiquetado
-  "≈ Huevos (est.)" (es 2× nidadas en puesta/incubación, no un conteo registrado);
+- Eliminado el helper `breedingsCount` (era `list.length`); KPI de huegos etiquetado
+  "≈ Huegos (est.)" (es 2× nidadas en puesta/incubación, no un conteo registrado);
   `loadRankings` descarta respuestas de períodos anteriores (secuencia por carga).
 
 #### 🛠️ CI arreglado
@@ -1395,7 +1496,7 @@ Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
 
 #### 📴 P0-4b · Sin almacenamiento local, la app ya no miente
 - `syncMutate`: si IndexedDB no está disponible (modo privado, cuota agotada,
-  restricciones del navegador), `outboxAdd` lanza `StoreUnavailableError`.
+  restricción del navegador), `outboxAdd` lanza `StoreUnavailableError`.
   Offline sin almacenamiento → error explícito al usuario (antes: no-op
   silencioso y `queued: true` falso — la operación se perdía para siempre).
   Online sin almacenamiento → entrega directa al servidor; si el push también
@@ -1412,7 +1513,7 @@ Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
 - El export YA NO incluye `licenseKey` ni `notes` de las licencias (la clave
   es un secreto: compartir un respaldo no debe regalarla; el import no
   restaura licencias, no se pierde nada útil). Notificaciones limitadas a
-  500 e historial de perfil a 1000 (las secciones que crecen sin techo).
+  500 e historial a 1000 (las secciones que crecen sin techo).
 - `schemaVersion: 2` en el export; el import valida la versión y rechaza
   (422) respaldos de esquemas más nuevos con mensaje accionable. Filas no
   objeto se descartan antes del conteo.
@@ -1627,7 +1728,7 @@ Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
   adicional en AppShell si el estado interno llegara a una pantalla sin componente.
 
 #### 📌 Diferido
-- Q-1 (401 con reason + re-login en vez de cerrar la mini-app QvaPay) se aplicará tras
+- Q-1 (401 con reason + re-login en vez de cerrar la mini-app de QvaPay) se aplicará tras
   el veredicto de la revisión en curso, como recomienda la auditoría (§9 nota de timing).
 
 ---
@@ -1640,8 +1741,8 @@ Suite: 523 tests (+6 de regresión) · tsc ✅ · eslint ✅.
 - **Causa**: el cliente de GIS (Google Identity Services) navega a Google, en parte de sus
   rutas, mediante un `<form method="post">` creado por JS hacia `accounts.google.com/gsi/*`;
   el CSP tenía `form-action 'self'` y el navegador bloqueaba ese envío
-  (*"Refused to send form data"*). La navegación principal (GET) nunca fue bloqueada —
-  por eso los E2E con GIS stubbeado no lo detectaron.
+  (*"Refused to send form data"*). La navegación principal (GET) nunca fue bloqueada — por
+  eso los E2E con GIS stubbeado no lo detectaron.
 - **Fix**: `form-action 'self' https://accounts.google.com`. Verificado en vivo contra el
   script real de GIS y la cadena completa (botón → Google → redirect_uri registrado →
   callback 303 → consumo del hash en carga fría → sesión).
@@ -1694,9 +1795,9 @@ Fase 7 del plan `docs/plan-qvapay-miniapps.md` (§7-F7). Todo lo automatizable q
 y con red de seguridad permanente en CI.
 
 #### 🐛 Corregido: retorno del login con Google sin sesión previa (v4.2.0)
-- **Síntoma**: al volver del login de Google (modo redirect) en un navegador **sin sesión
+- **Síntoma**: al volver del login con Google (modo redirect) en un navegador **sin sesión
   previa** — primer uso en un dispositivo nuevo o navegador limpio — el usuario caía de
-  vuelta en el landing **sin sesión**, aunque traía un JWT válido.
+  vuelta en el landing **sin sesión**, aunque traía un JWT válido en el fragment.
 - **Causa**: `AuthProvider` detectaba la plataforma **antes** de consumir el hash
   `#palomagest-token=…`; sin sesión guardada la plataforma resultaba `browser` y la rama
   `web` (única que consumía el hash) nunca se ejecutaba. Además, la restauración exigía una
@@ -1711,7 +1812,7 @@ y con red de seguridad permanente en CI.
   el navegador (herméticos: sin BD real ni orígenes externos): login Google (interactivo GIS
   y redirect), vinculación por código QvaPay (start → polling → linked; expirado; reenvío),
   puerta de licencia (trial expirado / activo / 401 revocado), pago simulado en Modo prueba
-  → Pro activo (y pago cancelado → reintento) y regresión offline (Dexie + sesión local).
+  → Pro activado (y pago cancelado → reintento) y regresión offline (Dexie + sesión local).
 - CI: nuevo job **`e2e-flows`** en cada push/PR; el humo diario contra producción pasa a
   `--project=smoke` (config Playwright dividida en `smoke`/`flows`).
 
@@ -1852,7 +1953,7 @@ operativos hasta v5.0. El nuevo estado ejecución-fase-a-fase vive en
   Neon `palomagest` + Cloudinary + GitHub Releases), estructura, convenciones y licencia.
 - **`.env.example`**: sección QvaPay (`QVAPAY_APP_ID`, `QVAPAY_APP_SECRET`, `QVAPAY_APP_UUID`,
   `QVAPAY_MINIAPP_SLUG`, `QVAPAY_WEBHOOK_URL`, `ADMIN_QVAPAY_UUID`) con instrucciones.
-- Sin cambios de código: este commit es solo documentación y no afecta al build.
+- Sin cambios de código: este commit es solo documentación y no afecta el build.
 
 ---
 
@@ -1954,7 +2055,7 @@ Cierra las 4 fases restantes del plan offline (`docs/offline-fases-restantes.md`
 - **FIX Android**: el botón de retroceso (flecha del sistema o gesto) ya no cierra la app — ahora retrocede a la pantalla anterior del historial de navegación interno (palomas, capturas, tratamientos, reproducción, formularios, etc.)
 - Si el menú lateral (drawer) está abierto, el botón de retroceso lo cierra primero
 - En la pantalla principal, salir requiere **doble pulsación** de retroceso (con aviso en pantalla durante 2 s) para evitar salidas accidentales
-- Implementado con el plugin oficial `@capacitor/app` (evento `backButton`) cableado al historial de Zustand; la splash (pantalla transitoria) nunca se restaura al retroceder. En web/PWA/Telegram el componente no actúa (allí el botón atrás lo gestiona el navegador)
+- Implementado con el plugin oficial `@capacitor/app` (evento `backButton`) cableado al historial de navegación de Zustand; la splash (pantalla transitoria) nunca se restaura al retroceder. En web/PWA/Telegram el componente no actúa (allí el botón atrás lo gestiona el navegador)
 
 ---
 
@@ -1975,7 +2076,7 @@ Cierra las 4 fases restantes del plan offline (`docs/offline-fases-restantes.md`
 ### Auto-Actualización de la APK desde GitHub Releases
 
 - Al iniciar, la app Android consulta el último release publicado (vía `/api/release`, proxy cacheado en Vercel contra GitHub Releases) y lo compara con la versión compilada
-- Dialog nativo de actualización: "Actualizar ahora" / "Después" (se vuelve a ofrecer al reiniciar la app)
+- Dialog nativo de actualización: "Actualizar ahora" / "Después" (se vuelve a ofrecer al reiniciar)
 - Descarga del APK con barra de progreso integrada (DownloadManager) e instalación nativa desde el propio instalador de Android
 - Gestión automática del permiso "Instalar apps desconocidas" (Android 8+) con guía a Ajustes
 - Botón "Comprobar actualizaciones" en Configuración → Sistema
@@ -2006,7 +2107,7 @@ Cierra las 4 fases restantes del plan offline (`docs/offline-fases-restantes.md`
 ### Endurecimiento de Seguridad + Fixes Críticos
 
 #### Seguridad
-- `/api/auth/user` ahora exige autenticación (antes devolvía los datos del primer usuario de la BD sin sesión)
+- `/api/auth/user` ahora exige autenticación (antes exponía los datos del primer usuario de la BD sin sesión)
 - `/api/auth/setup` exige autenticación y usa el telegramId del usuario autenticado (antes confiaba en el body → apropiación de perfiles)
 - Rate limiting anti fuerza bruta en `verify-code` (8/10min) y `license/validate` (10/15min)
 - Webhook de Telegram fail-closed (requiere `TELEGRAM_WEBHOOK_SECRET`) + validación del importe real de pagos Stars (500 XTR)

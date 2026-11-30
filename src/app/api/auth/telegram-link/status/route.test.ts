@@ -5,8 +5,9 @@
 //   1. Sin code / code malformado → 400 status invalid.
 //   2. Código vivo sin confirmar → pending + expiresAt.
 //   3. Código caducado → expired.
-//   4. Código confirmado → linked con token JWT verificable de 30 d
-//      y el usuario correcto (el que confirmó en el bot, no otro).
+//   4. Código confirmado → linked con sesión OPACA (B6: cookie
+//      HttpOnly + token opaco en el body — ya no JWT) y el usuario
+//      correcto (el que confirmó en el bot, no otro).
 //   5. La entrega es UNA sola vez: tras responder linked la fila se
 //      borra → segunda consulta → invalid.
 //   6. Código desconocido → invalid (sin distinguir de un ya
@@ -16,7 +17,7 @@
 // ============================================
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { verifyJWT } from '@/lib/auth';
+import { SESSION_COOKIE_NAME } from '@/lib/session';
 
 interface MockLinkRow {
   id: string;
@@ -152,7 +153,7 @@ describe('GET /api/auth/telegram-link/status — estados', () => {
 });
 
 describe('GET /api/auth/telegram-link/status — entrega de sesión', () => {
-  it('código confirmado → linked con JWT de 30 días del usuario correcto', async () => {
+  it('código confirmado → linked con sesión OPACA del usuario correcto (B6)', async () => {
     const row = seedRow({ userId: 'user-1', telegramId: '777', consumedAt: new Date() });
     users.push({
       id: 'user-1',
@@ -174,13 +175,17 @@ describe('GET /api/auth/telegram-link/status — entrega de sesión', () => {
     expect(data.user.telegramId).toBe('777');
     expect(data.user.username).toBe('Reidel');
 
-    // JWT verificable, con el userId y tokenVersion correctos, 30 días
-    const payload = verifyJWT(data.token);
-    expect(payload).not.toBeNull();
-    expect(payload?.userId).toBe('user-1');
-    expect(payload?.tv).toBe(2);
-    const thirtyDays = 30 * 24 * 3600;
-    expect(Number(payload?.exp) - Number(payload?.iat)).toBe(thirtyDays);
+    // B6 (teardown): el body lleva el TOKEN OPACO de la sesión propia
+    // (43 chars base64url, SIN puntos) — ya NO un JWT. La cookie HttpOnly
+    // lleva el MISMO token (una sesión, dos transportes).
+    expect(typeof data.token).toBe('string');
+    expect((data.token as string).includes('.')).toBe(false);
+    expect(data.token).toHaveLength(43);
+    const setCookie = res.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('Secure');
+    expect(setCookie).toContain(data.token as string);
   });
 
   it('la entrega es UNA sola vez: la fila se borra al responder linked', async () => {

@@ -2,10 +2,9 @@
 // VALIDACIÓN CENTRALIZADA DE INITDATA — PalomaGest v4.8.1
 // ============================================
 // server-only. Fuente única de la validación de la initData firmada
-// de Telegram. La usan (v4.8.1, antes cada una por su cuenta con
-// expiresIn: 86400 duplicado):
+// de Telegram. La usan:
 //   - /api/auth/telegram (login de la mini-app)
-//   - extractUserId (lib/auth.ts — TODAS las rutas API del canal)
+//   - /api/auth/telegram/exchange (canje initData → sesión, plan fase 1)
 //   - license-manual.ts (canal de contacto del pago manual)
 //
 // CAUSA RAÍZ PRIMARIA (bug crítico, 27-11-2026): «intento iniciar
@@ -20,20 +19,25 @@
 // Telegram) lo destapó. El usuario ahora se obtiene con parse().
 //
 // CAUSA RAÍZ SECUNDARIA (misma ventana de fix): los clientes de
-// Telegram (escritorio y Android) MANTIENEN VIVO el webview de la
+// Telegram (escritorio y Android) MANTIENEN vivo el webview de la
 // mini-app en segundo plano: al reabrirla «desde el bot» no se
 // recarga la página y window.Telegram.WebApp.initData conserva el
-// auth_date del PRIMER arranque. Con la ventana de frescura de 24 h,
-// cualquier webview con más de un día quedaba bloqueado en 401
-// (login + todas las APIs vía X-Telegram-Init-Data).
+// auth_date del PRIMER arranque.
 //
 // Dos defensas, ambas compatibles hacia atrás:
 //
-// 1. VENTANA DE 7 DÍAS (TELEGRAM_INITDATA_MAX_AGE_S). La firma HMAC
+// 1. VENTANA DE FRESCURA (TELEGRAM_INITDATA_MAX_AGE_S). La firma HMAC
 //    del bot sigue siendo OBLIGATORIA e infalsificable: la ventana
-//    solo acota el REPLAY. 7 días es el margen habitual en mini-apps
-//    con webviews que viven días; cierra el caso real del bug sin
-//    pedir al usuario que cierre Telegram a mano.
+//    solo acota el REPLAY.
+//
+//    B6 (teardown, plan fase 1 — PG-06): 7 días → **24 h**. La
+//    initData YA NO viaja en cada request (B3): se usa SOLO en el
+//    momento del canje y en el login. El caso del webview vivo que
+//    motivó los 7 días queda cubierto por la SESIÓN PROPIA deslizante
+//    de 7 días (la cookie sigue viva mientras se use); con más de 24 h
+//    de webview vivo, el usuario re-canjea al reabrir desde el bot,
+//    que trae initData fresca. Parámetro conservado para ajuste fino
+//    con los logs de reason:'expired'.
 //
 // 2. MULTI-TOKEN (TELEGRAM_BOT_TOKEN + TELEGRAM_BOT_TOKEN_ALT). Si
 //    la mini-app se mueve a otro bot (o se valida contra uno viejo
@@ -51,10 +55,10 @@ import { validate } from '@telegram-apps/init-data-node';
 
 /**
  * Ventana máxima de frescura de la initData (segundos).
- * Antes 24 h (86400): webviews mantenidos vivos por Telegram caían
- * en 401 pasado un día aunque el usuario «reabría desde el bot».
+ * B6 (plan fase 1): 24 h — la initData solo se usa en el canje/login;
+ * el webview vivo queda cubierto por la sesión deslizante de 7 días.
  */
-export const TELEGRAM_INITDATA_MAX_AGE_S = 7 * 24 * 60 * 60; // 7 días
+export const TELEGRAM_INITDATA_MAX_AGE_S = 24 * 60 * 60; // 24 h
 
 export type InitDataRejectionReason =
   | 'expired'
@@ -148,7 +152,7 @@ export function validateInitData(initData: string): InitDataValidation {
 export function initdataRejectionHint(reason: InitDataRejectionReason): string {
   switch (reason) {
     case 'expired':
-      return 'initData con auth_date > ventana máxima: webview de la mini-app mantenido vivo — cerrar del todo la mini-app (✕) y reabrir desde el bot';
+      return 'initData con auth_date > ventana máxima (24 h desde B6): cerrar del todo la mini-app (✕) y reabrir desde el bot trae initData fresca para el canje';
     case 'no-user':
       return 'initData sin usuario (contexto sin usuario)';
     case 'invalid-signature':

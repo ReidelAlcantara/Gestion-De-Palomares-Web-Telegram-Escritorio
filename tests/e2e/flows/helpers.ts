@@ -26,12 +26,12 @@ export function requireLocalFlowsServer(): void {
   if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(FLOWS_BASE_URL)) {
     throw new Error(
       `Los tests de FLUJOS solo pueden correr contra un servidor local (FLOWS_BASE_URL=${FLOWS_BASE_URL}). ` +
-        'Contra producción/dominio público usa el proyecto "smoke".'
+      'Contra producción/dominio público usa el proyecto "smoke".'
     );
   }
 }
 
-/** Token JWT de prueba (el contenido no importa: /session está mockeado). */
+/** Token JWT legacy de prueba (solo representa un residuo pre-B6 en localStorage). */
 export const E2E_TOKEN = 'e2e.jwt.sesion-de-prueba';
 
 /** Credencial falsa que el stub de GIS entrega al callback de la app. */
@@ -207,7 +207,7 @@ export async function installFlowsMocks(
   //     total: el dev server nunca toca rutas /api ni la BD).
   await page.route('**/api/**', (route) => route.abort());
 
-  // --- Sesión web (revalidación del JWT legacy) ---
+  // --- Sesión web (revalidación del token legacy) ---
   await page.route('**/api/auth/desktop/session', (route) => {
     const req = route.request();
     record(req.url(), null);
@@ -219,10 +219,11 @@ export async function installFlowsMocks(
   });
 
   // --- Sesión propia opaca (B2): cookie '__Host-' HttpOnly o Bearer.
-  //     Refleja el contrato del servidor real: cookie opaca → 200
-  //     sessionMode 'opaque'; Bearer → 200 con su modo; sin auth → 401.
-  //     Con session.status 401 se simula una sesión muerta en ambos
-  //     transportes (el test "token muerto" lo cubre igual que antes).
+  //     Refleja el contrato del servidor real (B6): cookie o Bearer
+  //     OPACO → 200 sessionMode 'opaque'; el Bearer legacy y la initData
+  //     por header YA NO autentican → 401. Con session.status 401 se
+  //     simula una sesión muerta en ambos transportes (el test "token
+  //     muerto" lo cubre igual que antes).
   //     B3 (canal Telegram): el sondeo del arranque va SIN initData y
   //     SIN Bearer — solo la cookie — así que la initData NO puede
   //     autenticar el sondeo (misma semántica que probeCookieSession:
@@ -248,7 +249,8 @@ export async function installFlowsMocks(
     return json(route, 200, {
       success: true,
       user: session.user,
-      sessionMode: mode === 'cookie' ? 'opaque' : 'legacy-jwt',
+      // B6: cualquier transporte autenticado es la sesión propia opaca
+      sessionMode: 'opaque',
     });
   });
 

@@ -1,5 +1,5 @@
 // ============================================
-// TESTS lib/telegram-initdata (v4.8.1)
+// TESTS lib/telegram-initdata (v4.8.1 · ventana 24 h desde B6)
 // ============================================
 // Bug del dueño (27-11-2026): «dos cuentas distintas y ambas ponen
 // "Tu sesión de Telegram no es válida o expiró"». Dos causas cubiertas:
@@ -10,17 +10,23 @@
 //     las cuentas desde 6932dad (14-nov). El usuario sale de parse().
 // (b) Secundaria — Telegram mantiene vivo el webview de la mini-app
 //     y su initData conserva el auth_date del primer arranque; con la
-//     ventana de 24 h, todo webview con más de un día quedaba en 401.
+//     ventana de 24 h ORIGINAL, todo webview con más de un día quedaba
+//     en 401 (por eso v4.8.1 la amplió a 7 días).
+//
+// B6 (teardown, plan fase 1 — PG-06): la initData YA NO viaja en cada
+// request — se usa SOLO en el canje (/api/auth/telegram/exchange) y el
+// login. El caso del webview vivo queda cubierto por la SESIÓN PROPIA
+// deslizante de 7 días; la ventana vuelve a **24 h**: con más de un día
+// el usuario re-canjea al reabrir desde el bot (initData fresca).
 //
 // Verifica:
 //   1. REGRESIÓN (a): initData firmada válida CON user → ok + user.id
 //      (antes: 'no-user' por leer el retorno de validate()).
-//   2. initData de 3 días (rechazada por la ventana vieja de 24 h)
-//      pasa con la ventana de 7 días — regresión (b).
+//   2. Ventana de 24 h (B6): initData de 23 h pasa; de 25 h → expired.
 //   3. Multi-token: firmada por TELEGRAM_BOT_TOKEN_ALT → ok.
 //   4. ALT con varios tokens separados por coma → ok.
 //   5. Firmada por un token desconocido → invalid-signature.
-//   6. auth_date de 8 días → expired.
+//   6. auth_date de 25 h → expired.
 //   7. Sin user embebido → no-user (caso real, no el falso positivo).
 //   8. Sin tokens configurados → invalid-signature (fail-closed).
 //   9. getInitDataBotTokens: dedupe y recorte de espacios.
@@ -81,21 +87,21 @@ describe('regresión del bug crítico: validate() no retorna datos', () => {
   });
 });
 
-describe('ventana de frescura (regresión del bug v4.8.1)', () => {
-  it('acepta initData de 3 días — con la ventana vieja de 24 h rebotaba', () => {
-    const initData = signedInitData(PRIMARY, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+describe('ventana de frescura (24 h desde B6 — PG-06)', () => {
+  it('acepta initData de 23 h — el webview vivo del día puede canjear', () => {
+    const initData = signedInitData(PRIMARY, new Date(Date.now() - 23 * 60 * 60 * 1000));
     expect(validateInitData(initData)).toEqual({
       ok: true,
       user: { id: 987654, username: undefined, firstName: 'Criador' },
     });
   });
 
-  it('la ventana es de 7 días (no la de 24 h vieja)', () => {
-    expect(TELEGRAM_INITDATA_MAX_AGE_S).toBe(7 * 24 * 60 * 60);
+  it('la ventana es de 24 h (B6: la initData solo importa en el canje)', () => {
+    expect(TELEGRAM_INITDATA_MAX_AGE_S).toBe(24 * 60 * 60);
   });
 
-  it('rechaza initData de 8 días → expired', () => {
-    const initData = signedInitData(PRIMARY, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000));
+  it('rechaza initData de 25 h → expired (re-canje al reabrir desde el bot)', () => {
+    const initData = signedInitData(PRIMARY, new Date(Date.now() - 25 * 60 * 60 * 1000));
     expect(validateInitData(initData)).toEqual({ ok: false, reason: 'expired' });
   });
 });
@@ -142,11 +148,12 @@ describe('casos límite', () => {
   });
 
   it('expired gana sobre invalid-signature cuando ambos motivos aparecen', () => {
-    // Firmada por el bot principal pero con 8 días: el motivo que
-    // puede resolver el usuario (cerrar la mini-app) es el que se
-    // reporta aunque otros tokens den firma inválida.
+    // Firmada por el bot principal pero con 25 h (ventana de 24 h desde
+    // B6): el motivo que puede resolver el usuario (cerrar la mini-app
+    // y reabrir desde el bot) es el que se reporta aunque otros tokens
+    // den firma inválida.
     vi.stubEnv('TELEGRAM_BOT_TOKEN_ALT', UNKNOWN);
-    const initData = signedInitData(PRIMARY, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000));
+    const initData = signedInitData(PRIMARY, new Date(Date.now() - 25 * 60 * 60 * 1000));
     expect(validateInitData(initData)).toEqual({ ok: false, reason: 'expired' });
   });
 });

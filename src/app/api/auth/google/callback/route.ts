@@ -13,14 +13,22 @@
 // Verificación obligatoria (docs de Google Identity Services):
 //   cookie g_csrf_token === campo g_csrf_token del body.
 // Después: mismo pipeline que /api/auth/google (verificación del
-// ID token + resolución de cuenta) y redirección 303 a la app con
-// el token de sesión en el fragment de la URL (#palomagest-token=…)
-// — el fragment NUNCA viaja al servidor (ni queda en logs/access
-// history del servidor), solo en el navegador.
+// ID token + resolución de cuenta) y redirección 303 a la app.
 //
-// La app lo consume en AuthProvider (bootstrap por hash) y, si el
-// WebView es la APK (sin puente Capacitor en este origen), lo
-// reenvía al shell local por deep link palomagest://auth.
+// B6 (teardown, plan fase 1 — PG-05/PG-10): el JWT YA NO viaja por
+// la URL (ni fragment ni query). La sesión vuelve SOLO como cookie
+// HttpOnly (Set-Cookie sobre la propia 303 — el navegador la guarda
+// antes de seguir la redirección, el JS jamás la toca). El redirect
+// lleva:
+//   - #auth-return=google: marcador NO sensible (fragment) que
+//     fuerza la plataforma 'web' del arranque (la cookie es ilegible
+//     para detectPlatform) y se limpia de la barra.
+//   - ?shell-nonce=… (eco): SOLO si el login_uri lo traía (lo anexa el
+//     shell de la APK al botón — Google conserva el query al volver).
+//     El webview de la APK (que corre en este origen público sin
+//     compartir localStorage con el shell) lo necesita para pedir el
+//     link-code y devolver la sesión al shell por App Link verificado.
+//     Se hace eco solo con formato válido (8-256 chars).
 //
 // REQUISITO (Google Cloud Console, una sola vez):
 //   esta URL debe figurar como "Authorized redirect URI" del
@@ -28,10 +36,20 @@
 //   (ver docs/google-auth-setup.md).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
-import { createJWT } from '@/lib/auth';
 import { checkGoogleLoginRateLimit, getClientIP } from '@/lib/rate-limit';
 import { resolveGoogleAccount, verifyGoogleIdToken } from '@/lib/google-auth-server';
-import { buildSessionCookie, createSession } from '@/lib/session';
+import { buildSessionCookie, createSession, isValidLinkCodeNonce } from '@/lib/session';
+
+/** Marcador del retorno de Google (fragment, no sensible — B6). */
+const AUTH_RETURN_MARK = 'auth-return=google';
+
+/**
+ * Nombre del parámetro de entrada con el nonce del shell (B4).
+ * Igual a SHELL_NONCE_PARAM de src/lib/api.ts (el botón de Google del
+ * shell lo anexa al login_uri; se repite literal aquí para no importar
+ * el módulo cliente en una ruta de servidor).
+ */
+const SHELL_NONCE_PARAM = 'shell-nonce';
 
 /** Redirige a la app con un error legible (el login lo muestra). */
 function redirectError(request: NextRequest, message: string): NextResponse {
@@ -87,28 +105,27 @@ export async function POST(request: NextRequest) {
 
     const account = await resolveGoogleAccount(info);
 
-    // B2 (plan fase 1, PG-05): el redirect entrega DOS transportes a la
-    // vez: la cookie HttpOnly de la sesión opaca (Set-Cookie sobre la
-    // propia respuesta 303 — el navegador la guarda antes de seguir la
-    // redirección, el JS jamás la toca) y el JWT legacy en el fragment
-    // (compatibilidad con la APK, que aún recibe la sesión por deep
-    // link — se retira en B6). El cliente web que soporte cookie deja
-    // de persistir el token del fragment.
+    // B2/B6 (plan fase 1, PG-05/PG-10): la sesión viaja SOLO como cookie
+    // HttpOnly de la sesión opaca (Set-Cookie sobre la propia 303) — ni
+    // el JWT ni el token opaco vuelven a viajar por URL, fragment o
+    // deep link. El webview de la APK devuelve la sesión al shell por
+    // link-code + App Link verificado (B4); el navegador web simplemente
+    // aterriza con sesión.
     const session = await createSession({
       userId: account.userId,
       kind: 'cookie',
       platform: 'web',
     });
 
-    const token = createJWT(
-      { userId: account.userId, email: account.email, tv: account.tokenVersion },
-      30
-    );
-
-    // 303 = POST→GET: el navegador aterriza en la app con el token
-    // en el fragment (nunca en query string)
+    // 303 = POST→GET: aterrizar en la app SIN credenciales en la URL —
+    // solo el marcador del retorno (fragment) y, si venía, el eco del
+    // nonce del shell (query) para el flujo del link-code.
     const url = new URL('/', request.nextUrl.origin);
-    url.hash = `palomagest-token=${encodeURIComponent(token)}`;
+    const shellNonce = request.nextUrl.searchParams.get(SHELL_NONCE_PARAM);
+    if (shellNonce && isValidLinkCodeNonce(shellNonce)) {
+      url.searchParams.set(SHELL_NONCE_PARAM, shellNonce);
+    }
+    url.hash = AUTH_RETURN_MARK;
     return NextResponse.redirect(url, {
       status: 303,
       headers: { 'Set-Cookie': buildSessionCookie(session.token, session.expiresAt) },
@@ -120,7 +137,7 @@ export async function POST(request: NextRequest) {
 }
 
 // Por si algún intermediario convierte el POST en GET (o el usuario
-// pega la URL a mano): aterrizar en la app sin token (login normal).
+// pega la URL a mano): aterrizar en la app sin marcador (login normal).
 export async function GET(request: NextRequest) {
   return NextResponse.redirect(new URL('/', request.nextUrl.origin), 303);
 }
