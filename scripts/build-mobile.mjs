@@ -21,7 +21,7 @@
 //   NEXT_PUBLIC_APP_URL="https://tu-app.vercel.app" npm run mobile:build
 // ============================================
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -45,6 +45,52 @@ process.env.MOBILE_BUILD = '1';
 
 const moved = [];
 
+// ============================================
+// v4.16.0 (PG-12, plan fase 2 §3.1): PARCHES DE CONTENIDO para el
+// export estático. El layout arrastra `export const dynamic =
+// 'force-dynamic'` (la CSP con nonce del SERVIDOR web exige render por
+// request) — insoportable con output:'export' (un export estático no
+// puede renderizar por request). Se parchea la línea durante el build
+// móvil y se restaura al final, con el MISMO blindaje de señales que
+// las exclusiones (y el mismo guard de arranque para corridas muertas).
+// En la APK no hay pérdida: su bundle se sirve LOCALMENTE desde el
+// WebView de Capacitor, sin headers HTTP nuestros → sin CSP de servidor.
+// ============================================
+const MOBILE_PATCHES = [
+  {
+    file: path.join(root, 'src', 'app', 'layout.tsx'),
+    label: 'force-dynamic del layout (CSP nonce — solo servidor web)',
+    // La línea exacta del layout (v4.16.0):
+    from: 'export const dynamic = "force-dynamic";',
+    // Reemplazo inerte para el export (mismo formato para el guard):
+    to: 'export const dynamic = "force-static"; // (mobile-build) CSP-nonce retirado para el export estático',
+  },
+];
+
+function applyMobilePatches() {
+  for (const p of MOBILE_PATCHES) {
+    if (!existsSync(p.file)) continue;
+    const src = readFileSync(p.file, 'utf8');
+    if (src.includes(p.from)) {
+      writeFileSync(p.file, src.replace(p.from, p.to));
+      console.log(`[mobile-build] parcheado: ${p.label}`);
+    } else if (src.includes(p.to)) {
+      console.log(`[mobile-build] parche ya aplicado (¿corrida previa?): ${p.label}`);
+    }
+  }
+}
+
+function restoreMobilePatches() {
+  for (const p of MOBILE_PATCHES) {
+    if (!existsSync(p.file)) continue;
+    const src = readFileSync(p.file, 'utf8');
+    if (src.includes(p.to)) {
+      writeFileSync(p.file, src.replace(p.to, p.from));
+      console.log(`[mobile-build] parche restaurado: ${p.label} ✓`);
+    }
+  }
+}
+
 function restoreAll() {
   while (moved.length > 0) {
     const { dir, disabled } = moved.pop();
@@ -53,6 +99,7 @@ function restoreAll() {
       console.log(`[mobile-build] restaurado: ${path.relative(root, dir)} ✓`);
     }
   }
+  restoreMobilePatches();
 }
 
 // ============================================
@@ -67,19 +114,24 @@ function restoreAll() {
 // ============================================
 function restoreStaleExcluded() {
   const staging = path.join(root, '.mobile-build-excluded');
-  if (!existsSync(staging)) return;
-  const targets = {
-    api: path.join(root, 'src', 'app', 'api'),
-    __tests__: path.join(root, 'src', 'lib', '__tests__'),
-    p: path.join(root, 'src', 'app', 'p'),
-  };
-  for (const [name, target] of Object.entries(targets)) {
-    const staged = path.join(staging, name);
-    if (existsSync(staged) && !existsSync(target)) {
-      renameSync(staged, target);
-      console.warn(`[mobile-build] restaurados restos de una corrida previa: ${path.relative(root, target)} (guard)`);
+  if (existsSync(staging)) {
+    const targets = {
+      api: path.join(root, 'src', 'app', 'api'),
+      __tests__: path.join(root, 'src', 'lib', '__tests__'),
+      p: path.join(root, 'src', 'app', 'p'),
+    };
+    for (const [name, target] of Object.entries(targets)) {
+      const staged = path.join(staging, name);
+      if (existsSync(staged) && !existsSync(target)) {
+        renameSync(staged, target);
+        console.warn(`[mobile-build] restaurados restos de una corrida previa: ${path.relative(root, target)} (guard)`);
+      }
     }
   }
+  // v4.16.0: también los parches de contenido de una corrida muerta — sin
+  // este guard, el layout quedaría con force-static en el repo y el
+  // SERVIDOR web perdería el nonce de la CSP (outage de la política).
+  restoreMobilePatches();
 }
 
 // Guard de arranque: restos de una corrida interrumpida
@@ -132,6 +184,18 @@ try {
       moved.push({ dir, disabled });
       console.log(`[mobile-build] excluidos del build estático: ${label}...`);
     }
+  }
+  // v4.16.0 (PG-12): parches de contenido (force-dynamic del layout)
+  applyMobilePatches();
+
+  // v4.16.0: .next/dev son artefactos de `next dev` (types del dev server)
+  // que envenenan el type-check del export tras una sesión de desarrollo
+  // local: referencian rutas que acaban de excluirse (API, /p). El
+  // pipeline siempre clona limpio — esto protege los builds locales.
+  const devArtifacts = path.join(root, '.next', 'dev');
+  if (existsSync(devArtifacts)) {
+    rmSync(devArtifacts, { recursive: true, force: true });
+    console.log('[mobile-build] limpiados artefactos de next dev (.next/dev)');
   }
 
   const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
