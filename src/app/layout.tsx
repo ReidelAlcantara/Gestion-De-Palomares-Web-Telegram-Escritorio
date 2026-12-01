@@ -19,6 +19,18 @@ import { AuthProvider } from "@/components/providers/AuthProvider";
 import { SyncProvider } from "@/lib/sync/provider";
 import { Analytics } from "@vercel/analytics/next";
 
+// v4.16.0 (PG-12, plan fase 2 §3.1): render POR REQUEST. La CSP con nonce
+// exige que el HTML se genere con el nonce del request (Next solo estampa
+// el nonce en sus scripts cuando el render VE los headers del request —
+// un HTML prerenderizado al build queda sin nonce y la política estricta
+// lo bloquearía entero; hallazgo de la fase report-only contra producción).
+// El SW de la PWA ya carga el documento con NetworkFirst + caché runtime
+// ("start-url"): la app offline NO depende del prerender — no hay pérdida.
+// scripts/build-mobile.mjs retira esta línea para el export estático de la
+// APK (un export estático no puede renderizar por request; la APK no usa
+// CSP de headers: su bundle se sirve localmente desde el WebView).
+export const dynamic = "force-dynamic";
+
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],

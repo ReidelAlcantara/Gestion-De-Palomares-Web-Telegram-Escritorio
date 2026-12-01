@@ -46,14 +46,32 @@ test.describe('Humo: la aplicación está operativa', () => {
 });
 
 test.describe('Rutas públicas', () => {
-  test('GET /api/release → 200 con estructura de versión', async ({ request }) => {
+  // v4.16.0 (plan fase 2 §4): desde C1/C2 la web puede IR POR DELANTE de
+  // la APK (bloques sin cambios en el shell nativo → sin release APK). El
+  // endpoint es fail-closed por diseño (PG-15): si no hay release de GitHub
+  // verificable para la versión desplegada, responde available:false con
+  // reason — JAMÁS un apkUrl sin digest. El smoke valida el CONTRATO en
+  // ambos estados (release publicado o no), no un estado concreto.
+  test('GET /api/release → 200 con estructura de versión (fail-closed)', async ({ request }) => {
     const res = await request.get('/api/release');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    // Estructura del endpoint: versión GitHub + fallback local
+
     expect(body).toHaveProperty('available');
     expect(String(body.version)).toMatch(/^v?\d+\.\d+\.\d+$/);
-    expect(body.apkUrl).toContain('releases/download/');
+    expect(body.currentVersion).toBeTruthy();
+
+    if (body.available === true) {
+      // Release de GitHub publicado y VERIFICABLE: URL del asset + digest
+      expect(body.apkUrl).toContain('releases/download/');
+      expect(body.apkSha256).toMatch(/^[0-9a-f]{64}$/);
+    } else {
+      // Fail-closed (PG-15): sin digest verificable no se ofrece NADA — ni
+      // URL (los clientes antiguos tampoco pueden descargarlo sin verificar)
+      expect(['digest-unavailable', 'digest-missing']).toContain(body.reason);
+      expect(body.apkUrl).toBeNull();
+      expect(body.apkSha256).toBeNull();
+    }
   });
 
   test('GET /api/version → 200 con la versión actual', async ({ request }) => {
