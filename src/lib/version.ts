@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.14.0';
+export const APP_VERSION = '4.15.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.15.0',
+    date: '2026-12-01',
+    title: 'Conflictos de sincronización: compara campo a campo y decide tú',
+    changes: [
+      '🔀 Si editas algo mientras el mismo registro cambió en otro dispositivo, la app ya NO descarta tu cambio: aparece un comparador campo a campo con TU versión y la del servidor, y decides qué se conserva (PG-04)',
+      '🤝 Tres decisiones siempre tuyas: conservar la versión del servidor, conservar la tuya, o elegir campo por campo qué valor queda — nunca se sobrescribe nada en silencio',
+      '🗂️ Cada conflicto queda guardado con AMBAS versiones completas y tu decisión queda registrada (qué se decidió y cuándo) — nada se pierde sin rastro',
+      '🔔 Un aviso naranja en la cabecera te indica cuántos cambios esperan tu decisión, online u offline — y te lleva directo a resolverlos en Configuración → Sincronización',
+      '♻️ Si el registro vuelve a cambiar mientras decides, el comparador se actualiza solo (con tope de 3 intentos y un mensaje claro: nunca un bucle)',
+    ],
+  },
   {
     version: '4.14.0',
     date: '2026-12-01',

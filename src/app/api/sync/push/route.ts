@@ -85,6 +85,15 @@ interface PushOp {
   action: Action;
   id?: string;
   data?: Record<string, unknown>;
+  // v4.15.0 (PG-04, plan fase 2 §2.2): sello de LECTURA del cliente (el
+  // updatedAt que vio al editar). Si el registro del servidor se movió
+  // desde esa lectura → conflicto 'stale-write' CON el estado servidor.
+  // Clientes ≤ v4.14.0 no lo envían → sin precondición (LWW heredado).
+  baseUpdatedAt?: string | null;
+  // Solo lo pone el resolutor de conflictos como decisión EXPLÍCITA del
+  // usuario (§2.4 "conservar lo mío"): upsert sin precondición + re-sello
+  // de updatedAt. NO salta validaciones de negocio ni whitelists.
+  force?: boolean;
 }
 
 interface OpResult {
@@ -92,6 +101,14 @@ interface OpResult {
   status: 'applied' | 'replayed' | 'conflict' | 'error';
   record?: unknown;
   error?: string;
+  /** v4.15.0 (PG-04, §2.2): motivo del conflicto ('stale-write' = la entidad se movió desde la lectura del cliente). */
+  reason?: 'stale-write';
+  /** v4.15.0 (PG-04, §2.2): estado actual de la entidad en el servidor — la materia prima del diff campo a campo del cliente. Nunca datos de otros usuarios. */
+  server?: {
+    record: unknown; // fila actual (null si no existe / fue borrada)
+    updatedAt: string | null; // token de concurrencia vigente
+    deleted: boolean; // la entidad ya no existe para este usuario
+  };
 }
 
 const ENTITIES: Entity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions', 'catalog', 'profile'];
@@ -120,6 +137,94 @@ type Tx = Prisma.TransactionClient;
  */
 async function acquireUserPushLock(tx: Tx, userId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'sync-push:' + userId}))`;
+}
+
+// ============================================
+// v4.15.0 (PG-04, plan fase 2 §2.2): precondición de concurrencia +
+// estado servidor en los conflictos.
+//
+// Patrón estándar de concurrencia optimista por ENTIDAD (decisión de
+// diseño §2.1: NO se versionan campos individuales — el diff campo a
+// campo lo arma el CLIENTE con los dos estados completos):
+//   1. La op viaja con baseUpdatedAt (el updatedAt que el cliente leyó).
+//   2. El servidor compara (por valor temporal exacto, no por índice de
+//      lectura): si su fila es MÁS NUEVA y la op no es forzada → conflicto
+//      'stale-write' con la fila actual COMPLETA en la respuesta.
+//   3. Todo conflicto de una op con fila leída viaja enriquecido con el
+//      estado servidor (viva o borrada) — el resolutor del cliente arma
+//      el diff con eso.
+//
+// La comparación es por VALOR del sello temporal (epoch ms): inmune a
+// formatos de fecha heterogéneos. Un baseUpdatedAt ilegible se ignora
+// (fail-open hacia el LWW de v4.14.0: la precondición es corrección de
+// concurrencia del cliente, no frontera de seguridad — la propiedad y
+// los whitelists siguen siendo la frontera).
+// ============================================
+
+/** Fila actual de la entidad para precondición/enriquecimiento (shape mínimo + fila cruda para la respuesta). */
+interface ServerRow {
+  raw: Record<string, unknown>; // fila cruda (misma forma que el pull)
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+/**
+ * Modelos por entidad para leer la fila actual. `catalog` queda EXCLUIDA
+ * (pseudo-entidad de create/delete triviales que se reemplaza completa
+ * por pull — sin token de concurrencia ni diff posible; §2.1). `profile`
+ * es la fila única del usuario (sin op.id: el userId viene de la sesión).
+ */
+const SERVER_ROW_MODELS: Partial<Record<Entity, 'pigeon' | 'breeding' | 'treatment' | 'transaction' | 'capture' | 'user'>> = {
+  pigeons: 'pigeon',
+  breedings: 'breeding',
+  treatments: 'treatment',
+  transactions: 'transaction',
+  captures: 'capture',
+  profile: 'user',
+};
+
+/** Acciones que mutan una fila EXISTENTE (donde la versión importa). */
+const PRECONDITION_ACTIONS: Action[] = ['update', 'delete', 'remove_patient'];
+
+/**
+ * Lee la fila actual de la entidad de la op (update/delete/remove_patient).
+ * Devuelve undefined si la entidad no participa (catalog/creates), la fila
+ * si existe Y es del usuario, y null si no existe (o es de otro usuario:
+ * para este usuario NO existe — la fila ajena JAMÁS viaja en la respuesta).
+ */
+async function readServerRow(tx: Tx, entity: Entity, userId: string, op: PushOp): Promise<ServerRow | null | undefined> {
+  const model = SERVER_ROW_MODELS[entity];
+  if (model === undefined) return undefined;
+  if (entity === 'profile') {
+    // SEGURIDAD: la fila cruda de User contiene campos PRIVADOS (googleToken,
+    // googleEmail…) — el pull solo expone los públicos, y el estado servidor
+    // del conflicto viaja con EXACTAMENTE ese mismo select público.
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true, loftName: true, loftPhoto: true, location: true, updatedAt: true },
+    });
+    if (!user) return null;
+    // El perfil es del propio usuario por construcción (userId de sesión).
+    return { raw: user as unknown as Record<string, unknown>, updatedAt: user.updatedAt, deletedAt: null };
+  }
+  if (!op.id || !ID_RE.test(op.id)) return null; // sin id no hay fila que leer
+  const row = (await (tx as unknown as Record<string, { findUnique: (a: { where: { id: string } }) => Promise<Record<string, unknown> | null> }>)[model].findUnique({ where: { id: op.id } }));
+  if (!row || row.userId !== userId) return null; // inexistente o ajena
+  return {
+    raw: row,
+    updatedAt: row.updatedAt as Date,
+    deletedAt: (row.deletedAt as Date | null) ?? null,
+  };
+}
+
+/** Payload de estado servidor para la respuesta de un conflicto (§2.2). */
+function serverStatePayload(row: ServerRow | null): NonNullable<OpResult['server']> {
+  if (!row) return { record: null, updatedAt: null, deleted: true };
+  return {
+    record: row.raw,
+    updatedAt: row.updatedAt.toISOString(),
+    deleted: row.deletedAt !== null,
+  };
 }
 
 // Claves cortas de catálogo (las mismas de /api/configurable-lists?type=…)
@@ -1146,23 +1251,59 @@ export async function POST(request: NextRequest) {
           // Aplicar — cada op en su SAVEPOINT (aislamiento por-op:
           // un fallo revierte SOLO esta op y el lote continúa)
           const sp = `sp${++spIndex}`;
-          let result: OpResult;
+          let result: OpResult | undefined;
+          // v4.15.0 (PG-04, §2.2): fila actual ANTES de aplicar — doble
+          // uso: (a) precondición baseUpdatedAt (stale-write), (b) enriquecer
+          // el conflicto que sea con el estado servidor. Se lee DENTRO del
+          // savepoint: un fallo de BD leyendo degrada a error por-op (como
+          // cualquier apply*), jamás un 500 del lote completo. Solo ops sobre
+          // filas existentes (update/delete/remove_patient de entidades con
+          // modelo): los creates y el catálogo no tienen versión que leer.
+          // Una consulta por op (bajo el advisory lock del usuario: sin
+          // carrera con el propio usuario; las filas son por userId, así
+          // que tampoco hay escritor cruzado que la haga cambiar a mitad).
+          let serverRow: ServerRow | null | undefined;
           await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
           try {
-            if (op.entity === 'pigeons') {
-              result = await applyPigeonOp(tx, userId, op);
-            } else if (op.entity === 'treatments') {
-              result = await applyTreatmentOp(tx, userId, op);
-            } else if (op.entity === 'breedings') {
-              result = await applyBreedingOp(tx, userId, op);
-            } else if (op.entity === 'transactions') {
-              result = await applyTransactionOp(tx, userId, op);
-            } else if (op.entity === 'catalog') {
-              result = await applyCatalogOp(tx, userId, op);
-            } else if (op.entity === 'profile') {
-              result = await applyProfileOp(tx, userId, op);
-            } else {
-              result = await applyGenericOp(tx, userId, op, tx.capture, 'captures');
+            if (PRECONDITION_ACTIONS.includes(op.action) && SERVER_ROW_MODELS[op.entity] !== undefined) {
+              serverRow = await readServerRow(tx, op.entity, userId, op);
+              // STALE-WRITE (§2.2): la lectura del cliente quedó vieja y la op
+              // NO es forzada (force = decisión explícita del resolutor, §2.4)
+              // → conflicto con el estado servidor COMPLETO. Se REGISTRA como
+              // conflicto en syncOpLog (semántica v4.9.0): el clientOpId queda
+              // consumido y el resolutor del cliente re-encola con uno nuevo.
+              const base = typeof op.baseUpdatedAt === 'string' && op.baseUpdatedAt ? Date.parse(op.baseUpdatedAt) : NaN;
+              if (
+                !op.force &&
+                serverRow &&
+                !Number.isNaN(base) &&
+                serverRow.updatedAt.getTime() > base
+              ) {
+                result = {
+                  clientOpId: op.clientOpId,
+                  status: 'conflict',
+                  reason: 'stale-write',
+                  error: 'El registro cambió en el servidor mientras lo editabas en otro dispositivo',
+                  server: serverStatePayload(serverRow),
+                };
+              }
+            }
+            if (result === undefined) {
+              if (op.entity === 'pigeons') {
+                result = await applyPigeonOp(tx, userId, op);
+              } else if (op.entity === 'treatments') {
+                result = await applyTreatmentOp(tx, userId, op);
+              } else if (op.entity === 'breedings') {
+                result = await applyBreedingOp(tx, userId, op);
+              } else if (op.entity === 'transactions') {
+                result = await applyTransactionOp(tx, userId, op);
+              } else if (op.entity === 'catalog') {
+                result = await applyCatalogOp(tx, userId, op);
+              } else if (op.entity === 'profile') {
+                result = await applyProfileOp(tx, userId, op);
+              } else {
+                result = await applyGenericOp(tx, userId, op, tx.capture, 'captures');
+              }
             }
             await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
           } catch (err) {
@@ -1170,6 +1311,20 @@ export async function POST(request: NextRequest) {
             await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
             console.error(`Error aplicando op ${op.entity}/${op.action}:`, err);
             result = { clientOpId: op.clientOpId, status: 'error', error: 'Error interno aplicando la operación' };
+          }
+          // Defensivo (tipado): toda rama asigna, esto solo satisface al CFA
+          if (!result) {
+            result = { clientOpId: op.clientOpId, status: 'error', error: 'Error interno aplicando la operación' };
+          }
+
+          // v4.15.0 (PG-04, §2.2): conflicto enriquecido — todo conflicto de
+          // una op con fila leída viaja con el estado servidor (viva o
+          // borrada): el resolutor del cliente necesita la fila actual para
+          // el diff campo a campo, o la señal de "eliminada en el servidor"
+          // para ofrecer re-crear en vez de forzar. La fila ajena jamás
+          // viaja (readServerRow la filtra antes de llegar aquí).
+          if (result.status === 'conflict' && serverRow !== undefined) {
+            result.server = serverStatePayload(serverRow);
           }
 
           // Encolar para el log de fin de batch (applied/conflict;

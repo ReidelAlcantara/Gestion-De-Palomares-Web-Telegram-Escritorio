@@ -4,6 +4,78 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.15.0] — 2026-12-01: conflictos campo a campo — el diff siempre visible, la decisión siempre tuya
+
+#### Contexto
+Bloque **C1 — Resolución de conflictos campo a campo** de la Fase 2
+(docs/plan-fase2-conflictos-csp.md). Cierra la deuda remanente de **PG-04**
+(auditoría 2026-11-28): el conflicto ya no se borraba en silencio (v4.9.0,
+dead-letter con reintentar/descartar), pero el usuario no podía **comparar**
+su versión con la del servidor ni resolver **campo por campo**.
+
+#### C1 — Contrato del servidor: el conflicto entrega el estado (plan fase 2 §2.2)
+- **Token de concurrencia por entidad** (decisión de diseño §2.1: NO se
+  versionan campos individuales — el diff campo a campo lo arma el cliente
+  con los dos estados completos): cada mutación del outbox viaja con el
+  `updatedAt` que el cliente leyó al editar (`baseUpdatedAt`). El servidor
+  compara por valor temporal exacto: si el registro se movió desde esa
+  lectura, responde conflicto `stale-write` **CON la fila actual completa**,
+  su token vigente y la señal de si la entidad fue borrada.
+- **Compatibilidad hacia atrás**: los clientes ≤ v4.14.0 no envían sello →
+  sin precondición (comportamiento LWW heredado, nada se rompe al actualizar).
+- **Todo conflicto de una op con fila va enriquecido con el estado servidor**
+  (viva o borrada): edit sobre tumba, "no encontrada", recurso ajeno… el
+  resolutor siempre tiene la materia prima del diff. La fila de OTRO usuario
+  JAMÁS viaja en la respuesta (regresión C1/C2 de Fase 0 intacta), y el
+  perfil viaja solo con su select público (sin campos privados).
+- **`force`** (decisión explícita "conservar lo mío", §2.4): upsert sin
+  precondición + re-sello de `updatedAt`. NO salta validaciones de negocio
+  ni whitelists, y sobre fila muerta el servidor rechaza force+update
+  (conservar-lo mío de una entidad borrada se enruta como create).
+
+#### C1 — Dead-letter con AMBOS estados + resolución (§2.3/§2.4)
+- La entrada de dead-letter conserva la **copia local COMPLETA** ("tu
+  versión"), el **estado servidor** del conflicto ("su versión"), el token
+  del servidor y — tras decidir — la **resolución y su fecha** (qué se
+  decidió, cuándo y con qué mensaje del servidor: la trazabilidad que
+  exige PG-04). La regla F0 queda más fuerte: nada se pierde en silencio,
+  y ahora nada se decide sin dejar rastro.
+- **Tres resoluciones, todas acciones explícitas del usuario**: conservar
+  servidor (el espejo adopta el estado), conservar lo mío (re-encolada con
+  `force`, con clientOpId NUEVO — el original queda registrado como
+  conflicto en syncOpLog del servidor y reusarlo sería un replay sin efecto),
+  o **campo por campo**: la mezcla elegida viaja como mutación normal con
+  `baseUpdatedAt = serverUpdatedAt`; si el servidor volvió a moverse
+  responde 409 de nuevo, la MISMA entrada se re-activa con el estado fresco
+  y el usuario re-difdea — **tope de 3 rondas** con mensaje honesto, sin bucle.
+- **Migración Dexie v4** (backfill de los campos nuevos en registros
+  existentes): los conflictos viejos de la v4.9.0, sin estado servidor, se
+  siguen resolviendo por reintentar/descartar — nadie se queda sin salida.
+- El reintento de un conflicto usa clientOpId nuevo (fix implícito: en
+  v4.9.0 reintentarlo era un no-op silencioso — el server respondía
+  'replayed' porque el clientOpId del conflicto ya estaba registrado).
+
+#### C1 — UI: resolutor de conflictos (§2.5)
+- **Diff legible campo a campo** en Configuración → Sincronización: campo,
+  "Tuya: …" vs "Servidor: …", con selector por fila; campos iguales
+  colapsados (expandibles) y solo los distintos expandidos.
+- **Badge persistente en la cabecera**: "N sin resolver" (naranja) mientras
+  queden decisiones pendientes, online u offline — el indicador existente
+  de sincronización, reutilizado, no uno nuevo.
+- Caso "eliminada en el servidor": el diff lo dice claro y las opciones se
+  reducen a conservar lo mío (re-crear) o descartar.
+
+#### Pruebas (825 unitarias · 34 e2e-flows)
+- Nueva suite `sync-conflict-resolution.test.ts` (matriz §2.6: ambos estados
+  en la DLQ, las 3 resoluciones, re-entrada con tope de 3, regresión F0,
+  registros viejos migrados) + `sync-push-conflict-contract.test.ts`
+  (stale-write/base igual/legacy/force/enriquecidos/fila ajena sin exponer
+  datos/limpieza del select del perfil) + e2e `conflict-resolution.flows.spec.ts`
+  (flujo completo: edición en dos "dispositivos" → conflicto visible → mezcla
+  campo a campo → estado final correcto y resolución registrada).
+
+---
+
 ## [4.14.0] — 2026-12-01: teardown final — fin del dual-mode, sin JWT en URLs ni esquema custom
 
 #### Contexto

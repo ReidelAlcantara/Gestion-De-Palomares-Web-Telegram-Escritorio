@@ -38,6 +38,13 @@ export interface SyncRow {
 // 'remove_patient' (Fase C3): baja de un paciente individual de un
 // tratamiento activo (TreatmentPigeon) — paridad con el DELETE REST
 // /api/treatments/[id]/pigeons.
+// v4.15.0 (PG-04, plan fase 2 §2.2): `baseUpdatedAt` = sello de LECTURA
+// del espejo en el momento de editar (token de concurrencia de la
+// ENTIDAD — no por campo: la decisión de diseño del plan §2.1). El
+// servidor lo compara con su updatedAt: si el registro se movió desde
+// la lectura, responde conflicto `stale-write` CON el estado servidor.
+// `force` solo lo pone el resolutor de conflictos como decisión
+// EXPLÍCITA del usuario (conservar lo mío: upsert sin precondición).
 export interface OutboxRow {
   seq?: number; // autoincremento de Dexie
   clientOpId: string;
@@ -45,6 +52,8 @@ export interface OutboxRow {
   action: 'create' | 'update' | 'delete' | 'remove_patient';
   id?: string;
   data?: Record<string, unknown>;
+  baseUpdatedAt?: string | null; // sello de lectura (null en creates)
+  force?: boolean; // solo resolutor de conflictos (§2.4)
   enqueuedAt: number;
   attempts: number;
 }
@@ -72,6 +81,22 @@ export interface DeadLetterRow {
   failedAt: number; // cuándo entró en la DLQ
   reason: DeadLetterReason;
   serverError?: string; // último mensaje del servidor
+  // ---- v4.15.0 (PG-04, plan fase 2 §2.3): AMBOS estados + resolución ----
+  // El conflicto conservaba solo la operación y el motivo: el usuario no
+  // podía COMPARAR su versión con la del servidor. Ahora la entrada guarda
+  // la copia local COMPLETA y el estado servidor que devolvió el conflicto
+  // (nada se pierde en silencio — la regla F0, ahora más fuerte).
+  localState?: Record<string, unknown> | null; // copia completa del estado local (espejo)
+  serverState?: Record<string, unknown> | null; // server.record del conflicto
+  serverUpdatedAt?: string | null; // token de concurrencia del servidor
+  serverDeleted?: boolean; // la entidad murió en el servidor (re-crear ≠ forzar)
+  // Trazabilidad de la decisión (§2.4): qué se decidió y cuándo. null =
+  // conflicto ACTIVO pendiente de decisión del usuario.
+  resolution?: null | 'server' | 'local' | 'merged';
+  resolvedAt?: number | null;
+  // Rondas de re-entrada del "campo por campo" (§2.4): el servidor volvió
+  // a moverse tras un merge; a las 3 se corta con mensaje honesto (sin bucle).
+  conflictRounds?: number;
 }
 
 /** Etiqueta legible de cada acción (para la UI de la dead-letter). */
@@ -108,6 +133,14 @@ export interface PushOpResult {
   status: 'applied' | 'replayed' | 'conflict' | 'error';
   record?: unknown;
   error?: string;
+  // v4.15.0 (PG-04, plan fase 2 §2.2): el conflicto entrega el ESTADO
+  // SERVIDOR para que el cliente arme el diff campo a campo.
+  reason?: string; // 'stale-write': la entidad se movió desde la lectura
+  server?: {
+    record?: Record<string, unknown> | null; // fila actual (null si fue borrada)
+    updatedAt?: string | null; // token de concurrencia
+    deleted?: boolean; // la entidad ya no existe en el servidor
+  };
 }
 
 export interface PushResponse {
