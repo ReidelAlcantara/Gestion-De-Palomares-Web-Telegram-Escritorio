@@ -38,7 +38,10 @@ export function Header() {
   const [currentTime, setCurrentTime] = useState('');
 
   // Hook de sincronización offline
-  const { online, pendingCount, syncing } = useOfflineSync();
+  // v4.15.0 (PG-04, §2.5): `failed` = conflictos/rechazos PENDIENTES de
+  // decisión en la dead-letter — el badge persistente que lleva al usuario
+  // al resolutor (Configuración → Sincronización).
+  const { online, pendingCount, syncing, failed } = useOfflineSync();
 
   // ============================================
   // Detectar scroll para cambiar estilo del header
@@ -183,6 +186,25 @@ export function Header() {
                       Sin conexión
                     </span>
                   )}
+                </motion.span>
+              )}
+              {/* v4.15.0 (PG-04, plan fase 2 §2.5): badge PERSISTENTE de
+                  conflictos sin resolver (dead-letter). Permanece mientras
+                  haya decisiones pendientes — online u offline — y guía al
+                  resolutor (Configuración → Sincronización). */}
+              {failed > 0 && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/10 border border-orange-500/30"
+                  data-testid="sync-conflicts-badge"
+                  title="Cambios en conflicto o rechazados — revísalos en Configuración → Sincronización"
+                >
+                  <CloudUpload className="size-3 text-orange-500" />
+                  <span className="text-[8px] font-black uppercase tracking-widest text-orange-500">
+                    {failed} sin resolver
+                  </span>
                 </motion.span>
               )}
             </AnimatePresence>

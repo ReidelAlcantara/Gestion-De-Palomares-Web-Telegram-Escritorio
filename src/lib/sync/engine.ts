@@ -25,7 +25,7 @@ import { apiFetch } from '@/lib/api';
 import { isOnline, onConnectivityChange } from '@/lib/platform';
 import { DexieStore, type LocalStore } from './local-db';
 import { setSyncStatus } from './store';
-import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type DeadLetterRow, type OutboxRow, type PullResponse, type PushResponse, type SyncEntity, type SyncRow } from './types';
+import { genId, PROFILE_LOCAL_ID, SYNC_ENTITIES, type DeadLetterRow, type OutboxRow, type PullResponse, type PushOpResult, type PushResponse, type SyncEntity, type SyncRow } from './types';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 
 // Store inyectable (tests) — por defecto Dexie/IndexedDB
@@ -46,6 +46,8 @@ export interface SyncMutateResult {
   queued: boolean; // true: quedó en el outbox (offline)
   record?: SyncRow;
   error?: string;
+  /** v4.15.0 (PG-04, plan fase 2 §2.2): el registro cambió en el servidor — el conflicto quedó en la dead-letter con AMBOS estados y el usuario debe resolverlo (Configuración → Sincronización). */
+  conflict?: boolean;
 }
 
 // ============================================
@@ -70,7 +72,12 @@ export function resolveUserKey(): string {
 
 async function refreshPending(): Promise<void> {
   const [ops, dead] = await Promise.all([store.outboxAll(), store.dlqAll()]);
-  setSyncStatus({ pending: ops.length, failed: dead.length });
+  // v4.15.0 (PG-04, plan fase 2 §2.3): `failed` cuenta SOLO los conflictos
+  // PENDIENTES (resolution === null). Las entradas resueltas se conservan en
+  // la DLQ como auditoría (qué se decidió y cuándo — §2.4), pero no dejan
+  // el badge encendido para siempre.
+  const activeDead = dead.filter((d) => (d.resolution ?? null) === null);
+  setSyncStatus({ pending: ops.length, failed: activeDead.length });
 }
 
 // ============================================
@@ -241,11 +248,17 @@ const MAX_ATTEMPTS = 3;
  * a la dead-letter PERSISTENTE en lugar de borrarla en silencio.
  * Conserva trazabilidad completa (entidad, acción, intentos, mensaje
  * del servidor, fechas) para la UI de Configuración.
+ *
+ * v4.15.0 (PG-04, plan fase 2 §2.3): el conflicto conserva además la
+ * copia local COMPLETA y el estado servidor que devolvió la respuesta
+ * — la materia prima del diff campo a campo. Antes solo guardaba la
+ * operación y el motivo: el usuario no podía COMPARAR versiones.
  */
 function toDeadLetter(
   op: OutboxRow,
   reason: DeadLetterRow['reason'],
-  serverError?: string
+  serverError?: string,
+  conflict?: { localState?: Record<string, unknown> | null; server?: PushOpResult['server'] }
 ): Omit<DeadLetterRow, 'seq'> {
   return {
     clientOpId: op.clientOpId,
@@ -258,7 +271,30 @@ function toDeadLetter(
     failedAt: Date.now(),
     reason,
     serverError,
+    // §2.3: ambos estados + auditoría de la decisión (pendiente de resolver)
+    localState: conflict?.localState ?? null,
+    serverState: conflict?.server?.record ?? null,
+    serverUpdatedAt: conflict?.server?.updatedAt ?? null,
+    serverDeleted: conflict?.server?.deleted ?? false,
+    resolution: null,
+    resolvedAt: null,
+    conflictRounds: 0,
   };
+}
+
+/**
+ * v4.15.0 (PG-04, plan fase 2 §2.3): copia local COMPLETA del estado de la
+ * entidad para la dead-letter. Es "tu versión" del diff: la fila del espejo
+ * (con la edición optimista aplicada). En deletes ya aplicados localmente la
+ * fila ya no existe — la intención del usuario era ELIMINAR (no hay campos
+ * que comparar); en updates sin fila de espejo (edge) se conserva la data
+ * de la op como pista mínima.
+ */
+async function captureLocalState(entity: SyncEntity, op: OutboxRow): Promise<Record<string, unknown> | null> {
+  const row = op.id ? await store.get(entity, op.id) : undefined;
+  if (row) return { ...(row as Record<string, unknown>) };
+  if (op.action === 'update' && op.data) return { ...op.data, id: op.id };
+  return null;
 }
 
 async function pushOutbox(): Promise<PushSummary> {
@@ -275,7 +311,9 @@ async function pushOutbox(): Promise<PushSummary> {
         signal: AbortSignal.timeout(60_000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ops: batch.map((o) => ({ clientOpId: o.clientOpId, entity: o.entity, action: o.action, id: o.id, data: o.data })) }),
+        // v4.15.0 (PG-04, §2.2): la op viaja con su sello de lectura
+        // (baseUpdatedAt) y la marca force si viene del resolutor (§2.4).
+        body: JSON.stringify({ ops: batch.map((o) => ({ clientOpId: o.clientOpId, entity: o.entity, action: o.action, id: o.id, data: o.data, baseUpdatedAt: o.baseUpdatedAt ?? null, force: o.force === true })) }),
       });
     } catch {
       // Red caída a mitad del flush: conservar el resto del outbox
@@ -301,8 +339,14 @@ async function pushOutbox(): Promise<PushSummary> {
         // UI de Configuración la muestra con opciones (reintentar cuando
         // el estado del servidor lo permita, o descartar aceptando la
         // versión del servidor).
+        // v4.15.0 (plan fase 2 §2.3): además conserva la copia local
+        // COMPLETA y el estado servidor de la respuesta — el resolutor
+        // arma el diff campo a campo con ambos.
         if (op) {
-          await store.dlqAdd(toDeadLetter(op, 'conflict', r.error));
+          await store.dlqAdd(toDeadLetter(op, 'conflict', r.error, {
+            localState: await captureLocalState(op.entity, op),
+            server: r.server,
+          }));
         }
         toRemove.push(r.clientOpId);
         summary.conflicted++;
@@ -351,11 +395,21 @@ export async function deadLetterRetry(clientOpIds?: string[]): Promise<number> {
     : rows;
   for (const row of selected) {
     await store.outboxAdd({
-      clientOpId: row.clientOpId,
+      // v4.15.0 (PG-04, §2.4): un CONFLICTO queda registrado en syncOpLog
+      // del servidor (el log de v4.9.0 apunta applied|conflict), así que
+      // reintentarlo con el MISMO clientOpId responde 'replayed' sin
+      // efecto — un no-op silencioso. Reintento real de un conflicto =
+      // operación NUEVA con el mismo payload. Los 'error' NO se registran
+      // en el servidor (solo applied/conflict) y el mismo id sigue siendo
+      // el reintento idempotente correcto.
+      clientOpId: row.reason === 'conflict' ? genId() : row.clientOpId,
       entity: row.entity,
       action: row.action,
       id: row.id,
       data: row.data,
+      // Si el conflicto trajo el token del servidor, el reintento parte de
+      // él (concurrencia optimista: solo aplica si el server no se movió).
+      baseUpdatedAt: row.serverUpdatedAt ?? null,
       enqueuedAt: Date.now(),
       attempts: 0,
     });
@@ -382,6 +436,209 @@ export async function deadLetterDiscard(clientOpIds?: string[]): Promise<number>
     await refreshPending();
   }
   return selected.length;
+}
+
+// ============================================
+// v4.15.0 (PG-04, plan fase 2 §2.4): RESOLUCIÓN de conflictos
+// ============================================
+// Tres decisiones, todas acciones EXPLÍCITAS del usuario (nunca
+// automáticas — la política implícita de sobrescritura es justo lo que
+// PG-04 reprocha):
+//   - 'server': se conserva la versión del servidor (el espejo la adopta).
+//   - 'local' : se re-encola la operación con force: true (upsert sin
+//               precondición + re-sello del servidor).
+//   - 'merged': el resultado del diff campo a campo se aplica como
+//               mutación normal con baseUpdatedAt = serverUpdatedAt; si el
+//               servidor volvió a moverse responde 409 de nuevo y el
+//               resolutor re-difdea (tope de 3 rondas, luego mensaje).
+// Toda decisión queda registrada en la entrada (resolution + resolvedAt):
+// la trazabilidad que exige PG-04 (qué, cuándo, con qué mensaje se decidió).
+// ============================================
+export type ConflictDecision = 'server' | 'local' | 'merged';
+
+export interface ResolveConflictResult {
+  ok: boolean;
+  /** 'server'/'merged' aplicados: el espejo adoptó el estado final. */
+  adopted?: boolean;
+  /** 'local'/'merged' sin red: la op quedó en el outbox (sobrevive offline). */
+  requeued?: boolean;
+  /** 'merged': el servidor volvió a moverse — misma entrada re-activada con el estado fresco para re-diff. */
+  conflictAgain?: boolean;
+  /** 'merged': se agotaron las 3 rondas de re-entrada (mensaje honesto, sin bucle). */
+  roundsExceeded?: boolean;
+  error?: string;
+}
+
+/** Tope de re-entradas del merge (§2.4): un tercer jugador editando en vivo no puede meter el resolutor en un bucle. */
+const MAX_CONFLICT_ROUNDS = 3;
+
+/** Reescribe una entrada de la DLQ conservando su clientOpId (dlqAdd pisa la previa con el mismo id). */
+async function dlqUpdate(row: DeadLetterRow): Promise<void> {
+  const { seq: _omitSeq, ...rest } = row;
+  void _omitSeq;
+  await store.dlqRemove([row.clientOpId]);
+  await store.dlqAdd(rest);
+}
+
+export async function resolveDeadLetter(
+  clientOpId: string,
+  decision: ConflictDecision,
+  mergedData?: Record<string, unknown>
+): Promise<ResolveConflictResult> {
+  const rows = await store.dlqAll();
+  const row = rows.find((r) => r.clientOpId === clientOpId);
+  if (!row) return { ok: false, error: 'Conflicto no encontrado' };
+  if ((row.resolution ?? null) !== null) {
+    return { ok: false, error: 'Este conflicto ya fue resuelto' };
+  }
+
+  // Caso degenerado (§2.4): conservar-local de un DELETE cuya entidad ya
+  // fue borrada en el servidor — ambos lados coinciden, no hay nada del
+  // usuario que conservar: se resuelve como 'server'.
+  if (decision === 'local' && row.action === 'delete' && row.serverDeleted) {
+    decision = 'server';
+  }
+
+  // ── CONSERVAR SERVIDOR: descartar la entrada y refrescar el espejo.
+  // El estado servidor ya está EN MANO (lo devolvió el conflicto): se
+  // adopta directamente; el próximo fullSync lo reconcilia si el server
+  // volvió a moverse (la fila viaja por el pull delta).
+  if (decision === 'server') {
+    if (row.serverState && !row.serverDeleted) {
+      await applyServerRecord(row.entity, row.serverState);
+    } else if (row.id && row.entity !== 'profile') {
+      // La entidad murió en el servidor (o nunca llegó a existir): fuera
+      // del espejo. profile es fila única 'me' — nunca se elimina.
+      await store.remove(row.entity, row.id);
+    }
+    await dlqUpdate({ ...row, resolution: 'server', resolvedAt: Date.now() });
+    await refreshPending();
+    return { ok: true, adopted: true };
+  }
+
+  // ── CONSERVAR LO MÍO: re-encolar con force: true. El clientOpId
+  // original quedó registrado como conflicto en syncOpLog del servidor
+  // (v4.9.0) — reusarlo respondería 'replayed' sin efecto: la decisión
+  // viaja como operación NUEVA con el mismo payload. serverDeleted +
+  // update = la entidad murió en el servidor y conservar-lo equivale a
+  // RE-CREAR (§2.4, caso de borde): se enruta como create; el servidor,
+  // además, rechaza force+update sobre fila muerta (defensa en
+  // profundidad del contrato).
+  if (decision === 'local') {
+    const routedAction = row.serverDeleted && row.action === 'update' ? 'create' : row.action;
+    await store.outboxAdd({
+      clientOpId: genId(),
+      entity: row.entity,
+      action: routedAction,
+      id: row.id,
+      data: row.data,
+      baseUpdatedAt: null, // force: sin precondición — pisar es la decisión explícita del usuario
+      force: true,
+      enqueuedAt: Date.now(),
+      attempts: 0,
+    });
+    await dlqUpdate({ ...row, resolution: 'local', resolvedAt: Date.now() });
+    await refreshPending();
+    return { ok: true, requeued: true };
+  }
+
+  // ── CAMPO POR CAMPO: la mezcla elegida en el diff viaja como mutación
+  // normal por el ÚNICO camino (outbox/sync push — no un PUT REST directo:
+  // sin red la decisión tiene que sobrevivir en el outbox) con
+  // baseUpdatedAt = serverUpdatedAt: si el servidor volvió a moverse,
+  // responde 409 de nuevo y el resolutor re-difdea con el estado fresco.
+  if (row.action !== 'update' || !row.id || !row.serverUpdatedAt || !row.serverState) {
+    return { ok: false, error: 'Este conflicto no admite resolución campo a campo' };
+  }
+  if (!mergedData || Object.keys(mergedData).length === 0) {
+    return { ok: false, error: 'Selección de campos vacía' };
+  }
+  const op: Omit<OutboxRow, 'seq'> = {
+    clientOpId: genId(),
+    entity: row.entity,
+    action: 'update',
+    id: row.id,
+    data: mergedData,
+    baseUpdatedAt: row.serverUpdatedAt,
+    enqueuedAt: Date.now(),
+    attempts: 0,
+  };
+
+  if (isOnline()) {
+    try {
+      const res = await apiFetch('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ops: [{ clientOpId: op.clientOpId, entity: op.entity, action: op.action, id: op.id, data: op.data, baseUpdatedAt: op.baseUpdatedAt }],
+        }),
+      });
+      if (res.ok) {
+        const d: PushResponse = await res.json();
+        const r = d.results?.[0];
+        if (r && (r.status === 'applied' || r.status === 'replayed')) {
+          if (r.record && typeof r.record === 'object') {
+            await applyServerRecord(row.entity, r.record);
+          }
+          await dlqUpdate({ ...row, resolution: 'merged', resolvedAt: Date.now() });
+          await refreshPending();
+          return { ok: true, adopted: true };
+        }
+        if (r?.status === 'conflict' && (r.reason === 'stale-write' || r.server)) {
+          // El servidor volvió a moverse (tercer dispositivo / edición en
+          // vivo): MISMA entrada re-activada con el estado FRESCO — el
+          // usuario re-difdea. Tope de 3 rondas para no entrar en bucle.
+          const nextRounds = (row.conflictRounds ?? 0) + 1;
+          await dlqUpdate({
+            ...row,
+            serverState: (r.server?.record as Record<string, unknown> | null | undefined) ?? null,
+            serverUpdatedAt: r.server?.updatedAt ?? null,
+            serverDeleted: r.server?.deleted ?? false,
+            serverError: r.error,
+            failedAt: Date.now(),
+            conflictRounds: nextRounds,
+            resolution: null,
+            resolvedAt: null,
+          });
+          await refreshPending();
+          return {
+            ok: false,
+            conflictAgain: true,
+            roundsExceeded: nextRounds >= MAX_CONFLICT_ROUNDS,
+            error: r.error,
+          };
+        }
+        // Conflicto de validación o error: la entrada queda ACTIVA con el motivo.
+        await dlqUpdate({ ...row, serverError: r?.error ?? row.serverError, failedAt: Date.now() });
+        await refreshPending();
+        return { ok: false, error: r?.error ?? 'El servidor rechazó la mezcla' };
+      }
+      if (res.status !== 401 && res.status !== 429 && res.status < 500) {
+        // 4xx de validación: la mezcla no es aplicable — la entrada queda
+        // ACTIVA para que el usuario re-decida (nada se pierde en silencio).
+        let errorMsg = 'El servidor rechazó la mezcla';
+        try {
+          const d = (await res.json()) as { error?: string } | null;
+          if (d?.error) errorMsg = d.error;
+        } catch {
+          /* cuerpo no JSON: mantener el mensaje genérico */
+        }
+        return { ok: false, error: errorMsg };
+      }
+      /* transitorio (401/429/5xx): la decisión se respeta y la op
+         sobrevive en el outbox (abajo) — el ciclo normal la empuja. */
+    } catch {
+      /* red caída a mitad del merge → la op va al outbox (abajo) */
+    }
+  }
+
+  // Sin red (o fallo transitorio): encolar la mezcla — sobrevive offline y
+  // el push normal la aplica (baseUpdatedAt intacto: si el server se movió
+  // mientras estuvimos offline, el conflicto reaparece y se re-difdea).
+  await store.outboxAdd(op);
+  await dlqUpdate({ ...row, resolution: 'merged', resolvedAt: Date.now() });
+  await refreshPending();
+  return { ok: true, requeued: true };
 }
 
 // ============================================
@@ -456,6 +713,15 @@ export async function syncMutate(
   // Snapshot previo para revertir si el servidor rechaza (4xx)
   const prevRow = id ? await store.get(entity, id) : undefined;
 
+  // v4.15.0 (PG-04, plan fase 2 §2.2): sello de LECTURA del espejo en el
+  // momento de editar — el token de concurrencia de la entidad. Viaja con
+  // la op (outbox y push inmediato): el servidor lo compara con su updatedAt
+  // y responde conflicto CON su estado si alguien editó en medio. Los
+  // creates no llevan sello (nadie leyó nada) y los clientes v4.14.0 y
+  // anteriores no lo envían → sin precondición (compatibilidad hacia atrás).
+  const baseUpdatedAt =
+    action === 'create' ? null : ((prevRow?.updatedAt as string | undefined) ?? null);
+
   // v4.3.1 (hallazgo #7 del informe — pérdida de operación offline):
   // ANTES se aplicaba la mutación local (mirror) y DESPUÉS se encolaba
   // en el outbox como DOS operaciones separadas de IndexedDB; un
@@ -473,6 +739,7 @@ export async function syncMutate(
     action,
     id,
     data,
+    baseUpdatedAt,
     enqueuedAt: Date.now(),
     attempts: 0,
   };
@@ -561,7 +828,7 @@ export async function syncMutate(
       const res = await apiFetch('/api/sync/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ops: [{ clientOpId, entity, action, id, data }] }),
+        body: JSON.stringify({ ops: [{ clientOpId, entity, action, id, data, baseUpdatedAt }] }),
       });
       if (res.ok) {
         const d: PushResponse = await res.json();
@@ -575,6 +842,26 @@ export async function syncMutate(
           await store.outboxRemove([clientOpId]);
           await refreshPending();
           return { ok: true, queued: false, record: r.record as SyncRow | undefined };
+        }
+        // v4.15.0 (PG-04, plan fase 2 §2.2): conflicto CON estado servidor
+        // (stale-write o entidad borrada) → resolutor de conflictos. La
+        // copia local NO se revierte: es "tu versión" del diff; el conflicto
+        // queda en la dead-letter con AMBOS estados y el usuario decide
+        // (conservar servidor / conservar lo mío / campo a campo). Antes el
+        // optimismo se revertía y la edición se perdía con solo un toast.
+        if (r?.status === 'conflict' && (r.reason === 'stale-write' || r.server)) {
+          await store.dlqAdd(toDeadLetter(op, 'conflict', r.error, {
+            localState: await captureLocalState(entity, op),
+            server: r.server,
+          }));
+          await store.outboxRemove([clientOpId]);
+          await refreshPending();
+          return {
+            ok: false,
+            queued: false,
+            conflict: true,
+            error: 'El registro cambió en el servidor mientras lo editabas. Revísalo en Configuración → Sincronización.',
+          };
         }
         // conflict/error de VALIDACIÓN: revertir el optimismo local (el
         // estado del servidor es la verdad; la próxima pantalla lo refleja)

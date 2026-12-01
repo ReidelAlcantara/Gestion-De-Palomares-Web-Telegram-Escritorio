@@ -67,6 +67,31 @@ class PalomaLocalDb extends Dexie {
     this.version(3).stores({
       dlq: '++seq, &clientOpId, entity, reason, failedAt',
     });
+    // v4.15.0 (PG-04, plan fase 2 §2.3): AMBOS estados + resolución en la
+    // dead-letter. Los campos nuevos NO están indexados (no se consulta por
+    // ellos), así que el ESQUEMA no cambia — pero la migración versionada
+    // rellena los opcionales de los registros EXISTENTES con null/false para
+    // que el resolutor los vea uniformes (un registro de v4.9.0 sin
+    // serverState se resuelve con las opciones viejas retry/discard y NUNCA
+    // se queda sin salida — plan §2.6.6).
+    this.version(4)
+      .stores({
+        dlq: '++seq, &clientOpId, entity, reason, failedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('dlq')
+          .toCollection()
+          .modify((row) => {
+            if (row.localState === undefined) row.localState = null;
+            if (row.serverState === undefined) row.serverState = null;
+            if (row.serverUpdatedAt === undefined) row.serverUpdatedAt = null;
+            if (row.serverDeleted === undefined) row.serverDeleted = false;
+            if (row.resolution === undefined) row.resolution = null;
+            if (row.resolvedAt === undefined) row.resolvedAt = null;
+            if (row.conflictRounds === undefined) row.conflictRounds = 0;
+          });
+      });
   }
 }
 
