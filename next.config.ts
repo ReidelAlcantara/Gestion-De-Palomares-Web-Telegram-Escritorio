@@ -69,32 +69,15 @@ const nextConfig: NextConfig = {
   // ============================================
   // HEADERS DE SEGURIDAD (Fase 1 → ampliado en Fase 3)
   // ============================================
-  // CSP calibrada para PalomaGest:
-  //  - script: https://telegram.org → telegram-web-app.js (script
-  //    oficial inyectado en layout.tsx; sin él la MiniApp pierde
-  //    expand/tema/initData nativo — corregido en Fase 3: la CSP
-  //    de Fase 1 lo bloqueaba silenciosamente)
-  //    https://www.qvapay.com → sdk-sim.js del SIMULADOR de mini-apps
-  //    del panel de desarrollador QvaPay (Fase 1 del plan QvaPay:
-  //    imprescindible para iterar el contorno qvapay sin desplegar
-  //    la APK; en producción el puente window.QvaPay lo inyecta la
-  //    app anfitriona y no requiere script)
-  //  - style 'unsafe-inline': estilos inline de Next/Tailwind
-  //    (sin nonces no hay alternativa en este modo)
-  //  - img: Cloudinary (fotos) + Vercel Blob + avatares de Telegram
-  //    + avatares de QvaPay (*.qvapay.com, scope profile — Fase 3)
-  //  - connect: https://*.ingest.sentry.io → reportes del SDK de
-  //    Sentry desde el navegador (sin esto, el DSN de cliente se
-  //    hornea pero el navegador bloquea cada reporte)
-  //  - frame-ancestors: Telegram Web carga la MiniApp en iframe y
-  //    el SIMULADOR de QvaPay también (www.qvapay.com, Fase 1).
-  //    (NÓtese que NO se envía X-Frame-Options: bloquearía las
-  //    MiniApps en iframes; frame-ancestors es el mecanismo
-  //    moderno y equivalente)
-  //  - La APK no se ve afectada: sus assets se sirven localmente
-  //    desde el WebView de Capacitor (androidScheme https://localhost)
+  // v4.16.0 (PG-12, plan fase 2 §3.1): la CSP se RETIRÓ de aquí y vive
+  // en src/middleware.ts como CSP con NONCE por respuesta (script-src
+  // sin 'unsafe-inline' + 'strict-dynamic'). Motivo: dos headers CSP
+  // se aplican por INTERSECCIÓN y una segunda política solo puede
+  // endurecer en falso — con 'unsafe-inline' aquí, el nonce del
+  // middleware no habría servido de nada. Fuente única de verdad.
   //
-  // Headers añadidos en Fase 3 (aislamiento cross-origin):
+  // El resto de los headers de seguridad (aislamiento cross-origin de
+  // Fase 3, HSTS, etc.) permanecen aquí: no interfieren con la CSP:
   //  - COOP same-origin: rompe la referencia window.opener contra
   //    ventanas de otros orígenes (Spectre-style attacks). NO afecta
   //    iframes — la MiniApp en Telegram sigue funcionando.
@@ -107,62 +90,16 @@ const nextConfig: NextConfig = {
   //  - COEP omitido deliberadamente: exigiría CORP en TODA imagen
   //    de terceros (Cloudinary) y rompería la app; solo se necesita
   //    para SharedArrayBuffer, que no usamos.
+  //  - La APK no se ve afectada: sus assets se sirven localmente
+  //    desde el WebView de Capacitor (androidScheme https://localhost)
   // ============================================
   async headers() {
-    // v4.9.0 (PG-11 + PG-12 parcial, auditoría 2026-11-28):
-    //  - script-src: https://www.qvapay.com SOLO en desarrollo (ahí es
-    //    donde el layout carga el sdk-sim del simulador). En producción
-    //    el simulador ya no se carga y la mini-app REAL de QvaPay
-    //    inyecta su propio puente (sin script nuestro) → el origen
-    //    sale de la lista de scripts ejecutables (reducción de
-    //    superficie de cadena de suministro).
-    //  - img/frame de qvapay.com se mantienen: avatares de perfil y la
-    //    mini-app real corre embebida en un iframe de qvapay.com.
-    //  - 'unsafe-inline' en scripts se mantiene documentado como deuda:
-    //    Next.js inyecta scripts inline de hidratación y los anti-flash
-    //    del layout; migrar a CSP con nonce por respuesta es la fase 2
-    //    de endurecimiento (requiere middleware por-request).
-    const isDev = process.env.NODE_ENV === 'development';
-    const csp = [
-      "default-src 'self'",
-      // accounts.google.com: Google Identity Services (botón "Continuar
-      // con Google" del login). Solo se usa si NEXT_PUBLIC_GOOGLE_CLIENT_ID
-      // está configurado; listar el origen es inofensivo si no lo está.
-      `script-src 'self' 'unsafe-inline' https://telegram.org https://accounts.google.com${isDev ? ' https://www.qvapay.com' : ''}`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://*.public.blob.vercel-storage.com https://t.me https://*.telegram.org https://lh3.googleusercontent.com https://*.qvapay.com",
-      "font-src 'self' data:",
-      "connect-src 'self' https://*.ingest.sentry.io https://accounts.google.com",
-      "media-src 'self'",
-      "object-src 'none'",
-      "base-uri 'self'",
-      // Harness local del simulador de QvaPay (scripts/sim del repo +
-      // sdk-sim real): en DESARROLLO se permite que un origen localhost
-      // embeba la app para reproducir el simulador sin desplegar (el
-      // sdk-sim oficial acepta localhost como origen simulador). En
-      // producción el header queda exactamente igual que antes.
-      ...(isDev
-        ? ["frame-ancestors 'self' http://localhost:3311 http://127.0.0.1:3311 https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]
-        : ["frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://www.qvapay.com"]),
-      // accounts.google.com en form-action: el script de GIS (Google
-      // Identity Services, ux_mode 'redirect') navega a Google mediante
-      // un <form method="post" action="https://accounts.google.com/gsi/…">
-      // creado y enviado por JS. Sin este origen en form-action el
-      // navegador BLOQUEA el submit ("Refused to send form data") y el
-      // botón "Continuar con Google" no hace nada. Verificado contra el
-      // client de GIS (createElement("form") + submit()) y la spec CSP
-      // (form-action gobierna los targets de envío de formularios).
-      "form-action 'self' https://accounts.google.com",
-      // GIS renderiza su botón en un iframe de accounts.google.com
-      "frame-src https://accounts.google.com",
-    ].join('; ');
-
     return [
       {
         // Headers de seguridad para TODAS las respuestas
+        // (la CSP vive en src/middleware.ts desde v4.16.0)
         source: '/:path*',
         headers: [
-          { key: 'Content-Security-Policy', value: csp },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

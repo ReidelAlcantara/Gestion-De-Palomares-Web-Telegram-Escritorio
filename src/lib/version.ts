@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.15.0';
+export const APP_VERSION = '4.16.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.16.0',
+    date: '2026-12-01',
+    title: 'Blindaje del navegador: cada página trae su propio candado de scripts',
+    changes: [
+      '🔐 La política de seguridad del navegador se genera AHORA para cada página que visitas, con un candado (nonce) único e irrepetible: los scripts autorizados por la app son los únicos que pueden ejecutarse (PG-12)',
+      '🚫 Se cierra la puerta que dejábamos abierta desde el inicio por comodidad: ya NO se permite ejecutar cualquier script incrustado en la página ("unsafe-inline") — la superficie de ataque ante código inyectado queda en cero',
+      '🛡️ Doble despliegue de seguridad: la política nueva se estrena en modo observación (no bloquea nada mientras se verifica con tráfico real) y se activa como candado efectivo tras confirmar cero errores — la app nunca queda desprotegida ni rota en el proceso',
+      '⚡ El botón de Google, la mini-app de Telegram y la de QvaPay siguen funcionando igual: los scripts que cargan de forma dinámica heredan la confianza de la app (strict-dynamic)',
+      '📱 La app Android no cambia: se sirve localmente desde el dispositivo y no depende de estos headers del servidor',
+    ],
+  },
   {
     version: '4.15.0',
     date: '2026-12-01',

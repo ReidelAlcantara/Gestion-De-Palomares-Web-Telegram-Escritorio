@@ -1,5 +1,6 @@
 // ============================================
 // PROXY (antes middleware) - Rate Limit Global API + CORS restrictivo
+// + CSP con nonce por respuesta (v4.16.0)
 // ============================================
 // Fase 2 (auditoría): protección de capa 7 contra floods y
 // clientes descontrolados, ANTES de ejecutar cualquier route
@@ -32,9 +33,21 @@
 // headers CORS (el navegador los bloquea) + console.warn para
 // detectar plataformas que falten. El origen 'null' (iframes
 // sandboxed / file://) se rechaza: bypass conocido de CORS.
+//
+// v4.16.0 (PG-12, plan fase 2 §3.1): CSP CON NONCE POR RESPUESTA.
+// El proxy se EXTIENDE a las rutas de DOCUMENTO (antes solo /api):
+// genera un nonce por respuesta, lo publica en el request (x-nonce +
+// CSP del request — el mecanismo documentado del App Router para que
+// Next lo estampe en SUS scripts) y aplica el rollout de dos fases
+// (CSP_MODE: report-only por defecto → enforce). Las políticas viven
+// en src/lib/csp.ts (la CSP se retiró de next.config.ts: dos CSP se
+// aplican por intersección y una segunda solo puede endurecer en
+// falso). El rate-limit y el CORS siguen EXACTAMENTE igual, acotados
+// a las rutas /api (los documentos no consumen cuota — como siempre).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { generateNonce, legacyCsp, strictCsp } from '@/lib/csp';
 
 const WINDOW_MS = 60 * 1000; // 60 segundos
 const MAX_REQUESTS = 300; // por IP
@@ -118,12 +131,26 @@ function getClientIP(request: NextRequest): string {
 }
 
 export default function proxy(request: NextRequest) {
+  // ---------- v4.16.0 (PG-12): CSP con nonce en TODA respuesta ----------
+  // Documentos y API por igual (el header en JSON es inofensivo): el nonce
+  // viaja al request para que Next lo estampe en sus scripts, y el rollout
+  // (report-only default → enforce) decide qué política se aplica.
+  const nonce = generateNonce();
+  const strict = strictCsp(nonce);
+
+  // La CSP del REQUEST es la que Next parsea para estampar el nonce en SUS
+  // scripts; x-nonce la expone también a los server components.
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('content-security-policy', strict);
+
+  // ---------- CORS: evaluar el Origin (solo rutas /api) ----------
+  const isApiPath = request.nextUrl.pathname.startsWith('/api/');
   const isPreflight = request.method === 'OPTIONS';
 
-  // ---------- CORS: evaluar el Origin de TODA request /api ----------
   const origin = request.headers.get('origin');
   let corsAllowed = false;
-  if (origin) {
+  if (origin && isApiPath) {
     // Same-origin (la propia web/PWA/TG mini-app): CORS no aplica y no
     // hace falta responder headers (el navegador no los exige)
     try {
@@ -142,7 +169,7 @@ export default function proxy(request: NextRequest) {
   }
 
   // Preflight de un origen NO permitido: cortar ya (403, sin cuota)
-  if (isPreflight) {
+  if (isPreflight && isApiPath) {
     if (origin && !corsAllowed) {
       return new NextResponse(null, { status: 403 });
     }
@@ -157,40 +184,62 @@ export default function proxy(request: NextRequest) {
     return preflight;
   }
 
-  // ---------- Rate limit global por IP ----------
-  const ip = getClientIP(request);
-  const result = checkRateLimit(`global:${ip}`, MAX_REQUESTS, WINDOW_MS);
+  // ---------- Rate limit global por IP (solo rutas /api) ----------
+  if (isApiPath) {
+    const ip = getClientIP(request);
+    const result = checkRateLimit(`global:${ip}`, MAX_REQUESTS, WINDOW_MS);
 
-  if (!result.allowed) {
-    const retryAfter = result.retryAfter ?? 60;
-    console.warn(`[PROXY] Rate limit global superado para IP ${ip}`);
-    return NextResponse.json(
-      { error: 'Demasiadas solicitudes. Espera antes de reintentar.' },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(retryAfter),
-          'X-RateLimit-Limit': String(MAX_REQUESTS),
-          'X-RateLimit-Remaining': '0',
-        },
-      }
-    );
+    if (!result.allowed) {
+      const retryAfter = result.retryAfter ?? 60;
+      console.warn(`[PROXY] Rate limit global superado para IP ${ip}`);
+      return NextResponse.json(
+        { error: 'Demasiadas solicitudes. Espera antes de reintentar.' },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(retryAfter),
+            'X-RateLimit-Limit': String(MAX_REQUESTS),
+            'X-RateLimit-Remaining': '0',
+          },
+        }
+      );
+    }
   }
 
   // Pass-through con política documentada: permite verificar
-  // (humans y monitoreo) que el proxy está activo en cada entorno
-  const response = NextResponse.next();
-  response.headers.set('X-RateLimit-Policy', `${MAX_REQUESTS}/${WINDOW_MS / 1000}s`);
+  // (humans y monitoreo) que el proxy está activo en cada entorno.
+  // El request del pass-through lleva los headers con el nonce (arriba).
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+
+  if (isApiPath) {
+    response.headers.set('X-RateLimit-Policy', `${MAX_REQUESTS}/${WINDOW_MS / 1000}s`);
+  }
   if (origin && corsAllowed) {
     response.headers.set('Access-Control-Allow-Origin', origin);
     response.headers.set('Vary', 'Origin');
     for (const [k, v] of Object.entries(CORS_HEADERS)) response.headers.set(k, v);
   }
+
+  // ---------- CSP: rollout de dos fases (§3.3) ----------
+  // Default report-only — sin CSP_MODE configurado, producción JAMÁS queda
+  // con la estricta aplicada sin observación previa (fail-safe).
+  if (process.env.CSP_MODE === 'enforce') {
+    // Enforce: SOLO la estricta (la legacy desaparece del todo).
+    response.headers.set('content-security-policy', strict);
+  } else {
+    // Report-only: la estricta se OBSERVA (Report-Only header) mientras la
+    // legacy sigue aplicada — ni rota ni desprotege producción.
+    response.headers.set('content-security-policy-report-only', strict);
+    response.headers.set('content-security-policy', legacyCsp());
+  }
   return response;
 }
 
-// Solo rutas API: el contenido estático y las páginas no
-// consumen la cuota (la CDN los sirve sin proxy)
+// v4.16.0 (PG-12): el proxy cubre TODAS las rutas MENOS los assets
+// estáticos — antes solo /api. El rate-limit y el CORS siguen acotados a
+// /api dentro del proxy (los documentos no consumen cuota, como siempre);
+// los estáticos no pasan por aquí (la CDN los sirve): su CSP es
+// irrelevante (no son documentos) y el nonce no aplica.
 export const config = {
-  matcher: '/api/:path*',
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp|webm)).*)'],
 };
