@@ -109,7 +109,10 @@ export default function RootLayout({
             TelegramProvider/detectPlatform vean window.Telegram en la
             carga fría de la MiniApp (antes: afterInteractive → snapshot
             cacheado con platform 'browser', ready()/expand() nunca
-            ejecutados y drawer desactivado). Next lo inyecta en <head>. */}
+            ejecutados y drawer desactivado). Next lo inyecta en <head>.
+            v4.16.0 (PG-12): los scripts que Next inyecta aquí reciben el
+            NONCE del middleware (CSP del request) — listados en script-src
+            por nonce, no por origen con unsafe-inline. */}
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="beforeInteractive"
@@ -134,22 +137,14 @@ export default function RootLayout({
             strategy="beforeInteractive"
           />
         )}
-        {/* F2: anti-flash — si el puente ya existe, ocultamos nuestra
-            barra ANTES del primer render (la clase también la gestiona
-            QvaPayProvider, pero su effect corre tras la hidratación). */}
-        <Script id="qvapay-noflash" strategy="beforeInteractive">
-          {`try{if(window.QvaPay)document.documentElement.classList.add('in-qvapay')}catch(e){}`}
-        </Script>
-        {/* Rediseño web (sesión 22): anti-flash del layout de escritorio —
-            clase `platform-web` SOLO en navegador/PWA (sin puente QvaPay,
-            sin Telegram WebApp, sin Capacitor). El CSS de escritorio vive
-            bajo esa clase; QvaPay / Telegram / APK no cambian en absoluto.
-            El Capacitor que inyecta el APK también existe en el dev server
-            web del APK, pero ahí la clase es inofensiva (el contorno
-            APK es móvil y no pisa estas reglas de min-width 1024px). */}
-        <Script id="platform-web-noflash" strategy="beforeInteractive">
-          {`try{if(!window.QvaPay&&!(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initData)&&!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()))document.documentElement.classList.add('platform-web')}catch(e){}`}
-        </Script>
+        {/* v4.16.0 (PG-12, plan fase 2 §3.2): anti-flash — los DOS scripts
+            inline (qvapay-noflash + platform-web-noflash) migraron a
+            /anti-flash.js (archivo externo bloqueante, diminuto). Eran la
+            causa de que script-src mantuviera 'unsafe-inline' desde la
+            Fase 1; como archivo externo el nonce del middleware los cubre
+            y sobreviven a cualquier cambio del mecanismo de nonce
+            (opción preferida del plan §3.2.2). */}
+        <Script src="/anti-flash.js" strategy="beforeInteractive" />
       </body>
     </html>
   );

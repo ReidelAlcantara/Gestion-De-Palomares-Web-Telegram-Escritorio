@@ -4,6 +4,88 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.16.0] — 2026-12-01: CSP con nonce por respuesta — sin unsafe-inline, cada página con su candado
+
+#### Contexto
+Bloque **C2 — CSP con nonce por respuesta** de la Fase 2
+(docs/plan-fase2-conflictos-csp.md §3). Cierra la deuda remanente de **PG-12**
+(auditoría 2026-11-28): `script-src` mantenía `'unsafe-inline'` (los scripts
+inline de hidratación de Next y los anti-flash del layout lo exigían).
+
+#### C2 — Arquitectura: la CSP en el proxy, retirada de next.config.ts (§3.1)
+- **Nonce único por respuesta** (`crypto.randomUUID` en base64), publicado en
+  el request como `x-nonce` **y** como CSP del request — el mecanismo
+  documentado del App Router: Next estampa ese nonce en SUS scripts
+  (hidratación, chunks y los `next/script beforeInteractive`). Verificado
+  empíricamente contra el dev server: todos los chunks y los beforeInteractive
+  (telegram-web-app, sdk-sim en dev, anti-flash) viajan con nonce/bootstrap
+  nonceado.
+- **La CSP se RETIRA de `next.config.ts`** (comentario histórico): dos headers
+  CSP se aplican por INTERSECCIÓN y una segunda política solo puede endurecer
+  en falso. Fuente única de verdad. El resto de headers de seguridad (HSTS,
+  COOP, CORP, etc.) permanece en next.config.ts.
+- **Vive en `src/proxy.ts`** (con las políticas puras en `src/lib/csp.ts`):
+  hallazgo de ejecución — Next 16 deprecó la convención `middleware.ts` y
+  **rechaza coexistir con `proxy.ts`** (el server muere con "Both middleware
+  file and proxy file are detected"). El plan bocetaba `src/middleware.ts`;
+  la integración en el proxy existente es la implementación válida en este
+  repo (y mantiene rate-limit + CORS sin un solo cambio de comportamiento:
+  acotados a `/api`, los documentos no consumen cuota).
+- **`CSP_MODE`** (`report-only` | `enforce`): report-only (default,
+  fail-safe — sin la variable, producción JAMÁS queda con la estricta
+  aplicada sin observación) responde la estricta como
+  `Content-Security-Policy-Report-Only` y MANTIENE la legacy aplicada;
+  enforce responde solo la estricta. `CSP_REPORT_URI` opcional añade
+  `report-uri` (observación sin dependencia de Sentry).
+
+#### C2 — La política estricta (§3.1/§3.4)
+- `script-src 'nonce-…' 'strict-dynamic' https:` — **sin `unsafe-inline`**: la
+  deuda PG-12 cerrada. Las cargas dinámicas hechas por scripts confiables
+  heredan la confianza (el GIS de Google se inyecta tras la hidratación por
+  `next/script afterInteractive` → cubierto por strict-dynamic, verificado).
+- `style-src 'unsafe-inline'` se mantiene documentado (§3.2.4): Next/estilos
+  dinámicos; el hallazgo es script-src.
+- **frame-ancestors auditado** contra la doc de integración del repo
+  (docs/plan-qvapay-miniapps.md): `'self'` + `web.telegram.org` +
+  `*.telegram.org` + `www.qvapay.com` (la mini-app real corre en iframe de
+  qvapay.com; el simulador añade localhost:3311 en dev).
+- `form-action`/`frame-src` migran 1:1 de la legacy (GIS ux_mode 'redirect'
+  POSTea un form a accounts.google.com y renderiza su botón en un iframe de
+  ese origen — sin ellos el login con Google se rompería en enforce).
+- `upgrade-insecure-requests` solo en producción (en dev/e2e el server es
+  http://localhost y el upgrade forzaría https inexistente).
+- `img-src`/`connect-src` abren a `https:` (decisión del plan §3.1: la
+  superficie que importa es la ejecución de scripts).
+
+#### C2 — Migración de los scripts inline (§3.2)
+- Los DOS anti-flash del layout (qvapay-noflash + platform-web-noflash)
+  migraron a **`/anti-flash.js`** (externo, bloqueante, diminuto, con nonce
+  por el mecanismo de Next): la causa original del `unsafe-inline` eliminada.
+- **Anti-flash del tema**: el script inline de next-themes (client-side, sin
+  acceso al nonce del request) queda bloqueado en enforce — su lógica
+  (exacta, con los args del ThemeProvider) se replicó en `/anti-flash.js`,
+  con lo que la pérdida funcional es NULA y la violación queda documentada
+  como excepción única en el smoke.
+- Regresión PG-11 intacta: sdk-sim.js fuera de producción y ausente de la
+  CSP estricta.
+
+#### C2 — Pruebas y smoke (§3.4)
+- **`csp-middleware.test.ts`** (17): nonce único por respuesta, ambos headers
+  en report-only, solo la estricta en enforce, matcher excluye estáticos,
+  default fail-safe, x-nonce + CSP del request, regresión sdk-sim, y
+  regresión del proxy (rate-limit/CORS siguen acotados a /api). **842/842**
+  unitarias.
+- **e2e-flows con `CSP_MODE=enforce` local: 34/34 verdes** (§3.4.3 — login
+  Google, QvaPay y Telegram con la estricta aplicada).
+- **Smoke de producción** ampliado (§3.4.2): política estricta siempre
+  presente (Report-Only o aplicada según el modo), enforce sin
+  `unsafe-inline` y con nonce, y captura de violaciones CSP en las rutas de
+  humo (eventos `securitypolicyviolation` en ambos modos: observación en
+  report-only, cero relevantes en enforce — con la excepción única y
+  documentada de next-themes).
+
+---
+
 ## [4.15.0] — 2026-12-01: conflictos campo a campo — el diff siempre visible, la decisión siempre tuya
 
 #### Contexto

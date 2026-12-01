@@ -136,6 +136,100 @@ test.describe('REGRESIÓN Fase 1: headers de seguridad', () => {
   });
 });
 
+// ============================================
+// REGRESIÓN Fase 2 (PG-12, plan fase 2 §3.4.2):
+// CSP con nonce por respuesta. El rollout tiene dos fases (§3.3):
+//   - report-only: la estricta (nonce + strict-dynamic) viaja como
+//     Content-Security-Policy-Report-Only y la legacy sigue aplicada.
+//   - enforce: la estricta es la aplicada y la legacy desaparece.
+// El smoke es consciente del modo: observa (log) en report-only,
+// exige en enforce.
+// ============================================
+test.describe('REGRESIÓN Fase 2 (PG-12): CSP con nonce', () => {
+  test('la política estricta (nonce + strict-dynamic) viaja SIEMPRE en alguno de los headers', async ({ request }) => {
+    const res = await request.get('/');
+    const headers = res.headers();
+    const applied = headers['content-security-policy'] ?? '';
+    const reportOnly = headers['content-security-policy-report-only'] ?? '';
+
+    // Siempre hay UNA política aplicada (legacy o estricta)
+    expect(applied).toContain("default-src 'self'");
+    expect(applied).toContain('frame-ancestors');
+
+    // La estricta viaja en el header que corresponde al modo vigente:
+    // report-only → Content-Security-Policy-Report-Only · enforce → aplicada
+    const strict = reportOnly || applied;
+    expect(strict).toMatch(/'nonce-[^']+'/);
+    expect(strict).toContain("'strict-dynamic'");
+  });
+
+  test('en enforce: script-src SIN unsafe-inline ni orígenes de terceros (la deuda PG-12 cerrada)', async ({ request }) => {
+    const res = await request.get('/');
+    const headers = res.headers();
+    const reportOnly = headers['content-security-policy-report-only'];
+
+    if (reportOnly) {
+      // Fase report-only del rollout (§3.3.1): la legacy sigue aplicada por
+      // diseño (unsafe-inline incluido) mientras se observan violaciones.
+      // El smoke NO exige aún: solo confirma que el modo es el esperado.
+      test.skip(true, 'producción en fase report-only (observación §3.3.1)');
+    }
+
+    const applied = headers['content-security-policy'] ?? '';
+    const scriptSrc = applied.match(/script-src ([^;]+)/)?.[1] ?? '';
+    expect(scriptSrc, 'script-src sin unsafe-inline en enforce').not.toContain("'unsafe-inline'");
+    expect(scriptSrc).toMatch(/'nonce-[^']+'/);
+    expect(scriptSrc).toContain("'strict-dynamic'");
+  });
+
+  test('cero violaciones CSP relevantes en la ruta de humo (consola observada en ambos modos)', async ({ page }) => {
+    // Los eventos securitypolicyviolation se disparan IGUAL en report-only
+    // y en enforce (el navegador reporta en ambos): es la evidencia de la
+    // observación (§3.3.2) y la compuerta del flip.
+    const violations: string[] = [];
+    await page.addInitScript(() => {
+      window.addEventListener('securitypolicyviolation', (e) => {
+        console.error(`CSP-VIOLATION blocked=${e.blockedURI} sample=${(e.sample || '').slice(0, 40)}`);
+      });
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && msg.text().includes('CSP-VIOLATION')) {
+        violations.push(msg.text());
+      }
+    });
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    // Hidratación + scripts diferidos (GIS/telegram/anti-flash ya evaluados)
+    await page.waitForTimeout(4000);
+
+    // Excepción DOCUMENTADA (§3.2, v4.16.0): el script inline de next-themes
+    // (tema) queda bloqueado en enforce — el ThemeProvider es client-side y
+    // no puede leer el nonce del request sin romper el export estático de la
+    // APK; su lógica anti-flash se replicó en /anti-flash.js (externo, con
+    // nonce, beforeInteractive): la pérdida funcional es NULA. La excepción
+    // es EXACTAMENTE UNA violación inline: una segunda (script inyectado
+    // real) o cualquier otra directiva (eval, dominios) sigue siendo relevante
+    // y ROMPE el smoke.
+    const inlineViolations = violations.filter((v) => v.includes('blocked=inline'));
+    const otherViolations = violations.filter((v) => !v.includes('blocked=inline'));
+
+    const res = await page.request.get('/');
+    const isEnforce = !res.headers()['content-security-policy-report-only'];
+    if (isEnforce) {
+      // §3.4.2: cero violaciones relevantes con la estricta aplicada
+      expect(otherViolations, `violaciones relevantes: ${otherViolations.join(' | ')}`).toEqual([]);
+      expect(inlineViolations.length, `violaciones inline (next-themes documentado): ${inlineViolations.join(' | ')}`)
+        .toBeLessThanOrEqual(1);
+    } else {
+      // Fase report-only: las violaciones se OBSERVAN (evidencia del flip) —
+      // se registran en el reporte del run, sin romper el smoke diario
+      console.log(
+        `[CSP report-only] violaciones observadas en /: ${violations.length} total · ${inlineViolations.length} inline (next-themes) · ${otherViolations.length} relevantes`
+      );
+    }
+  });
+});
+
 test.describe('Fase 2: proxy de rate-limit global', () => {
   test('el proxy responde con su política (X-RateLimit-Policy)', async ({ request }) => {
     const res = await request.get('/api/version');
