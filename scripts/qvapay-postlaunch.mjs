@@ -27,8 +27,9 @@
 //
 // IMPORTES: desde v4.23.0 cada cobro nuevo queda registrado con su
 // importe+moneda en el reclamo (qvapay_charges). Los cobros HISTÓRICOS
-// (previos a v4.23.0, importe NULL) se reconstruyen con el precio
-// vigente de entonces y quedan marcados "histórico" en el CSV — el
+// (previos a v4.23.0, importe NULL) se reconstruyen con el precio DE
+// ENTONCES (HISTORICO — la era 4-qUSD terminó el 2026-12-02) y quedan
+// marcados "histórico" en el CSV — el
 // registro fiscal nunca recalcula el pasado con el precio del presente.
 //
 // Precios espejo de src/lib/pricing.ts (fuente única) — el test
@@ -42,9 +43,19 @@ import { fileURLToPath } from 'url';
 // ── Precios espejo de src/lib/pricing.ts (la validación del webhook
 // usa exactamente estos valores; el test los ata contra la fuente) ──
 export const PRECIOS = {
-  QUSD: 4.0, // Pro anual en QvaPay (qUSD 1:1 USD)
-  STARS: 200, // Pro anual en Telegram Stars
-  CUP: 1000, // Pro anual manual (tarifa fija del dueño)
+  QUSD: 1.0, // Pro anual en QvaPay (qUSD 1:1 USD)
+  STARS: 50, // Pro anual en Telegram Stars
+  CUP: 500, // Pro anual manual (tarifa fija del dueño)
+};
+
+// Precios de la era ANTERIOR (v4.8.0→v4.24.0, 27-11 → 02-12-2026) —
+// espejo de LEGACY_* de pricing.ts (el test ata ambos). Se usan SOLO
+// para reconstruir cobros HISTÓRICOS (importe NULL, previos a
+// v4.23.0, o priceCup sin registrar): el importe de entonces.
+export const HISTORICO = {
+  QUSD: 4.0,
+  STARS: 200,
+  CUP: 1000,
 };
 
 // Equivalencia informativa a USD para el cierre fiscal (pricing.ts:
@@ -104,7 +115,8 @@ export function buildAccountingRows(onlineRows, manualRows) {
     const isStars = String(c.id_cobro).startsWith('stars:');
     const canal = isStars ? 'STARS' : 'QVAPAY';
     const moneda = c.moneda || (isStars ? 'STARS' : 'QUSD');
-    const precioHist = isStars ? PRECIOS.STARS : PRECIOS.QUSD;
+    // el precio vigente de ENTONCES (era pre-v4.23.0, importe NULL)
+    const precioHist = isStars ? HISTORICO.STARS : HISTORICO.QUSD;
     const historico = c.importe === null || c.importe === undefined;
     const importe = historico ? precioHist : Number(c.importe);
     rows.push({
@@ -124,7 +136,7 @@ export function buildAccountingRows(onlineRows, manualRows) {
     // MANUAL: el importe real es el priceCup fijado al solicitar la
     // licencia; si la fila no lo trae (legada), tarifa vigente.
     const historico = m.priceCup === null || m.priceCup === undefined;
-    const importe = historico ? PRECIOS.CUP : Number(m.priceCup);
+    const importe = historico ? HISTORICO.CUP : Number(m.priceCup);
     rows.push({
       fecha: m.fecha,
       canal: 'MANUAL',
@@ -312,12 +324,12 @@ async function runMetrics(client) {
         COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%' AND "createdAt" >= NOW() - INTERVAL '7 days')::int AS stars7d,
         COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%')::int AS "starsTotal",
         -- COALESCE interno: los cobros previos a v4.23.0 tienen importe NULL
-        -- (histórico) — se reconstruyen con el precio vigente de entonces
-        -- (mismo criterio documentado del CSV contable; el precio no ha
-        -- cambiado desde el lanzamiento). Sin esto el resumen diría
-        -- "total 1 · 0 qUSD", que confunde más que informa.
-        COALESCE(SUM(COALESCE("importe", ${PRECIOS.QUSD})) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS "qvapayQusd",
-        COALESCE(SUM(COALESCE("importe", ${PRECIOS.STARS})) FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS "starsImporte"
+        -- (histórico) — se reconstruyen con el precio vigente de ENTONCES
+        -- (era 4 qUSD/200⭐ hasta 2026-12-02; mismo criterio documentado
+        -- del CSV contable). Sin esto el resumen diría "total 1 · 0 qUSD",
+        -- que confunde más que informa.
+        COALESCE(SUM(COALESCE("importe", ${HISTORICO.QUSD})) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS "qvapayQusd",
+        COALESCE(SUM(COALESCE("importe", ${HISTORICO.STARS})) FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS "starsImporte"
       FROM qvapay_charges`),
     client.query(`
       SELECT COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pendientes

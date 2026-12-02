@@ -89,21 +89,21 @@ describe('getManualPaymentConfig (v4.5.0)', () => {
     expect(config.priceCup).toBe(1150);
   });
 
-  it('sin env vars: tarjeta null y precio CUP por DEFECTO 1000 (v4.8.0)', () => {
+  it('sin env vars: tarjeta null y precio CUP por DEFECTO 500 (v4.24.0)', () => {
     const config = getManualPaymentConfig();
     expect(config.card).toBeNull();
     expect(config.holder).toBeNull();
     expect(config.bank).toBeNull();
     expect(config.mobile).toBeNull();
-    // v4.8.0: tarifa del dueño — 1000 CUP/año por defecto (la env lo ajusta)
-    expect(config.priceCup).toBe(1000);
+    // v4.24.0: tarifa del dueño — 500 CUP/año por defecto (la env lo ajusta)
+    expect(config.priceCup).toBe(500);
   });
 
-  it('un precio no numérico o negativo cae al default 1000 (nunca 0/negativo)', () => {
+  it('un precio no numérico o negativo cae al default 500 (nunca 0/negativo)', () => {
     vi.stubEnv('MANUAL_PAYMENT_PRICE_CUP', 'abc');
-    expect(getManualPaymentConfig().priceCup).toBe(1000);
+    expect(getManualPaymentConfig().priceCup).toBe(500);
     vi.stubEnv('MANUAL_PAYMENT_PRICE_CUP', '-500');
-    expect(getManualPaymentConfig().priceCup).toBe(1000);
+    expect(getManualPaymentConfig().priceCup).toBe(500);
   });
 });
 

@@ -39,8 +39,8 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import {
   isValidQvaPayUuid,
   fetchQvaPayTransactionStatusThrottled,
-  PRO_LICENSE_PRICE_QUSD,
 } from '@/lib/qvapay';
+import { acceptedProPricesQusd } from '@/lib/pricing';
 import {
   qvaPayChargeNotes,
   isQvaPayChargeProcessed,
@@ -118,7 +118,10 @@ export async function GET(request: NextRequest) {
     // ── 3) Pagada: validar importe y titular ANTES de activar ──
     // (defensa anti-fraude: una factura ajena —de otro remote_id— o de
     // otro importe no activa NADA, aunque QvaPay diga 'paid')
-    const amountOk = Math.abs(tx.amount - PRO_LICENSE_PRICE_QUSD) <= 0.001;
+    // v4.24.0: precio nuevo 1 qUSD; durante la ventana de transición
+    // (30 días) también activa el legacy 4 qUSD de facturas emitidas
+    // antes del cambio (ver pricing.ts).
+    const amountOk = acceptedProPricesQusd().some((p) => Math.abs(tx.amount - p) <= 0.001);
     if (!amountOk || tx.remoteId !== userId) {
       // B3 (ítem 7, plan fase 4): sin remoteId/userId en el log — el
       // evento (factura rechazada por importe o titular) queda para

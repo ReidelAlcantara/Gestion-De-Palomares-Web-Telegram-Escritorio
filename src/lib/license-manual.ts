@@ -97,8 +97,9 @@ export function getManualPaymentConfig(): ManualPaymentConfig {
     const parsed = Number.parseInt(rawPrice, 10);
     if (Number.isFinite(parsed) && parsed > 0) priceCup = parsed;
   }
-  // v4.8.0: tarifa del dueño — 1000 CUP/año por defecto (la env
-  // MANUAL_PAYMENT_PRICE_CUP puede ajustarla al cambio sin deploy)
+  // v4.24.0: tarifa del dueño — 500 CUP/año por defecto (la env
+  // MANUAL_PAYMENT_PRICE_CUP puede ajustarla al cambio sin deploy;
+  // actualizada en producción el mismo día del cambio de precios)
   if (priceCup === null) priceCup = PRO_PRICE_CUP;
   return {
     card: process.env.MANUAL_PAYMENT_CARD?.trim() || null,

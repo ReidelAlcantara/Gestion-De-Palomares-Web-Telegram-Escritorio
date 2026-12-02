@@ -5,7 +5,7 @@
 //  - 401 sin sesión; rate limit (5/15 min) ANTES de facturar;
 //  - 503 modo dormante sin credenciales QVAPAY_*;
 //  - 404 usuario inexistente;
-//  - happy path: factura 4.00 qUSD, remote_id=userId, 24 h, con
+//  - happy path: factura 1.00 qUSD (v4.24.0), remote_id=userId, 24 h, con
 //    paymentUrl oficial (qvapay.com/pay/<uuid>);
 //  - 502 si QvaPay rechaza la creación.
 // ============================================
@@ -119,7 +119,7 @@ describe('POST /api/license/qvapay-payment — rate limit', () => {
 // Creación de factura
 // ============================================
 describe('POST /api/license/qvapay-payment — happy path', () => {
-  it('crea la factura de 4 qUSD con remote_id=userId y devuelve la URL de pago', async () => {
+  it('crea la factura de 1 qUSD con remote_id=userId y devuelve la URL de pago', async () => {
     const res = await POST(paymentRequest());
 
     expect(res.status).toBe(200);
@@ -128,14 +128,14 @@ describe('POST /api/license/qvapay-payment — happy path', () => {
     expect(data.success).toBe(true);
     expect(data.transactionUuid).toBe(TX_UUID);
     expect(data.paymentUrl).toBe(`https://www.qvapay.com/pay/${TX_UUID}`);
-    expect(data.amount).toBe(4.0);
+    expect(data.amount).toBe(1.0); // v4.24.0: precio nuevo
     expect(data.currency).toBe('qUSD');
     expect(data.licenseDays).toBe(365);
     expect(data.expiresInH).toBe(24);
 
     // La factura se crea EXACTAMENTE con los parámetros del plan
     expect(qvapayMock.createQvaPayInvoice).toHaveBeenCalledWith({
-      amount: 4.0,
+      amount: 1.0,
       description: 'PalomaGest Pro — 1 año',
       remoteId: CURRENT_USER,
       expiresInH: 24,

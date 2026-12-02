@@ -23,8 +23,9 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://palomagest.vercel.app';
 
 // Precio en Telegram Stars (1 año del plan Pro) — fuente única
-// v4.8.0: 200 ⭐ ≈ 4 USD al precio de compra in-app (100 ⭐ = $1.99).
-// El webhook valida el importe contra ESTE MISMO valor.
+// v4.24.0: 50 ⭐ ≈ 1 USD al precio de compra in-app (100 ⭐ = $1.99).
+// El webhook valida el importe contra ESTE MISMO valor (y además el
+// legacy 200 ⭐ durante la ventana de transición de pricing.ts).
 const STARS_PRICE = PRO_PRICE_STARS;
 
 export async function POST(request: NextRequest) {

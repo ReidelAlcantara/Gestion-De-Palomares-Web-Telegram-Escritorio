@@ -4,6 +4,73 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.24.0] — 2026-12-02: Plan Pro a 1 USD/año (1 qUSD · 50 ⭐ · 500 CUP) + tarjetas de paloma premium + 2 correcciones de desborde de pantalla
+
+#### Contexto
+Iteración priorizada por el dueño tras F9: ajuste de precios en todas las plataformas y
+formas de pago, refinamiento visual de las tarjetas del módulo Palomar y dos bugs de
+desborde vertical reportados en la versión web (panel admin y campana de notificaciones).
+
+#### 1 — Precios nuevos (directriz 02-12-2026: «1 QUSD, el equivalente en stars y 500 cup, todo por un año»)
+- `src/lib/pricing.ts` (fuente única): **1 qUSD** (QvaPay, 1:1 USD) · **50 ⭐** (Stars ≈
+  $0.995 al precio in-app de 100⭐=$1.99) · **500 CUP** (manual). Los textos de
+  LicenciaScreen y LandingScreen ya no escriben cifras a mano: se ligan a las constantes
+  (es la 2ª vez que cambian).
+- **Ventana de transición de 30 días** (hasta 2027-01-02): las facturas creadas antes del
+  cambio salieron a 4 qUSD / 200 ⭐ y caducan a las 24 h — un pago tardío con el precio
+  viejo llegando tras el deploy debe activar igual (cobrar y no entregar es lo
+  inaceptable). Los webhooks (QvaPay, Telegram Stars) y la consulta de factura aceptan
+  exactamente `acceptedProPricesQusd()/Stars()` = precio vigente + legacy dentro de la
+  ventana. Las facturas NUEVAS que crea la app ya salen al precio nuevo; nadie puede
+  obligarnos a emitir al precio viejo, así que aceptar {1, 4} no abre puerta a payloads
+  manipulados (la firma HMAC sigue validándose).
+- `MANUAL_PAYMENT_PRICE_CUP` (env de Vercel) actualizada a **500** en producción el mismo
+  día; el default de código también baja a 500.
+- **Contabilidad intacta** (F9): el importe de cada cobro sigue congelado al momento del
+  pago; la era 4-qUSD queda documentada (`LEGACY_*`) y el export mensual reconstruye los
+  cobros previos a v4.23.0 con el precio DE entonces (`HISTORICO` del script, atado por
+  test a los `LEGACY_*` de pricing.ts) — el histórico fiscal nunca se recalcula con el
+  precio nuevo.
+
+#### 2 — Tarjetas de paloma premium (módulo Palomar)
+- Anillo **iridiscente cónico** alrededor de la foto (el matiz gira alrededor del color
+  del rol) + sombra de profundidad teñida por rol, siempre presente.
+- **Destello** diagonal que barre la tarjeta al pasar el cursor.
+- **Tinte ambiental** del rol sutil siempre visible (antes solo había glow en hover).
+- Edad y color en **chips píldora** (antes texto plano que se perdía) y el nombre pasa a
+  degradado en hover. Línea neón inferior visible en reposo (¼ del ancho) → completa en
+  hover. Mantiene glassmorphism/aurora y dark mode; las transiciones mueren solas bajo
+  `prefers-reduced-motion` (regla global existente).
+
+#### 3 — Bug admin: redactar anuncio largo desbordaba la pantalla
+- Causa: el `Textarea` base usa `field-sizing-content` (crece con el contenido sin tope)
+  y el diálogo no tenía límite de alto — un anuncio largo empujaba Enviar/Cancelar fuera
+  del viewport.
+- Fix: diálogo con `max-h-[85vh]` en columna (cabecera fija, **formulario con scroll
+  propio**, pie fijo con los botones SIEMPRE visibles) + tope `max-h-48` en el textarea
+  (crece hasta 12rem y luego hace scroll interno).
+
+#### 4 — Bug inicio: la campana de notificaciones desbordaba
+- Causa: el `ScrollArea` de la lista exigía `min-h-[400px]` y los ítems flex no encogen
+  por debajo de su contenido — en pantallas bajas el pie (Cerrar/Limpiar) quedaba
+  empujado fuera del tope de 90vh.
+- Fix: contenedor con `overflow-hidden`, cabecera y pie `shrink-0`, lista `flex-1
+  min-h-0` (la lista hace scroll dentro del espacio que sobra) — los botones quedan
+  siempre a la vista.
+
+#### Pruebas
+Vitest **966/966** (nuevos: `pricing.test.ts` con la ventana de transición — dentro
+acepta {1,4}/{50,200}, fuera solo el vigente, el vigente nunca deja de estar aceptado;
+HISTORICO atado a LEGACY_* de pricing.ts; anclas de precios actualizadas en
+qvapay/license-manual/postlaunch) · `tsc --noEmit` OK · ESLint OK · build del CI OK.
+
+#### Bump
+- Bump MINOR v4.24.0 (5 puntos: version.ts + entrada CHANGELOG, package.json + lock,
+  build.gradle 42400, CHANGELOG.md, repo `PalomaGest-APK` VERSION + CHANGELOG-APK —
+  pipeline disparado tras el merge). APK con las 4 plataformas sincronizadas.
+
+---
+
 ## [4.23.0] — 2026-12-02: Post-lanzamiento QvaPay (F9) — contabilidad fiel de cada cobro + métricas semanales + soporte de la Conversación
 
 #### Contexto

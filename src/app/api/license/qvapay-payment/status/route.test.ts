@@ -4,7 +4,7 @@
 // Criterios de aceptación del plan (§7-F4):
 //  - 401 sin sesión; 400 uuid inválido;
 //  - BD local: licencia ya activada por el webhook → 'activated';
-//  - Respaldo: QvaPay 'paid' + importe 4.00 + remote_id=usuario →
+//  - Respaldo: QvaPay 'paid' + importe 1.00 + remote_id=usuario →
 //    ACTIVA la licencia (misma idempotencia que el webhook);
 //  - Anti-fraude: factura pagada de otro importe o de otro titular
 //    → 'rejected' SIN activar;
@@ -158,7 +158,7 @@ describe('GET /api/license/qvapay-payment/status — ya activada por webhook', (
 describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
   it('pending → pending (factura sin pagar)', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'pending', amount: 4, remoteId: USER_ID,
+      status: 'pending', amount: 1, remoteId: USER_ID,
     });
 
     const res = await GET(statusRequest(TX_UUID));
@@ -169,7 +169,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
 
   it('cancelled → cancelled', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'cancelled', amount: 4, remoteId: USER_ID,
+      status: 'cancelled', amount: 1, remoteId: USER_ID,
     });
 
     const res = await GET(statusRequest(TX_UUID));
@@ -186,9 +186,9 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
     expect(dbMock.license.create).not.toHaveBeenCalled();
   });
 
-  it('paid + 4.00 qUSD + remote_id=usuario → ACTIVA la licencia (365 días)', async () => {
+  it('paid + 1.00 qUSD + remote_id=usuario → ACTIVA la licencia (365 días)', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: USER_ID,
+      status: 'paid', amount: 1, remoteId: USER_ID,
     });
 
     const res = await GET(statusRequest(TX_UUID));
@@ -216,9 +216,9 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
     });
   });
 
-  it('paid + 4.00 + licencia previa NO vencida → hereda la extensión (+365 desde expiresAt)', async () => {
+  it('paid + 1.00 + licencia previa NO vencida → hereda la extensión (+365 desde expiresAt)', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: USER_ID,
+      status: 'paid', amount: 1, remoteId: USER_ID,
     });
     const previa = new Date(Date.now() + 100 * 86400000); // vence en 100 días
     licenseByUser = { id: 'lic-1', userId: USER_ID, expiresAt: previa };
@@ -248,9 +248,24 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
     expect(dbMock.license.update).not.toHaveBeenCalled();
   });
 
+  it('paid con importe LEGACY 4.00 (factura en vuelo de la era anterior) → activa igual dentro de la ventana de transición (v4.24.0)', async () => {
+    // Directriz 02-12: precio nuevo 1 qUSD, pero las facturas creadas
+    // antes del cambio salieron a 4 y caducan a las 24 h — un pago
+    // tardío con el precio viejo debe activar igual (cobrar sin
+    // entregar es lo inaceptable). La ventana cierra el 2027-01-02.
+    qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
+      status: 'paid', amount: 4.0, remoteId: USER_ID,
+    });
+
+    const res = await GET(statusRequest(TX_UUID));
+
+    expect((await res.json()).status).not.toBe('rejected');
+    expect(dbMock.license.create).toHaveBeenCalled();
+  });
+
   it('paid pero remote_id ajeno → rejected SIN activar (factura de otro)', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: OTHER_USER_ID,
+      status: 'paid', amount: 1, remoteId: OTHER_USER_ID,
     });
 
     const res = await GET(statusRequest(TX_UUID));
@@ -262,7 +277,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
 
   it('paid válido pero cargo ya procesado (carrera con webhook) → activated sin re-activar', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: USER_ID,
+      status: 'paid', amount: 1, remoteId: USER_ID,
     });
     raceWithWebhook = true; // el webhook activa entre el paso 1 y la idempotencia
 
@@ -280,7 +295,7 @@ describe('GET /api/license/qvapay-payment/status — consulta a QvaPay', () => {
 describe('GET /api/license/qvapay-payment/status — idempotencia por qvapay_charges (F5)', () => {
   it('DEUDA F4: cargo viejo con notes SOBREESCRITO por otra factura → la tabla lo ve → activated SIN re-extender', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: USER_ID,
+      status: 'paid', amount: 1, remoteId: USER_ID,
     });
     // notes ya no referencia ESTE uuid (la 2ª factura lo sobrescribió)
     // PERO el cargo constaba en qvapay_charges desde su primer procesado
@@ -297,7 +312,7 @@ describe('GET /api/license/qvapay-payment/status — idempotencia por qvapay_cha
 
   it('carrera con el webhook por el claim del INSERT (unique) → NO extiende, responde activated con la expiración vigente', async () => {
     qvapayMock.fetchQvaPayTransactionStatusThrottled.mockResolvedValue({
-      status: 'paid', amount: 4, remoteId: USER_ID,
+      status: 'paid', amount: 1, remoteId: USER_ID,
     });
     // v4.3.14: el webhook reclamó el cargo JUSTO entre el chequeo y
     // nuestro INSERT — ON CONFLICT DO NOTHING inserta 0 filas

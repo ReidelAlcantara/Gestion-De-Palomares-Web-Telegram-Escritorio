@@ -99,10 +99,16 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
     >
       <div className="p-3.5 relative z-10">
         <div className="flex items-center gap-4">
-          {/* Avatar Premium con Gradiente de color del rol */}
+          {/* Avatar Premium (v4.24.0): anillo iridiscente CÓNICO que gira el
+              matiz alrededor del color del rol + sombra de profundidad
+              teñida (siempre, no solo en hover — la tarjeta "respira"
+              color de la era premium) */}
           <div className="relative shrink-0">
-             <div className="size-16 rounded-2xl p-1 shadow-inner group-hover:scale-105 group-hover:rotate-3 transition-transform duration-300"
-               style={{ background: `linear-gradient(135deg, ${roleGlowColor.replace(')', ' / 0.4)')}, oklch(0.55 0.25 295 / 0.3))` }}
+             <div className="size-16 rounded-2xl p-[2px] group-hover:scale-105 group-hover:rotate-3 transition-transform duration-300"
+               style={{
+                 background: `conic-gradient(from 210deg, ${roleGlowColor}, oklch(0.78 0.18 200), oklch(0.82 0.20 85), ${roleGlowColor})`,
+                 boxShadow: `0 6px 18px -6px ${roleGlowColor.replace(')', ' / 0.5)')}, 0 2px 8px -2px rgb(0 0 0 / 0.28)`,
+               }}
              >
                <div className="size-full rounded-[14px] bg-background/40 backdrop-blur-sm overflow-hidden flex items-center justify-center border border-white/10">
                  {pigeon.photo ? (
@@ -139,7 +145,9 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
             <div className="flex items-center justify-between gap-1">
               <h3
                 title={pigeon.name}
-                className="flex-1 min-w-0 text-sm font-black text-foreground tracking-tight uppercase group-hover:text-primary transition-colors duration-300 leading-tight break-words line-clamp-2 min-h-[2.5em]"
+                className="flex-1 min-w-0 text-sm font-black text-foreground tracking-tight uppercase leading-tight break-words line-clamp-2 min-h-[2.5em]
+                  group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-gradient-to-r group-hover:from-foreground group-hover:to-primary
+                  transition-colors duration-300"
               >
                 {pigeon.name}
               </h3>
@@ -161,17 +169,19 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
+            {/* Meta (v4.24.0): edad y color como chips píldora suaves —
+                antes eran texto plano y se perdían en la tarjeta */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                {pigeon.age && (
-                 <div className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground">
-                   <Calendar className="size-3" />
+                 <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-muted-foreground px-2 py-[3px] rounded-full bg-muted/50 border border-white/5">
+                   <Calendar className="size-2.5" />
                    {pigeon.age.label}
-                 </div>
+                 </span>
                )}
-               <div className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground">
-                 <Palette className="size-3" />
+               <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-muted-foreground px-2 py-[3px] rounded-full bg-muted/50 border border-white/5">
+                 <Palette className="size-2.5" />
                  {pigeon.color}
-               </div>
+               </span>
             </div>
           </div>
         </div>
@@ -187,12 +197,25 @@ export function PigeonCard({ pigeon, index = 0 }: PigeonCardProps) {
         )}
       </div>
 
+      {/* Tinte ambiental del rol (v4.24.0): siempre presente y sutil —
+          la tarjeta tiene color propio incluso sin tocarla */}
+      <div className="absolute inset-0 opacity-[0.06] pointer-events-none"
+        style={{ background: `radial-gradient(120% 90% at 100% 0%, ${roleGlowColor}, transparent 60%)` }}
+      />
+
+      {/* Destello que barre la tarjeta en hover (v4.24.0): banda de luz
+          diagonal que cruza de lado a lado — el gesto premium clásico */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute inset-y-0 left-0 w-1/2 -translate-x-full group-hover:translate-x-[400%] transition-transform duration-1000 ease-out bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-20deg]" />
+      </div>
+
       {/* Glow del color del rol que aparece en hover */}
       <div className="absolute top-0 right-0 size-24 rounded-full blur-3xl opacity-0 group-hover:opacity-60 transition-opacity duration-500 pointer-events-none"
         style={{ background: `radial-gradient(circle, ${roleGlowColor.replace(')', ' / 0.4)')}, transparent 70%)` }}
       />
-      {/* Línea inferior neón del color del rol */}
-      <div className="absolute bottom-0 left-0 h-[2px] transition-all duration-500 group-hover:w-full w-0"
+      {/* Línea inferior neón del color del rol — visible en reposo (un
+          cuarto del ancho) y completa en hover */}
+      <div className="absolute bottom-0 left-0 h-[2px] w-1/4 opacity-50 group-hover:w-full group-hover:opacity-100 transition-all duration-500"
         style={{
           background: `linear-gradient(90deg, ${roleGlowColor}, oklch(0.78 0.18 200))`,
           boxShadow: `0 0 8px ${roleGlowColor}`,

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.23.0';
+export const APP_VERSION = '4.24.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.24.0',
+    date: '2026-12-02',
+    title: 'Plan Pro a 1 USD al año · tarjetas premium · correcciones de pantalla',
+    changes: [
+      '💰 El plan Pro baja a 1 qUSD al año en QvaPay, 50 Stars en Telegram y 500 CUP en el pago manual — si tenías una factura abierta al precio anterior, sigue siendo válida durante 30 días',
+      '🐦 Las tarjetas de tus palomas lucen premium: anillo iridiscente en la foto, destello al pasar el cursor, color del rol siempre presente y edad y color en chips elegantes',
+      '🛠️ Redactar anuncios largos ya no desborda la pantalla: Enviar y Cancelar quedan siempre visibles en el panel de administración',
+      '🔔 La campana de notificaciones ya no se desborda: Cerrar y Limpiar quedan siempre a la vista y la lista hace su propio scroll',
+    ],
+  },
   {
     version: '4.23.0',
     date: '2026-12-02',
