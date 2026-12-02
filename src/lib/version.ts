@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.19.0';
+export const APP_VERSION = '4.20.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.20.0',
+    date: '2026-12-02',
+    title: 'Tus fotos llegan ligeras: la app las prepara antes de subirlas',
+    changes: [
+      '📸 Las fotos de cámara ya NO viajan enteras: si una imagen supera 1920 píxeles de lado (o pesa más de 1,2 MB), la app la reduce y re-comprime en tu propio dispositivo antes de enviarla — una foto de 5 MB llega como ~0,3-0,4 MB',
+      '📶 Sube en redes lentas sin castigo: menos datos móviles quemados y menos probabilidades de que la foto legítima de tu cámara sea rechazada por tamaño',
+      '🎨 Con cuidado de lo que importa: las imágenes ya razonables pasan intactas, los GIF animados y los formatos modernos (HEIC/AVIF) no se tocan, y los PNG conservan su transparencia al reducirse',
+      '🛟 A prueba de fallos: si algo falla al procesar (formato exótico, navegador viejo), se sube la imagen original exactamente igual que antes — nunca se rompe la subida',
+      '🛡️ El servidor mantiene TODAS sus capas de defensa (límite de tamaño, verificación del contenido real y de las dimensiones) — esto es una mejora del viaje, no un relajo de las reglas',
+    ],
+  },
   {
     version: '4.19.0',
     date: '2026-12-02',

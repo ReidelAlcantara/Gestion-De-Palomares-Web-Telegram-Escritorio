@@ -33,6 +33,7 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
@@ -177,7 +178,11 @@ export function AddPigeonForm() {
         }
         setIsUploading(false);
       };
-      reader.readAsDataURL(file);
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir — reduce
+      // fotos de cámara (12 MP / 5 MB → ~0,3-0,4 MB) en el cliente;
+      // ante cualquier fallo devuelve el archivo original intacto
+      const prepared = await prepareImageForUpload(file);
+      reader.readAsDataURL(prepared.blob);
     } catch {
       setIsUploading(false);
       setPreviewUrl(null);

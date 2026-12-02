@@ -25,6 +25,7 @@ import { Label } from '@/components/ui/label';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 import { haptic } from '@/lib/haptics';
 import { toast } from 'sonner';
 import { markLoftSetupDone } from '@/lib/flow';
@@ -89,7 +90,6 @@ export function LoftSetupScreen() {
     return () => { cancelled = true; };
     // existingLoftPhoto: solo se lee una vez al montar (fallback offline);
     // se omite de las deps para no re-disparar el efecto con el store
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ============================================
@@ -111,11 +111,14 @@ export function LoftSetupScreen() {
     setUploadingLogo(true);
     setError(null);
     try {
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir (reduce fotos de
+      // cámara en el cliente; ante cualquier fallo, original intacto)
+      const prepared = await prepareImageForUpload(file);
       const reader = new FileReader();
       const base64 = await new Promise<string>((resolve, reject) => {
         reader.onloadend = () => resolve(reader.result as string);
         reader.onerror = () => reject(new Error('read-error'));
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(prepared.blob);
       });
       const res = await apiFetch('/api/upload', {
         method: 'POST',
