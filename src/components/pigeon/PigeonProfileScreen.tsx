@@ -58,6 +58,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { ProfileShareSheet } from '@/components/pigeon/ProfileShareSheet';
 import { PedigreeTree, type PedigreeTreeDto } from '@/components/pigeon/PedigreeTree';
 import { PigeonGallery } from '@/components/pigeon/PigeonGallery';
+import { SafeImage } from '@/components/ui/SafeImage';
 
 // ============================================
 // Tipos y Opciones
@@ -688,7 +689,7 @@ export function PigeonProfileScreen() {
                        <div className="relative group size-32">
                           <div className={`size-full rounded-3xl overflow-hidden border-2 border-dashed ${previewPhotoUrl ? 'border-primary/50' : 'border-muted-foreground/30'} flex items-center justify-center bg-muted/30`}>
                              {previewPhotoUrl ? (
-                               <img src={optimizedImageUrl(previewPhotoUrl, 400) ?? undefined} className="size-full object-cover" alt="Preview" />
+                               <SafeImage src={optimizedImageUrl(previewPhotoUrl, 400)} className="size-full object-cover" alt="Preview" />
                              ) : (
                                <Camera className="size-8 text-muted-foreground/30" />
                              )}

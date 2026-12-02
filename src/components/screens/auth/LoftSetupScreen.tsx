@@ -29,6 +29,7 @@ import { prepareImageForUpload } from '@/lib/image-resize';
 import { haptic } from '@/lib/haptics';
 import { toast } from 'sonner';
 import { markLoftSetupDone } from '@/lib/flow';
+import { SafeImage } from '@/components/ui/SafeImage';
 
 const staggerContainer = {
   hidden: { opacity: 0 },
@@ -245,7 +246,7 @@ export function LoftSetupScreen() {
             >
               <div className="size-24 rounded-full overflow-hidden border-2 border-background bg-muted flex items-center justify-center">
                 {shownLogo ? (
-                  <img src={shownLogo} alt="Logo del palomar" className="size-full object-cover" />
+                  <SafeImage src={shownLogo} alt="Logo del palomar" className="size-full object-cover" />
                 ) : uploadingLogo ? (
                   <Loader2 className="size-8 animate-spin text-primary" />
                 ) : (

@@ -17,6 +17,7 @@
 // Autenticación requerida (JWT o initData de Telegram).
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
+import { cloudinaryPublicIdFromUrl } from '@/lib/image-url';
 import cloudinary from '@/lib/cloudinary';
 import { extractUserId } from '@/lib/auth';
 import { checkUploadRateLimit } from '@/lib/rate-limit';
@@ -209,15 +210,19 @@ export async function DELETE(request: NextRequest) {
         );
       }
       // Extraer el public_id de la URL de Cloudinary (compatibilidad):
-      // https://res.cloudinary.com/<cloud>/image/upload/v<version>/<public_id>.<ext>
-      const match = url.match(/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z]+$/);
-      if (!match) {
+      // v4.22.2 (B4, hallazgo CodeQL js/polynomial-redos): la extracción
+      // es ahora una función PURA de operaciones lineales en
+      // src/lib/image-url.ts (cloudinaryPublicIdFromUrl) — la regex
+      // anterior `(.+)\.[a-zA-Z]+$` retrocedía polinómicamente sobre
+      // URLs largas atacantes. Mismo contrato: null → 400.
+      const extracted = cloudinaryPublicIdFromUrl(url);
+      if (!extracted) {
         return NextResponse.json(
           { error: 'URL de imagen no válida (debe ser de Cloudinary)' },
           { status: 400 }
         );
       }
-      publicId = match[1];
+      publicId = extracted;
     }
 
     // v4.2.0 (auditoría C1 — CRÍTICO): solo se pueden eliminar imágenes

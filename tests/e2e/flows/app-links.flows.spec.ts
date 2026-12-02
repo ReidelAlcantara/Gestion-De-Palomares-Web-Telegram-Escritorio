@@ -63,6 +63,20 @@ test.describe('B6 · Retorno del Google-redirect por App Link (webview de la APK
     // de Google, sembrada con el mecanismo real del navegador
     await seedCookieSession(page, E2E_USERS.existing);
 
+    // v4.22.2 (B4): captura determinística de la navegación al App Link
+    // (framenavigated dispara cuando la navegación se confirma, ANTES de
+    // que la página corra su limpieza de query). Solo la PRIMERA URL con
+    // code= cuenta: la limpieza posterior no la sobreescribe.
+    let capturedAuthCompleteUrl = '';
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame() && !capturedAuthCompleteUrl) {
+        const url = frame.url();
+        if (url.includes('/auth/complete') && url.includes('code=')) {
+          capturedAuthCompleteUrl = url;
+        }
+      }
+    });
+
     // El servidor local responde el link-code con el contrato de B1
     let linkCodeCalls = 0;
     await page.route('**/api/auth/link-code', (route) => {
@@ -88,16 +102,21 @@ test.describe('B6 · Retorno del Google-redirect por App Link (webview de la APK
     await expect.poll(() => linkCodeCalls, { timeout: 10_000 }).toBe(1);
 
     // Y navegó al App Link: /auth/complete?code=…&nonce=… — la URL de
-    // la página NO contiene el token (PG-10: ni JWT ni opaco por URL)
+    // la página NO contiene el token (PG-10: ni JWT ni opaco por URL).
+    // v4.22.2 (B4): la URL con code= es TRANSITORIA (la página
+    // /auth/complete limpia el query al montar — el test «limpia el
+    // query» lo verifica), así que se captura EN EL MOMENTO de la
+    // navegación (framenavigated) en vez de competir en carrera con la
+    // limpieza — el flake del 2026-12-02 salió exactamente de eso.
     await expect
       .poll(
-        () => page.url(),
+        () => capturedAuthCompleteUrl,
         { timeout: 10_000 }
       )
       .toContain('/auth/complete?code=');
-    expect(page.url()).toContain(`nonce=${E2E_SHELL_NONCE}`);
-    expect(page.url()).not.toContain('palomagest-token');
-    expect(page.url()).not.toContain('e2e.opaque-token');
+    expect(capturedAuthCompleteUrl).toContain(`nonce=${E2E_SHELL_NONCE}`);
+    expect(capturedAuthCompleteUrl).not.toContain('palomagest-token');
+    expect(capturedAuthCompleteUrl).not.toContain('e2e.opaque-token');
   });
 
   test('sin shell-nonce (APK vieja): sin link-code, sin esquema custom — sesión web en el webview', async ({ page }: { page: Page }) => {

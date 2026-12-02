@@ -44,6 +44,12 @@ on:
   # Permite disparar manualmente desde Actions tab
   workflow_dispatch:
 
+# B4 (ítem 8, plan fase 4): permisos mínimos — solo llama al endpoint de
+# producción con su propio secret (CRON_SECRET): sin checkout ni lectura
+# del repo, el GITHUB_TOKEN del workflow queda sin acceso.
+permissions:
+  contents: none
+
 jobs:
   process-notifications:
     runs-on: ubuntu-latest

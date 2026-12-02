@@ -1,0 +1,49 @@
+# ============================================
+# DEPENDABOT — Fase 4 (B4, ítem 8 del informe §7)
+# ============================================
+# Version updates semanales de npm y de las Actions de GitHub.
+#
+# Convención del repo (AGENTS.md §D3): los PRs de Dependabot se
+# revisan/mergean como cualquier cambio de código — con su bump de
+# versión en los 5 puntos si tocan comportamiento. Los PRs agrupados
+# de minor/patch de npm se revisan juntos; un major se revisa aparte.
+# ============================================
+version: 2
+updates:
+  # Dependencias npm: grupo único de minor+patch para no abrir 20 PRs
+  # distintos por debajo de la misma actualización de Next/Radix.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      # Lunes 09:00 UTC = lunes 04:00 Cuba (fuera de horario pico)
+      day: monday
+      time: "09:00"
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    groups:
+      minores-y-parches:
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies
+    # Sin auto-merge: el dueño revisa (regla D5/D6 del repo).
+  # Acciones de GitHub (checkout, setup-node, codeql, gitleaks…):
+  # actualizaciones de versión de los workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      acciones:
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies

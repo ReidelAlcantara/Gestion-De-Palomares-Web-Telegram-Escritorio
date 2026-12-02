@@ -96,6 +96,7 @@ import { getProfileMirror, syncMutate } from '@/lib/sync/engine';
 import { getCatalogValues, catalogCreate, catalogDelete, type CatalogListType } from '@/lib/sync/catalog';
 // v4.3.1 (auditoría): wipe del espejo local al resetear (getLocalDb)
 import { getLocalDb } from '@/lib/sync/local-db';
+import { SafeImage } from '@/components/ui/SafeImage';
 
 // ============================================
 // Config de listas configurables (v4.0.0)
@@ -839,7 +840,7 @@ export function ConfiguracionScreen() {
                         <input type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
                         <div className="size-16 sm:size-20 rounded-2xl overflow-hidden bg-gradient-to-br from-primary to-secondary p-1 shadow-lg shadow-primary/20 transition-transform group-hover:scale-105">
                           {(logoPreview || logoUrl) ? (
-                            <img src={optimizedImageUrl(logoPreview || logoUrl, 200) ?? undefined} alt="Logo" className="size-full object-cover rounded-[1.1rem]" />
+                            <SafeImage src={optimizedImageUrl(logoPreview || logoUrl, 200)} alt="Logo" className="size-full object-cover rounded-[1.1rem]" />
                           ) : uploadingLogo ? (
                             <div className="size-full bg-background/20 backdrop-blur-md rounded-[1.1rem] flex items-center justify-center">
                               <Loader2 className="size-6 animate-spin text-white/70" />

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.22.1';
+export const APP_VERSION = '4.22.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.22.2',
+    date: '2026-12-02',
+    title: 'Análisis de seguridad automático en cada cambio + correcciones de fondo',
+    changes: [
+      '🛡️ Cada cambio pasa ahora por escaneo de secretos (gitleaks), análisis de vulnerabilidades de dependencias (OSV) y análisis estático de código (CodeQL) — nada de esto vuelve a depender de la memoria de nadie',
+      '🔒 Correcciones de fondo detectadas por el propio análisis: el borrado de imágenes valida la URL de forma lineal (sin retrocesos de regex) y las vistas de imagen solo aceptan esquemas legítimos (https/blob/relativos)',
+      '🧹 Las herramientas internas de captura de pantallas ya no vuelcan texto del DOM a los logs, y el simulador local solo carga iframes http(s)',
+      '📦 Mantenimiento interno de la auditoría de seguridad (Fase 4): sin más cambios visibles para ti',
+    ],
+  },
   {
     version: '4.22.1',
     date: '2026-12-02',

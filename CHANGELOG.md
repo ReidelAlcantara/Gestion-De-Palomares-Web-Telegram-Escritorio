@@ -4,6 +4,70 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.22.2] — 2026-12-02: Pipeline de seguridad en CI (gitleaks + OSV + CodeQL) + correcciones de los 10 hallazgos del SAST (ítem 8, plan fase 4)
+
+#### Contexto
+Bloque **B4 del plan fase 4** (docs/plan-fase4-endurecimiento.md §B4) — cierre del **ítem 8**
+(SAST, gitleaks, OSV/Dependabot y permisos de GitHub Actions). El plan estimaba "sin bump
+(infraestructura)"; creció a PATCH porque el SAST nuevo encontró **10 hallazgos reales** en código
+que se corrigen en el mismo PR (D3: cambios de código → bump).
+
+#### Qué entra
+- **Job `gitleaks`** (secret scanning, historial completo `fetch-depth: 0`): barrido LOCAL previo
+  de los 355 commits encontró 9 hallazgos, TODOS falsos positivos sintéticos verificados uno a uno
+  (fixtures de tests + placeholders de docs) — **cero secrets reales en el historial**. `.gitleaks.toml`
+  con allowlist por VALOR (no por ruta): un secret real en un test o doc SIGUE detectándose (validado
+  en ambos sentidos). Permisos del job: `contents: read` + `pull-requests: read` (la action enumera
+  los commits del PR); comentarios del PR desactivados (sin escritura). Hallazgo empírico: el config
+  DEBE llamarse `.gitleaks.toml` (con punto) y pasarse explícito vía `GITLEAKS_CONFIG`.
+- **Job `osv-scanner`** (binario v2.7.1 sobre `package-lock.json`): corte por la política P0-C2
+  documentada (severidad GHSA HIGH/CRITICAL en dependencias de PRODUCCIÓN — el mismo criterio del
+  `npm audit` existente, contra la base OSV.dev). Base actual: 20 vulns (19 dev: tar/ws; 1 moderada
+  prod: terser 5.51.2) — todas dentro de política. Reporte JSON como artifact.
+- **Job `codeql`** (SAST, `codeql-action@v3` con `upload: false` — repo privado sin GHAS): el
+  análisis encontró **10 alertas de severidad error** y TODAS se corrigieron de verdad (ninguno
+  silenciado salvo el harness de desarrollo, ver abajo):
+  - `js/polynomial-redos` en `/api/upload` (DELETE): la regex de extracción del public_id
+    retrocedía polinómicamente sobre URLs largas → **función pura lineal**
+    `cloudinaryPublicIdFromUrl` en `src/lib/image-url.ts` (+ techo de 2.000 chars) con tests de
+    paridad contra el comportamiento de la regex que sustituye.
+  - `js/xss-through-dom` ×5 (AddPigeonForm, PigeonProfileScreen, LoftSetupScreen, CompraVentaScreen,
+    ConfiguracionScreen): `<img src>` con URLs derivadas de datos del usuario → **componente
+    `SafeImage`** con allowlist de esquema (blob:, data:image/, https:, relativas) + `encodeURI`
+    del valor que llega al atributo — javascript:/data:text/html/http: no pasan el allowlist y
+    los meta-caracteres quedan escapados (la mitigación EXACTA del hallazgo). Empírico (2
+    corridas): ni un helper que retorna la URL "validada" NI el guard envolviendo el `<img>`
+    rompen el taint de js/xss-through-dom — `encodeURI` es el sanitizer que el análisis
+    reconoce. Tests de la allowlist incluidos (safeImageSrc en image-url.ts, usos no-JSX).
+  - `js/clear-text-logging` ×2 en `capture-guide-screens.mjs`: logueaba textos extraídos del DOM →
+    ahora solo el veredicto booleano y el conteo.
+  - `js/xss` + `js/client-side-unvalidated-url-redirection` en `scripts/qvapay-sim/index.html`
+    (harness LOCAL de desarrollo, nunca desplegado): el iframe ahora solo carga http(s) explícito
+    (esquema validado en el propio archivo) Y el archivo queda excluido del SAST (decisión documentada:
+    herramienta de dev, no producto).
+- **Permisos least-privilege** en los 4 workflows: `ci.yml` → `contents: read`;
+  `neon-backup.yml` y `notifications-cron.yml` → `contents: none`; `health-monitor.yml` ya lo tenía.
+- **`.github/dependabot.yml`**: npm + github-actions, semanal (lunes 09:00 UTC), grupos minor/patch,
+  sin auto-merge (el dueño revisa y mergea con bump según D3).
+
+- **Hermeticidad e2e (hallazgo del flake del job e2e-flows, 2026-12-02):** `buildAuthCompleteUrl`
+  usaba el dominio de producción como fallback quemado — en CI (sin NEXT_PUBLIC_APP_URL) el flujo
+  de flujos navegaba a gestiondepalomares.cu DE VERDAD y el test competía en carrera con la
+  limpieza de query de la página real de producción (flake verificado: mismo código de app en un
+  run verde y en uno rojo; diff solo CHANGELOG/ci.yml). Ahora el origen ACTUAL del webview manda
+  sin env (producción: idéntico resultado; CI: localhost, hermético) y el test captura la URL de
+  navegación vía `framenavigated` (determinístico, sin carrera).
+
+#### Pruebas
+- 8 tests nuevos (safeImageSrc 3 + cloudinaryPublicIdFromUrl 5). Suite local en verde · tsc 0 ·
+  eslint 0/0 · verify-logs verde · gitleaks local verde.
+
+#### Notas
+- Bump PATCH v4.22.2 (4 puntos: version.ts, package.json + lock, build.gradle 42202). Sin release
+  de APK (bloque web/server; APK vigente 4.14.0 por diseño).
+
+---
+
 ## [4.22.1] — 2026-12-02: Tope duro del limitador en memoria + logs sin identificadores + compuerta CI (ítems 6-7, plan fase 4)
 
 #### Contexto
@@ -53,6 +117,8 @@ chat_ids y contenido).
 #### Notas
 - Bump PATCH v4.22.1 (4 puntos: version.ts, package.json + lock, build.gradle 42201).
   Sin release de APK (bloque web/server; APK vigente 4.14.0 por diseño).
+- B4 (pipeline de seguridad del CI) se movió del PR #20 al PR #21 y creció a v4.22.2: el SAST
+  nuevo encontró 10 hallazgos reales de código que se corrigen en el mismo PR (ver 4.22.2).
 
 ---
 

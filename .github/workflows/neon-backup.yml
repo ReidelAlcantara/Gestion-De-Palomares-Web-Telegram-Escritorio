@@ -26,6 +26,12 @@ on:
     - cron: '0 3 * * 0'
   workflow_dispatch:
 
+# B4 (ítem 8, plan fase 4): permisos mínimos — este workflow NO hace
+# checkout (solo pg_dump sobre la red + upload de artifact) y no usa el
+# contenido del repo: el GITHUB_TOKEN del workflow queda sin acceso.
+permissions:
+  contents: none
+
 jobs:
   backup:
     name: pg_dump de Neon
