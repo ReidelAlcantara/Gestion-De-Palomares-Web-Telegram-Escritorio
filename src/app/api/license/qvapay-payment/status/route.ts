@@ -136,7 +136,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: 'activated', isPremium: true });
     }
 
-    const expiresAt = await activateQvaPayLicense(userId, uuid);
+    // v4.23.0 (F9, contabilidad): el importe ya validado contra el
+    // precio real (paso 3) queda congelado en el reclamo del cargo.
+    const expiresAt = await activateQvaPayLicense(userId, uuid, {
+      importe: tx.amount,
+      moneda: 'QUSD',
+    });
     await approvePendingManualRequests(userId);
 
     // B3 (item 7, plan fase 4): sin userId en el log — el evento queda

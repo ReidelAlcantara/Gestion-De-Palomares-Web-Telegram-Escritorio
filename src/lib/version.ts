@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.22.2';
+export const APP_VERSION = '4.23.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.23.0',
+    date: '2026-12-02',
+    title: 'Post-lanzamiento QvaPay: contabilidad fiel de cada cobro',
+    changes: [
+      '💰 Cada cobro queda registrado con su importe y moneda EN el momento del pago (QvaPay 4 qUSD · Stars 200 ⭐) — si el precio cambia algún día, el historial contable nunca se recalcula con el precio nuevo',
+      '📊 La mini-app de QvaPay ya está operativa y con esta versión el negocio se monitoriza solo: resumen semanal directo a tu Telegram (usuarios, sesiones por plataforma, conversión Free→Pro, cobros y salud)',
+      '🧾 Cierre de mes automático: el día 1 se exporta el CSV contable del mes anterior (todas las vías de pago) listo para conciliar con el panel de QvaPay',
+      '💬 Soporte de la Conversación con QvaPay preparado: lectura del hilo, respuesta y verificación de que el modo de prueba quedó apagado al publicar',
+    ],
+  },
   {
     version: '4.22.2',
     date: '2026-12-02',

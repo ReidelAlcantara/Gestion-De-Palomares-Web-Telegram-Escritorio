@@ -1,0 +1,186 @@
+# ============================================
+# QVAPAY POST-LANZAMIENTO (F9) - PalomaGest v4.23.0
+# ============================================
+# Plan maestro docs/plan-qvapay-miniapps.md §7-Fase 9, ya publicada la
+# mini-app (veredicto 2026-12-02):
+#   1. MÉTRICAS (semanal, lunes 10:00 UTC): resumen para el dueño por
+#      Telegram — usuarios por identidad, sesiones activas + DAU/WAU
+#      por plataforma, licencias, conversión Free→Pro, cobros con
+#      importe, salud (BD + /api/health). Corre en BD con sesión
+#      READ ONLY por construcción (ver scripts/qvapay-postlaunch.mjs).
+#   2. CONTABILIDAD (mensual, día 1 a las 10:30 UTC): CSV de los
+#      cobros del mes ANTERIOR (todas las vías: QVAPAY/STARS/MANUAL)
+#      para conciliar con el panel de QvaPay y el cierre fiscal —
+#      artifact con retención de 365 días + resumen por Telegram.
+#   3. SOPORTE (en la corrida semanal, si existe el secret): verifica
+#      sandbox_mode OFF (paso 3a crítico del plan post-publicación:
+#      con sandbox ON todo pago real entra como factura de prueba) y
+#      deja listo el hilo de la Conversación con QvaPay.
+#
+# Secrets usados (todos YA existen salvo el de soporte):
+#   NEON_DATABASE_URL, TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_ID, APP_URL
+#   QVAPAY_SESSION_TOKEN (OPCIONAL, hasta renovar el token de sesión
+#   por login + PIN al email del dueño — sin él el soporte se omite
+#   con aviso, no rompe la corrida)
+# ============================================
+name: QvaPay post-lanzamiento (F9)
+
+on:
+  schedule:
+    # Métricas: lunes 10:00 UTC (06:00 Cuba — fuera del pico y fuera
+    # de las ventanas de otros jobs: CI diario 06:30, backup dom 03:00,
+    # dependabot lunes 09:00)
+    - cron: '0 10 * * 1'
+    # Contabilidad: día 1 de cada mes 10:30 UTC — cierra el mes
+    # terminado (el script exporta el mes ANTERIOR por defecto)
+    - cron: '30 10 1 * *'
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'metrics | contabilidad'
+        required: true
+        default: 'metrics'
+        type: choice
+        options: [metrics, contabilidad]
+
+# B4 (ítem 8, plan fase 4): permisos mínimos — solo lectura (checkout
+# del script); los CSV van por artifacts, las alertas por Telegram.
+permissions:
+  contents: read
+
+concurrency:
+  group: qvapay-postlaunch
+  cancel-in-progress: false
+
+jobs:
+  # ============================================
+  # 1 + 3. MÉTRICAS SEMANALES + VERIFICACIÓN DE SOPORTE
+  # ============================================
+  metrics:
+    name: Métricas semanales + soporte
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.modo == 'metrics' ||
+      github.event_name == 'schedule' && github.event.schedule == '0 10 * * 1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # El script solo importa 'pg' (dependencia de producción) para su
+      # sesión de solo lectura — las dependencias de desarrollo no hacen falta
+      - name: Instalar dependencias de producción
+        run: npm ci --omit=dev
+
+      - name: Métricas post-lanzamiento (BD read-only + salud)
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          APP_URL: ${{ secrets.APP_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$NEON_DATABASE_URL" ]; then
+            echo "::error::Falta el secret NEON_DATABASE_URL (ver neon-backup.yml)"
+            exit 1
+          fi
+          node scripts/qvapay-postlaunch.mjs metrics --notify
+
+      # Paso 3a crítico del plan post-publicación (ESTADO-DESARROLLO
+      # §10): con sandbox ON todo pago real entraría como factura de
+      # prueba (Pro sin pagar). Exit 2 del script → paso rojo → la
+      # alerta de abajo avisa al dueño de inmediato.
+      - name: Soporte — sandbox_mode OFF y Conversación (si hay token)
+        env:
+          QVAPAY_SESSION_TOKEN: ${{ secrets.QVAPAY_SESSION_TOKEN }}
+        run: |
+          if [ -z "$QVAPAY_SESSION_TOKEN" ]; then
+            echo "Aviso: sin QVAPAY_SESSION_TOKEN en Secrets — soporte de la Conversación y verificación de sandbox_mode omitidos (renovar por login + PIN al email del dueño)"
+            exit 0
+          fi
+          node scripts/qvapay-conversation.mjs --check-sandbox
+
+      # Patrón del CI (P1-15): la X roja de Actions no basta — el dueño
+      # recibe la alerta en el chat. Best-effort, no enmascara el fallo.
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: Telegram no configurado — sin alerta por chat"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"⚠️ F9 post-lanzamiento FALLÓ (métricas/soporte)\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
+
+  # ============================================
+  # 2. CONTABILIDAD MENSUAL (cierre fiscal)
+  # ============================================
+  contabilidad:
+    name: Contabilidad mensual (CSV del cierre)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.modo == 'contabilidad' ||
+      github.event_name == 'schedule' && github.event.schedule == '30 10 1 * *'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias de producción
+        run: npm ci --omit=dev
+
+      # El mes por defecto es el ANTERIOR (el día 1 cierra el mes
+      # terminado); override manual con --month YYYY-MM
+      - name: Export contable del mes (CSV + resumen por Telegram)
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$NEON_DATABASE_URL" ]; then
+            echo "::error::Falta el secret NEON_DATABASE_URL (ver neon-backup.yml)"
+            exit 1
+          fi
+          node scripts/qvapay-postlaunch.mjs accounting \
+            --out palomagest-contabilidad-$(date -u +%Y-%m).csv --notify
+
+      # Retención de 365 días: los cierres fiscales no se borran al
+      # año (el backup de la BD retiene 90 — el export contable, más)
+      - name: Guardar CSV como artifact (365 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: palomagest-contabilidad-${{ github.run_id }}
+          path: palomagest-contabilidad-*.csv
+          retention-days: 365
+          if-no-files-found: error
+
+      - name: Alertar fallo por Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN_TELEGRAM_ID: ${{ secrets.ADMIN_TELEGRAM_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$ADMIN_TELEGRAM_ID" ]; then
+            echo "WARN: Telegram no configurado — sin alerta por chat"
+            exit 0
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"⚠️ F9 contabilidad FALLÓ (export mensual)\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true

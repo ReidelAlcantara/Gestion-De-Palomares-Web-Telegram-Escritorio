@@ -4,6 +4,78 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.23.0] — 2026-12-02: Post-lanzamiento QvaPay (F9) — contabilidad fiel de cada cobro + métricas semanales + soporte de la Conversación
+
+#### Contexto
+Arranca la **Fase 9 del plan maestro QvaPay** (docs/plan-qvapay-miniapps.md §7-Fase 9), desbloqueada
+por el veredicto: la mini-app `palomagest` quedó **operativa con 30 cuentas registradas** (dato del
+dueño, 2026-12-02 — ver ESTADO-DESARROLLO §3-F8). El plan exige: monitorizar (pagos, conversión
+Free→Pro, salud), soporte de la Conversación y **contabilidad de cada cobro (transaction_uuid,
+fecha, importe) para el cierre fiscal**.
+
+#### Qué entra — contabilidad fiel (código de la app)
+- **Importe y moneda congelados AL MOMENTO del cobro** en `qvapay_charges` (migración
+  `20261202200000_qvapay_charge_importe`): el webhook de QvaPay ya validaba `amount ==
+  PRO_PRICE_QUSD` y el de Stars `total_amount == 200 XTR` — ahora ese importe validado queda
+  registrado en el reclamo atómico del cargo (webhook QvaPay, consulta de factura `status` y
+  webhook Stars). Si el precio cambia algún día, el historial contable JAMÁS se recalcula con el
+  precio nuevo: cada fila dice lo que se cobró de verdad. Las filas históricas (previas a 4.23.0,
+  importe NULL) se reconstruyen en el export con el precio vigente de entonces y quedan marcadas
+  `histórico`.
+- `claimChargeOnceTx` (única fuente del SQL del reclamo) acepta `{importe, moneda}` opcionales;
+  el test del contrato SQL (`qvapay-claim-sql.test.ts`) valida ahora contra el **esquema
+  acumulado** (CREATE original + ALTERs posteriores), no solo contra el CREATE de F5.
+
+#### Qué entra — monitoreo y soporte (operación, `scripts/` + workflow)
+- **`scripts/qvapay-postlaunch.mjs`** (dos modos, sesión de BD **READ ONLY por construcción**
+  — `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`; solo SELECTs agregados):
+  - `metrics` → resumen semanal para el dueño: usuarios por identidad (QvaPay/Telegram/email),
+    nuevos 7d/30d, sesiones activas + DAU/WAU **por plataforma**, licencias activas por tipo y
+    por vencer, **conversión Free→Pro**, cobros 7d/totales por canal con importe, solicitudes
+    manuales pendientes y salud (latencia BD + `/api/health`).
+  - `accounting [--month]` → **CSV del cierre mensual** (RFC 4180): fecha, canal, id_cobro,
+    usuario, identidad, importe, moneda, equivalencia USD informativa, licencia_vence, detalle
+    (marca `histórico` donde reconstruye). Cubre las TRES vías: QVAPAY (transaction_uuid),
+    STARS (stars:charge_id) y MANUAL (priceCup pactado de la solicitud aprobada; legadas → tarifa
+    vigente marcada). Por defecto exporta el mes ANTERIOR (el día 1 cierra el mes terminado).
+- **`scripts/qvapay-conversation.mjs`** — soporte de la Conversación con QvaPay: estado de la
+  App + **verificación crítica de `sandbox_mode` OFF** (paso 3a del plan post-publicación: con
+  sandbox ON todo pago real entra como factura de prueba y el usuario recibiría Pro sin pagar —
+  `--check-sandbox` sale 2 si está ON, pensado para monitoreo), lectura del thread (lector
+  tolerante a variantes de campo) y respuesta por `--reply` (valida el límite de 1.000 chars;
+  el límite de la API es 5 mensajes/10 min). **Sin token sale 0 con aviso claro** — el token de
+  sesión (180 días) caducó y su renovación requiere el PIN que llega al email del dueño
+  (instrucciones en la cabecera del script).
+- **`.github/workflows/qvapay-postlaunch.yml`** (permisos mínimos `contents: read`):
+  - **Métricas semanales** (lunes 10:00 UTC, fuera de las ventanas de CI/backup/dependabot):
+    corre el script en la BD de producción (read-only) y **envía el resumen al Telegram del
+    dueño**; el mismo job verifica `sandbox_mode` si el secret `QVAPAY_SESSION_TOKEN` existe
+    (hasta renovar, se omite con aviso) y alerta por Telegram si algo falla.
+  - **Contabilidad mensual** (día 1, 10:30 UTC): export del mes anterior → **artifact con
+    retención de 365 días** (cierre fiscal; el backup de BD retiene 90) + resumen por Telegram.
+  - Manual por `workflow_dispatch` (modo `metrics` o `contabilidad`).
+- Los precios del script son **espejo de `src/lib/pricing.ts`** (fuente única) y el test
+  `qvapay-postlaunch.test.ts` ata ambos contra el fuente para que no diverjan (si el dueño
+  cambia el precio y solo se toca una copia, el export contable mentiría).
+
+#### Pruebas
+Vitest **963/963** (17 nuevos: ventana mensual con virada de año, escapado CSV, reconstrucción
+de históricos con marca, resumen de conciliación, informe de métricas, equivalencias USD,
+validación de respuesta de la Conversación y lector tolerante del thread; + precios espejo contra
+pricing.ts) · `tsc --noEmit` OK · ESLint OK · contrato del SQL del claim actualizado al esquema
+acumulado (13/13 del bloque).
+
+#### Bump
+- Bump MINOR v4.23.0 (5 puntos: version.ts + entrada CHANGELOG, package.json + lock,
+  build.gradle 42300, repo `PalomaGest-APK` `VERSION` + `CHANGELOG-APK.md` — pipeline disparado
+  tras el merge, ver abajo). Migración `20261202200000_qvapay_charge_importe` aplicada por
+  `vercel-build` en el deploy.
+- La iteración de F9 (featured, i18n, mainButton, `share()` en logros, GOLD, vinculación
+  cruzada de identidades) queda como backlog propio de la fase — cada ítem con su bump cuando
+  se ejecute.
+
+---
+
 ## [4.22.2] — 2026-12-02: Pipeline de seguridad en CI (gitleaks + OSV + CodeQL) + correcciones de los 10 hallazgos del SAST (ítem 8, plan fase 4)
 
 #### Contexto
