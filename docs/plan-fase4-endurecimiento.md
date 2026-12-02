@@ -7,8 +7,9 @@
 > **READY**, producción sin cambios de contenido).
 >
 > **Estado: EN EJECUCIÓN — B0 ✓ · B1 ✓ (v4.21.1, PR #18) · B2 ✓ (v4.22.0, PR #19, deploy
-> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20, deploy READY + smoke) · B4 ✓ (v4.22.2, PR #21) —
-> resto pendiente (B5-B6).**
+> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20, deploy READY + smoke) · B4 ✓ (v4.22.2, PR #21,
+> deploy READY + smoke + validación de rama sintética run 46943199843) · B5 ✓ (PR #23, DAST
+> 18/18 contra producción) — pendiente B6 (cierre).**
 >
 > **Criterio de salida del informe (§7 dictamen):** pruebas dinámicas con la configuración
 > equivalente a producción documentadas; superficie de endurecimiento cerrada con evidencia.
@@ -198,6 +199,12 @@ el horario).
 
 ## B5 — DAST automatizado contra producción + pentest autorizado (ítem 9) · sin bump (verificación)
 
+**Estado: COMPLETADO (PR #23, sin bump — solo suite de tests + docs).** Ejecución contra
+producción (v4.22.2, 2026-12-02): **18/18 en verde** desde el sandbox del desarrollo
+(BASE_URL=gestiondepalomares.cu; los 2 tests de navegador del smoke corren en CI, que
+instala Chromium). Criterio del informe — "configuración equivalente a producción" —
+cumplido al 100%: el barrido corrió contra producción real.
+
 **Riesgo que cierra:** el informe exige pruebas dinámicas documentadas antes de declarar la
 app apta; hoy la suite diaria cubre regresión no autenticada pero no un barrido DAST
 estructurado.
@@ -218,6 +225,13 @@ estructurado.
 - **Ejecución contra producción** con resultados documentados (tabla de evidencias en el
   seguimiento) — equivalente a staging por ser el mismo build/config (el informe pide
   "configuración equivalente a producción").
+- **Implementación (verificada 2026-12-02):** `tests/e2e/dast.spec.ts` (18 tests) en el
+  proyecto `smoke` (testMatch ampliado `(smoke|dast)`): D1 rutas sensibles (10 rutas ×
+  marcadores de contenido) · D2 /api raíz 404 · D3 matriz de métodos (TRACE sin eco con
+  marcador único, OPTIONS/PUT/DELETE acotados, health vivo después) · D4 cookies (401 sin
+  set-cookie + flags obligatorios si aparece) · D5 ráfaga de 6 POST (401/429, servicio
+  vivo) · D6 headers+CSP+nonce en 5 rutas públicas. Pre-validación empírica con curl
+  ANTES de escribir la spec (PUT / responde 200 con render benigno — documentado).
 - **Paso manual del dueño:** `docs/fase4-pasos-manuales.md` — pentest autorizado con
   cuentas de prueba (qué contratar/ejecutar, alcance mínimo: auth/session/sync/qvapay,
   reglas de compromiso, cómo documentar los hallazgos y canalizarlos a la auditoría).
@@ -284,3 +298,13 @@ fechada; el checklist del pentest autorizado está entregado.
   + terser moderada, dentro de política); permisos mínimos en los 4 workflows;
   dependabot.yml (npm+actions, semanal). Validación en rama de prueba con secret sintético:
   tras el merge (se documenta en el seguimiento). PR #21.
+- **B4-validación (2026-12-02):** rama de prueba `test/gitleaks-validacion-sintetico` con
+  token ghp_ sintético de alta entropía → run 46943199843: **gitleaks FALLA** (regla
+  github-pat detecta el archivo, leaks found: 1) mientras el resto de jobs queda verde —
+  evidencia de que un secret real en un PR detiene el pipeline. PR #22 cerrado SIN merge y
+  rama borrada. El plan §B4 pedía exactamente esta validación.
+- **B5 (2026-12-02):** suite DAST `tests/e2e/dast.spec.ts` (18 tests, proyecto smoke) —
+  D1 rutas sensibles · D2 /api 404 · D3 métodos sin eco · D4 cookies · D5 ráfaga · D6
+  headers/CSP. **18/18 contra producción** desde el sandbox (pre-validadas con curl;
+  hallazgo documentado: PUT / responde 200 con render benigno — sin riesgo). Checklist del
+  pentest manual en fase4-pasos-manuales §2. Sin bump (solo tests + docs). PR #23.
