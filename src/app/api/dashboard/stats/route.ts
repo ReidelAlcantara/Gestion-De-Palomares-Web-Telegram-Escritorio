@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,6 +35,12 @@ export async function GET(request: NextRequest) {
         { error: 'Unauthorized' },
         { status: 401 }
       );
+    }
+
+    // Fase 3 (ítem 8): cuota por usuario antes de los 7 counts del KPI
+    const quota = await checkReportRateLimit(userId, 'dashboard-stats');
+    if (!quota.allowed) {
+      return reportQuotaResponse(quota.retryAfter);
     }
 
     // Buscar el usuario

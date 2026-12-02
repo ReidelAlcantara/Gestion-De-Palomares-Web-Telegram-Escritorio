@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +27,12 @@ export async function GET(request: NextRequest) {
         { error: 'No autorizado: se requiere autenticación válida' },
         { status: 401 }
       );
+    }
+
+    // Fase 3 (ítem 8): cuota por usuario antes de los groupBy del resumen
+    const quota = await checkReportRateLimit(userId, 'transactions-summary');
+    if (!quota.allowed) {
+      return reportQuotaResponse(quota.retryAfter);
     }
 
     const { searchParams } = new URL(request.url);

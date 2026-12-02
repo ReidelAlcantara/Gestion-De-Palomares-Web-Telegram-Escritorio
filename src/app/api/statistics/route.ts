@@ -24,6 +24,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { requireProFeature } from '@/lib/freemium';
+import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,6 +37,14 @@ export async function GET(request: NextRequest) {
         { error: 'Unauthorized' },
         { status: 401 }
       );
+    }
+
+    // Fase 3 (ítem 8 de la auditoría §7): cuota por usuario ANTES de
+    // tocar la capa de datos — este reporte corre 15+ queries por carga
+    // y es el vector de agotamiento más caro que tenía la app.
+    const quota = await checkReportRateLimit(userId, 'statistics');
+    if (!quota.allowed) {
+      return reportQuotaResponse(quota.retryAfter);
     }
 
     // v4.7.0 (freemium): las Estadísticas avanzadas son del plan Pro

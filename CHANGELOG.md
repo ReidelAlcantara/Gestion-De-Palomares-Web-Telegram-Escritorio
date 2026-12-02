@@ -4,6 +4,46 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.17.0] — 2026-12-02: Cuotas a reportes costosos (ítem 8, Fase 3)
+
+#### Contexto
+Bloque **B1 del plan fase 3** (docs/plan-fase3-rendimiento.md) — ítem 8 de la
+fase de rendimiento del informe de auditoría: "Añadir límites y cuotas a
+reportes costosos para evitar que dashboard/estadísticas se conviertan en un
+vector de agotamiento de recursos".
+
+#### Qué entra
+- **Cuota por usuario (userId, ventana 10 min) en las 5 rutas de reporte
+  agregado**, medida con el contador deslizante PERSISTIDO (`rate_limit_hits`
+  + advisory lock, PG-14): el objetivo es proteger la BD y el tope debe ser
+  exacto entre instancias de Vercel:
+  - `GET /api/statistics` — 30 / 10 min (15+ queries por carga)
+  - `GET /api/dashboard/stats` — 60 / 10 min (7 counts del KPI)
+  - `GET /api/dashboard/activity` — 120 / 10 min (5 findMany, ya acotados)
+  - `GET /api/transactions/summary` — 60 / 10 min (groupBy del resumen)
+  - `GET /api/admin/stats` — 30 / 10 min (batería de counts del panel, tras
+    el gate de admin: el 403 no gasta cuota)
+- **Orden del guard verificado por tests**: sesión (401) → admin (403 en
+  admin/stats) → cuota (429) → capa de datos. Con la cuota agotada, ninguna
+  de las 5 rutas ejecuta UNA sola query de reporte.
+- **429 estándar** con `{ error }` + `Retry-After` (segundos de la ventana
+  restante). Degradación idéntica a la de PG-14: si la BD no responde
+  (cold-start de Neon), la cuota degrada 30 s a contador en memoria por
+  instancia (mejor un tope relajado que bloquear los reportes de todos).
+- Los reportes NO cambian su cálculo: siguen 100 % agregados en la BD (PG-20 /
+  P2-21, cerrados en v4.9.0). Esta cuota protege el acceso, no reescribe el
+  contenido.
+
+#### Pruebas
+- `src/lib/__tests__/report-rate-limits.test.ts`: contrato de los
+  presupuestos, tope exacto (30 → 31.ª bloqueada con `retryAfter` de la
+  ventana completa), aislamiento por (kind, userId) y forma del 429.
+- `src/lib/__tests__/report-quotas-wiring.test.ts`: wiring de las 5 rutas —
+  401 gana a la cuota, el kind correcto por ruta, 429 con `Retry-After` sin
+  tocar la BD, y en admin/stats el 403 va antes de gastar cuota.
+
+---
+
 ## [4.16.0] — 2026-12-01: CSP con nonce por respuesta — sin unsafe-inline, cada página con su candado
 
 #### Contexto
