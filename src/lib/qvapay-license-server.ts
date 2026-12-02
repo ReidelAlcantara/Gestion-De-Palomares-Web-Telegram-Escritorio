@@ -68,8 +68,8 @@ export async function isQvaPayChargeProcessed(transactionUuid: string): Promise<
  * v4.3.14: usa ON CONFLICT DO NOTHING — sin excepciones, sin abortos
  * de transacción (mismo criterio que claimChargeOnceTx).
  */
-async function claimChargeOnce(claimKey: string, userId: string): Promise<boolean> {
-  return claimChargeOnceTx(db as ClaimTxClient, claimKey, userId);
+async function claimChargeOnce(claimKey: string, userId: string, importe?: ClaimImporte): Promise<boolean> {
+  return claimChargeOnceTx(db as ClaimTxClient, claimKey, userId, importe);
 }
 
 /**
@@ -99,10 +99,29 @@ async function claimChargeOnce(claimKey: string, userId: string): Promise<boolea
 export type ClaimTxClient = Pick<typeof db, 'qvaPayCharge' | 'license'> & {
   $executeRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
 };
-export async function claimChargeOnceTx(tx: ClaimTxClient, claimKey: string, userId: string): Promise<boolean> {
+
+/**
+ * v4.23.0 (plan §7-F9, contabilidad): importe y moneda congelados al
+ * momento del cobro. `importe` llega YA VALIDADO por el canal (el
+ * webhook QvaPay y la consulta de factura comprueban amount == 4 qUSD;
+ * el webhook de Stars comprueba total_amount == 200 XTR) — aquí no se
+ * vuelve a validar, se registra tal cual para el cierre fiscal. Opcional:
+ * los reclamos de tests y los históricos pueden omitirlo (NULL).
+ */
+export interface ClaimImporte {
+  importe?: number;
+  moneda?: 'QUSD' | 'STARS';
+}
+
+export async function claimChargeOnceTx(
+  tx: ClaimTxClient,
+  claimKey: string,
+  userId: string,
+  { importe, moneda }: ClaimImporte = {}
+): Promise<boolean> {
   const inserted = await tx.$executeRaw`
-    INSERT INTO "qvapay_charges" ("id", "transactionUuid", "userId", "createdAt")
-    VALUES (${randomUUID()}, ${claimKey}, ${userId}, NOW())
+    INSERT INTO "qvapay_charges" ("id", "transactionUuid", "userId", "importe", "moneda", "createdAt")
+    VALUES (${randomUUID()}, ${claimKey}, ${userId}, ${importe ?? null}, ${moneda ?? null}, NOW())
     ON CONFLICT ("transactionUuid") DO NOTHING
   `;
   // 1 fila insertada → reclamo ganado; 0 → ya estaba reclamado
@@ -122,9 +141,10 @@ export function starsChargeClaimKey(chargeId: string): string {
  */
 export async function claimStarsCharge(
   chargeId: string,
-  userId: string
+  userId: string,
+  importe?: ClaimImporte
 ): Promise<boolean> {
-  return claimChargeOnce(starsChargeClaimKey(chargeId), userId);
+  return claimChargeOnce(starsChargeClaimKey(chargeId), userId, importe);
 }
 
 /**
@@ -160,9 +180,10 @@ export async function isStarsChargeProcessed(chargeId: string): Promise<boolean>
  */
 export async function claimQvaPayCharge(
   transactionUuid: string,
-  userId: string
+  userId: string,
+  importe?: ClaimImporte
 ): Promise<boolean> {
-  return claimChargeOnce(transactionUuid, userId);
+  return claimChargeOnce(transactionUuid, userId, importe);
 }
 
 /**
@@ -185,7 +206,11 @@ export async function claimQvaPayCharge(
  */
 export async function activateQvaPayLicense(
   userId: string,
-  transactionUuid: string
+  transactionUuid: string,
+  // v4.23.0 (F9): el importe validado del canal queda registrado en el
+  // reclamo para la contabilidad; opcional por retrocompatibilidad con
+  // tests y llamadas sin dato.
+  { importe, moneda }: ClaimImporte = {}
 ): Promise<Date | null> {
   // v4.3.13 (P0-2, verificación externa 2026-11-24): reclamo y grant
   // en la MISMA transacción. Antes el claim (INSERT con unique) vivía
@@ -200,7 +225,7 @@ export async function activateQvaPayLicense(
   try {
     await db.$transaction(async (tx) => {
       // ── Reclamo atómico (F5) DENTRO de la transacción ──
-      const claimed = await claimChargeOnceTx(tx, transactionUuid, userId);
+      const claimed = await claimChargeOnceTx(tx, transactionUuid, userId, { importe, moneda });
       if (!claimed) {
         // Ya reclamado antes: devolver la expiración VIGENTE sin tocar
         // nada (el pago ya surtió efecto en su momento).

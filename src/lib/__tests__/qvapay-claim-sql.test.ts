@@ -44,13 +44,34 @@ function walk(dir: string): string[] {
   return out;
 }
 
-/** Columnas declaradas en el CREATE TABLE de la migración. */
+/** Columnas de qvapay_charges en el ESQUEMA ACUMULADO: el CREATE de la
+ *  migración original MÁS los ALTER TABLE ADD COLUMN de migraciones
+ *  posteriores (v4.23.0/F9 añadió "importe" y "moneda" por ALTER). El
+ *  contrato debe validar contra lo que la BD tiene HOY, no solo contra
+ *  el CREATE original. */
 function migrationColumns(): Set<string> {
-  const sql = readFileSync(MIGRATION, 'utf-8');
-  const m = sql.match(/CREATE TABLE "qvapay_charges" \(([\s\S]*?)\n\);/);
-  expect(m, 'la migración debe crear la tabla qvapay_charges').toBeTruthy();
-  const cols = (m![1].match(/"(id|transactionUuid|userId|createdAt)"/g) ?? []).map((c) => c.replace(/"/g, ''));
-  return new Set(cols);
+  const cols = new Set<string>();
+  const dir = readdirSync(join(ROOT, 'prisma/migrations'))
+    .filter((d) => statSync(join(ROOT, 'prisma/migrations', d)).isDirectory())
+    .sort();
+  for (const m of dir) {
+    const file = join(ROOT, 'prisma/migrations', m, 'migration.sql');
+    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    const sql = readFileSync(file, 'utf-8');
+    // CREATE TABLE "qvapay_charges" (…): nombres entre comillas SOLO de
+    // columnas (el nombre del constraint lleva guiones bajos y no casa
+    // con [A-Za-z]+ — por eso el patrón no lo captura)
+    const create = sql.match(/CREATE TABLE "qvapay_charges" \(([\s\S]*?)\n\);/);
+    if (create) {
+      for (const c of create[1].match(/"[A-Za-z]+"/g) ?? []) cols.add(c.replace(/"/g, ''));
+    }
+    // ALTER TABLE "qvapay_charges" ADD COLUMN "…" (…)
+    for (const a of sql.matchAll(/ALTER TABLE "qvapay_charges" ADD COLUMN "?([A-Za-z]+)"?/g)) {
+      cols.add(a[1]);
+    }
+  }
+  expect(cols.size, 'debe existir la tabla qvapay_charges con sus columnas').toBeGreaterThan(0);
+  return cols;
 }
 
 /** Extrae cada INSERT INTO "qvapay_charges" ... ; del fuente dado. */
@@ -72,7 +93,17 @@ function extractInserts(source: string): { columns: string[]; conflict: string |
 describe('P0-2: contrato del SQL del claim de qvapay_charges', () => {
   it('la migración define las columnas camelCase + unique en transactionUuid', () => {
     const cols = migrationColumns();
-    expect([...cols].sort()).toEqual(['createdAt', 'id', 'transactionUuid', 'userId']);
+    // v4.23.0 (F9): importe + moneda llegaron por ALTER en
+    // 20261202200000_qvapay_charge_importe — el esquema acumulado
+    // debe incluirlas para que el INSERT del claim pueda registrarlas
+    expect([...cols].sort()).toEqual([
+      'createdAt',
+      'id',
+      'importe',
+      'moneda',
+      'transactionUuid',
+      'userId',
+    ]);
     const sql = readFileSync(MIGRATION, 'utf-8');
     expect(sql).toContain('CREATE UNIQUE INDEX "qvapay_charges_transactionUuid_key"');
     // id sin DEFAULT de BD: la app DEBE generarlo en el INSERT

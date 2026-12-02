@@ -173,7 +173,12 @@ export async function POST(request: NextRequest) {
           // transacción completa (claim incluido) y el reintento del
           // webhook podrá otorgar de verdad.
           try {
-            await activateLicense(userId, 'STARS', chargeId);
+            // v4.23.0 (F9, contabilidad): total_amount ya validado
+            // (== STARS_PRICE XTR) queda congelado en el reclamo.
+            await activateLicense(userId, 'STARS', chargeId, {
+              importe: payment.total_amount,
+              moneda: 'STARS',
+            });
           } catch (grantError) {
             // B3 (ítem 7): sin chargeId en el log — el evento queda, el
             // identificador de pago no viaja a los logs de Vercel.
@@ -675,7 +680,14 @@ export async function POST(request: NextRequest) {
 // dejando el pago cobrado sin licencia para siempre. Ahora si el grant
 // revierte, el claim revierte con él. MANUAL/GIFT (sin cargo) no
 // necesitan reclamo: solo grant.
-async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT', chargeId?: string) {
+async function activateLicense(
+  userId: string,
+  type: 'MANUAL' | 'STARS' | 'GIFT',
+  chargeId?: string,
+  // v4.23.0 (F9, contabilidad): importe validado del canal Stars que
+  // queda congelado en el reclamo; MANUAL/GIFT no generan cargo.
+  { importe, moneda }: { importe?: number; moneda?: 'STARS' } = {}
+) {
   // 2026-11-14 (auditoría S-9): HERENCIA DE EXTENSIÓN — mismo criterio
   // que activateQvaPayLicense: si el usuario ya tenía licencia vigente,
   // el año NUEVO se suma desde el vencimiento ACTUAL (antes se pisaba
@@ -701,7 +713,8 @@ async function activateLicense(userId: string, type: 'MANUAL' | 'STARS' | 'GIFT'
       const inserted = await claimChargeOnceTx(
         tx as unknown as ClaimTxClient,
         claimKey,
-        userId
+        userId,
+        { importe, moneda }
       );
       if (!inserted) {
         // Ya reclamado: no extender (la carrera la ganó otro delivery

@@ -119,7 +119,13 @@ export async function POST(request: NextRequest) {
     // ── 6. Activación de la licencia Pro (1 año) ──
     // (misma lógica compartida con /api/license/qvapay-payment/status:
     // idempotencia por notes + herencia de extensión — ver lib)
-    await activateQvaPayLicense(user.id, transactionUuid);
+    // v4.23.0 (F9, contabilidad): el importe validado en el paso 2c
+    // queda congelado en el reclamo del cargo (el webhook comprueba
+    // amount == PRO_LICENSE_PRICE_QUSD antes de llegar aquí).
+    await activateQvaPayLicense(user.id, transactionUuid, {
+      importe: amount,
+      moneda: 'QUSD',
+    });
     await approvePendingManualRequests(user.id);
 
     // B3 (ítem 7): sin user.id en el log — el evento (licencia activada)

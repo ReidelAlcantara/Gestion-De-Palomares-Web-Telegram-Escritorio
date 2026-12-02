@@ -982,6 +982,14 @@ model QvaPayCharge {
   id              String   @id @default(cuid())
   transactionUuid String   @unique                            // Idempotencia: un cargo = una sola extensión. QvaPay guarda el transaction_uuid; Telegram Stars guarda "stars:<charge_id>" (P1-9) — mismo unique, dos espacios de nombres
   userId          String                                       // Quién pagó (auditoría/contabilidad)
+  // v4.23.0 (plan QvaPay §7-F9, contabilidad): importe y moneda
+  // registrados AL MOMENTO del cobro — el webhook ya valida el importe
+  // esperado contra pricing.ts, aquí queda congelado para el cierre
+  // fiscal (si el precio cambia después, el histórico no miente).
+  // Nullable: los cobros anteriores a v4.23.0 se reconstruyen en el
+  // export mensual con el precio vigente de entonces.
+  importe         Decimal? @db.Decimal(10, 2)
+  moneda          String?                                      // 'QUSD' | 'STARS' (manual queda en LicenseRequest.priceCup)
   createdAt       DateTime @default(now())
 
   @@map("qvapay_charges")
