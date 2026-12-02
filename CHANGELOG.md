@@ -4,6 +4,58 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.19.0] — 2026-12-02: Índices compuestos por EXPLAIN ANALYZE real + medición del pool de Neon (ítems 4–5, PG-22, Fase 3)
+
+#### Contexto
+Bloque **B3 del plan fase 3** (docs/plan-fase3-rendimiento.md §B3) — cierra **PG-22**
+("tarea operativa" diferida por la remediación v4.9.0). El informe exigía: *"añadir
+índices compuestos según planes reales, no por intuición"* y *"medir el pool de Neon:
+conexiones, espera, timeouts, conexiones por instancia y consultas lentas"*.
+
+#### Método (novedad de este bloque)
+- **Rama aislada de Neon** (`audit-fase3`) con volumen sintético encima de la copia de
+  producción: 12.000 capturas/6.000 transacciones/3.000 tratamientos/1.200
+  reproducciones/500 palomas del usuario auditado + 100k/40k/15k/10k/2.500 de ruido
+  (40 usuarios) — para que el planificador decidiera con tablas GRANDES.
+- `scripts/fase3-explain-audit.mjs` (`seed|before|after|cleanup`): siembra el volumen y
+  ejecuta `EXPLAIN (ANALYZE, BUFFERS)` de las 17 consultas de las 5 familias del
+  informe. Evidencia completa: `docs/fase3-explain-analisis.md`.
+- La migración se probó **end-to-end con `prisma migrate deploy` sobre la rama** antes
+  de subirla.
+
+#### Hallazgo principal
+Los listados de capturas/transacciones **paginaban con el índice global de fecha
+caminando filas de OTROS usuarios** (922–975 buffers para servir 100 filas propias): el
+coste crecía con el tamaño TOTAL de la tabla. Los demás listados ordenaban todo el
+conjunto del usuario en memoria (Sort top-N).
+
+#### Qué entra — migración `20261202060000_fase3_composite_indexes`
+- `(userId, <columna de orden>, id)` en captures(captureDate),
+  transactions/treatments/breedings/pigeons(createdAt): páginas −61 %…−91 %, la página
+  50 por cursor cuesta lo mismo que la primera (paginación O(1) con B2).
+- `transactions (userId, type, value DESC)`: mayor venta/compra top-1 directo por
+  índice (1.672 → 0.103 ms, −94 %).
+- Los `(userId)` sueltos de las 5 tablas **se retiran** (subsumidos por el prefijo de
+  los compuestos): índices por tabla iguales o MENOS que antes.
+- **Rechazados con planes medidos** (documentado en el doc): `(userId, updatedAt, id)`
+  para sync pull (el existente ya resuelve el keyset), `(userId, capturerPigeonId)`
+  para top captores (la agregación lee todas las filas del usuario de cualquier forma).
+
+#### Pool de Neon (ítem 5) — medido sobre producción (solo lectura)
+- `max_connections` 901; uso real ≤10 conexiones vía **PgBouncer (-pooler, modo
+  transacción)**; cero esperas de lock. `pg_stat_statements` no disponible en el plan
+  (documentado; las consultas lentas se observan por Sentry + la suite reproducible).
+- **Compatibilidad verificada**: todos los advisory locks de la app son de transacción
+  (`pg_advisory_xact_lock`) — compatibles con PgBouncer; las migraciones van por
+  conexión DIRECTA (lock de sesión de prisma) — incidente P1002 ya documentado.
+- **Veredicto**: `max: 5` por instancia es correcto para la carga real; no se cambia.
+
+#### Pruebas
+890/890 unitarias + `tsc` + `prisma validate` (schema íntegro con la migración) +
+migración aplicada y verificada sobre la rama con volumen.
+
+---
+
 ## [4.18.0] — 2026-12-02: Paginación por cursor en listados + límite por defecto (ítem 3, PG-21, Fase 3)
 
 #### Contexto

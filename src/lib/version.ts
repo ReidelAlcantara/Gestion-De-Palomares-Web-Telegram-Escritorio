@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.18.0';
+export const APP_VERSION = '4.19.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.19.0',
+    date: '2026-12-02',
+    title: 'Consultas indexadas de verdad: medición real, índices ganadores',
+    changes: [
+      '⚡ Los listados de capturas y transacciones ya no recorren filas de OTROS usuarios para encontrar las tuyas: con el historial grande, cada página costaba más cuanto más grande era la base de datos completa — ahora empiezan directo en tus filas (medido: −86 %)',
+      '📈 Se añadieron índices compuestos decididos con análisis de planes de ejecución REALES sobre una copia aislada de la base de datos con más de 100.000 registros de prueba — nada de intuición: los que no pagaron su costo quedaron fuera y quedó documentado por qué',
+      '🏆 Las estadísticas de mayor venta/compra leen el top-1 directo por índice (antes ordenaban todas tus transacciones): −94 %',
+      '🧪 La medición completa (antes/después de cada consulta, incluida la paginación profunda y la sincronización) quedó publicada en la documentación del proyecto, reproducible con un script incluido',
+      '🔌 El pool de conexiones de la base de datos quedó medido con datos reales: margen de sobra, cero esperas — veredicto documentado de que la configuración actual es la correcta',
+    ],
+  },
   {
     version: '4.18.0',
     date: '2026-12-02',
