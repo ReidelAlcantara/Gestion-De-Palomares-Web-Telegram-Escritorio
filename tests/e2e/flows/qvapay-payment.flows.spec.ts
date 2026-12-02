@@ -46,7 +46,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
       route.fulfill({
         status: 200,
         contentType: 'text/html; charset=utf-8',
-        body: '<html><body><h1>Factura de prueba E2E</h1><p>4.00 qUSD — PalomaGest Pro</p></body></html>',
+        body: '<html><body><h1>Factura de prueba E2E</h1><p>1.00 qUSD — PalomaGest Pro</p></body></html>',
       })
     );
 
@@ -75,10 +75,10 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
     // 2. Elegir QvaPay y pagar
     await page.getByRole('button', { name: /^QvaPay/ }).click();
     await expect(page.getByText('PalomaGest Pro 1 Año')).toBeVisible();
-    await expect(page.getByText('4 qUSD', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 qUSD', { exact: true })).toBeVisible();
 
     const popupPromise = page.waitForEvent('popup');
-    await page.getByRole('button', { name: /Pagar 4 qUSD con QvaPay/ }).click();
+    await page.getByRole('button', { name: /Pagar 1 qUSD con QvaPay/ }).click();
 
     // 3. La pestaña de pago abre la URL de la factura
     const popup = await popupPromise;
@@ -97,7 +97,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
     await expect(page.getByText('¡Licencia Pro activada!')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Nivel Pro', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Activación Full')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Pagar 4 qUSD con QvaPay/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Pagar 1 qUSD con QvaPay/ })).toHaveCount(0);
 
     // El estado premium queda persistido para el arranque offline
     const persisted = await page.evaluate(() => {
@@ -131,7 +131,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
 
     await page.getByRole('button', { name: /^QvaPay/ }).click();
     const popupPromise = page.waitForEvent('popup');
-    await page.getByRole('button', { name: /Pagar 4 qUSD con QvaPay/ }).click();
+    await page.getByRole('button', { name: /Pagar 1 qUSD con QvaPay/ }).click();
     const popup = await popupPromise;
     await popup.close();
 
@@ -139,7 +139,7 @@ test.describe('Pago QvaPay en web → activación Pro', () => {
     await expect(page.getByText('El pago no se completó. Inténtalo de nuevo.')).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByRole('button', { name: /Pagar 4 qUSD con QvaPay/ })).toBeVisible({
+    await expect(page.getByRole('button', { name: /Pagar 1 qUSD con QvaPay/ })).toBeVisible({
       timeout: 10_000,
     });
   });

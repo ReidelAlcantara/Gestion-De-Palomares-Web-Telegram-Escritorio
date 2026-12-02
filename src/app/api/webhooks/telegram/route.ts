@@ -3,7 +3,7 @@ import { randomInt, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/db';
 import { invalidateLicenseGuardCache } from '@/lib/license-guard';
 import { checkWebLoginConfirmRateLimit } from '@/lib/rate-limit';
-import { PRO_PRICE_STARS } from '@/lib/pricing';
+import { acceptedProPricesStars } from '@/lib/pricing';
 import {
   claimChargeOnceTx,
   isStarsChargeProcessed,
@@ -34,7 +34,8 @@ const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 
 // Precio de la licencia anual en Telegram Stars — fuente única
 // (v4.8.0: coincide con /api/license/stars-payment por construcción)
-const STARS_PRICE = PRO_PRICE_STARS;
+// v4.24.0: la validación de importe usa acceptedProPricesStars()
+// (precio vigente 50 ⭐ + legacy 200 ⭐ en la ventana de transición).
 
 export async function POST(request: NextRequest) {
   try {
@@ -70,8 +71,11 @@ export async function POST(request: NextRequest) {
       // incorrecto COBRABA al usuario y luego no activaba nada. Ahora
       // se valida el importe ANTES de aprobar el checkout: si no
       // coincide con el precio real, se rechaza y Telegram NO cobra.
+      // v4.24.0: el precio baja a 50 ⭐; durante la ventana de
+      // transición (30 días) también se aprueba el legacy 200 ⭐ de
+      // facturas emitidas por el bot antes del cambio (ver pricing.ts).
       const amountOk =
-        pcq.currency === 'XTR' && pcq.total_amount === STARS_PRICE;
+        pcq.currency === 'XTR' && acceptedProPricesStars().includes(pcq.total_amount);
       await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerPreCheckoutQuery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -88,7 +92,7 @@ export async function POST(request: NextRequest) {
         }),
       });
       if (!amountOk) {
-        console.error(`[TELEGRAM WEBHOOK] Pre-checkout rechazado por importe: ${pcq.total_amount} ${pcq.currency} (esperado: ${STARS_PRICE} XTR)`);
+        console.error(`[TELEGRAM WEBHOOK] Pre-checkout rechazado por importe: ${pcq.total_amount} ${pcq.currency} (esperado: ${acceptedProPricesStars().join(' o ')} XTR)`);
       }
       return NextResponse.json({ ok: true });
     }
@@ -102,9 +106,11 @@ export async function POST(request: NextRequest) {
       // Validar el importe del pago contra el precio real
       // (defensa extra: aunque la firma sea válida, un payload
       // manipulado con otro importe no activa la licencia)
+      // v4.24.0: precio nuevo 50 ⭐ + legacy 200 ⭐ durante la
+      // ventana de transición (mismo criterio del pre-checkout).
       // ============================================
-      if (payment.total_amount !== STARS_PRICE || payment.currency !== 'XTR') {
-        console.error(`[TELEGRAM WEBHOOK] Importe de pago inválido: ${payment.total_amount} ${payment.currency} (esperado: ${STARS_PRICE} XTR)`);
+      if (payment.currency !== 'XTR' || !acceptedProPricesStars().includes(payment.total_amount)) {
+        console.error(`[TELEGRAM WEBHOOK] Importe de pago inválido: ${payment.total_amount} ${payment.currency} (esperado: ${acceptedProPricesStars().join(' o ')} XTR)`);
         await sendTelegramMessage(telegramId, '❌ El importe del pago no coincide con la licencia anual. Contacta al administrador.');
         return NextResponse.json({ ok: true });
       }
@@ -174,7 +180,8 @@ export async function POST(request: NextRequest) {
           // webhook podrá otorgar de verdad.
           try {
             // v4.23.0 (F9, contabilidad): total_amount ya validado
-            // (== STARS_PRICE XTR) queda congelado en el reclamo.
+            // (== precio vigente XTR, o legacy en transición) queda congelado
+            // en el reclamo.
             await activateLicense(userId, 'STARS', chargeId, {
               importe: payment.total_amount,
               moneda: 'STARS',

@@ -15,6 +15,9 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+// v4.24.0: los precios de la portada se ligan a pricing.ts (fuente
+// única) — es la 2ª vez que cambian y ya nadie escribe cifras a mano
+import { PRO_PRICE_QUSD, PRO_PRICE_STARS, PRO_PRICE_CUP } from '@/lib/pricing';
 // v4.3.6: ajuste del landing por plataforma — en las mini-apps no se
 // ofrecen descargas de APK ni login de escritorio
 import { motion, AnimatePresence } from 'framer-motion';
@@ -279,7 +282,7 @@ const PRICING = [
   },
   {
     name: 'Pro Anual',
-    price: '4 qUSD',
+    price: `${PRO_PRICE_QUSD} qUSD`,
     period: '1 año',
     description: 'Licencia anual con acceso completo y soporte prioritario. Paga con QvaPay o Telegram Stars.',
     features: [
@@ -287,7 +290,7 @@ const PRICING = [
       'Estadísticas avanzadas completas',
       'Respaldo: exporta e importa tus datos',
       'Pago instantáneo con QvaPay (saldo o tarjeta)',
-      'Alternativa: Telegram Stars (200 ⭐ ≈ 4 USD)',
+      `Alternativa: Telegram Stars (${PRO_PRICE_STARS} ⭐ ≈ 1 USD)`,
       'Soporte prioritario y novedades primero',
     ],
     cta: 'Activar Pro',
@@ -297,7 +300,7 @@ const PRICING = [
     name: 'Manual / Gift',
     price: 'Personalizado',
     period: '1 año',
-    description: 'Transferencia bancaria en Cuba (1000 CUP/año), efectivo o claves de regalo.',
+    description: `Transferencia bancaria en Cuba (${PRO_PRICE_CUP} CUP/año), efectivo o claves de regalo.`,
     features: [
       'Solicitud directa al administrador',
       'Activación con clave de 16 caracteres',

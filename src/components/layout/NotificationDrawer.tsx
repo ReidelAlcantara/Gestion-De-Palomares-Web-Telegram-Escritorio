@@ -170,8 +170,15 @@ export function NotificationDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="bottomsheet-safe max-h-[90vh] bg-background/95 backdrop-blur-3xl border-t-white/10 rounded-t-[3rem]">
-        <DrawerHeader className="px-8 pb-6 pt-10">
+      {/* v4.24.0 (bug del dueño, versión web): el panel se desbordaba hacia
+          abajo y los botones (Cerrar/Limpiar) quedaban fuera de la pantalla.
+          Causa: el ScrollArea exigía min-h de 400px y los ítems flex no
+          pueden encoger por debajo de su contenido — en pantallas bajas el
+          pie quedaba empujado fuera del tope de 90vh. Ahora la cabecera y
+          el pie son shrink-0 (fijos), la lista es la que hace scroll
+          (min-h-0) y el contenedor recorta el desborde. */}
+      <DrawerContent className="bottomsheet-safe max-h-[90vh] overflow-hidden bg-background/95 backdrop-blur-3xl border-t-white/10 rounded-t-[3rem]">
+        <DrawerHeader className="px-8 pb-6 pt-10 shrink-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <div className="p-3 rounded-2xl bg-primary/10 shadow-inner">
@@ -198,7 +205,10 @@ export function NotificationDrawer({
           </div>
         </DrawerHeader>
  
-        <ScrollArea className="flex-1 px-5 py-4 min-h-[400px] no-scrollbar">
+        {/* La lista es la zona flexible que hace scroll interno:
+            min-h-0 (no min-h fijo) — se ajusta al espacio que dejan
+            cabecera y pie dentro del tope de 90vh */}
+        <ScrollArea className="flex-1 min-h-0 px-5 py-4 no-scrollbar">
           {isLoading ? (
             <div className="space-y-4 px-3">
               {[1, 2, 3, 4].map((i) => (
@@ -243,7 +253,7 @@ export function NotificationDrawer({
               </div>
             </div>
           ) : (
-            <div className="space-y-4 px-3 pb-20">
+            <div className="space-y-4 px-3 pb-8">
               {notifications.map((notif) => (
                 <motion.div
                   key={notif.id}
@@ -294,7 +304,7 @@ export function NotificationDrawer({
           )}
         </ScrollArea>
  
-        <DrawerFooter className="px-8 pt-6 pb-12 flex-row gap-4 bg-background/50 backdrop-blur-3xl border-t border-white/5">
+        <DrawerFooter className="px-8 pt-6 pb-12 flex-row gap-4 bg-background/50 backdrop-blur-3xl border-t border-white/5 shrink-0">
           <Button variant="outline" className="flex-1 h-14 rounded-2xl font-black uppercase tracking-widest text-[10px] border-none bg-muted/30 hover:bg-muted" onClick={() => onOpenChange(false)}>
             Cerrar Panel
           </Button>

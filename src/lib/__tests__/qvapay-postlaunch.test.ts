@@ -20,6 +20,7 @@ import { readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import {
   PRECIOS,
+  HISTORICO,
   USD_EQUIV,
   monthWindow,
   previousMonth,
@@ -55,10 +56,22 @@ describe('F9: los precios espejo del script coinciden con pricing.ts (fuente ún
     expect(PRECIOS.CUP).toBe(exported('PRO_PRICE_CUP'));
   });
 
-  it('equivalencias USD informativas: qUSD 1:1, 200⭐≈3.98, 1000 CUP≈4', () => {
-    expect(USD_EQUIV.QUSD(4)).toBe(4);
-    expect(USD_EQUIV.STARS(200)).toBeCloseTo(3.98, 2);
-    expect(USD_EQUIV.CUP(1000)).toBe(4);
+  it('equivalencias USD informativas: qUSD 1:1, 50⭐≈0.995, 500 CUP≈2', () => {
+    expect(USD_EQUIV.QUSD(1)).toBe(1);
+    expect(USD_EQUIV.STARS(50)).toBeCloseTo(0.995, 3);
+    expect(USD_EQUIV.CUP(500)).toBe(2);
+  });
+
+  it('HISTORICO del script == LEGACY_* de pricing.ts (la era 4-qUSD para reconstruir cobros viejos)', () => {
+    const src = readFileSync(join(ROOT, 'src/lib/pricing.ts'), 'utf8');
+    const exported = (name: string): number => {
+      const m = new RegExp(`export const ${name} = ([\\d.]+);`).exec(src);
+      expect(m, `pricing.ts debe exportar ${name}`).toBeTruthy();
+      return Number(m![1]);
+    };
+    expect(HISTORICO.QUSD).toBe(exported('LEGACY_PRO_PRICE_QUSD'));
+    expect(HISTORICO.STARS).toBe(exported('LEGACY_PRO_PRICE_STARS'));
+    expect(HISTORICO.CUP).toBe(exported('LEGACY_PRO_PRICE_CUP'));
   });
 });
 

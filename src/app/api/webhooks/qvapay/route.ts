@@ -22,8 +22,8 @@ import { db } from '@/lib/db';
 import {
   isValidQvaPayWebhook,
   isValidQvaPayUuid,
-  PRO_LICENSE_PRICE_QUSD,
 } from '@/lib/qvapay';
+import { acceptedProPricesQusd } from '@/lib/pricing';
 import {
   isQvaPayChargeProcessed,
   activateQvaPayLicense,
@@ -90,10 +90,14 @@ export async function POST(request: NextRequest) {
     // ── 3. Validación del importe contra el precio real ──
     // (defensa extra: un payload manipulado con otro importe —o una
     //  factura de otra App reenviada con firma válida— no activa)
+    // v4.24.0: el precio Pro baja a 1 qUSD; durante la ventana de
+    // transición (30 días) también se acepta el legacy 4 qUSD de las
+    // facturas emitidas antes del cambio (caducan a las 24 h, pero un
+    // pago tardío justo tras el deploy debe activar igual).
     const amount = Number(event.amount);
-    if (!Number.isFinite(amount) || Math.abs(amount - PRO_LICENSE_PRICE_QUSD) > 0.001) {
+    if (!acceptedProPricesQusd().some((p) => Number.isFinite(amount) && Math.abs(amount - p) <= 0.001)) {
       console.error(
-        `[QVAPAY WEBHOOK] Importe inválido: ${event.amount} (esperado: ${PRO_LICENSE_PRICE_QUSD} qUSD)`
+        `[QVAPAY WEBHOOK] Importe inválido: ${event.amount} (esperado: ${acceptedProPricesQusd().join(' o ')} qUSD)`
       );
       return NextResponse.json({ ok: true });
     }
@@ -119,9 +123,9 @@ export async function POST(request: NextRequest) {
     // ── 6. Activación de la licencia Pro (1 año) ──
     // (misma lógica compartida con /api/license/qvapay-payment/status:
     // idempotencia por notes + herencia de extensión — ver lib)
-    // v4.23.0 (F9, contabilidad): el importe validado en el paso 2c
-    // queda congelado en el reclamo del cargo (el webhook comprueba
-    // amount == PRO_LICENSE_PRICE_QUSD antes de llegar aquí).
+    // v4.23.0 (F9, contabilidad): el importe validado en el paso 3
+    // queda congelado en el reclamo del cargo (1 qUSD, o el legacy
+    // 4 qUSD si es una factura en vuelo de la ventana de transición).
     await activateQvaPayLicense(user.id, transactionUuid, {
       importe: amount,
       moneda: 'QUSD',

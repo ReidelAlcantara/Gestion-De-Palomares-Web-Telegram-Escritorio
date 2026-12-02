@@ -832,14 +832,20 @@ export function AdminScreen() {
 
       {/* Diálogo Broadcast — redacción del anuncio global */}
       {broadcastOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-6 backdrop-blur-md" onClick={() => (broadcasting ? null : setBroadcastOpen(false))}>
+        <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4 sm:p-6 backdrop-blur-md" onClick={() => (broadcasting ? null : setBroadcastOpen(false))}>
+          {/* v4.24.0 (bug del dueño, versión web): el Textarea base crece
+              con el contenido (field-sizing-content), así que un anuncio
+              largo empujaba los botones fuera de la pantalla. Ahora el
+              diálogo tiene tope de alto, la zona del formulario es la que
+              hace scroll y los botones viven en un pie SIEMPRE visible. */}
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-md glass-card p-6 sm:p-8 rounded-[2.5rem] space-y-5 border-white/10"
+            className="w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden glass-card rounded-[2.5rem] border-white/10"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3">
+            {/* Cabecera fija */}
+            <div className="flex items-center gap-3 p-6 pb-4 sm:pt-8 shrink-0">
               <div className="size-11 rounded-2xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
                 <Megaphone className="size-5 text-white" />
               </div>
@@ -849,59 +855,66 @@ export function AdminScreen() {
               </div>
             </div>
 
-            {/* Segmento */}
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Destinatarios</Label>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setBroadcastSeg('all')}
-                  className={`flex-1 h-10 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                    broadcastSeg === 'all' ? 'border-primary/50 bg-primary/10 text-primary' : 'border-white/5 bg-muted/10 text-muted-foreground'
-                  }`}
-                >
-                  Todos ({fmt(stats?.totalUsers ?? 0)})
-                </button>
-                <button
-                  onClick={() => setBroadcastSeg('premium')}
-                  className={`flex-1 h-10 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
-                    broadcastSeg === 'premium' ? 'border-amber-500/50 bg-amber-500/10 text-amber-500' : 'border-white/5 bg-muted/10 text-muted-foreground'
-                  }`}
-                >
-                  Premium ({fmt(stats?.premiumUsers ?? 0)})
-                </button>
+            {/* Formulario: esta zona hace scroll, no el diálogo entero */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 space-y-5 pb-2">
+              {/* Segmento */}
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Destinatarios</Label>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setBroadcastSeg('all')}
+                    className={`flex-1 h-10 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
+                      broadcastSeg === 'all' ? 'border-primary/50 bg-primary/10 text-primary' : 'border-white/5 bg-muted/10 text-muted-foreground'
+                    }`}
+                  >
+                    Todos ({fmt(stats?.totalUsers ?? 0)})
+                  </button>
+                  <button
+                    onClick={() => setBroadcastSeg('premium')}
+                    className={`flex-1 h-10 rounded-xl text-[9px] font-black uppercase tracking-widest border transition-all ${
+                      broadcastSeg === 'premium' ? 'border-amber-500/50 bg-amber-500/10 text-amber-500' : 'border-white/5 bg-muted/10 text-muted-foreground'
+                    }`}
+                  >
+                    Premium ({fmt(stats?.premiumUsers ?? 0)})
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Título</Label>
+                <Input
+                  className="h-11 rounded-xl bg-background/50 border-none shadow-sm font-bold"
+                  placeholder="Novedades de la versión…"
+                  value={broadcastTitle}
+                  onChange={e => setBroadcastTitle(e.target.value)}
+                  maxLength={120}
+                  disabled={broadcasting}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Mensaje</Label>
+                  <span className={`text-[9px] font-black ${broadcastMsg.length > 1000 ? 'text-destructive' : 'text-muted-foreground/50'}`}>
+                    {broadcastMsg.length}/1000
+                  </span>
+                </div>
+                <Textarea
+                  // tope propio: crece con el texto (field-sizing-content)
+                  // hasta 12rem y después hace scroll INTERNO — nunca empuja
+                  // el resto del diálogo fuera de la pantalla
+                  className="min-h-28 max-h-48 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold resize-none"
+                  placeholder="Cuéntale a tu comunidad lo que necesita saber…"
+                  value={broadcastMsg}
+                  maxLength={1000}
+                  onChange={e => setBroadcastMsg(e.target.value)}
+                  disabled={broadcasting}
+                />
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Título</Label>
-              <Input
-                className="h-11 rounded-xl bg-background/50 border-none shadow-sm font-bold"
-                placeholder="Novedades de la versión…"
-                value={broadcastTitle}
-                onChange={e => setBroadcastTitle(e.target.value)}
-                maxLength={120}
-                disabled={broadcasting}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-[10px] font-black uppercase tracking-widest ml-1 opacity-50">Mensaje</Label>
-                <span className={`text-[9px] font-black ${broadcastMsg.length > 1000 ? 'text-destructive' : 'text-muted-foreground/50'}`}>
-                  {broadcastMsg.length}/1000
-                </span>
-              </div>
-              <Textarea
-                className="min-h-28 rounded-xl bg-background/50 border-none shadow-sm text-xs font-bold resize-none"
-                placeholder="Cuéntale a tu comunidad lo que necesita saber…"
-                value={broadcastMsg}
-                maxLength={1000}
-                onChange={e => setBroadcastMsg(e.target.value)}
-                disabled={broadcasting}
-              />
-            </div>
-
-            <div className="flex gap-3">
+            {/* Pie fijo: enviar/cancelar SIEMPRE a la vista */}
+            <div className="flex gap-3 p-6 pt-4 sm:pb-8 shrink-0">
               <Button variant="outline" className="flex-1 h-11 rounded-xl font-black uppercase text-[10px]" onClick={() => setBroadcastOpen(false)} disabled={broadcasting}>
                 Cancelar
               </Button>

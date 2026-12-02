@@ -36,6 +36,8 @@ import { apiFetch } from '@/lib/api';
 import { isTelegram, isQvaPay } from '@/lib/platform';
 import { haptic } from '@/lib/haptics';
 import { qvapayPaymentErrorMessage } from '@/lib/qvapay-client';
+// v4.24.0: los precios se ligan a pricing.ts (fuente única)
+import { PRO_PRICE_QUSD, PRO_PRICE_USD, PRO_PRICE_STARS } from '@/lib/pricing';
 
 export function LicenciaScreen() {
   const { isPremium, licenseActivatedAt, licenseExpiresAt, hasPendingRequest, setLicenseStatus, userData, plan, planLimits, planUsage } = useAppStore();
@@ -377,13 +379,13 @@ export function LicenciaScreen() {
     return new Date(dateStr).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
   };
 
-  // Métodos de activación (F4): QvaPay primero en todas las plataformas.
+// Métodos de activación (F4): QvaPay primero en todas las plataformas.
   // Stars no se ofrece dentro de la mini-app QvaPay (requiere Telegram);
   // en la mini-app de Telegram SIGUE vigente como pago nativo del canal
   // (F6, plan v1.1: el canal se mantiene; QvaPay convive, no reemplaza).
   const paymentMethods = [
     { id: 'stars', label: 'Estrellas Telegram', desc: 'Activación instantánea mediante micro-pagos.', icon: Star, color: 'text-amber-500', bg: 'bg-amber-500/10', hideInQvaPay: true },
-    { id: 'qvapay', label: 'QvaPay', desc: '4 qUSD al año (≈ 4 USD) · pago instantáneo.', icon: Wallet, color: 'text-[#5547d8]', bg: 'bg-[#5547d8]/10' },
+    { id: 'qvapay', label: 'QvaPay', desc: `${PRO_PRICE_QUSD} qUSD al año (≈ ${PRO_PRICE_USD} USD) · pago instantáneo.`, icon: Wallet, color: 'text-[#5547d8]', bg: 'bg-[#5547d8]/10' },
     { id: 'manual', label: 'Solicitud Directa', desc: 'Transferencia bancaria en CUP — solo Cuba (Admin).', icon: Send, color: 'text-primary', bg: 'bg-primary/10' },
     { id: 'gift', label: 'Clave de Regalo', desc: 'Canjea un código de 16 caracteres.', icon: Gift, color: 'text-violet-500', bg: 'bg-violet-500/10' },
   ].filter((m) => !(m.hideInQvaPay && isQvaPay()));
@@ -626,8 +628,8 @@ export function LicenciaScreen() {
                        </div>
                        <div className="p-4 rounded-2xl bg-[#5547d8]/5 border border-[#5547d8]/10">
                           <p className="text-[9px] font-black uppercase tracking-widest text-[#5547d8] mb-1">Precio</p>
-                          <p className="text-3xl font-black tracking-tight">4 qUSD</p>
-                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ 4 USD · 1 año del plan Pro · el enlace de pago caduca en 24 h</p>
+                          <p className="text-3xl font-black tracking-tight">{PRO_PRICE_QUSD} qUSD</p>
+                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ {PRO_PRICE_USD} USD · 1 año del plan Pro · el enlace de pago caduca en 24 h</p>
                        </div>
 
                        {!qpWaiting ? (
@@ -641,7 +643,7 @@ export function LicenciaScreen() {
                              ) : (
                                 <>
                                    <Wallet className="size-4 mr-2" />
-                                   Pagar 4 qUSD con QvaPay
+                                   Pagar {PRO_PRICE_QUSD} qUSD con QvaPay
                                 </>
                              )}
                           </Button>
@@ -698,8 +700,8 @@ export function LicenciaScreen() {
                        </div>
                        <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/10">
                           <p className="text-[9px] font-black uppercase tracking-widest text-amber-500 mb-1">Precio</p>
-                          <p className="text-3xl font-black tracking-tight">200 ⭐ Stars</p>
-                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ 4 USD · 1 año del plan Pro</p>
+                          <p className="text-3xl font-black tracking-tight">{PRO_PRICE_STARS} ⭐ Stars</p>
+                          <p className="text-[9px] font-bold text-muted-foreground mt-1 opacity-60">≈ {PRO_PRICE_USD} USD · 1 año del plan Pro</p>
                        </div>
                        <Button onClick={handleStarsPayment} disabled={loading} className="w-full btn-auto h-14 rounded-2xl bg-amber-500 text-white font-black uppercase tracking-widest text-[11px] shadow-xl shadow-amber-500/10">
                           {loading ? (
@@ -707,7 +709,7 @@ export function LicenciaScreen() {
                           ) : (
                             <>
                               <Sparkles className="size-4 mr-2" />
-                              Pagar 200 Stars
+                              Pagar {PRO_PRICE_STARS} Stars
                             </>
                           )}
                        </Button>
