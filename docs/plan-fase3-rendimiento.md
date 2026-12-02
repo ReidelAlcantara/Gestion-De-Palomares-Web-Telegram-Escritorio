@@ -151,13 +151,22 @@ datos ya lo resuelve el espejo Dexie por diseño.
   carga de módulo dinámico ("Failed to fetch dynamically imported module" / "Loading chunk") y
   ofrece "Recargar la app" (reload completo) además de Reintentar/Volver — es el caso real de una
   pestaña vieja tras un deploy.
-- **Prueba con pestaña abierta (reproducible en CI):** spec e2e-flows nueva: carga la app con SW
-  activo (pestaña A), muta el `sw.js` servido (contenido distinto → update real del SW), dispara
-  `registration.update()` y AFIRMA: (1) la pestaña abierta muestra el aviso de nueva versión,
-  (2) tras "Recargar" la app vuelve funcional, (3) `caches.keys()` NO contiene `apis` y una GET
-  `/api/**` no deja entrada de caché (la aserción del hallazgo, en verde).
-- **Prueba de producción:** tras el deploy, verificación manual documentada (pestaña vieja
-  abierta durante el deploy → aviso + recarga correcta) en `fase3-pasos-manuales.md`.
+- **Verificación con pestaña abierta (ajuste de implementación):** el harness de e2e-flows corre
+  contra `next dev`, que DESACTIVA la PWA por diseño (el plugin genera un SW NetworkOnly en dev) —
+  el flujo con SW real exige un build de producción. Implementado en cuatro capas:
+  1. **`scripts/verify-sw.mjs` (bloqueante en CI, tras el build):** el sw.js generado NO contiene
+     la regla (cacheName "apis", la cláusula `/api/auth/callback` ni el matcher positivo
+     `!!var.startsWith("/api/")`) y SÍ conserva las reglas seguras. Validado en ambos sentidos:
+     pasa contra el sw.js nuevo y FALLA contra el sw.js viejo desplegado (regresión detectada).
+  2. **`scripts/verify-sw-update.mjs` (reproducible local):** contra un `next start` real:
+     SW controla la pestaña → ninguna cache de /api → GET /api/version sin entrada en cache →
+     deploy simulado (sw.js mutado + registration.update()) → la pestaña ABIERTA recibe el
+     aviso "Nueva versión disponible" → "Recargar" restaura la app. **Ejecutado 5/5 en verde**
+     en esta fase (evidencia en el seguimiento).
+  3. **Smoke diario de producción:** aserción sobre el sw.js DESPLEGADO (la regla no puede
+     volver sin romper el monitoreo).
+  4. **Matriz manual de producción** en `fase3-pasos-manuales.md` (pestaña abierta durante un
+     deploy real).
 
 **Aceptación B5:** ningún endpoint `/api/**` queda cacheado por el SW (verificado en el sw.js
 generado y en runtime); la pestaña abierta durante un deploy recibe aviso y recarga segura.

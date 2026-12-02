@@ -4,6 +4,87 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.21.0] — 2026-12-02: SW sin caché de /api autenticada + actualización con pestaña abierta (ítem 7, PG-30, Fase 3)
+
+#### Contexto
+Bloque **B5 del plan fase 3** (docs/plan-fase3-rendimiento.md §B5) — cierra el **PG-30**
+("riesgo aceptado" diferido por la remediación v4.9.0: "queda en la fase 3") y el hallazgo
+nuevo de esta fase.
+
+#### Hallazgo (verificado contra el sw.js desplegado en producción a v4.20.0)
+El default del plugin `@ducanh2912/next-pwa` registraba una ruta runtime **NetworkFirst
+(cacheName "apis", 16 entradas, 24 h) para TODAS las GET same-origin `/api/**`** — respuestas
+AUTENTICADAS (palomas, capturas, estadísticas, perfil) quedaban en Cache API sobreviviendo al
+logout, legibles por el siguiente usuario del dispositivo. Redundante además: el offline de
+datos ya lo resuelve por diseño el espejo Dexie (sync/pull + cacheRows), no el SW.
+
+#### Qué entra
+- **`next.config.ts`**: `workboxOptions.runtimeCaching` EXPLÍCITO (reemplaza los defaults del
+  plugin — verificado en su código) con las mismas reglas seguras verbatim, **EXCEPTO la regla
+  "apis", eliminada**: ninguna respuesta de `/api/**` vuelve a entrar en caché del SW. Las
+  reglas "pages"/"pages-rsc" ya excluían `/api` (siguen igual).
+- **`src/hooks/useSwUpdateToast.ts` + AppShell (PG-30, "notificación al usuario")**: cuando un
+  SW nuevo toma el control con la pestaña abierta (skipWaiting+clientsClaim se conservan —
+  lección W-4), un toast no bloqueante "Nueva versión disponible" ofrece "Recargar". Sin
+  auto-recarga: la pestaña nunca se tumba sola. Supresión del claim inicial (primera visita) y
+  de repeticiones; sin overlays en la mini-app de QvaPay (F2-fix).
+- **`ScreenErrorBoundary` (recarga segura para chunks renombrados)**: detecta errores de
+  importación dinámica ("Failed to fetch dynamically imported module", "Loading chunk N
+  failed", etc. — Chromium/Firefox/Safari/Webpack) y ofrece "Recargar la app" — el caso real de
+  una pestaña vieja tras un deploy, donde "Reintentar" no puede funcionar.
+- **Compuertas permanentes:**
+  - `scripts/verify-sw.mjs` — **bloqueante en CI tras cada build**: el sw.js generado no
+    contiene la regla (cacheName "apis" / cláusula `/api/auth/callback` / matcher positivo
+    `!!var.startsWith("/api/")`) y conserva las reglas seguras. Validado en ambos sentidos:
+    pasa contra el nuevo y **falla contra el viejo desplegado** (regresión detectable).
+  - **Smoke diario de producción**: aserción sobre el sw.js desplegado (idem).
+  - `scripts/verify-sw-update.mjs` — flujo completo reproducible local contra `next start`:
+    SW controla la pestaña → ninguna cache de /api → GET `/api/version` sin entrada en cache →
+    deploy simulado (sw.js mutado + `registration.update()`) → **la pestaña ABIERTA recibe el
+    aviso** → "Recargar" restaura la app. **Ejecutado 5/5 en verde** en esta fase.
+  - `docs/fase3-pasos-manuales.md` §1: matriz manual de producción (pestaña abierta durante
+    un deploy real, cambio de cuenta sin datos ajenos, Cache Storage sin "apis").
+
+#### Pruebas
+- `sw-update-toast.test.ts` (nuevo, 7): claim inicial suprimido, actualización avisa, sin
+  auto-recarga, una vez por pestaña, QvaPay sin listener, no-op sin SW, cleanup del listener.
+- `screen-error-boundary-chunk.test.tsx` (nuevo, 10): patrones de chunk (5 navegadores/motores)
+  + no-chunk negativos + render: chunk → "Recargar la app" sin "Reintentar"; error normal →
+  contrato original intacto.
+- Suite completa local: **922/922** · `tsc` · lint · `verify-sw.mjs` ✓ · `verify-sw-update.mjs` 5/5 ✓.
+
+#### Rollback
+Revert del commit — el array explícito vuelve a los defaults del plugin (la regla "apis"
+volvería: el smoke diario la detectaría de inmediato). Sin migraciones, sin env vars.
+
+---
+
+## [4.20.0] — 2026-12-02: Procesar la imagen ANTES de subir (ítem 6, cierre de PG-23, Fase 3)
+
+#### Contexto
+Bloque **B4 del plan fase 3** (docs/plan-fase3-rendimiento.md §B4) — cierra el **PG-23**
+diferido por la remediación v4.9.0: la auditoría pedía "procesar imágenes antes de cargar a
+Cloudinary".
+
+#### Qué entra — `src/lib/image-resize.ts` (nuevo, cliente)
+- **`prepareImageForUpload(file)`**: reduce la imagen en el cliente SOLO cuando hace falta:
+  tope de dimensión **1920 px** del lado mayor + **re-codificación JPEG q 0.85** → foto de
+  12 MP / 5 MB llega como ~0,3–0,4 MB (≈10×).
+- **Passthrough deliberado**: GIF animado (el canvas lo dejaría en el primer frame), HEIC/AVIF,
+  imágenes ya razonables (≤1,2 MB), dimensiones ≤ 1920 aunque pese más; **PNG conserva PNG**
+  (transparencia); canvas que empeora → el original gana.
+- **Regla de oro**: ante CUALQUIER fallo se devuelve el archivo original intacto — el flujo de
+  subida nunca se rompe. Cableado en los 6 puntos de subida; el servidor mantiene TODAS sus
+  capas (413 pre-parseo, magic bytes, techo base64, 40 MP).
+
+#### Pruebas
+`image-resize.test.ts` (nuevo, 15) + contrato de wiring en los 6 callers. **905/905** · tsc · lint.
+
+#### Rollback
+Revert del commit único — sin migraciones, sin esquema, sin env vars.
+
+---
+
 ## [4.19.0] — 2026-12-02: Índices compuestos por EXPLAIN ANALYZE real + medición del pool de Neon (ítems 4–5, PG-22, Fase 3)
 
 #### Contexto

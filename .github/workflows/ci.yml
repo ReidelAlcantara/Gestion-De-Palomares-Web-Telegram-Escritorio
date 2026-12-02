@@ -80,6 +80,12 @@ jobs:
           LICENSE_SECRET_SEED: ci-dummy-seed-for-build-only
         run: npm run build
 
+      # Fase 3 (ítem 7 — PG-30): compuerta del sw.js generado — ninguna
+      # respuesta de /api/** (autenticadas) puede quedar en caché runtime
+      # del SW (la regla "apis" del default del plugin JAMÁS vuelve)
+      - name: Verificar SW (sin caché de /api) (bloqueante)
+        run: node scripts/verify-sw.mjs
+
       # P1-15 (I-10, auditoría 2026-11-10): el CI no notificaba
       # fallos a nadie. Alerta best-effort al admin por el bot de
       # Telegram; sin secrets configurados avisa en el log y sale 0
