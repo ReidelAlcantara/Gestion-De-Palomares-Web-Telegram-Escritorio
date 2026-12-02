@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireFreeTierQuota } from "@/lib/freemium";
-import { parseListPagination } from "@/lib/pagination";
+import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -76,12 +76,24 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Sprint 4 (auditoría 2026-11-14): paginación opcional — mismo
-    // contrato que pigeons/market/competitions; sin ?limit el listado
-    // sigue completo (fuente del espejo offline)
-    const pagination = parseListPagination(searchParams);
+    // Sprint 4 (auditoría 2026-11-14): paginación limit/offset/cursor.
+    // Fase 3 (PG-21): defaultLimit — sin ?limit la ruta responde 100
+    // filas + x-next-cursor; el conjunto completo lo reconstruye el
+    // cliente por páginas (fetchAllPages) alimentando el espejo
+    const pagination = parseListPagination(searchParams, {
+      defaultLimit: DEFAULT_LIST_LIMIT,
+    });
     if (!pagination.ok) {
       return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
+
+    // Fase 3 (PG-21): keyset por (captureDate, id) — entra como AND
+    // para no pisar el OR del search ni el rango from/to de arriba
+    if (pagination.cursor) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        listCursorCondition(pagination.cursor, "captureDate"),
+      ];
     }
 
     const captures = await db.capture.findMany({
@@ -99,12 +111,20 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { captureDate: "desc" },
+      // Orden estable (Fase 3): captureDate desc + id desc — el cursor
+      // keyset lo exige (misma ordenación observable que antes)
+      orderBy: [{ captureDate: "desc" }, { id: "desc" }],
       take: pagination.take,
       skip: pagination.skip,
     });
 
-    return NextResponse.json(captures);
+    // Fase 3 (PG-21): header x-next-cursor cuando la página salió llena
+    const nextCursor = buildNextListCursor(captures, pagination.take, "captureDate");
+    const response = NextResponse.json(captures);
+    if (nextCursor) {
+      response.headers.set("x-next-cursor", nextCursor);
+    }
+    return response;
   } catch (error) {
     console.error("Error al listar capturas:", error);
     return NextResponse.json(

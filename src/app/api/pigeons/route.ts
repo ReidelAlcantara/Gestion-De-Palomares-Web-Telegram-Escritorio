@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireFreeTierQuota } from "@/lib/freemium";
 import { calculateAge, type AgeResult } from "@/lib/age-calculator";
-import { parseListPagination } from "@/lib/pagination";
+import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 
 // ============================================
 // Tipo auxiliar para la respuesta de paloma con edad
@@ -79,9 +79,13 @@ export async function GET(request: NextRequest) {
     const sex = searchParams.get("sex");
     const search = searchParams.get("search");
 
-    // Sprint 2 (auditoría 2026-11-14): paginación opcional limit/offset.
+    // Sprint 2 (auditoría 2026-11-14): paginación limit/offset/cursor.
     // Validación fail-fast: parámetro inválido → 400 sin tocar la BD
-    const pagination = parseListPagination(searchParams);
+    // Fase 3 (PG-21): defaultLimit — sin ?limit la ruta responde 100
+    // filas + x-next-cursor (el espejo encadena páginas por cursor)
+    const pagination = parseListPagination(searchParams, {
+      defaultLimit: DEFAULT_LIST_LIMIT,
+    });
     if (!pagination.ok) {
       return NextResponse.json({ error: pagination.error }, { status: 400 });
     }
@@ -118,6 +122,15 @@ export async function GET(request: NextRequest) {
       ];
     }
 
+    // Fase 3 (PG-21): keyset por (createdAt, id) — entra como AND para
+    // no pisar el OR del search de arriba
+    if (pagination.cursor) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        listCursorCondition(pagination.cursor, "createdAt"),
+      ];
+    }
+
     // Consultar palomas con sus relaciones (madre y padre)
     const pigeons = await db.pigeon.findMany({
       where,
@@ -126,10 +139,12 @@ export async function GET(request: NextRequest) {
         mother: { select: { name: true } },
         father: { select: { name: true } },
       },
-      // Ordenar por fecha de creación descendente (más nuevas primero)
-      orderBy: { createdAt: "desc" },
-      // Sprint 2: take/skip solo cuando el caller lo pidió (undefined
-      // en Prisma = sin límite, comportamiento histórico intacto)
+      // Orden estable (Fase 3): createdAt desc + id desc como
+      // desempate — el cursor keyset lo exige (misma ordenación
+      // observable que antes para el usuario)
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      // Fase 3 (PG-21): take viene del ?limit o del defaultLimit (100)
+      // — NUNCA undefined en esta ruta; skip solo con ?offset (compat)
       take: pagination.take,
       skip: pagination.skip,
     });
@@ -160,7 +175,14 @@ export async function GET(request: NextRequest) {
       fatherName: p.father?.name ?? null,
     }));
 
-    return NextResponse.json(pigeonsWithAge);
+    // Fase 3 (PG-21): header x-next-cursor cuando la página salió llena —
+    // el cliente encadena páginas hasta la corta (fetchAllPages)
+    const nextCursor = buildNextListCursor(pigeons, pagination.take, "createdAt");
+    const response = NextResponse.json(pigeonsWithAge);
+    if (nextCursor) {
+      response.headers.set("x-next-cursor", nextCursor);
+    }
+    return response;
   } catch (error) {
     console.error("Error al listar palomas:", error);
     return NextResponse.json(

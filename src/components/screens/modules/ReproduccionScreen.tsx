@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { BreedingCard, type BreedingCardData } from '@/components/breeding/BreedingCard';
-import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { toBreedingData, breedingChicks, pigeonsByIdMap } from '@/lib/sync/adapters';
 
@@ -60,12 +60,10 @@ export function ReproduccionScreen() {
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
-      const res = await apiFetch(`/api/breedings?${params.toString()}`);
-      if (res.ok) {
-        const rows = await res.json();
-        setBreedings(rows);
-        void cacheRows('breedings', rows);
-      }
+      // Fase 3 (PG-21): conjunto completo por páginas acotadas (cursor)
+      const rows = await fetchAllPages<BreedingCardData>(`/api/breedings?${params.toString()}`);
+      setBreedings(rows);
+      void cacheRows('breedings', rows);
     } catch (error) {
       // Sin red: el espejo local (si se cargó arriba) queda en pantalla
       console.error(error);

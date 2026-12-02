@@ -16,6 +16,7 @@ import { useAppStore } from '@/store/app-store';
 import { TreatmentCard, type TreatmentCardData } from '@/components/treatment/TreatmentCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { toTreatmentData, pigeonsByIdMap, buildTreatmentCalendar } from '@/lib/sync/adapters';
 
@@ -70,12 +71,12 @@ export function TratamientosScreen() {
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
-      const res = await apiFetch(`/api/treatments?${params.toString()}`);
-      if (res.ok) {
-        const rows: TreatmentCardData[] = await res.json();
-        setTreatments(rows);
-        void cacheRows('treatments', rows);
-      }
+      // Fase 3 (PG-21): conjunto completo por páginas acotadas (cursor)
+      const rows: TreatmentCardData[] = await fetchAllPages<TreatmentCardData>(
+        `/api/treatments?${params.toString()}`,
+      );
+      setTreatments(rows);
+      void cacheRows('treatments', rows);
     } catch (error) {
       // Sin red: el espejo local (si se cargó arriba) queda en pantalla
       console.error(error);

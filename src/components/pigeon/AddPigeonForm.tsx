@@ -33,6 +33,7 @@ import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
 
@@ -135,12 +136,10 @@ export function AddPigeonForm() {
 
       // Refresco online
       try {
-        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
-        if (pigeonsRes.ok) {
-          const rows = await pigeonsRes.json();
-          setExistingPigeons(rows);
-          void cacheRows('pigeons', rows);
-        }
+        // Fase 3 (PG-21): selector completo por páginas acotadas (cursor)
+        const rows = await fetchAllPages<ExistingPigeon>('/api/pigeons?status=ACTIVE');
+        setExistingPigeons(rows);
+        void cacheRows('pigeons', rows);
       } catch (error) {
         // Sin red: catálogos y palomas locales ya cargados arriba
         console.warn('[AddPigeonForm] datos online no disponibles:', error);

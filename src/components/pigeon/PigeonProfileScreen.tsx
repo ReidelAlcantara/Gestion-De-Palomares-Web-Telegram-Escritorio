@@ -49,6 +49,7 @@ import {
 } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -286,9 +287,9 @@ export function PigeonProfileScreen() {
         }
       } catch { /* espejo no disponible: seguir con red */ }
       try {
-        const res = await apiFetch('/api/pigeons?status=ACTIVE');
-        if (res.ok && !cancelled) {
-          const rows = await res.json();
+        // Fase 3 (PG-21): selector completo por páginas acotadas (cursor)
+        const rows = await fetchAllPages<ExistingPigeon>('/api/pigeons?status=ACTIVE');
+        if (!cancelled) {
           setExistingPigeons(rows);
           void cacheRows('pigeons', rows);
         }

@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TransactionCard } from '@/components/transaction/TransactionCard';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { toast } from 'sonner';
 import { haptic } from '@/lib/haptics';
 import { Label } from '@/components/ui/label';
@@ -153,21 +154,20 @@ export function CompraVentaScreen() {
       // 2. Refresco online
       setLoading(true);
       try {
-        const [txRes, sumRes] = await Promise.all([
-          apiFetch('/api/transactions'),
+        // Fase 3 (PG-21): transacciones por páginas acotadas (cursor);
+        // el resumen sigue por apiFetch (respuesta única agregada)
+        const [rows, sumRes] = await Promise.all([
+          fetchAllPages<TransactionMirrorData>('/api/transactions'),
           apiFetch('/api/transactions/summary'),
         ]);
 
-        if (txRes.ok) {
-          const rows = await txRes.json();
-          setTransactions(rows);
-          void cacheRows('transactions', rows);
-          if (sumRes.ok) {
-            setSummary(await sumRes.json());
-          } else {
-            // summary caído: computarlo de las filas recién traídas
-            setSummary(transactionsSummary(rows));
-          }
+        setTransactions(rows);
+        void cacheRows('transactions', rows);
+        if (sumRes.ok) {
+          setSummary(await sumRes.json());
+        } else {
+          // summary caído: computarlo de las filas recién traídas
+          setSummary(transactionsSummary(rows));
         }
       } catch (error) {
         // Sin red: el espejo local (si se cargó arriba) queda en pantalla
@@ -228,8 +228,8 @@ export function CompraVentaScreen() {
   // Cargar palomas activas del usuario para selector de venta
   const loadUserPigeons = async () => {
     try {
-      const res = await apiFetch('/api/pigeons?status=ACTIVE');
-      if (res.ok) setUserPigeons(await res.json());
+      // Fase 3 (PG-21): selector completo por páginas acotadas (cursor)
+      setUserPigeons(await fetchAllPages('/api/pigeons?status=ACTIVE'));
     } catch { /* silent */ }
   };
 

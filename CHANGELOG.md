@@ -4,6 +4,59 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.18.0] — 2026-12-02: Paginación por cursor en listados + límite por defecto (ítem 3, PG-21, Fase 3)
+
+#### Contexto
+Bloque **B2 del plan fase 3** (docs/plan-fase3-rendimiento.md §B2) — cierra el
+**PG-21** diferido a esta fase por la remediación v4.9.0 ("auditoría de
+consumidores + default por ruta queda en la fase 3"): las GET de listado de
+tablas crecientes devolvían TODO el historial en una respuesta HTTP cuando el
+caller no pasaba `?limit`.
+
+#### Qué entra — servidor (`src/lib/pagination.ts` v2 + 6 rutas)
+- **`defaultLimit: 100`** en pigeons/captures/treatments/transactions/
+  breedings/competitions: sin `?limit` ya NADIE recibe una colección entera por
+  HTTP. Los callers ya acotados no cambian (market 60 + load-more,
+  notifications 20, CommandPalette 5, dashboard/activity 8).
+- **Cursor keyset `?cursor=<ms>|<id>`**: orden estable `[{col} desc, {id} desc]`
+  + condición `col < v OR (col = v AND id < idCursor)` como entrada `where.AND`
+  (no pisa los `OR` de búsqueda de las rutas). Columna por ruta:
+  `createdAt` (pigeons/treatments/transactions/breedings), `captureDate`
+  (captures), `date` (competitions). Paginación profunda O(1) (el offset
+  profundo es O(n)).
+- **Header `x-next-cursor`** cuando la página salió llena (pudo haber más
+  filas) — el body sigue siendo un array plano: consumidores existentes
+  intactos.
+- `?cursor` + `?offset` → 400 explícito (mecanismos incompatibles); cursor
+  malformado → 400 sin tocar la BD.
+- El sync NO cambia: `/api/sync/pull` ya es keyset por `(updatedAt, id)`.
+
+#### Qué entra — cliente (`src/lib/list-pages.ts`)
+- **`fetchAllPages(path)`**: bucle `?limit=100` → `?cursor=…` por el header
+  hasta página corta, guard anticiclado de 100 páginas (10.000 filas). Cableado
+  en las 13 lectoras que cargaban colecciones enteras: MiPalomar (KPIs),
+  Capturas, Tratamientos, Reproducción, CompraVenta (transacciones),
+  Competiciones y los 7 selectores de palomas (`?status=ACTIVE`) de los
+  formularios. El espejo offline (`cacheRows`) se alimenta página a página —
+  misma UX, mismos conjuntos, respuestas acotadas.
+
+#### Pruebas
+- `pagination.test.ts` +9: token cursor válido/inválido, combinación con
+  defaultLimit y con offset (400), condición keyset, token x-next-cursor
+  (página llena/corta/campo null).
+- `list-pages.test.ts` (nuevo, 7): una página, encadenado por header, query
+  params preservados, lote exacto con página vacía, error HTTP → throw,
+  respuesta no-array → throw, guard de 100 páginas.
+- 6 suites de ruta actualizadas al contrato nuevo (default 100 + cursor +
+  400s + header) — **71/71** en los archivos tocados; suite completa
+  local + `tsc` + lint en verde.
+
+#### Rollback
+Revert del commit — sin migraciones, sin esquema, sin env vars. El offset
+histórico sigue aceptado (compatibilidad de mercado/notifications).
+
+---
+
 ## [4.17.0] — 2026-12-02: Cuotas a reportes costosos (ítem 8, Fase 3)
 
 #### Contexto

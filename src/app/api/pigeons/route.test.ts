@@ -54,11 +54,11 @@ beforeEach(() => {
 });
 
 describe('GET /api/pigeons — paginación (sprint 2)', () => {
-  it('sin ?limit no impone take/skip (listado completo del espejo offline)', async () => {
+  it('sin ?limit aplica defaultLimit 100 (Fase 3, PG-21: nunca colección entera)', async () => {
     const res = await GET(req('/api/pigeons'));
     expect(res.status).toBe(200);
     const call = findManyMock.mock.calls[0][0];
-    expect(call.take).toBeUndefined();
+    expect(call.take).toBe(100);
     expect(call.skip).toBeUndefined();
     const body = await res.json();
     expect(Array.isArray(body)).toBe(true);
@@ -125,3 +125,54 @@ describe('GET /api/pigeons — anilla en el listado (v4.3.19, N-02)', () => {
     expect(call2.where.OR).toBeUndefined();
   });
 });
+
+
+// ============================================
+// Fase 3 (PG-21): cursor keyset + header x-next-cursor
+// ============================================
+describe('GET /api/pigeons — cursor keyset (Fase 3, PG-21)', () => {
+  beforeEach(() => {
+    findManyMock.mockReset();
+    findManyMock.mockResolvedValue([]);
+  });
+
+  it('?cursor → condición keyset en where.AND + orden estable (createdAt, id)', async () => {
+    const ms = Date.UTC(2026, 10, 15, 12, 0, 0);
+    const res = await GET(req(`/api/pigeons?cursor=${ms}|zzz`));
+    expect(res.status).toBe(200);
+    const call = findManyMock.mock.calls[0][0];
+    expect(call.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+    expect(call.where.AND[0].OR).toEqual([
+      { createdAt: { lt: new Date(ms) } },
+      { AND: [{ createdAt: new Date(ms) }, { id: { lt: 'zzz' } }] },
+    ]);
+    expect(call.take).toBe(100);
+  });
+
+  it('cursor inválido y cursor+offset → 400 sin tocar la BD', async () => {
+    for (const bad of ['abc', '12', '12|', '|x', '12345678901234567890|x']) {
+      const res = await GET(req(`/api/pigeons?cursor=${encodeURIComponent(bad)}`));
+      expect(res.status).toBe(400);
+    }
+    const both = await GET(req(`/api/pigeons?cursor=123|abc&offset=5`));
+    expect(both.status).toBe(400);
+    expect(findManyMock).not.toHaveBeenCalled();
+  });
+
+  it('página corta → sin x-next-cursor (fin del listado)', async () => {
+    const res = await GET(req(`/api/pigeons?limit=5`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-next-cursor')).toBeNull();
+  });
+
+  it('página llena → x-next-cursor con <ms>|<id> de la última fila', async () => {
+    findManyMock.mockReset();
+    // 2 filas con take=2 → página llena → header presente
+    findManyMock.mockResolvedValue([pigeon('a'), pigeon('b')]);
+    const res = await GET(req('/api/pigeons?limit=2'));
+    expect(res.status).toBe(200);
+    const expected = `${new Date('2026-11-01T00:00:00Z').getTime()}|b`;
+    expect(res.headers.get('x-next-cursor')).toBe(expected);
+  });
+});
+

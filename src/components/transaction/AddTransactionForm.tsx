@@ -38,7 +38,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
-import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { genId } from '@/lib/sync/types';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
@@ -158,12 +158,10 @@ export function AddTransactionForm() {
       } catch { /* espejo no disponible: seguir con red */ }
 
       try {
-        const pigeonsRes = await apiFetch('/api/pigeons?status=ACTIVE');
-        if (pigeonsRes.ok) {
-          const rows = await pigeonsRes.json();
-          setActivePigeons(rows);
-          void cacheRows('pigeons', rows);
-        }
+        // Fase 3 (PG-21): selector completo por páginas acotadas (cursor)
+        const rows = await fetchAllPages<ExistingPigeon>('/api/pigeons?status=ACTIVE');
+        setActivePigeons(rows);
+        void cacheRows('pigeons', rows);
       } catch (error) {
         // Sin red: catálogos/palomas locales ya cargados arriba
         console.warn('[AddTransactionForm] datos online no disponibles:', error);

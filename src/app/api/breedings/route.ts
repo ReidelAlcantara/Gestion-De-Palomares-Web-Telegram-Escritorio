@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireFreeTierQuota } from "@/lib/freemium";
-import { parseListPagination } from "@/lib/pagination";
+import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 import { BreedingState } from "@/generated/prisma/client";
 
 // ============================================
@@ -72,12 +72,24 @@ export async function GET(request: NextRequest) {
     }
 
     // Consultar reproducciones con todas sus relaciones
-    // Sprint 4 (auditoría 2026-11-14): paginación opcional — mismo
-    // contrato que pigeons/market/competitions; sin ?limit el listado
-    // sigue completo (fuente del espejo offline)
-    const pagination = parseListPagination(searchParams);
+    // Sprint 4 (auditoría 2026-11-14): paginación limit/offset/cursor.
+    // Fase 3 (PG-21): defaultLimit — sin ?limit la ruta responde 100
+    // filas + x-next-cursor; el conjunto completo lo reconstruye el
+    // cliente por páginas (fetchAllPages)
+    const pagination = parseListPagination(searchParams, {
+      defaultLimit: DEFAULT_LIST_LIMIT,
+    });
     if (!pagination.ok) {
       return NextResponse.json({ error: pagination.error }, { status: 400 });
+    }
+
+    // Fase 3 (PG-21): keyset por (createdAt, id) — entra como AND para
+    // no pisar el OR del search de macho/hembra
+    if (pagination.cursor) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        listCursorCondition(pagination.cursor, "createdAt"),
+      ];
     }
 
     const breedings = await db.breeding.findMany({
@@ -108,7 +120,8 @@ export async function GET(request: NextRequest) {
           orderBy: { createdAt: "desc" },
         },
       },
-      orderBy: { createdAt: "desc" },
+      // Orden estable (Fase 3): createdAt desc + id desc (keyset)
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: pagination.take,
       skip: pagination.skip,
     });
