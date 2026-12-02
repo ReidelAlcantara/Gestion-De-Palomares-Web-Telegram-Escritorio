@@ -268,7 +268,7 @@ model Pigeon {
   shareIncludeObservations Boolean     @default(false)
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId])        // Búsqueda por propietario
+  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([status])        // Filtrado por estado (activo/inactivo)
   @@index([role])          // Filtrado por rol
   @@index([sex])           // Filtrado por sexo
@@ -338,7 +338,7 @@ model Breeding {
   chicks           Pigeon[]          @relation("BirthBreeding")                                                  // Pichones nacidos de esta reproducción
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId])        // Búsqueda por propietario
+  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([state])         // Filtrado por estado del cruce
   @@index([maleId])        // Búsqueda por macho reproductor
   @@index([femaleId])      // Búsqueda por hembra reproductora
@@ -378,7 +378,7 @@ model Treatment {
   plans           TreatmentPlan[]                                                            // Planes de notificación/recordatorio generados
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId])        // Búsqueda por propietario
+  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([startDate])     // Filtrado por fecha de inicio
   @@index([endDate])       // Filtrado por fecha de fin
   @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
@@ -467,7 +467,7 @@ model Capture {
   capturerPigeon      Pigeon    @relation("Capturer", fields: [capturerPigeonId], references: [id])  // Paloma que capturó
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId])            // Búsqueda por propietario
+  @@index([userId, captureDate, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([capturerPigeonId])  // Filtrado por paloma captora
   @@index([captureDate])       // Filtrado por fecha de captura
   @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
@@ -516,8 +516,9 @@ model Transaction {
   pigeon            Pigeon?   @relation("PigeonTransaction", fields: [pigeonId], references: [id])     // Paloma relacionada (si aplica)
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId])        // Búsqueda por propietario
+  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([type])          // Filtrado por tipo (compra/venta)
+  @@index([userId, type, value(sort: Desc)])  // Fase 3 (PG-22): mayor venta/compra top-1
   @@index([itemType])      // Filtrado por tipo de ítem (paloma/artículo)
   @@index([createdAt])     // Ordenamiento por fecha
   @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
