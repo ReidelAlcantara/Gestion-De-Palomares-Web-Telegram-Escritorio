@@ -31,6 +31,11 @@ futuro no lo vería"… ni la propia app veía el del contrato).
   pública SIN auth (`/api/health` = endpoint de salud con ping a Neon, público a propósito,
   consumido por health-monitor.yml; `/api/version`; `/api/release` fail-closed PG-15;
   **`/api` raíz → 404**, decisión explícita del informe — sin endpoint genérico).
+  Ajuste post-revisión (Codex P2 en el PR): la afirmación de autenticación quedó ACOTADA —
+  la superficie sin sesión son exactamente 3 grupos con su propio mecanismo (operativos
+  públicos / login con credencial del proveedor: telegram, google, exchange y
+  telegram-link / webhooks con secreto compartido), el resto exige sesión según el
+  manifiesto verificado del smoke + `auth-guard.test.ts`, no como inventario exhaustivo.
 - **Pruebas:** contrato del endpoint (disclaimer no vacío con mención a veterinario e
   idéntico a la constante única) + decisión pura del respaldo (fail-safe ante campo
   inválido/ausente) + wiring estático del formulario (import/estado/render, sin texto

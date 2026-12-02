@@ -181,10 +181,29 @@ La subida de imágenes usa Cloudinary (ruta `/api/upload`):
 
 ### Endpoints operativos públicos (ítem 5 del informe, plan fase 4 §B2, v4.22.0)
 
-La superficie operativa SIN autenticación está delimitada a propósito — el resto de
-`/api/**` exige sesión (401 sin token; ver el smoke diario). **No existe endpoint
-genérico en la raíz `/api`** (no hay `src/app/api/route.ts`): la raíz responde 404, una
-decisión explícita del informe de auditoría para evitar un handler catch-all sin contrato.
+Esta tabla documenta los endpoints **operativos** públicos — no toda la superficie sin
+sesión. Corren sin sesión de usuario tres grupos, cada uno autenticado por su propio
+mecanismo (barrido estático de las 90 rutas de `src/app/api/`, v4.22.0):
+
+- **Operativos públicos** (esta tabla): `health`, `version`, `release` (fail-closed) y el
+  catálogo `medical-knowledge` (nota de abajo) — no exponen nada sensible.
+- **Login** (la credencial la aporta el proveedor o el canje, no una sesión):
+  `POST /api/auth/telegram` y `POST /api/auth/telegram/exchange` (initData firmado por
+  Telegram), `POST /api/auth/google` y `POST /api/auth/google/callback` (ID token firmado
+  por Google), `POST /api/auth/exchange` (código de un solo uso emitido con sesión web) y
+  el patrón WhatsApp Web de `POST /api/auth/telegram-link/start` + polling de
+  `GET /api/auth/telegram-link/status` (la sesión la confirma una cuenta Telegram real
+  desde el bot; todo rate-limited por IP).
+- **Webhooks** (secreto compartido/firma propia, fail-closed sin ella):
+  `POST /api/webhooks/telegram`, `POST /api/webhooks/qvapay` y `POST /api/webhooks/sentry`.
+
+**El resto de `/api/**` exige sesión** (401 sin token) — verificado dinámicamente por el
+smoke diario de producción sobre su manifiesto de rutas privadas (GETs + POST
+seleccionados) y a nivel unitario por `auth-guard.test.ts` (401 ANTES de tocar la BD).
+Ambas verificaciones están acotadas a su manifiesto, no son un inventario exhaustivo de
+las 90 rutas. **No existe endpoint genérico en la raíz `/api`** (no hay
+`src/app/api/route.ts`): la raíz responde 404, una decisión explícita del informe de
+auditoría para evitar un handler catch-all sin contrato.
 
 | Endpoint | Rol | Comportamiento esperado |
 |---|---|---|
