@@ -72,8 +72,15 @@ export function legacyCsp(): string {
  * confiables heredan la confianza: el GIS de Google se inyecta tras la
  * hidratación por next/script afterInteractive y queda cubierto por el
  * nonce raíz).
- * style-src mantiene 'unsafe-inline' (§3.2.4): Next/estilos dinámicos —
- * el hallazgo PG-12 es script-src, documentado y deliberado.
+ * style-src mantiene 'unsafe-inline' (§3.2.4): deuda deliberada y
+ * documentada — re-verificada y fijada por el plan fase 4 B1 (v4.21.1).
+ * Justificación técnica: Next no estampa el nonce en <style> ni en los
+ * atributos style= (los componentes Radix/UI los usan y no admiten
+ * nonce), y CSS inyectado no ejecuta script — el hallazgo PG-12 SIEMPRE
+ * fue script-src, que está cerrado. Evidencia de producción (header del
+ * 2026-12-02): la CSP enforce se sirve con script-src 'nonce-…'
+ * 'strict-dynamic' https: SIN unsafe-inline. La decisión vive además en
+ * docs/plan-fase4-endurecimiento.md §B1 (no es un olvido).
  * form-action/frame-src migran 1:1 de la legacy (validado contra el
  * repo: GIS ux_mode 'redirect' hace POST de un <form> creado por JS
  * hacia accounts.google.com y renderiza su botón en un iframe de ese

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.21.0';
+export const APP_VERSION = '4.21.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.21.1',
+    date: '2026-12-02',
+    title: 'Mantenimiento de seguridad: retirada una pieza sin uso que traía el único punto de HTML crudo',
+    changes: [
+      '🧹 Se retiró de la app un componente de gráficos que NO se usaba en ninguna pantalla: era el único punto donde la app podía inyectar HTML crudo en pantalla, y eliminarlo de raíz es más seguro que mantenerlo — ninguna función visible cambia',
+      '🛡️ Se añadió una compuerta en las pruebas: si alguien reintroduce ese mecanismo en el código, el build falla antes de llegar a producción',
+      '✅ Se re-verificó en producción la política de seguridad del navegador (CSP): sigue en modo estricto, con scripts permitidos solo desde el propio servidor',
+      '📦 Mantenimiento interno de la auditoría de seguridad (Fase 4): sin cambios visibles para ti',
+    ],
+  },
   {
     version: '4.21.0',
     date: '2026-12-02',
