@@ -66,7 +66,58 @@ Todo vive en **un solo archivo**: `src/app/api/treatments/medical-knowledge/rout
 
 ---
 
-## 2. Pentest autorizado (ítem 9, plan §B5) — pendiente de redactar al cerrar B5
+## 2. Pentest autorizado (ítem 9, plan §B5)
+
+> El informe §7 (ítem 9) pide pentest CON CUENTAS DE PRUEBA sobre la app: trabajo humano
+> autorizado por el dueño. La suite DAST automatizada (B5) ya cubre el barrido estructurado
+> contra producción (`tests/e2e/dast.spec.ts`, 18 verificaciones diarias); ESTA sección es
+> el checklist del paso manual: qué contratar/ejecutar, alcance mínimo, reglas de
+> compromiso y cómo canalizar los hallazgos.
+
+### Qué ya está cubierto por la automatización (no duplicar en el pentest)
+
+- Rutas sensibles no expuestas + 404 sin contenido (D1) · sin endpoint genérico /api (D2)
+- Matriz de métodos sin eco de cuerpo (TRACE incluido) (D3) · cookies con flags (D4)
+- Ráfaga de rate-limit sin degenerar el servicio (D5) · headers+CSP en rutas públicas (D6)
+- 401 en colección privada sin sesión (smoke diario, 12 rutas + 3 POST)
+
+### Alcance mínimo recomendado (lo que la automatización NO puede ver)
+
+1. **Autenticación y sesión:** login Telegram (initData firmada válida), login Google
+   (credential real), rotación de refresh, canje de link-code, revocación — con cuentas de
+   PRUEBA creadas para el pentest (nunca la cuenta del dueño).
+2. **Aislamiento entre usuarios (IDOR/BOLA):** con dos cuentas de prueba, verificar que
+   TODO recurso (paloma, captura, tratamiento, transacción, reproducción, licencia)
+   responde 404/403 cuando pertenece a la OTRA cuenta — incluye IDs secuenciales y rutas
+   anidadas (`/api/pigeons/[id]/captures`, etc.).
+3. **Flujo de pagos QvaPay (webhooks):** replay con firma válida, factura ajena (el
+   anti-fraude `remoteId !== userId`), idempotencia por `transaction_uuid`.
+4. **Elevación de rol:** la ruta `/api/admin/*` con usuario NO admin → 403/401.
+5. **Sincronización offline (Dexie):** replay de `sync/push` con conflictos forjados,
+   techo de tamaño de payload, campos de servidor (`userId`, timestamps) ignorados
+   de verdad al conflactar.
+
+### Reglas de compromiso
+
+- Solo contra `https://gestiondepalomares.cu` con autorización explícita escrita del
+  dueño (este checklist la documenta) y cuentas de prueba — NUNCA datos de usuarios reales.
+- Sin DoS/flood masivo (el rate-limit ya está verificado por D5; ráfagas cortas bastan).
+- Sin modificación destructiva de datos de las cuentas de prueba (crear y limpiar).
+- Ventana preferida: horas de bajo uso (02:00-06:00 Cuba), coordinar por si hay deploy.
+
+### Cómo documentar y canalizar los hallazgos
+
+- Cada hallazgo → issue en el repo con severidad, repro, evidencia — y entrada en
+  `docs/auditoria-*` de la fase que corresponda (canal de la auditoría vigente).
+- Hallazgo crítico → hotfix inmediato (flujo D5 normal) + re-ejecutar la suite DAST.
+- Cierre del pentest → firmar abajo (registro inmutable, D4).
+
+### Firma del pentest
+
+- [ ] Alcance ejecutado: ______________________
+- [ ] Hallazgos (número y severidades): ______________________
+- [ ] **Ejecutado por (empresa/profesional):** ______________________
+- [ ] **Fecha de cierre:** ______________________
 
 ## 3. Rotación de credenciales (Vercel/GitHub/Neon, plan §B6) — pendiente de redactar al cerrar B6
 

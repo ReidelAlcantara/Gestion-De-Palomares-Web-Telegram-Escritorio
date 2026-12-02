@@ -42,10 +42,13 @@ export default defineConfig({
   projects: [
     // ============================================
     // 1. HUMO — contra producción (monitoreo diario del CI)
+    //    + DAST (B5, plan fase 4): el barrido dinámico de seguridad
+    //    corre en el MISMO proyecto — junto al monitoreo diario y
+    //    manual, no en cada PR (para no competir con el deploy).
     // ============================================
     {
       name: 'smoke',
-      testMatch: /smoke\.spec\.ts/,
+      testMatch: /(smoke|dast)\.spec\.ts/,
       use: {
         baseURL,
         browserName: 'chromium',

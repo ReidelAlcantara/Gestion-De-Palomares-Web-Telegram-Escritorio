@@ -63,6 +63,12 @@ que se corrigen en el mismo PR (D3: cambios de código → bump).
   eslint 0/0 · verify-logs verde · gitleaks local verde.
 
 #### Notas
+- **B5 (mismo commit, sin bump adicional — suite de verificación):** DAST automatizado contra
+  producción (`tests/e2e/dast.spec.ts`, 18 verificaciones en el monitoreo diario): rutas
+  sensibles no expuestas, matriz de métodos sin eco de cuerpo, cookies con flags, ráfaga de
+  rate-limit sin degenerar el servicio, headers+CSP en rutas públicas — ejecutado 18/18 en
+  verde contra producción (2026-12-02). Checklist del pentest autorizado (paso manual) en
+  docs/fase4-pasos-manuales.md §2.
 - Bump PATCH v4.22.2 (4 puntos: version.ts, package.json + lock, build.gradle 42202). Sin release
   de APK (bloque web/server; APK vigente 4.14.0 por diseño).
 
