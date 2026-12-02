@@ -3,6 +3,9 @@
 > **Base:** `main` en `f8e4dbf` (v4.16.0). **Criterio de salida del informe:** dashboard/estadísticas
 > responden con datos grandes dentro de un presupuesto acordado y no cargan colecciones enteras
 > innecesariamente.
+>
+> **Estado: COMPLETADO (B1 ✓ v4.17.0 · B2 ✓ v4.18.0 · B3 ✓ v4.19.0 · B4 ✓ v4.20.0 · B5 ✓ v4.21.0 ·
+> B6 ✓ cierre) — producción en 4.21.0, smoke 26/26 verde, criterios de salida §B6 verificados.**
 
 ## Estado de entrada (qué ya estaba hecho antes de esta fase)
 
@@ -171,24 +174,47 @@ datos ya lo resuelve el espejo Dexie por diseño.
 **Aceptación B5:** ningún endpoint `/api/**` queda cacheado por el SW (verificado en el sw.js
 generado y en runtime); la pestaña abierta durante un deploy recibe aviso y recarga segura.
 
-## B6 — Cierre de la Fase 3
+## B6 — Cierre de la Fase 3 — ✅ CERRADO
 
-- Plan marcado COMPLETADO con evidencias por bloque + criterios de salida del informe:
-  - dashboard/estadísticas con datos grandes (branch con 10k sintéticos) responden por agregación
-    dentro del presupuesto medido (B3 §6);
-  - ninguna ruta de listado responde colecciones enteras (B2), los reportes tienen cuota (B1);
-  - smoke diario de producción sigue verde y se suman aserciones: 429 de cuota alcanzable,
-    límite por defecto de listados, sw sin cache `apis`.
-- Seguimiento `SEGUIMIENTO-…FASE3…` con cadena completa (PR, CI, deploy, smoke).
-- **No hay release de APK** (los 5 bloques son web/server; la APK se re-empaqueta cuando el dueño
-  lo pida — igual que el cierre de la fase 2).
+**Criterios de salida del informe §7-Fase 3, verificados:**
 
-## Matriz de verificación por bloque
+| Criterio | Evidencia |
+|---|---|
+| "Dashboard/estadísticas responden con datos grandes dentro de un presupuesto acordado" | `docs/fase3-explain-analisis.md` §7: suite completa de consultas agregadas sobre la rama con 10.000+ registros sintéticos del usuario (112k totales) en ≤4,4 ms/consulta — todas por agregación SQL (planes medidos) y cuotadas (B1) |
+| "…y no cargan colecciones enteras innecesariamente" | B2: ninguna GET de listado responde más de 100 filas por defecto / 200 con límite explícito (MAX_LIST_LIMIT), paginación profunda por cursor O(1) (plan medido #2: página 50 = 0,321 ms); B4: la imagen ya no viaja entera |
 
-| Bloque | Versión | PR | CI (typecheck+tests+build+audit+flows) | Vercel producción |
+**Verificaciones de producción (todas en verde):**
+- Smoke diario contra producción: **26/26** (ejecutado contra la 4.21.0, incluye la aserción
+  nueva "SW sin caché de /api" #26). Nota honesta: el 429 de cuota (B1) y el límite por defecto
+  de listados (B2) NO son asertibles en smoke sin sesión (el 401 gana primero — correcto por
+  diseño); su cobertura vive en las suites unitarias (`report-rate-limits`, `report-quotas-wiring`,
+  6 suites de ruta).
+- `verify-sw.mjs` bloqueante en CI tras cada build + `verify-sw-update.mjs` 5/5 en verde local
+  (pestaña abierta + deploy simulado).
+- Índices compuestos desplegados y verificados en producción (B3) + pool medido y documentado.
+
+**Seguimiento:** `SEGUIMIENTO-2026-12-02-FASE3-RENDIMIENTO.md` con la cadena completa (PR, CI,
+deploy, smoke, evidencias).
+
+**Pendiente explícito que queda fuera de la fase** (acordado con el dueño):
+- **Rotación de credenciales** (Vercel/GitHub/Neon) al cierre de las fases 3–4 (la Fase 4 del
+  informe sigue pendiente).
+- Matriz manual de producción de B5 en `docs/fase3-pasos-manuales.md` (pestaña abierta durante
+  un deploy real).
+
+**No hay release de APK** (los 5 bloques son web/server; la APK se re-empaqueta cuando el dueño
+lo pida — igual que el cierre de la fase 2; `/api/release` responde fail-closed correcto).
+
+## Matriz de verificación por bloque (RESULTADO REAL)
+
+| Bloque | Versión | PR (squash → main) | CI | Producción (deploy READY + smoke) |
 |---|---|---|---|---|
-| B1 | v4.17.0 | #13 | ✓ | smoke: 429 con Retry-After en /api/statistics al tope + 200 normal |
-| B2 | v4.18.0 | #14 | ✓ | smoke: /api/captures sin limit → ≤100 filas + cursor funciona |
-| B3 | v4.19.0 | #15 | ✓ (con migración) | smoke: migración aplicada + /api/version |
-| B4 | v4.20.0 | #16 | ✓ | smoke: /api/version |
-| B5 | v4.21.0 | #17 | ✓ | smoke: sw.js servido SIN regla `apis`; aserciones del flows verde |
+| B1 | v4.17.0 | #13 → `3246e04` | ✓ (run 46812775157) | `dpl_GtP4WoF7` ✓ · 401 correcto sin sesión; 429 verificado por suites unitarias (no asertible en smoke sin sesión) |
+| B2 | v4.18.0 | #14 → `7b2e304` | ✓ (run 46815173652) | `dpl_EUD1RfppwG` ✓ · default 100/cursor verificados por 6 suites de ruta |
+| B3 | v4.19.0 | #15 → `be3feea` | ✓ (run 46817512184) | `dpl_EUD1RfppwG` ✓ · **migración aplicada en producción** (índices verificados por pg_indexes, 2026-12-02 05:37Z) |
+| B4 | v4.20.0 | #16 → `33e9b66` | ✓ (run 46818630975) | `dpl_ZxSfj5bnqb` ✓ · /api/version 4.20.0 + SPA 200 |
+| B5 | v4.21.0 | #17 → `2e9ed9a` | ✓ (run verde en PR) | `dpl_4c8En5MakA` ✓ · **sw.js desplegado sin regla "apis"** (verify-sw ✓) + **smoke 26/26** |
+| B6 | — (docs) | — | — | plan cerrado con evidencias + seguimiento |
+
+Progreso de suite: 825/825 (v4.16.0) → **922/922** (v4.21.0) unitarias · e2e-flows 34/34 ·
+smoke 25/25 → **26/26** (aserción SW nueva).
