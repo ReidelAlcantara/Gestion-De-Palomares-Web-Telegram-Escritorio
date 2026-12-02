@@ -311,8 +311,13 @@ async function runMetrics(client) {
         COUNT(*) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%')::int AS "qvapayTotal",
         COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%' AND "createdAt" >= NOW() - INTERVAL '7 days')::int AS stars7d,
         COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%')::int AS "starsTotal",
-        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS "qvapayQusd",
-        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS "starsImporte"
+        -- COALESCE interno: los cobros previos a v4.23.0 tienen importe NULL
+        -- (histórico) — se reconstruyen con el precio vigente de entonces
+        -- (mismo criterio documentado del CSV contable; el precio no ha
+        -- cambiado desde el lanzamiento). Sin esto el resumen diría
+        -- "total 1 · 0 qUSD", que confunde más que informa.
+        COALESCE(SUM(COALESCE("importe", ${PRECIOS.QUSD})) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS "qvapayQusd",
+        COALESCE(SUM(COALESCE("importe", ${PRECIOS.STARS})) FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS "starsImporte"
       FROM qvapay_charges`),
     client.query(`
       SELECT COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pendientes
