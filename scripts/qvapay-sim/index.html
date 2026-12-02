@@ -190,6 +190,17 @@ const TAG = '__qvapaySim', V = 1;
 const MINI_ORIGIN = (() => {
   const p = new URLSearchParams(location.search);
   const url = p.get('mini') || 'http://localhost:3000/?src=qvapay';
+  /* v4.22.2 (B4, hallazgos CodeQL js/xss + redirección no validada):
+     el parámetro mini viene del query string y llega al src del iframe —
+     solo se acepta http(s) explícito (javascript: y data:text/html
+     quedan fuera). Es un harness LOCAL de desarrollo, pero la clase se
+     cierra igual. */
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('esquema');
+  } catch {
+    return 'http://localhost:3000/?src=qvapay';
+  }
   return url;
 })();
 const MINI_URL = MINI_ORIGIN;

@@ -1,0 +1,28 @@
+# ============================================
+# Config de gitleaks — Fase 4 (B4, ítem 8 del informe §7)
+# ============================================
+# Reglas por defecto (extend.useDefault) + allowlist por VALOR (no por
+# ruta): solo se eximen los valores SINTÉTICOS verificados uno a uno
+# (fixtures de tests y placeholders de docs — evidencia de la
+# verificación 2026-12-02 en docs/plan-fase4-endurecimiento.md §B4).
+# Un secret REAL en un test o en un doc SIGUE detectándose: la exención
+# es del VALOR exacto, jamás de la ruta o del patrón.
+#
+# Nombre del archivo: OBLIGATORIAMENTE .gitleaks.toml (con punto) en la
+# raíz — gitleaks-action lo detecta automáticamente. El nombre sin punto
+# NO se detecta (verificado empíricamente en esta fase).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Falsos positivos verificados (2026-12-02, v4.22.1): fixtures sintéticos de tests y placeholders de docs"
+regexes = [
+  '''token-de-sesion-en-bearer''',
+  '''legacy\.jwt\.b4''',
+  '''e2e\.jwt\.sesion-de-prueba''',
+  '''e2e-fake-google-id-token''',
+  '''tu-semilla-de-licencias-muy-segura-aqui-2025''',
+  '''tu-semilla-secreta-muy-segura-aqui-2025''',
+  '''cron-secret-aleatorio-123456''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJzdGFsZSJ9\.invalid-signature''',
+]

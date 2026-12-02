@@ -7,7 +7,8 @@
 > **READY**, producción sin cambios de contenido).
 >
 > **Estado: EN EJECUCIÓN — B0 ✓ · B1 ✓ (v4.21.1, PR #18) · B2 ✓ (v4.22.0, PR #19, deploy
-> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20) — resto pendiente (B4-B6).**
+> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20, deploy READY + smoke) · B4 ✓ (v4.22.2, PR #21) —
+> resto pendiente (B5-B6).**
 >
 > **Criterio de salida del informe (§7 dictamen):** pruebas dinámicas con la configuración
 > equivalente a producción documentadas; superficie de endurecimiento cerrada con evidencia.
@@ -127,27 +128,69 @@ filtración de identificadores de usuario/pago a los logs de Vercel (ítem 7).
 claves (test); ningún log de servidor lleva identificadores de usuario/pago; la compuerta
 falloja en CI si alguien reintroduce uno.
 
-## B4 — Pipeline de seguridad en CI: secret scanning + OSV + SAST + permisos mínimos (ítem 8) · sin bump (infraestructura)
+## B4 — Pipeline de seguridad en CI: secret scanning + OSV + SAST + permisos mínimos (ítem 8) · v4.22.2 (creció del "sin bump" por hallazgos reales)
 
 **Riesgo que cierra:** un secret que entre al repo se detecta en el PR (no cuando ya está
 quemado en el historial), las dependencias se revisan contra OSV además de `npm audit`, y el
 `GITHUB_TOKEN` de los workflows tiene permisos mínimos.
 
+**Estado: COMPLETADO (PR #21, v4.22.2).** El plan estimaba "sin bump (infraestructura)"; el SAST
+nuevo encontró **10 hallazgos reales de código** que se corrigen en el mismo PR → PATCH (D3).
+Validaciones empíricas de esta fase:
+
+- **Barrido gitleaks LOCAL contra el historial completo (355 commits) ANTES de engancharlo:**
+  9 hallazgos, TODOS falsos positivos sintéticos verificados uno a uno (6 valores únicos:
+  fixtures `legacy.jwt.b4`, `e2e.jwt.sesion-de-prueba`, `e2e-fake-google-id-token`,
+  `token-de-sesion-en-bearer`, placeholders de docs/env.example `tu-semilla-*` ×2,
+  `cron-secret-aleatorio-123456`, y el JWT `….invalid-signature` del simulador). **Cero
+  secrets reales en el historial** — evidencia registrada aquí.
+- **`.gitleaks.toml` con allowlist por VALOR (no por ruta):** un secret REAL en un test o doc
+  SIGUE detectándose. Validado en ambos sentidos: el historial actual pasa (0 leaks) y un
+  `ghp_` sintético de alta entropía en un archivo de código es detectado (regla `github-pat`).
+  Detalle verificado: el archivo de config DEBE llamarse `.gitleaks.toml` (con punto); el
+  nombre sin punto NO se detecta.
+- **OSV contra el lockfile real (binario v2.7.1):** 20 vulnerabilidades actuales — 19 en
+  dependencias DEV (`tar` 7.5.22 ×17, `ws` 8.21.3 ×1) y 1 moderada en producción
+  (`terser` 5.51.2, CVSS 5.3). TODAS dentro de la política P0-C2 documentada (cortan solo
+  alta/crítica en producción). El job bloquea con ese MISMO criterio (severidad GHSA
+  HIGH/CRITICAL en prod) — base OSV.dev además del `npm audit` del job quality.
 - **Permisos least-privilege** en los 4 workflows: `ci.yml` → `contents: read`;
   `neon-backup.yml` y `notifications-cron.yml` → `contents: none` (no hacen checkout);
-  `health-monitor.yml` ya tiene `contents: none`.
-- **Secret scanning:** job `gitleaks` en `ci.yml` (gitleaks/gitleaks-action, permitido en
-  PR del mismo repo) — corre en cada push/PR.
-- **OSV:** job `osv-scanner` (google/osv-scanner sobre el lockfile) — además de `npm audit`.
-- **SAST:** job CodeQL (`github/codeql-action` con `upload: false` para no depender de
+  `health-monitor.yml` ya tenía `contents: none`.
+- **Secret scanning:** job `gitleaks` en `ci.yml` (gitleaks/gitleaks-action@v3, checkout
+  fetch-depth: 0 para el historial completo) — corre en cada push/PR.
+- **OSV:** job `osv-scanner` (binario de release fija sobre el lockfile + filtro P0-C2 +
+  reporte como artifact) — además de `npm audit`.
+- **SAST:** job CodeQL (`github/codeql-action@v3` con `upload: false` para no depender de
   GitHub Advanced Security en repo privado) sobre JS/TS; el SARIF queda como artifact y el
   job falla si hay alertas de severidad error.
-- **Dependabot:** `.github/dependabot.yml` (ecosistemas npm + github-actions, semanal) —
-  version updates automáticos de PR.
-- **Documentar** qué corre hoy y qué se añade (matriz de la fase en el cierre).
-- **Verificación:** el CI completo en verde con los jobs nuevos; gitleaks probado contra un
-  secret sintético en una rama de prueba (y retirado); osv-scanner corre contra el lockfile
-  real; CodeQL completa análisis con 0 errores bloqueantes o los corrige.
+- **Dependabot:** `.github/dependabot.yml` (ecosistemas npm + github-actions, semanal
+  lunes 09:00 UTC, grupos de minor/patch, sin auto-merge — regla D5/D6 del repo: el dueño
+  revisa y mergea con bump de versión según D3).
+- **SAST (CodeQL): los 10 hallazgos de severidad error corregidos de verdad (ninguno
+  silenciado salvo el harness de dev):** `js/polynomial-redos` en /api/upload DELETE (regex
+  polinómica de extracción del public_id → función pura lineal `cloudinaryPublicIdFromUrl`
+  con techo de 2.000 chars y tests de paridad); `js/xss-through-dom` ×5 en pantallas (img src
+  con URLs de datos de usuario → componente `ui/SafeImage` con allowlist de esquema +
+  `encodeURI` del valor — empírico en 3 corridas: ni el helper que retorna la URL validada
+  NI el guard dominando el sumidero rompen el taint de esta query; el escape de
+  meta-caracteres (encodeURI) es el sanitizer reconocido y la mitigación exacta); `js/clear-text-logging` ×2 en capture-guide-screens.mjs
+  (logueaba textos del DOM → solo veredicto booleano + conteo); `js/xss` +
+  redirección no validada en qvapay-sim/index.html (harness LOCAL nunca desplegado: esquema
+  http(s) validado en el propio archivo + exclusión DOCUMENTADA del SAST para ese único
+  archivo — verificación 2026-12-02: el SARIF de la primera corrida traía 0 resultados tras
+  los fixes). Nota de corrida: codeql-action requiere `actions: read` para su status report
+  (GET /actions/runs/{id}) y gitleaks-action `pull-requests: read` para enumerar los commits
+  del PR (hallazgos del primer run, corregidos).
+- **Hermeticidad e2e (hallazgo del flake del job e2e-flows en el propio PR #21):**
+  `buildAuthCompleteUrl` caía al dominio de producción quemado sin env — el CI navegaba a
+  gestiondepalomares.cu real y el test corría contra la limpieza de query de la página de
+  producción (diff de app CERO entre el run verde y el rojo: solo CHANGELOG/ci.yml). Fix:
+  origen actual sin env + captura de la URL por `framenavigated` (sin carrera). El
+  e2e-flows quedaba dependiente de producción (riesgo de flake aleatorio) — cerrado.
+- **Verificación:** el CI del propio PR #21 corre los jobs nuevos (auto-validación);
+  gitleaks probado además contra un secret sintético en una rama de prueba (y retirado) —
+  evidencia en el seguimiento.
 
 **Aceptación B4:** cada PR pasa secret scanning + OSV + SAST + npm audit; los workflows
 declaran permisos mínimos; Dependabot abre su primer PR de rutina (o queda documentado con
@@ -231,3 +274,13 @@ fechada; el checklist del pentest autorizado está entregado.
   de interpolaciones `${...}` encontró las 11 restantes), compuerta `scripts/verify-logs.mjs`
   bloqueante en CI validada en ambos sentidos, inventario de los 5 caches con valores
   verificados. v4.22.1, PR #20.
+- **B4 (2026-12-02):** pipeline de seguridad del CI. Creció de "sin bump" a **v4.22.2**:
+  el CodeQL nuevo encontró 10 hallazgos reales (regex polinómica en /api/upload, 5 img src
+  con datos de usuario, 2 logs de DOM en scripts, 2 en el harness qvapay-sim) — TODOS
+  corregidos de verdad (función lineal + tests, allowlist de esquema safeImageSrc + tests,
+  logging reducido, esquema http(s) del harness + exclusión documentada de ese único
+  archivo). gitleaks: 9 falsos positivos sintéticos allowlistados por VALOR tras barrido
+  local del historial (0 secrets reales); osv-scanner v2.7.1 con filtro P0-C2 (base: 19 dev
+  + terser moderada, dentro de política); permisos mínimos en los 4 workflows;
+  dependabot.yml (npm+actions, semanal). Validación en rama de prueba con secret sintético:
+  tras el merge (se documenta en el seguimiento). PR #21.

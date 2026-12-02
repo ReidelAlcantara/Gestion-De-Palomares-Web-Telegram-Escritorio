@@ -37,6 +37,7 @@ import { prepareImageForUpload } from '@/lib/image-resize';
 import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
+import { SafeImage } from '@/components/ui/SafeImage';
 
 // ============================================
 // Opciones y Constantes
@@ -286,7 +287,7 @@ export function AddPigeonForm() {
              >
                 <div className="size-32 rounded-[2.8rem] bg-gradient-to-br from-primary/20 to-primary/5 p-1 border-2 border-dashed border-primary/30 group-hover:border-primary/60 transition-all flex items-center justify-center overflow-hidden">
                    {previewUrl ? (
-                      <img src={previewUrl} alt="Preview" className="size-full rounded-[2.5rem] object-cover" />
+                      <SafeImage src={previewUrl} alt="Preview" className="size-full rounded-[2.5rem] object-cover" />
                    ) : (
                       <div className="text-center space-y-1">
                          <Camera className="size-8 text-primary/40 mx-auto" />

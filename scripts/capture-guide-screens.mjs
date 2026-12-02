@@ -240,12 +240,18 @@ await sleep(3000);
 const estadoAuth = await page.evaluate(() => ({
   botones: [...document.querySelectorAll('button')].map(b => b.textContent?.trim().slice(0, 30)).filter(Boolean).slice(0, 6),
 }));
-if (estadoAuth.botones.some(t => t.includes('Entrar con QvaPay'))) {
-  console.error('✗ La sesión demo NO autenticó. Botones:', estadoAuth.botones);
+// v4.22.2 (B4, hallazgo CodeQL js/clear-text-logging ×2): del objeto
+// devuelto por page.evaluate NO se loguea NINGÚN valor derivado (ni
+// textos ni conteos — todo fluye del DOM): solo mensajes CONSTANTES
+// con el veredicto booleano. El conteo se fue al hallar que hasta
+// estadoAuth.botones.length viaja contaminado por el análisis.
+const autenticado = !estadoAuth.botones.some(t => t.includes('Entrar con QvaPay'));
+if (!autenticado) {
+  console.error('✗ La sesión demo NO autenticó (botón de login visible)');
   await browser.close();
   process.exit(1);
 }
-console.log('✓ sesión autenticada:', estadoAuth.botones.slice(0, 3));
+console.log('✓ sesión autenticada (sin botón de login)');
 
 // Espera al texto clave del módulo (confirma que el módulo renderizó)
 async function esperarModulo(textos, timeoutMs = 15000) {

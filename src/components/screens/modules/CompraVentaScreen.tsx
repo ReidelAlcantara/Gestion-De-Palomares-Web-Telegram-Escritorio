@@ -48,6 +48,7 @@ import { toTransactionData, transactionsSummary, pigeonsByIdMap, type Transactio
 import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
+import { SafeImage } from '@/components/ui/SafeImage';
 
 // ============================================
 // Tipos
@@ -585,8 +586,8 @@ export function CompraVentaScreen() {
                       <div className="relative">
                         {previewImage || marketForm.imageUrl ? (
                           <div className="relative w-full h-32 rounded-xl overflow-hidden">
-                          <img
-                            src={optimizedImageUrl(previewImage || marketForm.imageUrl, 600) ?? undefined}
+                          <SafeImage
+                            src={optimizedImageUrl(previewImage || marketForm.imageUrl, 600)}
                             alt="Preview"
                             className="w-full h-full object-cover"
                           />

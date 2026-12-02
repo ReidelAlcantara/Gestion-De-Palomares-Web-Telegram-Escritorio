@@ -411,7 +411,18 @@ export async function requestLinkCode(nonce: string): Promise<{ code: string; ex
  * eco del nonce. Sin token en la URL en NINGÚN caso.
  */
 export function buildAuthCompleteUrl(code: string, nonce: string): string {
-  const base = process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
+  // v4.22.2 (B4, hermeticidad de los flujos e2e): el origen ACTUAL del
+  // webview manda cuando no hay env explícita — en producción el webview
+  // corre en el propio dominio público (mismo resultado que la env), y en
+  // los flujos e2e locales la navegación queda en localhost. ANTES el
+  // fallback quemado a producción enviaba el CI contra
+  // gestiondepalomares.cu DE VERDAD: el test competía en carrera con la
+  // limpieza de query de la página real de producción (flake del job
+  // e2e-flows verificado en el run del 2026-12-02).
+  const base =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (typeof window !== 'undefined' ? window.location.origin : '') ||
+    'https://gestiondepalomares.cu';
   const url = new URL('/auth/complete', base);
   url.searchParams.set('code', code);
   url.searchParams.set('nonce', nonce);

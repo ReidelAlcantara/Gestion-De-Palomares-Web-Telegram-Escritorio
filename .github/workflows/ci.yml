@@ -35,6 +35,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# B4 (ítem 8, plan fase 4): permisos mínimos del workflow — todos los
+# jobs solo leen el repo (checkout); las alertas van por APIs externas
+# (Telegram/Vercel), no por la API de GitHub. health-monitor.yml ya
+# declara contents:none; neon-backup y notifications-cron también
+# desde esta fase.
+permissions:
+  contents: read
+
 jobs:
   quality:
     name: Typecheck + Tests + Build
@@ -225,3 +233,188 @@ jobs:
             -H 'Content-Type: application/json' \
             -d "{\"chat_id\":\"${ADMIN_TELEGRAM_ID}\",\"text\":\"\u26a0\ufe0f E2E contra PRODUCCI\u00d3N fall\u00f3 (gestiondepalomares.cu) — humo o regresi\u00f3n de seguridad\\nVer: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" > /dev/null || true
           echo "Alerta enviada al admin"
+
+  # ============================================
+  # FASE 4 (B4, ítem 8): SECRET SCANNING + OSV + SAST
+  # ============================================
+  # El informe pedía gitleaks/OSV/SAST + Dependabot además del npm audit
+  # bloqueante del job quality (P0-C2). Los tres corren en cada push/PR.
+  # La action enumera los commits del PR (GET /pulls/N/commits →
+  # necesita pull-requests: read; hallazgo del primer run del job) y
+  # reporta su estado (GET workflow-run; se ignora si no hay permiso).
+  # Comentarios en el PR APAGADOS: sin permisos de escritura (el fallo
+  # del job con la tabla en el log ya es la señal suficiente).
+  gitleaks:
+    name: Secret scanning (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Historial COMPLETO: el valor del secret scanning está en atrapar
+      # lo que ya entró (el PR muestra el hallazgo antes del merge).
+      - name: Checkout (historial completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          # Empírico (B4): la action NO autodetecta .gitleaks.toml (el
+          # CLI local sí lo hace) — sin esta ruta explícita corre con sus
+          # defaults y falla por los 9 sintéticos documentados.
+          GITLEAKS_CONFIG: .gitleaks.toml
+          # Empírico (B4): la versión por defecto de la action (8.24.3)
+          # aplica la allowlist distinta a la 8.28 con la que se validó
+          # localmente contra el historial real — se fija la validada.
+          GITLEAKS_VERSION: '8.28.0'
+      # La config .gitleaks.toml (raíz) exime por VALOR los 8
+      # sintéticos verificados de tests/docs — un secret real en un
+      # test o doc sigue detectándose (validado en ambos sentidos).
+
+  osv-scanner:
+    name: OSV Scanner (dependencias, OSV.dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: OSV scan del lockfile
+        run: |
+          set -e
+          # Binario de la release FIJA (v2.7.1, asset crudo linux_amd64 —
+          # verificado en esta fase contra el lockfile real del repo).
+          curl -sSL -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64"
+          chmod +x /usr/local/bin/osv-scanner
+          # Salvo el exit code (1 = vulnerabilidades encontradas, que el
+          # filtro de abajo decide) para fallar solo por el criterio real.
+          set +e
+          osv-scanner -L package-lock.json --format json > osv-report.json 2>/dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -ge 2 ]; then
+            echo "ERROR: osv-scanner falló al ejecutarse (rc=$rc)"; exit 2
+          fi
+          # Filtro por la política P0-C2 documentada (auditoría 2026-11-10):
+          # corta SOLO con críticas/altas (severidad GHSA CRITICAL/HIGH) en
+          # dependencias de PRODUCCIÓN — el mismo criterio que
+          # `npm audit --omit=dev --audit-level=high` del job quality,
+          # pero contra la base de OSV.dev (incluye GHSAs fuera del
+          # advisory DB de npm). Las de dev y las moderadas se reportan
+          # (tabla arriba en el log) sin cortar, documentadas en el plan.
+          python3 - <<'PY'
+          import json, sys
+
+          data = json.load(open('osv-report.json'))
+          total = 0
+          blocking = []
+          for result in data.get('results', []):
+              for pkg in result.get('packages', []):
+                  groups = pkg.get('dependency_groups') or []
+                  is_dev = 'dev' in groups
+                  name = pkg['package']['name']
+                  version = pkg['package']['version']
+                  for v in (pkg.get('vulnerabilities') or []):
+                      total += 1
+                      if is_dev:
+                          continue  # política: dev no corta (documentada P0-C2)
+                      sev = ((v.get('database_specific') or {}).get('severity') or '').upper()
+                      # Sin severidad en el advisory (no-GHSA) → no corta:
+                      # sin dato no hay clasificación posible (documentado).
+                      if sev in ('HIGH', 'CRITICAL'):
+                          blocking.append(f"{name}@{version} {v['id']} {sev}")
+          print(f"Vulnerabilidades totales (dev+prod): {total}")
+          if blocking:
+              print("BLOQUEANTES (prod, severidad alta/crítica según política P0-C2):")
+              for b in blocking:
+                  print("  -", b)
+              sys.exit(1)
+          print("OK: 0 vulnerancias alta/crítica en dependencias de producción (política P0-C2)")
+          PY
+      - name: Subir reporte OSV como evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osv-report
+          path: osv-report.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  codeql:
+    name: CodeQL (SAST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # actions: read — la action reporta su estado vía GET
+    # /actions/runs/{id} (hallazgo del primer run del job: sin él, el paso
+    # Analizar falla al final aunque el análisis haya completado).
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          # B4: scripts/qvapay-sim/index.html es el harness LOCAL de
+          # desarrollo del flujo de QvaPay (HTML estático servido por
+          # server.mjs en localhost; nunca se despliega ni entra al
+          # build de Next). Su esquema de iframe ya quedó validado en el
+          # propio archivo (B4); se excluye del SAST para no falsar el
+          # análisis de rutas de producto — decisión documentada en el
+          # plan §B4, NO un silenciamiento genérico.
+          # Esquema verificado: paths-ignore es una LISTA de patrones
+          # (la forma "paths: {exclude:…}" rompe el parser de la action).
+          config: |
+            paths-ignore:
+              - scripts/qvapay-sim/index.html
+      # JS/TS no requiere build: la extracción de la base de datos se
+      # hace sobre el código fuente.
+      - name: Analizar
+        uses: github/codeql-action/analyze@v3
+        with:
+          # Repo privado sin GitHub Advanced Security: sin upload a la
+          # pestaña de code scanning (el SARIF queda como artifact).
+          output: sarif
+          upload: false
+      - name: Fallar si hay alertas de severidad error
+        run: |
+          python3 - <<'PY'
+          import glob, json
+
+          blocking = []
+          for f in glob.glob('sarif/*.sarif'):
+              for run in json.load(open(f)).get('runs', []):
+                  for r in run.get('results', []):
+                      # SARIF: level 'error' o ausente (default error)
+                      if r.get('level', 'error') == 'error':
+                          rule = (run.get('tool', {}).get('driver', {})
+                                  .get('rules', []))
+                          msg = r.get('message', {}).get('text', '')[:120]
+                          loc = ''
+                          try:
+                              loc = r['locations'][0]['physicalLocation'] \
+                                  ['artifactLocation']['uri']
+                          except Exception:
+                              pass
+                          blocking.append(f"{loc} — {msg}")
+          if blocking:
+              print(f"CodeQL: {len(blocking)} alerta(s) de severidad error:")
+              for b in blocking:
+                  print("  -", b)
+              raise SystemExit(1)
+          print("CodeQL: 0 alertas de severidad error")
+          PY
+      - name: Subir SARIF como evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: sarif/
+          retention-days: 30
+          if-no-files-found: ignore
