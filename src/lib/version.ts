@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.20.0';
+export const APP_VERSION = '4.21.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.21.0',
+    date: '2026-12-02',
+    title: 'Tu caché offline, blindada: ninguna respuesta privada del servidor vuelve a guardarse en el navegador',
+    changes: [
+      '🔒 Las respuestas de la app (tus palomas, capturas, estadísticas, perfil) ya NO se guardan en la caché del navegador: un hueco heredado permitía que datos de tu cuenta quedaran guardados en el dispositivo incluso después de cerrar sesión — ahora el almacenamiento offline queda solo en el espejo privado de la app, que se limpia con la sesión',
+      '🔔 Cuando actualizamos la app y tú tienes una pestaña abierta, aparece un aviso discreto "Nueva versión disponible" con botón Recargar: tú decides cuándo — la pestaña nunca se recarga sola ni se rompe',
+      '🧭 Si una pantalla antigua ya no existe tras una actualización, aparece una pantalla clara con "Recargar la app" en vez de un error críptico',
+      '🛡️ Verificado con pruebas reales de navegador (pestaña abierta, actualización en vivo, recarga) y con una compuerta permanente en el build: el hueco no puede volver',
+      '📱 La app Android no cambia: se sirve localmente y no depende de esta caché del navegador',
+    ],
+  },
   {
     version: '4.20.0',
     date: '2026-12-02',

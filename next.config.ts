@@ -165,6 +165,190 @@ const withPWA = withPWAInit({
     // ScreenErrorBoundary (P0-W2) con su botón de recarga.
     skipWaiting: true,
     clientsClaim: true,
+
+    // ============================================
+    // Fase 3 (ítem 7 del informe §7 — PG-30): runtimeCaching EXPLÍCITO
+    // ============================================
+    // HALLAZGO (verificado contra el sw.js desplegado en producción a
+    // v4.20.0): el DEFAULT del plugin registraba una ruta runtime
+    // NetworkFirst (cacheName "apis", 16 entradas, 24 h) para TODAS las
+    // GET same-origin /api/** — es decir, respuestas AUTENTICADAS
+    // (palomas, capturas, estadísticas, perfil) quedaban en Cache API
+    // sobreviviendo al logout y legibles por el siguiente usuario del
+    // dispositivo. Redundante además: el offline de DATOS ya lo resuelve
+    // por diseño el espejo Dexie (sync/pull + cacheRows), no el SW.
+    //
+    // Este array EXPLÍCITO REEMPLAZA los defaults del plugin (verificado
+    // en su código: un array propio sustituye al default completo) con
+    // las MISMAS reglas seguras — verbatim del default de
+    // @ducanh2912/next-pwa 10.2.9 — EXCEPTO la regla "apis", que queda
+    // ELIMINADA: ninguna respuesta de /api/** vuelve a entrar en caché
+    // del SW (la app es API-caché-clean; los "pages" ya excluían /api).
+    //
+    // Verificado en CI (scripts/verify-sw.mjs, tras el build) y contra
+    // producción (smoke diario): el sw.js generado NO contiene la regla.
+    // ============================================
+    runtimeCaching: [
+      {
+        urlPattern: /^https:\/\/fonts\.(?:gstatic)\.com\/.*/i,
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'google-fonts-webfonts',
+          expiration: { maxEntries: 4, maxAgeSeconds: 31536000 },
+        },
+      },
+      {
+        urlPattern: /^https:\/\/fonts\.(?:googleapis)\.com\/.*/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'google-fonts-stylesheets',
+          expiration: { maxEntries: 4, maxAgeSeconds: 604800 },
+        },
+      },
+      {
+        urlPattern: /\.(?:eot|otf|ttc|ttf|woff|woff2|font.css)$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'static-font-assets',
+          expiration: { maxEntries: 4, maxAgeSeconds: 604800 },
+        },
+      },
+      {
+        urlPattern: /\.(?:jpg|jpeg|gif|png|svg|ico|webp)$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'static-image-assets',
+          expiration: { maxEntries: 64, maxAgeSeconds: 2592000 },
+        },
+      },
+      {
+        urlPattern: /\/_next\/static.+\.js$/i,
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'next-static-js-assets',
+          expiration: { maxEntries: 64, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\/_next\/image\?url=.+$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'next-image',
+          expiration: { maxEntries: 64, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\.(?:mp3|wav|ogg)$/i,
+        handler: 'CacheFirst',
+        options: {
+          rangeRequests: true,
+          cacheName: 'static-audio-assets',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\.(?:mp4|webm)$/i,
+        handler: 'CacheFirst',
+        options: {
+          rangeRequests: true,
+          cacheName: 'static-video-assets',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\.(?:js)$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'static-js-assets',
+          expiration: { maxEntries: 48, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\.(?:css|less)$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'static-style-assets',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: /\/_next\/data\/.+\/.+\.json$/i,
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'next-data',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        // OJO: esta regla casa URLs que TERMINAN en .json/.xml/.csv —
+        // ninguna ruta de la API de esta app termina así (verificado);
+        // las respuestas /api/** no entran por aquí
+        urlPattern: /\.(?:json|xml|csv)$/i,
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'static-data-assets',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      // ← AQUÍ VIVÍA la regla "apis" (NetworkFirst para TODAS las GET
+      // same-origin /api/**). ELIMINADA: ninguna respuesta autenticada
+      // vuelve a cachearse en el SW. El offline de datos lo resuelve el
+      // espejo Dexie (sync pull + cacheRows) por diseño.
+      {
+        urlPattern: ({
+          request,
+          url: { pathname },
+          sameOrigin,
+        }: {
+          request: { headers: { get(name: string): string | null } };
+          url: { pathname: string };
+          sameOrigin: boolean;
+        }) =>
+          request.headers.get('RSC') === '1' &&
+          request.headers.get('Next-Router-Prefetch') === '1' &&
+          sameOrigin &&
+          !pathname.startsWith('/api/'),
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'pages-rsc-prefetch',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: ({
+          request,
+          url: { pathname },
+          sameOrigin,
+        }: {
+          request: { headers: { get(name: string): string | null } };
+          url: { pathname: string };
+          sameOrigin: boolean;
+        }) => request.headers.get('RSC') === '1' && sameOrigin && !pathname.startsWith('/api/'),
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'pages-rsc',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: ({ url: { pathname }, sameOrigin }: { url: { pathname: string }; sameOrigin: boolean }) =>
+          sameOrigin && !pathname.startsWith('/api/'),
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'pages',
+          expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
+        },
+      },
+      {
+        urlPattern: ({ sameOrigin }: { sameOrigin: boolean }) => !sameOrigin,
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'cross-origin',
+          expiration: { maxEntries: 32, maxAgeSeconds: 3600 },
+          networkTimeoutSeconds: 10,
+        },
+      },
+    ],
   },
   // W-4: retirado cacheOnFrontEndNav/aggressiveFrontEndNavCaching —
   // semántica agresiva heredada casi inerte (los assets _next/static

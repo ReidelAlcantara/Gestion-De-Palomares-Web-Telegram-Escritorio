@@ -13,11 +13,20 @@
 //   solo al cambiar de pantalla).
 // - componentDidCatch reporta a Sentry (si hay DSN configurado;
 //   carga perezosa — sin DSN es un no-op) y siempre a consola.
+//
+// Fase 3 (ítem 7 — PG-30): detección de CHUNK RENOMBRADO. Con
+// skipWaiting+clientsClaim (lección W-4), una pestaña abierta durante
+// un deploy sigue viva con su documento viejo: al navegar a una
+// pantalla aún no visitada, su chunk (renombrado por el build nuevo)
+// ya no existe → error de importación dinámica. "Reintentar" no sirve
+// (el módulo seguirá sin existir): para ESE caso concreto el boundary
+// ofrece "Recargar la app" — la recarga carga el documento nuevo con
+// los chunks nuevos (el fallback de recarga segura del informe).
 // ============================================
 'use client';
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { AlertTriangle, RotateCcw, Home } from 'lucide-react';
+import { AlertTriangle, RotateCcw, Home, RefreshCw } from 'lucide-react';
 import type { Screen } from '@/store/app-store';
 
 interface ScreenErrorBoundaryProps {
@@ -31,6 +40,25 @@ interface ScreenErrorBoundaryProps {
 interface ScreenErrorBoundaryState {
   hasError: boolean;
   message: string | null;
+  /** Fase 3 (PG-30): el error es un chunk renombrado por un deploy. */
+  chunkError: boolean;
+}
+
+/**
+ * Fase 3 (PG-30): patrones de "módulo dinámico ya no existe" en los
+ * navegadores actuales (Chromium/Firefox/Safari). Un error así tras un
+ * deploy NO se arregla reintentando: la página necesita recargarse
+ * entera para cargar el documento nuevo.
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    /Failed to fetch dynamically imported module/i.test(message) ||
+    /error when dynamically importing module/i.test(message) ||
+    /Importing a module script failed/i.test(message) ||
+    /Loading chunk \d+ failed/i.test(message) ||
+    /Loading CSS chunk \d+ failed/i.test(message)
+  );
 }
 
 export class ScreenErrorBoundary extends Component<
@@ -39,11 +67,15 @@ export class ScreenErrorBoundary extends Component<
 > {
   constructor(props: ScreenErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: null };
+    this.state = { hasError: false, message: null, chunkError: false };
   }
 
   static getDerivedStateFromError(error: Error): ScreenErrorBoundaryState {
-    return { hasError: true, message: error?.message || null };
+    return {
+      hasError: true,
+      message: error?.message || null,
+      chunkError: isChunkLoadError(error),
+    };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -58,7 +90,11 @@ export class ScreenErrorBoundary extends Component<
     import('@sentry/nextjs')
       .then((Sentry) => {
         Sentry.captureException(error, {
-          tags: { screen: this.props.screen, origin: 'screen-error-boundary' },
+          tags: {
+            screen: this.props.screen,
+            origin: 'screen-error-boundary',
+            chunkError: this.state.chunkError ? 'yes' : 'no',
+          },
           extra: { componentStack: info.componentStack },
         });
       })
@@ -67,10 +103,41 @@ export class ScreenErrorBoundary extends Component<
       });
   }
 
-  private reset = () => this.setState({ hasError: false, message: null });
+  private reset = () => this.setState({ hasError: false, message: null, chunkError: false });
 
   render(): ReactNode {
     if (!this.state.hasError) return this.props.children;
+
+    // Fase 3 (PG-30): pestaña vieja tras un deploy — el chunk ya no
+    // existe y reintentar no lo traerá de vuelta. La salida REAL es
+    // recargar el documento (el nuevo trae sus chunks nuevos).
+    if (this.state.chunkError) {
+      return (
+        <div className="min-h-[70vh] flex flex-col items-center justify-center gap-5 p-6 text-center">
+          <div className="size-16 rounded-2xl bg-primary/15 flex items-center justify-center">
+            <RefreshCw className="size-8 text-primary" />
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-lg font-bold">Hay una versión nueva de la app</h2>
+            <p className="text-sm text-muted-foreground max-w-xs">
+              Esta pantalla se quedó con archivos de la versión anterior y ya
+              no está disponible. Recarga para continuar — tus datos están a salvo.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 w-full max-w-xs">
+            <button
+              onClick={() => window.location.reload()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground font-bold text-sm px-4 py-3 active:scale-[0.98] transition-transform"
+            >
+              <RefreshCw className="size-4" />
+              Recargar la app
+            </button>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center gap-5 p-6 text-center">

@@ -14,6 +14,7 @@ import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
 import { useDrawerNavigation, useWebShell, useSyncPlatformWebClass } from '@/components/hooks/usePlatformLayout';
+import { useSwUpdateToast } from '@/hooks/useSwUpdateToast';
 import { Header } from './Header';
 import { Drawer } from './Drawer';
 import { WebShellRail } from './WebShellRail';
@@ -190,6 +191,11 @@ export function AppShell() {
   // Next aborta la cadena → sin clase → contenido bajo el rail. Este
   // effect es el respaldo que garantiza la clase en web real.
   useSyncPlatformWebClass();
+
+  // Fase 3 (ítem 7 — PG-30): cuando un SW nuevo toma el control con la
+  // pestaña abierta (skipWaiting+clientsClaim, lección W-4), un aviso
+  // no bloqueante ofrece la recarga — la pestaña nunca se tumba sola
+  useSwUpdateToast();
 
   // Onboarding para recién registrados: estado DERIVADO (sin effect).
   // El flag de localStorage se lee una sola vez al montar (init perezoso)

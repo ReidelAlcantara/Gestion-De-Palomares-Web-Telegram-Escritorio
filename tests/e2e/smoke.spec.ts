@@ -272,3 +272,29 @@ test.describe('Fase 2: proxy de rate-limit global', () => {
     expect(okCount).toBeGreaterThanOrEqual(38);
   });
 });
+
+// ============================================
+// REGRESIÓN Fase 3 (PG-30): ninguna respuesta de /api/** cacheada
+// por el Service Worker (la regla "apis" del default del plugin, que
+// cacheaba respuestas AUTENTICADAS en Cache API, eliminada en B5)
+// ============================================
+test.describe('REGRESIÓN Fase 3 (PG-30): SW sin caché de /api', () => {
+  test('el sw.js servido NO contiene la regla "apis" (runtime cache de /api)', async ({ request }) => {
+    const res = await request.get('/sw.js');
+    expect(res.status()).toBe(200);
+    const sw = await res.text();
+
+    // La regla eliminada: NetworkFirst con cacheName "apis" para TODAS
+    // las GET same-origin /api/** — cacheaba respuestas autenticadas
+    // que sobrevivían al logout. Su regresión sería crítica.
+    // (OJO: las reglas "pages" seguras usan la NEGACIÓN
+    // !pathname.startsWith("/api/") — legal, no se toca)
+    expect(sw, 'cacheName "apis" regresó al sw.js').not.toMatch(/cacheName\s*:\s*["']apis["']/);
+    expect(sw, 'la cláusula /api/auth/callback regresó al sw.js').not.toContain('/api/auth/callback');
+    expect(sw, 'matcher POSITIVO de /api/ regresó al sw.js').not.toMatch(/!!\w+\.startsWith\(\s*["']\/api\/["']\s*\)/);
+
+    // Las reglas seguras siguen presentes (el array explícito intacto)
+    expect(sw).toContain('"pages"');
+    expect(sw).toContain('"static-image-assets"');
+  });
+});
