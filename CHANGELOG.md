@@ -4,6 +4,36 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.21.1] — 2026-12-02: Gráficos sin HTML crudo (ítem 3, plan fase 4)
+
+#### Contexto
+Bloque **B1 del plan fase 4** (docs/plan-fase4-endurecimiento.md) — el informe de auditoría
+§7 (Fase 4, ítem 3) pedía **revisar el `dangerouslySetInnerHTML` de los gráficos**.
+
+#### Revisión (qué encontró)
+El único uso del mecanismo en todo `src/` era `src/components/ui/chart.tsx` (wrapper
+shadcn/recharts, ya saneado en v4.9.0 con el PG-13): `ChartContainer` tenía **CERO
+referencias en la app** — las pantallas (EstadisticasScreen) importan Recharts directamente.
+Código muerto cargando el único punto de inyección de HTML crudo del código.
+
+#### Qué entra
+- **`src/components/ui/chart.tsx`: eliminado de raíz** (verificado: 0 referencias; `tsc`
+  en verde lo demuestra; `recharts` se mantiene — lo usan las pantallas).
+- **Compuerta permanente `no-dangerous-html.test.ts`** (patrón `verify-sw.mjs`, dentro de
+  la suite): recorre `src/` y falla si cualquier archivo de código contiene
+  `dangerouslySetInnerHTML` — el mecanismo no puede volver a entrar sin una entrada
+  explícita en el allowlist (vacío a propósito, con justificación obligada).
+- **Ítem 1 verificado con evidencia:** producción sigue sirviendo CSP en modo enforce con
+  `script-src 'nonce-…' 'strict-dynamic'` SIN `unsafe-inline` (header del 2026-12-02); la
+  decisión de mantener `style-src 'unsafe-inline'` queda documentada y deliberada
+  (plan fase 2 §3.2.4: Next no estampa nonce en estilos y los atributos `style=` no
+  admiten nonce — el hallazgo PG-12 siempre fue script-src).
+
+#### Notas
+- Bump PATCH (endurecimiento sin funcionalidad nueva). Sin release de APK (bloque
+  web/server; cuando el dueño quiera empaquetar: subir `VERSION` en el repo APK).
+
+
 ## [4.21.0] — 2026-12-02: SW sin caché de /api autenticada + actualización con pestaña abierta (ítem 7, PG-30, Fase 3)
 
 #### Contexto
