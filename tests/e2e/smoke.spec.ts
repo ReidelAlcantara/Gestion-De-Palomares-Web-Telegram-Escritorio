@@ -80,6 +80,17 @@ test.describe('Rutas públicas', () => {
     const body = await res.json();
     expect(String(body.version)).toMatch(/^\d+\.\d+\.\d+$/);
   });
+
+  // v4.22.0 (plan fase 4 §B2, ítem 5): NO existe endpoint genérico en la
+  // raíz de /api (no hay src/app/api/route.ts — decisión explícita del
+  // informe: la superficie operativa son los endpoints nombrados). Un 404
+  // aquí es el contrato correcto; un listado/redirect sería la fuga que el
+  // informe pide evitar. (La compuerta estática equivalente que impide que
+  // el archivo vuelva a crecer: no-generic-api-endpoint.test.ts.)
+  test('GET /api raíz → 404 (no existe endpoint genérico, ítem 5)', async ({ request }) => {
+    const res = await request.get('/api');
+    expect(res.status()).toBe(404);
+  });
 });
 
 test.describe('REGRESIÓN Fase 0: autorización en API privada', () => {

@@ -39,6 +39,10 @@ import { fetchAllPages } from '@/lib/list-pages';
 import { isOnline } from '@/lib/platform';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
+// Plan fase 4 §B2 (v4.22.0): disclaimer veterinario de FUENTE ÚNICA — el
+// texto del contrato de /api/treatments/medical-knowledge (medical-disclaimer.ts);
+// respaldo local cuando el endpoint no está disponible.
+import { MEDICAL_DISCLAIMER, resolveMedicalDisclaimer } from '@/lib/medical-disclaimer';
 
 // ============================================
 // Interfaces y Tipado
@@ -112,6 +116,10 @@ export function AddTreatmentForm() {
   const [medicationsList, setMedicationsList] = useState<string[]>([]);
   const [frequenciesList, setFrequenciesList] = useState<string[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  // Plan fase 4 §B2 (v4.22.0): texto del aviso veterinario — fuente única
+  // el SERVIDOR (contrato del catálogo); respaldo local = la MISMA
+  // constante mientras el endpoint no responda (offline/arranque).
+  const [disclaimerText, setDisclaimerText] = useState(MEDICAL_DISCLAIMER);
 
   // --- Dropdowns ---
   const [showDiseaseDropdown, setShowDiseaseDropdown] = useState(false);
@@ -167,6 +175,9 @@ export function AddTreatmentForm() {
             return merged;
           });
           setMedicationsList(prev => [...new Set([...k.medications, ...prev])]);
+          // Plan fase 4 §B2: el aviso llega por CONTRATO (k.disclaimer);
+          // si no viniera válido, el respaldo local se mantiene.
+          setDisclaimerText(resolveMedicalDisclaimer(k.disclaimer));
         }
       } catch (error) {
         // Sin red: catálogos/pacientes locales ya cargados arriba
@@ -357,11 +368,14 @@ export function AddTreatmentForm() {
                 <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Diagnóstico y Terapia</h2>
              </div>
 
-             {/* v4.9.0 (PG-26, auditoría 2026-11-28): aviso de alcance
-                 veterinario junto al catálogo médico — orientativo, no
-                 diagnóstico ni prescripción. */}
+             {/* v4.22.0 (plan fase 4 §B2, ítem 4): aviso de alcance
+                 veterinario junto al catálogo médico. El texto viene del
+                 SERVIDOR (contrato de /api/treatments/medical-knowledge,
+                 fuente única en medical-disclaimer.ts) — sustituye el texto
+                 quemado de v4.9.0 (PG-26): el respaldo local es la MISMA
+                 constante, nunca una redacción divergente. */}
              <p className="text-[9px] leading-snug font-bold text-muted-foreground/60 bg-orange-500/5 border border-orange-500/20 rounded-xl px-3 py-2">
-                ℹ️ El catálogo de enfermedades y medicamentos es orientativo para criadores: no sustituye el diagnóstico ni la prescripción de un veterinario. Ante signos clínicos, consulta a un especialista antes de medicar.
+                ℹ️ {disclaimerText}
              </p>
              
              <div className="glass-card rounded-[2.5rem] p-6 space-y-6 shadow-xl">

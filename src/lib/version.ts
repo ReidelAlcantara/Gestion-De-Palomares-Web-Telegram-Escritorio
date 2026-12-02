@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.21.1';
+export const APP_VERSION = '4.22.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.22.0',
+    date: '2026-12-02',
+    title: 'El aviso veterinario del catálogo médico ya viene del propio servidor',
+    changes: [
+      '⚕️ El aviso de que el catálogo médico es orientativo ya no depende de la pantalla: cualquier consumidor del catálogo (la app hoy, otros clientes mañana) recibe el mismo aviso veterinario como parte de la respuesta del servidor',
+      '📡 El texto del aviso vive en un solo lugar (el servidor) y la app lo muestra desde ahí — antes la pantalla y el contrato llevaban redacciones que divergían',
+      '🛟 Sin conexión o con el servidor caído, el aviso se mantiene igual (respaldo local con el MISMO texto): el aviso nunca desaparece',
+      '📖 Documentación de los endpoints públicos operativos (salud, versión, release) — parte del mantenimiento de la auditoría de seguridad (Fase 4)',
+      '📦 Mantenimiento interno de la auditoría de seguridad (Fase 4): sin más cambios visibles para ti',
+    ],
+  },
   {
     version: '4.21.1',
     date: '2026-12-02',

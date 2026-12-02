@@ -179,6 +179,27 @@ La subida de imágenes usa Cloudinary (ruta `/api/upload`):
 
 ## 8️⃣ Verificar Despliegue
 
+### Endpoints operativos públicos (ítem 5 del informe, plan fase 4 §B2, v4.22.0)
+
+La superficie operativa SIN autenticación está delimitada a propósito — el resto de
+`/api/**` exige sesión (401 sin token; ver el smoke diario). **No existe endpoint
+genérico en la raíz `/api`** (no hay `src/app/api/route.ts`): la raíz responde 404, una
+decisión explícita del informe de auditoría para evitar un handler catch-all sin contrato.
+
+| Endpoint | Rol | Comportamiento esperado |
+|---|---|---|
+| `GET /api/health` | **Endpoint de salud** (P1-15/I-10): pinge la única dependencia crítica (Neon, `SELECT 1`) | `200 {status:'ok', db:'up', version, latencyMs}` o `503 {status:'error'}` — el código HTTP es lo que un monitor necesita. **Público a propósito**: no expone nada sensible y los healthchecks no deben pelear con auth. Lo consume `health-monitor.yml` (cada 30 min) |
+| `GET /api/version` | Versión desplegada + changelog (alimentan el diálogo de actualización de la app) | `200 {version, changelog, timestamp}` |
+| `GET /api/release` | Proxy de la última release APK del repo `PalomaGest-APK` (auto-actualización de la APK) | `200` **fail-closed** (PG-15): sin release verificable responde `available:false` + `reason` y `apkUrl:null` — nunca un APK sin digest verificable |
+| `GET /api` (raíz) | **No existe** — sin endpoint genérico | `404` |
+
+> El catálogo médico `GET /api/treatments/medical-knowledge` también es público y lleva
+> `disclaimer` por contrato (ítem 4): cualquier consumidor del catálogo recibe el aviso
+> veterinario, no solo la UI del formulario.
+
+Contrato verificado por: compuerta estática `src/lib/__tests__/no-generic-api-endpoint.test.ts`
+(la raíz no puede volver a crecer) + smoke diario de producción (`GET /api` raíz → 404).
+
 ### Checklist de Verificación:
 
 - [ ] App abre desde el botón del bot de Telegram
