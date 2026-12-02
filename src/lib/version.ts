@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.22.0';
+export const APP_VERSION = '4.22.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.22.1',
+    date: '2026-12-02',
+    title: 'Blindaje del servidor: memoria acotada y logs sin datos personales',
+    changes: [
+      '🧱 El sistema anti-abusos nunca más puede crecer sin límite en memoria: el mapa de control de ritmo tiene ahora un tope duro de 10.000 claves (se limpian las caducadas y se expulsa la más antigua antes de crecer)',
+      '🔒 Los registros internos del servidor no guardan identificadores de usuarios, pagos ni credenciales: se corrigieron 16 puntos que filtraban datos (user id, ids de cargos y transacciones) — los eventos quedan, los datos personales no',
+      '🚧 Compuerta permanente en el pipeline: cualquier cambio futuro que registre un identificador de usuario o de pago en los logs detiene el build — la clase completa de filtraciones no puede volver a entrar',
+      '📦 Mantenimiento interno de la auditoría de seguridad (Fase 4): sin más cambios visibles para ti',
+    ],
+  },
   {
     version: '4.22.0',
     date: '2026-12-02',

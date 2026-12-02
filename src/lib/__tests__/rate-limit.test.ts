@@ -17,6 +17,7 @@ import {
   checkLicenseValidateRateLimit,
   checkUploadRateLimit,
   getClientIP,
+  RATE_LIMIT_MAX_KEYS,
 } from '@/lib/rate-limit';
 
 // v4.3.3 (P1-14): los helpers sensibles son ASYNC y persisten en la
@@ -252,5 +253,63 @@ describe('getClientIP', () => {
       },
     });
     expect(getClientIP(request)).toBe('203.0.113.50');
+  });
+});
+
+// ============================================
+// TOPE DURO DEL MAPA (B3, ítem 6, plan fase 4, v4.22.1)
+// ============================================
+// El riesgo del informe: la limpieza periódica cada 5 min NO acota el
+// tamaño ENTRE limpiezas — una ráfaga de IPs únicas podía crecer el
+// mapa sin límite. Estos tests prueban el contrato del tope con
+// EVIDENCIA CONDUCTUAL (el mapa es privado del módulo):
+//   - expulsión: una clave expulsada reinicia su ventana (segunda
+//     llamada permitida de nuevo);
+//   - supervivencia: una clave NO expulsada mantiene su contador
+//     (segunda llamada denegada).
+// Corren AL FINAL del archivo a propósito: llenan el mapa compartido
+// del módulo con claves cap-test:* y podrían expulsar contadores de
+// tests anteriores si se ejecutasen antes (los tests previos usan
+// claves distintas y ya terminaron).
+// ============================================
+describe('Tope duro del rateLimitMap (B3, ítem 6, v4.22.1)', () => {
+  const LIVE_WINDOW = 60_000; // ventana viva: no caduca durante el test
+
+  it('el mapa jamás supera el tope: la clave más antigua se expulsa al llenarse', () => {
+    // Llenar MÁS claves únicas que el tope (simula la ráfaga de IPs):
+    // cada inserción nueva con el mapa lleno expulsa la más antigua.
+    for (let i = 0; i < RATE_LIMIT_MAX_KEYS + 2_000; i++) {
+      const r = checkRateLimit(`cap-test:${i}`, 1, LIVE_WINDOW);
+      expect(r.allowed).toBe(true); // primera llamada de cada clave
+    }
+    // 'cap-test:0' fue la primera insertada → expulsada por las 2.000
+    // últimas. Evidencia conductual de la expulsión: su segunda llamada
+    // vuelve a estar PERMITIDA (la ventana se reinició al reinsertarse).
+    const evicted = checkRateLimit('cap-test:0', 1, LIVE_WINDOW);
+    expect(evicted.allowed).toBe(true);
+    // La ÚLTIMA clave sigue en el mapa: su segunda llamada se deniega
+    // (el contador de la primera llamada sobrevivió).
+    const last = checkRateLimit(`cap-test:${RATE_LIMIT_MAX_KEYS + 1_999}`, 1, LIVE_WINDOW);
+    expect(last.allowed).toBe(false);
+  });
+
+  it('tope: purga las expiradas ANTES de expulsar vivas', () => {
+    // 9.999 claves con ventana de 1 ms (expiran al instante, pero
+    // permanecen en el mapa: la limpieza periódica no corre en el test)
+    // + 1 clave viva al final del orden de inserción.
+    for (let i = 0; i < RATE_LIMIT_MAX_KEYS - 1; i++) {
+      checkRateLimit(`cap-purge:${i}`, 1, 1);
+    }
+    const live = checkRateLimit('cap-purge:VIVA', 1, LIVE_WINDOW);
+    expect(live.allowed).toBe(true);
+
+    // Esta inserción dispara el tope: las 9.999 expiradas se purgan y
+    // la clave VIVA NO se expulsa (la purga liberó espacio de sobra).
+    checkRateLimit('cap-purge:NUEVA', 1, LIVE_WINDOW);
+
+    // Evidencia conductual: la clave viva MANTIENE su contador (segunda
+    // llamada denegada — no fue expulsada por la inserción nueva).
+    const liveSecond = checkRateLimit('cap-purge:VIVA', 1, LIVE_WINDOW);
+    expect(liveSecond.allowed).toBe(false);
   });
 });

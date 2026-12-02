@@ -86,6 +86,13 @@ jobs:
       - name: Verificar SW (sin caché de /api) (bloqueante)
         run: node scripts/verify-sw.mjs
 
+      # Fase 4 (B3, ítem 7): compuerta de logs — ningún console.* de
+      # src/ puede registrar identificadores de usuarios/pagos/credenciales
+      # (validada en ambos sentidos: pasa contra v4.22.1 y FALLA ante un
+      # ofensor sintético — ver docs/plan-fase4-endurecimiento.md §B3)
+      - name: Verificar logs (sin identificadores) (bloqueante)
+        run: node scripts/verify-logs.mjs
+
       # P1-15 (I-10, auditoría 2026-11-10): el CI no notificaba
       # fallos a nadie. Alerta best-effort al admin por el bot de
       # Telegram; sin secrets configurados avisa en el log y sale 0

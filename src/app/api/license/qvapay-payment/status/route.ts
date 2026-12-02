@@ -120,8 +120,11 @@ export async function GET(request: NextRequest) {
     // otro importe no activa NADA, aunque QvaPay diga 'paid')
     const amountOk = Math.abs(tx.amount - PRO_LICENSE_PRICE_QUSD) <= 0.001;
     if (!amountOk || tx.remoteId !== userId) {
+      // B3 (ítem 7, plan fase 4): sin remoteId/userId en el log — el
+      // evento (factura rechazada por importe o titular) queda para
+      // trazabilidad; los identificadores no viajan a los logs.
       console.error(
-        `[QVAPAY STATUS] Factura pagada rechazada (amount=${tx.amount}, remoteId=${tx.remoteId}, user=${userId})`
+        `[QVAPAY STATUS] Factura pagada rechazada (amount=${tx.amount})`
       );
       return NextResponse.json({ status: 'rejected' });
     }
@@ -136,7 +139,9 @@ export async function GET(request: NextRequest) {
     const expiresAt = await activateQvaPayLicense(userId, uuid);
     await approvePendingManualRequests(userId);
 
-    console.log('[QVAPAY STATUS] Licencia activada (vía consulta) para', userId);
+    // B3 (item 7, plan fase 4): sin userId en el log — el evento queda
+  // para trazabilidad; el identificador no viaja a los logs de Vercel.
+  console.log('[QVAPAY STATUS] Licencia activada (vía consulta)');
     return NextResponse.json({
       status: 'activated',
       isPremium: true,

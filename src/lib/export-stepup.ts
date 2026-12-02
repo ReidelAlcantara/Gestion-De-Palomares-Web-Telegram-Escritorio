@@ -93,8 +93,10 @@ export async function createStepUpChallenge(
     },
   });
 
+  // B3 (ítem 7, plan fase 4): sin userId en el log — el identificador
+  // ya está en el contexto de la request que dispara el paso; aquí solo
+  // el evento operativo (propósito + timestamp) para trazabilidad.
   console.log(`[STEP-UP ${purpose}] challenge creado`, {
-    userId,
     at: now.toISOString(),
     expiresInSeconds: TTL_MS / 1000,
   });
@@ -131,7 +133,7 @@ async function verifyWithDb(
     where: { userId_purpose: { userId, purpose } },
   });
   if (!challenge) {
-    console.warn(`[STEP-UP ${purpose}] verificación sin challenge`, { userId, at: new Date().toISOString() });
+    console.warn(`[STEP-UP ${purpose}] verificación sin challenge`, { at: new Date().toISOString() });
     return { ok: false, reason: 'no-challenge' };
   }
   if (challenge.consumedAt) {
@@ -139,12 +141,12 @@ async function verifyWithDb(
   }
   if (Date.now() > challenge.expiresAt.getTime()) {
     await db.stepUpChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
-    console.warn(`[STEP-UP ${purpose}] código caducado`, { userId, at: new Date().toISOString() });
+    console.warn(`[STEP-UP ${purpose}] código caducado`, { at: new Date().toISOString() });
     return { ok: false, reason: 'expired' };
   }
   if (challenge.attempts >= MAX_ATTEMPTS) {
     await db.stepUpChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
-    console.warn(`[STEP-UP ${purpose}] intentos agotados`, { userId, at: new Date().toISOString() });
+    console.warn(`[STEP-UP ${purpose}] intentos agotados`, { at: new Date().toISOString() });
     return { ok: false, reason: 'too-many' };
   }
 
@@ -155,7 +157,6 @@ async function verifyWithDb(
       data: { attempts: { increment: 1 } },
     });
     console.warn(`[STEP-UP ${purpose}] código incorrecto`, {
-      userId,
       attempts: challenge.attempts + 1,
       at: new Date().toISOString(),
     });
@@ -172,7 +173,7 @@ async function verifyWithDb(
     return { ok: false, reason: 'already-used' };
   }
 
-  console.log(`[STEP-UP ${purpose}] autorizado`, { userId, at: new Date().toISOString() });
+  console.log(`[STEP-UP ${purpose}] autorizado`, { at: new Date().toISOString() });
   return { ok: true };
 }
 

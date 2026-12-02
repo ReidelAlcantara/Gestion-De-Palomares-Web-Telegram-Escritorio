@@ -110,7 +110,9 @@ export async function POST(request: NextRequest) {
     //  nivel global impide la doble activación incluso si el mismo
     //  cargo llegara referenciado desde otra cuenta)
     if (await isQvaPayChargeProcessed(transactionUuid)) {
-      console.log('[QVAPAY WEBHOOK] Pago ya procesado (reintento):', transactionUuid);
+      // B3 (ítem 7): sin transactionUuid en el log — idempotencia
+      // observable por el evento, sin filtrar el identificador de pago.
+      console.log('[QVAPAY WEBHOOK] Pago ya procesado (reintento)');
       return NextResponse.json({ ok: true });
     }
 
@@ -120,7 +122,9 @@ export async function POST(request: NextRequest) {
     await activateQvaPayLicense(user.id, transactionUuid);
     await approvePendingManualRequests(user.id);
 
-    console.log('[QVAPAY WEBHOOK] Licencia activada para', user.id);
+    // B3 (ítem 7): sin user.id en el log — el evento (licencia activada)
+    // queda para trazabilidad; el identificador no viaja a los logs.
+    console.log('[QVAPAY WEBHOOK] Licencia activada');
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('[QVAPAY WEBHOOK] Error:', error);

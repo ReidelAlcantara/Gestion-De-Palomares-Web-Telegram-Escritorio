@@ -237,7 +237,9 @@ export async function GET(request: NextRequest) {
             }
           }
         } catch (error) {
-          console.error(`Error procesando usuario ${user.id}:`, error);
+          // B3 (item 7): sin user.id — el error conserva el contexto operativo
+          // (usuario del bucle identificado por fila en BD), el log no filtra.
+          console.error('Error procesando usuario en el snapshot mensual:', error);
           results.errors++;
         }
       }

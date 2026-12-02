@@ -6,7 +6,8 @@
 > identidad `Reidel Alcantara <reidelalcantarac@gmail.com>` y el deploy del reemplazo salió
 > **READY**, producción sin cambios de contenido).
 >
-> **Estado: EN EJECUCIÓN (B0 ✓ plan) — resto pendiente.**
+> **Estado: EN EJECUCIÓN — B0 ✓ · B1 ✓ (v4.21.1, PR #18) · B2 ✓ (v4.22.0, PR #19, deploy
+> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20) — resto pendiente (B4-B6).**
 >
 > **Criterio de salida del informe (§7 dictamen):** pruebas dinámicas con la configuración
 > equivalente a producción documentadas; superficie de endurecimiento cerrada con evidencia.
@@ -85,24 +86,42 @@ se reintroduce; producción sigue sirviendo CSP enforce con script-src sin `unsa
 **Riesgo que cierra:** crecimiento no acotado de `rateLimitMap` bajo ráfagas (ítem 6) y
 filtración de identificadores de usuario/pago a los logs de Vercel (ítem 7).
 
-- **Ítem 6:** `rate-limit.ts` gana **tope duro** (`RATE_LIMIT_MAX_KEYS = 10.000`): al
-  insertar una clave nueva con el mapa lleno se purgan las expiradas y, si sigue lleno, se
-  expulsa la clave más antigua (mismo contrato LRU del sessionCache) — el limitador JAMÁS
-  se convierte en el vector de agotamiento que protege. Test de tope + aislamiento.
-  Documentar el **inventario completo de caches en memoria** (los 5, con tope+TTL) en este
-  plan (tabla de cierre).
-- **Ítem 7 (barrido):** los 5 hallazgos se corrigen sin perder trazabilidad operativa:
-  `export-stepup.ts` deja de loguear `userId` (queda propósito + timestamp; el userId ya
-  está en el contexto de la request), webhook de Telegram no loguea `chargeId`, webhook de
-  QvaPay no loguea `transactionUuid` ni `user.id` (eventos equivalentes sin identificadores).
-  Los 200 restantes se documentan como revisados (loguean el error o mensajes sin payload).
-- **Compuerta permanente:** `scripts/verify-logs.mjs` — barrido estático bloqueante en CI
-  (patrón `verify-sw.mjs`): ningún `console.*` en `src/` (fuera de tests) puede contener
+**Estado: COMPLETADO (v4.22.1, PR #20).** Barrido real más estricto que el plan: encontró
+**16** filtraciones (no las 5 documentadas) — el análisis de argumentos con interpolaciones
+`${...}` detectó template literals que un grep ingenuo enmascara.
+
+- **Ítem 6 ✓:** `rate-limit.ts` gana **tope duro** (`RATE_LIMIT_MAX_KEYS = 10.000`, exportado
+  para los tests): al insertar una clave nueva con el mapa lleno se purgan las expiradas y,
+  si sigue lleno, se expulsa la clave más antigua (mismo contrato LRU del sessionCache) — el
+  limitador JAMÁS se convierte en el vector de agotamiento que protege. Contrato documentado:
+  expulsar RELAJA el tope de esa clave (su ventana se reinicia) pero acota la memoria.
+  Tests del tope (2) con evidencia conductual: clave expulsada reinicia ventana; la última
+  mantiene contador; purga de expiradas ANTES de expulsar vivas.
+- **Ítem 7 ✓ (barrido de las 16):** además de las 5 del plan (export-stepup userId ×6 en
+  realidad, telegram chargeId ×2, qvapay transactionUuid + user.id), el barrido encontró y
+  corrigió: `license/qvapay-payment/status` (interpolación de `userId`/`tx.remoteId` en
+  template literal + log posterior con userId), `webhooks/telegram` (`target.user.id`),
+  `statistics/monthly-snapshot` (`user.id`) y `telegram-notify` (volcado de 300 chars del
+  cuerpo de la API de Telegram — puede ecoar chat_ids y contenido). Los eventos quedan para
+  trazabilidad; los identificadores no viajan a los logs.
+- **Compuerta permanente ✓:** `scripts/verify-logs.mjs` — barrido estático BLOQUEANTE en CI
+  (patrón `verify-sw.mjs`): ningún `console.*` en `src/` (fuera de tests) puede registrar
   identificadores sensibles (`userId`, `user.id`, `initData`, `init_data`, `token`, `secret`,
-  `password`, `payload`, `body`, `chargeId`, `transactionUuid`, observaciones…). Validado en
-  ambos sentidos contra el código actual y contra una línea maliciosa sintética.
-- **Pruebas:** test del tope del mapa + verificación de los mensajes corregidos + compuerta
-  en CI.
+  `password`, `payload`, `body`, `chargeId`, `transactionUuid`, `remoteId`, `telegramId`,
+  `credential`, `observaciones`…). Analiza argumentos con paréntesis balanceados, quita
+  literales de cadena y CONSERVA las interpolaciones `${...}` (el texto plano es mensaje,
+  la interpolación es valor real en runtime). **Validada en ambos sentidos**: pasa contra
+  v4.22.1 (205 llamadas, 0 sensibles) y FALLA ante un ofensor sintético (3 detecciones:
+  userId y chargeId como argumentos + userId interpolado).
+- **Inventario de caches en memoria (tabla de cierre, ítem 6):**
+
+| Cache | Archivo | Tope duro | TTL | Notas |
+|---|---|---|---|---|
+| sessionCache | `session.ts` | 2.000 entradas | 60 s | LRU real (borrar+reinsertar refresca recencia); tokenHash → userId |
+| seenNonces | `qvapay.ts` | poda al exceder 1.000 | 24 h (`INIT_DATA_MAX_AGE`) | anti-replay del init_data de QvaPay |
+| txQueryCache | `qvapay.ts` | poda al exceder 500 | 10 s | estado de transacciones QvaPay |
+| guardCache | `license-guard.ts` | 1.000 entradas | 5 min con licencia / 60 s sin | licencia verificada por userId |
+| rateLimitMap | `rate-limit.ts` | **10.000 claves (nuevo, v4.22.1)** | ventana del limitador | purga de expiradas + expulsión de la más antigua |
 
 **Aceptación B3:** el mapa de rate-limit jamás supera el tope aunque entren millones de
 claves (test); ningún log de servidor lleva identificadores de usuario/pago; la compuerta
@@ -195,3 +214,20 @@ fechada; el checklist del pentest autorizado está entregado.
 
 - **B0 (2026-12-02):** plan + corrección previa de la autoría del commit de cierre de la
   Fase 3 (`1c99c2e` → `a79ee51`, deploy BLOCKED → READY).
+- **B1 (2026-12-02):** `chart.tsx` eliminado (código muerto con el único
+  `dangerouslySetInnerHTML`), compuerta `no-dangerous-html.test.ts` en la suite, decisión
+  CSP style-src documentada en `csp.ts`. v4.21.1, PR #18, CI verde, deploy READY.
+- **B2 (2026-12-02):** disclaimer veterinario por contrato (fuente única
+  `medical-disclaimer.ts` + consumo en el formulario), endpoints operativos documentados
+  en DEPLOY.md con `/api` raíz → 404 verificado en producción, compuerta
+  `no-generic-api-endpoint.test.ts`, pasos manuales (revisión veterinaria) en
+  `fase4-pasos-manuales.md`. v4.22.0, PR #19 (+fix del hallazgo Codex P2 sobre la
+  afirmación de auth en DEPLOY.md: acotada con barrido real de las 90 rutas), CI verde,
+  deploy READY (`dpl_2nuDJotAg77bHdQauqduSDKTHNpW`), smoke de producción en verde
+  (versión 4.22.0, /api 404, health db up, disclaimer visible en el contrato).
+- **B3 (2026-12-02):** tope duro `RATE_LIMIT_MAX_KEYS = 10.000` del `rateLimitMap`
+  (purga de expiradas + expulsión de la más antigua; tests de expulsión y purga),
+  barrido de 16 filtraciones de identificadores en logs (el plan documentaba 5; el análisis
+  de interpolaciones `${...}` encontró las 11 restantes), compuerta `scripts/verify-logs.mjs`
+  bloqueante en CI validada en ambos sentidos, inventario de los 5 caches con valores
+  verificados. v4.22.1, PR #20.
