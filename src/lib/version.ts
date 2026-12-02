@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.16.0';
+export const APP_VERSION = '4.17.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.17.0',
+    date: '2026-12-02',
+    title: 'Los reportes descansan: cuotas de uso para estadísticas y paneles',
+    changes: [
+      '⏱️ Las Estadísticas, el Dashboard, el resumen financiero y el panel de administración ahora tienen un límite de consultas por usuario en ventanas de 10 minutos — nadie puede martillarlos para agotar el servicio',
+      '🛑 Al alcanzar el tope, la app responde con un aviso claro y te dice en cuántos segundos podrás volver a consultar',
+      '🧾 El conteo vive en el servidor compartido: el tope es exacto aunque la app se sirva desde varias instancias a la vez',
+      '📊 Sin cambios en los datos: los reportes siguen calculándose en la base de datos, con los mismos números y la misma pantalla',
+    ],
+  },
   {
     version: '4.16.0',
     date: '2026-12-01',

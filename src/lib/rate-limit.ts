@@ -207,6 +207,58 @@ export function checkUploadRateLimit(userId: string) {
   return checkRateLimit(`upload:${userId}`, 30, 10 * 60 * 1000);
 }
 
+// ============================================
+// CUOTAS A REPORTES COSTOSOS (Fase 3, ítem 8 de la auditoría §7)
+// ============================================
+// Los reportes agregados (estadísticas, dashboard, summary, admin) corren
+// entre 5 y 15+ queries por petición en Neon: un usuario autenticado
+// martillándolos convierte el dashboard en un vector de agotamiento de
+// recursos (compute compartido del plan free). La cuota es por userId
+// (todas las rutas ya exigieron sesión ANTES de llegar aquí) y usa el
+// contador PERSISTIDO — el objetivo es proteger la BD y el tope debe ser
+// EXACTO entre instancias de Vercel: el bypass multi-instancia del
+// limitador en memoria relajaría justo lo que esta cuota endurece.
+// Degradación: idéntica a la de PG-14 (BD no accesible → memoria 30 s).
+//
+// Presupuestos (10 min por usuario):
+//   - statistics: 30 — pantalla bajo demanda, 15+ queries por carga; el
+//     smoke diario toca /api/version, no esta ruta.
+//   - dashboard/stats: 60 — portada de la app; el pull-to-refresh de una
+//     sesión normal no se acerca.
+//   - dashboard/activity: 120 — feed ligero (ya acotado a 50 filas).
+//   - transactions/summary: 60 — 2 groupBy por carga de CompraVenta.
+//   - admin/stats: 30 — ya gated a administrador.
+export type ReportKind =
+  | 'statistics'
+  | 'dashboard-stats'
+  | 'dashboard-activity'
+  | 'transactions-summary'
+  | 'admin-stats';
+
+export const REPORT_RATE_LIMITS: Record<ReportKind, { max: number; windowMs: number }> = {
+  statistics: { max: 30, windowMs: 10 * 60 * 1000 },
+  'dashboard-stats': { max: 60, windowMs: 10 * 60 * 1000 },
+  'dashboard-activity': { max: 120, windowMs: 10 * 60 * 1000 },
+  'transactions-summary': { max: 60, windowMs: 10 * 60 * 1000 },
+  'admin-stats': { max: 30, windowMs: 10 * 60 * 1000 },
+};
+
+export function checkReportRateLimit(userId: string, kind: ReportKind): Promise<RateLimitResult> {
+  const { max, windowMs } = REPORT_RATE_LIMITS[kind];
+  return dbCheckRateLimit(`report:${kind}:${userId}`, max, windowMs);
+}
+
+/** Respuesta 429 estándar de cuota de reporte (con Retry-After). */
+export function reportQuotaResponse(retryAfter?: number): Response {
+  const seconds = Math.max(1, Math.ceil(retryAfter ?? 60));
+  return Response.json(
+    {
+      error: `Has alcanzado el límite de consultas de este reporte. Inténtalo de nuevo en ${seconds} s.`,
+    },
+    { status: 429, headers: { 'Retry-After': String(seconds) } }
+  );
+}
+
 // /auth/google (+ /auth/google/callback): máximo 10 intentos por 15
 // minutos por IP (el ID token lo firma Google, pero limitamos igual
 // para no quemar la cuota de tokeninfo ni permitir probing de

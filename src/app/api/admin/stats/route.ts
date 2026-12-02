@@ -28,6 +28,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
 import { APP_VERSION } from '@/lib/version';
+import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
 
 // Ventanas de actividad
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,6 +55,13 @@ export async function GET(request: NextRequest) {
     // 3. Verificar permisos de administrador
     if (!(await isAdminUser(userId))) {
       return NextResponse.json({ error: 'Forbidden. Solo administrador.' }, { status: 403 });
+    }
+
+    // Fase 3 (ítem 8): cuota por administrador ANTES de la batería de
+    // counts (40+ queries por carga del panel admin)
+    const quota = await checkReportRateLimit(userId, 'admin-stats');
+    if (!quota.allowed) {
+      return reportQuotaResponse(quota.retryAfter);
     }
 
     const now = new Date();

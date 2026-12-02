@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
 
 /** Texto del evento de cría según el estado (male × female). */
 function breedingText(state: string, male: string, female: string): string {
@@ -42,6 +43,12 @@ export async function GET(request: NextRequest) {
     const userId = await extractUserId(request);
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Fase 3 (ítem 8): cuota por usuario antes del merge de 5 entidades
+    const quota = await checkReportRateLimit(userId, 'dashboard-activity');
+    if (!quota.allowed) {
+      return reportQuotaResponse(quota.retryAfter);
     }
 
     // ?limit validado (default 8, 1-50) — mismo patrón de paginación
