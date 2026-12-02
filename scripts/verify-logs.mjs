@@ -113,9 +113,16 @@ function extractArgs(src, openIdx) {
 }
 
 /** Quita literales de cadena; de los template literals deja SOLO las
- * interpolaciones ${...} (el texto plano es mensaje, no valor). */
+ * interpolaciones ${...} (el texto plano es mensaje, no valor).
+ * ANTES de quitar los literales normaliza el acceso por corchetes con
+ * clave literal — user['id'] → user.id — para que esa notación no evade
+ * la detección (hallazgo Codex P2 del PR #20: si el literal 'id' se
+ * elimina primero, queda user[] y \buser\.id\b no coincide). */
 function stripStrings(argText) {
-  let t = argText.replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
+  // user['id'] / user["id"] / session['token'] → user.id / session.token
+  // (normalización SOLO para el análisis; el código fuente no se toca)
+  let t = argText.replace(/\[\s*(['"])([A-Za-z_$][\w$]*)\1\s*\]/g, '.$2');
+  t = t.replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
   t = t.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
   t = t.replace(/`(?:[^`\\]|\\.)*?`/g, (m) => {
     const interps = m.match(/\$\{[^}]*\}/g) || [];

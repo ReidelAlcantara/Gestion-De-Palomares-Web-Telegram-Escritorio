@@ -312,4 +312,29 @@ describe('Tope duro del rateLimitMap (B3, ítem 6, v4.22.1)', () => {
     const liveSecond = checkRateLimit('cap-purge:VIVA', 1, LIVE_WINDOW);
     expect(liveSecond.allowed).toBe(false);
   });
+
+  it('recencia LRU: una clave ACTIVAMENTE usada sobrevive a la expulsión (Codex P2)', () => {
+    // Clave A insertada PRIMERA y con el presupuesto agotado (denegada
+    // en su segunda llamada — pero ese acceso REFRESCA su recencia).
+    checkRateLimit('cap-lru:A', 1, LIVE_WINDOW);
+    // Llenar el resto del mapa (A queda como la más antigua por
+    // INSERCIÓN, pero la más reciente por USO tras su 2ª llamada).
+    for (let i = 0; i < RATE_LIMIT_MAX_KEYS - 1; i++) {
+      checkRateLimit(`cap-lru:k${i}`, 1, LIVE_WINDOW);
+    }
+    const deniedA = checkRateLimit('cap-lru:A', 1, LIVE_WINDOW);
+    expect(deniedA.allowed).toBe(false); // presupuesto agotado + recencia refrescada
+    // Inserción nueva con el mapa lleno → expulsa la MENOS reciente
+    // (cap-lru:k0, la primera de las "relleno"), NO a A.
+    checkRateLimit('cap-lru:NUEVA', 1, LIVE_WINDOW);
+    // Evidencia conductual: A NO fue expulsada — su contador sobrevive
+    // (tercera llamada sigue denegada; si hubiera sido expulsada, la
+    // ventana se habría reiniciado y estaría PERMITIDA).
+    const thirdA = checkRateLimit('cap-lru:A', 1, LIVE_WINDOW);
+    expect(thirdA.allowed).toBe(false);
+    // Y la clave expulsada sí reinició su ventana (segunda llamada
+    // permitida de nuevo): expulsión = k0, no A.
+    const k0second = checkRateLimit('cap-lru:k0', 1, LIVE_WINDOW);
+    expect(k0second.allowed).toBe(true);
+  });
 });
