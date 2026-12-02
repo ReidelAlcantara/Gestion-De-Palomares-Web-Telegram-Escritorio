@@ -292,7 +292,11 @@ describe('F9: contrato de casing de los alias SQL del informe (bug v4.23.0 corre
   // ir entrecomillado, y los que el formateo lee por nombre deben existir.
   it('ningún alias con mayúscula queda sin comillas (PG lo doblaría a minúsculas)', () => {
     const src = readFileSync(join(ROOT, 'scripts/qvapay-postlaunch.mjs'), 'utf8');
-    const unquoted = [...src.matchAll(/\bAS\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)].map((m) => m[1]);
+    // 'TRANSACTION' no es un alias: aparece en el SET SESSION CHARACTERISTICS
+    // AS TRANSACTION READ ONLY de la sesión de solo lectura
+    const unquoted = [...src.matchAll(/\bAS\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)]
+      .map((m) => m[1])
+      .filter((a) => a !== 'TRANSACTION');
     const conMayuscula = unquoted.filter((a) => /[A-Z]/.test(a));
     expect(
       conMayuscula,
