@@ -6,10 +6,11 @@
 > identidad `Reidel Alcantara <reidelalcantarac@gmail.com>` y el deploy del reemplazo salió
 > **READY**, producción sin cambios de contenido).
 >
-> **Estado: EN EJECUCIÓN — B0 ✓ · B1 ✓ (v4.21.1, PR #18) · B2 ✓ (v4.22.0, PR #19, deploy
-> READY + smoke verde) · B3 ✓ (v4.22.1, PR #20, deploy READY + smoke) · B4 ✓ (v4.22.2, PR #21,
-> deploy READY + smoke + validación de rama sintética run 46943199843) · B5 ✓ (PR #23, DAST
-> 18/18 contra producción) — pendiente B6 (cierre).**
+> **Estado: COMPLETADA (2026-12-02) — B0 ✓ · B1 ✓ (v4.21.1, PR #18) · B2 ✓ (v4.22.0, PR #19,
+> deploy READY + smoke verde) · B3 ✓ (v4.22.1, PR #20, deploy READY + smoke) · B4 ✓ (v4.22.2,
+> PR #21, deploy READY + smoke + validación de rama sintética run 46943199843) · B5 ✓ (PR #23,
+> DAST 18/18 contra producción) · B6 ✓ (seguimiento + matriz + §3 rotación). Cierre documentado
+> en docs/SEGUIMIENTO-2026-12-02-FASE4-ENDURECIMIENTO.md.**
 >
 > **Criterio de salida del informe (§7 dictamen):** pruebas dinámicas con la configuración
 > equivalente a producción documentadas; superficie de endurecimiento cerrada con evidencia.
@@ -241,6 +242,11 @@ fechada; el checklist del pentest autorizado está entregado.
 
 ## B6 — Cierre de la fase (documentación) · sin versión
 
+**Estado: COMPLETADO (2026-12-02).** `docs/SEGUIMIENTO-2026-12-02-FASE4-ENDURECIMIENTO.md`:
+cadena B0→B5 (PRs, CI, deploys, evidencias), matriz de verificación real de los 9 criterios
+de salida del informe §7, versionado de la fase (4.21.1→4.22.2), registro de las 7 incidencias
+del camino y checklist de rotación de credenciales. §3 de fase4-pasos-manuales redactado.
+
 - `docs/SEGUIMIENTO-<fecha>-FASE4-ENDURECIMIENTO.md`: cadena B0→B5 con PRs, CI, deploys y
   evidencias; matriz de verificación real; criterios de salida del informe §7 verificados.
 - Estado COMPLETADO en este plan.
@@ -308,3 +314,7 @@ fechada; el checklist del pentest autorizado está entregado.
   headers/CSP. **18/18 contra producción** desde el sandbox (pre-validadas con curl;
   hallazgo documentado: PUT / responde 200 con render benigno — sin riesgo). Checklist del
   pentest manual en fase4-pasos-manuales §2. Sin bump (solo tests + docs). PR #23.
+- **B6 (2026-12-02):** cierre de la fase: SEGUIMIENTO-2026-12-02-FASE4-ENDURECIMIENTO.md
+  (cadena B0→B5 con evidencias, matriz de los 9 criterios con verificación real, incidencias,
+  rotación de credenciales) + §3 de fase4-pasos-manuales + estado COMPLETADA del plan. Sin
+  bump (documentación).

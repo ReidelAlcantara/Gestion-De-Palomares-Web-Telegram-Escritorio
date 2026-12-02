@@ -119,9 +119,18 @@ Todo vive en **un solo archivo**: `src/app/api/treatments/medical-knowledge/rout
 - [ ] **Ejecutado por (empresa/profesional):** ______________________
 - [ ] **Fecha de cierre:** ______________________
 
-## 3. Rotación de credenciales (Vercel/GitHub/Neon, plan §B6) — pendiente de redactar al cerrar B6
+## 3. Rotación de credenciales (Vercel/GitHub/Neon, plan §B6 — compromiso §D9 al cierre de fases 3-4)
 
-> Borrador vigente mientras tanto: sección "2. Rotación de credenciales" de
-> `docs/fase3-pasos-manuales.md` (Vercel: Settings → Tokens → nuevo → actualizar secrets →
-> revocar viejo · GitHub: Developer settings → PAT → rotar · Neon: Console → API keys →
-> regenerar · tras rotar: verificar CI verde + deploy sano).
+> El checklist detallado paso a paso (orden, dónde actualizar y verificación post-rotación)
+> vive en `docs/SEGUIMIENTO-2026-12-02-FASE4-ENDURECIMIENTO.md` §"Rotación de credenciales".
+> Resumen operativo:
+
+- [ ] **GitHub PAT:** Developer settings → PAT → generar nuevo → verificar push/PR → revocar viejo.
+- [ ] **Vercel:** Settings → Tokens → crear (scope del proyecto) → verificar deploy READY → revocar viejo.
+- [ ] **Neon:** Console → API keys → regenerar → verificar backup semanal + connection string intacta.
+- [ ] **Post-rotación:** CI verde en un PR + deploy READY + backup Neon completando + gitleaks verde.
+- [ ] **Fecha de rotación completada:** ______________________
+
+> Nota: ningún secret de CI depende del PAT/Vercel/Neon token del dueño (los workflows usan
+> el `GITHUB_TOKEN` efímero; Neon backup usa `NEON_DATABASE_URL`). Los tokens rotados son los
+> del flujo de desarrollo facilitados al agente (§D9).
