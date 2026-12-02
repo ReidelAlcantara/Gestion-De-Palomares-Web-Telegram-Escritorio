@@ -73,8 +73,10 @@ export async function sendTelegramApi(
     });
 
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      console.error(`[TELEGRAM] ${method} ${res.status}:`, body.slice(0, 300));
+      // B3 (item 7, plan fase 4): sin volcado del cuerpo de la respuesta —
+      // el body de la API de Telegram puede ecoar chat_ids y contenido del
+      // mensaje; el método + código HTTP basta para el diagnóstico.
+      console.error(`[TELEGRAM] ${method} ${res.status}`);
       return false;
     }
     return true;

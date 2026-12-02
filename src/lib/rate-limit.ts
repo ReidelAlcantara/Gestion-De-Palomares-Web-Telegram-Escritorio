@@ -24,6 +24,40 @@ interface RateLimitEntry {
 
 const rateLimitMap = new Map<string, RateLimitEntry>();
 
+// ============================================
+// TOPE DURO DEL MAPA (B3, ítem 6, plan fase 4)
+// ============================================
+// La limpieza periódica cada 5 min NO acota el tamaño ENTRE limpiezas:
+// una ráfaga de IPs únicas (los limitadores por IP degradados al operar
+// sin BD) podía crecer el mapa sin límite dentro de la ventana — el
+// limitador se convertía en el vector de agotamiento que protegía.
+// Mismo contrato del sessionCache (src/lib/session.ts: tope + expulsión
+// de la más antigua): al insertar una clave nueva con el mapa lleno se
+// purgan las expiradas y, si sigue lleno, se expulsa la clave más
+// antigua. Contrato documentado: expulsar RELAJA el tope de esa clave
+// (su ventana se reinicia al volver a tocarla) pero acota la memoria
+// del proceso — un limitador degradado jamás es peor que sin limitador.
+export const RATE_LIMIT_MAX_KEYS = 10_000;
+
+function enforceMapCap(now: number): void {
+  if (rateLimitMap.size < RATE_LIMIT_MAX_KEYS) return;
+  // 1) Purga de expiradas: la mayoría de las claves de una ráfaga
+  //    corta caducan solas (barato: el mapa está acotado a 10k claves).
+  for (const [k, entry] of rateLimitMap) {
+    if (now > entry.resetAt) rateLimitMap.delete(k);
+  }
+  // 2) Sigue lleno → expulsar la MENOS recientemente usada (la primera
+  //    del Map: los accesos refrescan recencia reinsertando al final —
+  //    ver refreshRecency; mismo contrato LRU del sessionCache, hallazgo
+  //    Codex P2 del PR #20: la expulsión por orden de inserción pura
+  //    podía perder una clave ACTIVA bajo churn de claves nuevas).
+  while (rateLimitMap.size >= RATE_LIMIT_MAX_KEYS) {
+    const leastRecent = rateLimitMap.keys().next().value;
+    if (leastRecent === undefined) break; // mapa vacío: no puede ocurrir con size >= tope
+    rateLimitMap.delete(leastRecent);
+  }
+}
+
 // Limpieza periódica del mapa
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 minutos
 let lastCleanup = Date.now();
@@ -55,7 +89,11 @@ export function checkRateLimit(
   const existing = rateLimitMap.get(key);
 
   if (!existing || now > existing.resetAt) {
-    // Primera request o ventana expirada
+    // Primera request o ventana expirada — ANTES de insertar la clave
+    // nueva se aplica el tope duro (B3, ítem 6): el mapa jamás crece
+    // por encima de RATE_LIMIT_MAX_KEYS aunque entren millones de
+    // claves únicas en ráfaga.
+    enforceMapCap(now);
     rateLimitMap.set(key, {
       count: 1,
       resetAt: now + windowMs,
@@ -64,7 +102,10 @@ export function checkRateLimit(
   }
 
   if (existing.count >= maxRequests) {
-    // Rate limited
+    // Rate limited — el acceso cuenta como uso: refrescar recencia
+    // (hallazgo Codex P2: una clave activamente martillada NO es
+    // candidata a expulsión aunque sea antigua por inserción).
+    refreshRecency(key, existing);
     return {
       allowed: false,
       retryAfter: Math.ceil((existing.resetAt - now) / 1000),
@@ -72,12 +113,27 @@ export function checkRateLimit(
     };
   }
 
-  // Incrementar contador
+  // Incrementar contador — el acceso cuenta como uso: refrescar
+  // recencia (borrar + reinsertar manda la clave al final del Map,
+  // exactamente el patrón LRU del sessionCache en session.ts).
   existing.count++;
+  refreshRecency(key, existing);
   return {
     allowed: true,
     remaining: maxRequests - existing.count,
   };
+}
+
+/**
+ * LRU: refresca la recencia de una clave reinsertándola al final del
+ * orden del Map (los Map conservan el orden de INSERCIÓN, así que
+ * borrar + reinsertar la mueve al final). Sin esto, la expulsión del
+ * tope sería por orden de inserción pura y perdería claves ACTIVAS
+ * bajo churn de claves nuevas (hallazgo Codex P2 del PR #20).
+ */
+function refreshRecency(key: string, entry: RateLimitEntry): void {
+  rateLimitMap.delete(key);
+  rateLimitMap.set(key, entry);
 }
 
 // ============================================

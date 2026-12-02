@@ -158,7 +158,9 @@ export async function POST(request: NextRequest) {
 
           const alreadyProcessed = await isStarsChargeProcessed(chargeId);
           if (alreadyProcessed) {
-            console.log('[TELEGRAM WEBHOOK] Pago ya procesado (reintento):', chargeId);
+            // B3 (ítem 7): sin chargeId en el log — idempotencia observable
+            // por el evento, sin filtrar el identificador de pago.
+            console.log('[TELEGRAM WEBHOOK] Pago ya procesado (reintento)');
             return NextResponse.json({ ok: true });
           }
 
@@ -173,7 +175,9 @@ export async function POST(request: NextRequest) {
           try {
             await activateLicense(userId, 'STARS', chargeId);
           } catch (grantError) {
-            console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (transacción revertida — reintento podrá otorgar):', chargeId);
+            // B3 (ítem 7): sin chargeId en el log — el evento queda, el
+            // identificador de pago no viaja a los logs de Vercel.
+            console.error('[TELEGRAM WEBHOOK] Fallo al otorgar la licencia (transacción revertida — reintento podrá otorgar)');
             throw grantError;
           }
 
@@ -584,7 +588,7 @@ export async function POST(request: NextRequest) {
           if (channel) {
             await sendTelegramMessage(channel, '🎉 *¡Licencia Activada!* El administrador ha aprobado tu solicitud. Tu acceso premium es válido por 1 año.');
           } else {
-            console.warn('[TELEGRAM WEBHOOK] Usuario activado sin canal de Telegram para avisar:', target.user.id);
+            console.warn('[TELEGRAM WEBHOOK] Usuario activado sin canal de Telegram para avisar');
           }
         }
       }

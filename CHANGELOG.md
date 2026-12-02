@@ -4,6 +4,58 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.22.1] — 2026-12-02: Tope duro del limitador en memoria + logs sin identificadores + compuerta CI (ítems 6-7, plan fase 4)
+
+#### Contexto
+Bloque **B3 del plan fase 4** (docs/plan-fase4-endurecimiento.md §B3) — cierre del **ítem 6**
+(limitar el cache LRU en autenticación: `rateLimitMap` era el ÚNICO sin tope duro) + **ítem 7**
+(revisión de logs: tokens, initData, datos de usuarios, observaciones médicas, payloads de pago).
+
+#### Hallazgo (barrido real más estricto que el plan)
+El plan documentaba **5** filtraciones de identificadores en logs (export-stepup ×3,
+webhook de Telegram chargeId, webhook de QvaPay ×2). El barrido estático de las 205 llamadas
+`console.*` de `src/` — con análisis de argumentos (literales de cadena excluidos,
+interpolaciones `${...}` incluidas) — encontró **16**: además de las 5 del plan,
+`export-stepup` filtraba `userId` en 6 puntos (no 3), el webhook de Telegram logueaba
+`target.user.id`, el status de QvaPay interpolaba `userId`/`tx.remoteId` en un template
+literal (invisibles para un grep ingenuo), el snapshot mensual logueaba `user.id`, y
+`telegram-notify` volcaba 300 caracteres del cuerpo de la API de Telegram (puede ecoar
+chat_ids y contenido).
+
+#### Qué entra
+- **Ítem 6 — tope duro:** `rate-limit.ts` gana `RATE_LIMIT_MAX_KEYS = 10.000` con el mismo
+  contrato LRU del `sessionCache`: al insertar una clave nueva con el mapa lleno se purgan
+  las expiradas y, si sigue lleno, se expulsa la clave más antigua. Contrato documentado:
+  expulsar RELAJA el tope de esa clave (su ventana se reinicia) pero acota la memoria del
+  proceso — el limitador jamás se convierte en el vector de agotamiento que protege. Con la
+  BD accesible nada cambia: los limitadores sensibles corren persistidos en `rate_limit_hits`
+  (v4.3.3); el tope protege el fallback en memoria (y los limitadores baratos por IP).
+- **Ítem 7 — barrido:** las 16 filtraciones se corrigen sin perder trazabilidad: los eventos
+  quedan (challenge creado/caducado/incorrecto/autorizado, pago ya procesado, licencia
+  activada, factura rechazada, etc.) y los identificadores no viajan a los logs de Vercel.
+- **Compuerta permanente `scripts/verify-logs.mjs`** (patrón `verify-sw.mjs`, BLOQUEANTE en
+  CI): ningún `console.*` de `src/` (fuera de tests) puede registrar identificadores
+  sensibles (`userId`, `user.id`, `initData`, `token`, `secret`, `password`, `payload`,
+  `body`, `chargeId`, `transactionUuid`, `remoteId`, `telegramId`, `credential`,
+  `observaciones`…). Analiza argumentos con paréntesis balanceados, quita literales y
+  conserva las interpolaciones `${...}` — un `console.log('usuario ${user.id}')` falla.
+  **Validada en ambos sentidos**: pasa contra v4.22.1 (205 llamadas, 0 sensibles) y FALLA
+  ante un ofensor sintético (3 detecciones).
+- **Inventario completo de caches en memoria** (los 5, con tope + TTL) documentado en el
+  plan §B3: sessionCache 2000/60 s, seenNonces ≥1000/24 h, txQueryCache ≥500/10 s,
+  guardCache ≥1000/TTL, rateLimitMap **10000/TTL por ventana** (el único que faltaba).
+
+#### Pruebas
+- Tests nuevos del tope (2): expulsión de la más antigua con evidencia conductual (clave
+  expulsada reinicia ventana; la última clave mantiene contador) + purga de expiradas ANTES
+  de expulsar vivas. 937/937 local · tsc 0 · eslint 0/0 · verify-logs verde.
+
+#### Notas
+- Bump PATCH v4.22.1 (4 puntos: version.ts, package.json + lock, build.gradle 42201).
+  Sin release de APK (bloque web/server; APK vigente 4.14.0 por diseño).
+
+---
+
 ## [4.22.0] — 2026-12-02: Disclaimer veterinario por contrato + endpoints operativos documentados (ítems 4-5, plan fase 4)
 
 #### Contexto
