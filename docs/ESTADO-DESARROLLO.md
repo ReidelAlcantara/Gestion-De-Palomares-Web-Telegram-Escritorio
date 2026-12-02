@@ -44,8 +44,8 @@
 | F5 | Vinculación web/APK por código (`qvapay-link/start|status|confirm`, WebLoginScreen) + tabla `qvapay_charges` (deuda F4) | ✅ **COMPLETADA** (2026-11-08 sesión 7, ver §4-sexto — flujo completo verificado end-to-end en producción, deuda de idempotencia de F4 cerrada y probada en vivo) |
 | F6 | Limpieza v5.0: escritorio fuera + «Entrar con QvaPay» como 2ª identidad en la mini-app de Telegram (Telegram NO se elimina; Stars sigue) — redefinida 2026-11-09, plan v1.1 §7-F6 | ✅ **COMPLETADA** (2026-11-09 sesión 9, ver §4-septimo — lado QvaPay validado en el simulador real 2026-11-12 sesión 20; pendiente validar en persona en el bot de Telegram) |
 | F7 | Pruebas integrales (unit, e2e, simulador, móvil real, offline, seguridad) | ✅ **COMPLETADA** (2026-11-09 sesión 10, ver §4-octavo — parte automatizada 100% verde: unit 337/337 + **E2E de flujos 13/13 en CI** + auditoría de seguridad sin hallazgos abiertos + fix de bug real de v4.2.0; **checklist de simulador completado en el panel real 2026-11-12 sesión 20** — ver §4-decimo; pendiente en persona solo la vista previa móvil) |
-| F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | ✅ **ENVIADA A REVISIÓN** (2026-11-09 16:18 UTC — ficha completa: tagline nuevo, portada 16:9, categoría `tools`; presentación formal en Conversación 16:21; **el equipo de QvaPay probó 3 flujos de pago completos 16:56–17:17, todos los webhooks 200 OK**; estado `review` con `waiting_on: qvapay`; sesión 12 restauró `enabled: true` → checklist 6/6. Plan post-veredicto en §10) |
-| F9 | Post-lanzamiento (métricas, soporte Conversación, contabilidad) | ⬜ Pendiente |
+| F8 | Ficha de publicación (icono, portada 16:9, descripción) → **envío a revisión** | ✅ **PUBLICADA Y OPERATIVA** (enviada a revisión 2026-11-09 16:18 UTC — el equipo de QvaPay probó 3 flujos de pago completos con webhooks 200 OK; **el dueño confirmó la mini-app OPERATIVA con 30 cuentas registradas — 2026-12-02**: el veredicto llegó. ⚠️ Queda por verificar `sandbox_mode` OFF en el panel al renovar el token de sesión — ver §10 paso 3a) |
+| F9 | Post-lanzamiento (métricas, soporte Conversación, contabilidad) | 🟡 **DESBLOQUEADA, pendiente de ejecución** (mini-app operativa 2026-12-02, 30 cuentas registradas — dato del dueño). Primer paso: renovar token de sesión QvaPay (PIN al email) y verificar `sandbox_mode` OFF; luego métricas, soporte de la Conversación y contabilidad de cada cobro |
 
 **Regla del orquestador vigente** (actualizada 2026-11-10, sesión 12): el envío a revisión
 está **EJECUTADO y autorizado** por el orquestador. Nuevas reglas de F8-revisión: (1) NO
@@ -571,6 +571,7 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 | 2026-11-28 | 33 | **APK v4.8.1 — FIRMA COMPLETADA, RELEASE PUBLICADA Y CANAL DE ACTUALIZACIÓN REPARADO (cierre de la 32)**: el dueño entregó `palomagest.properties` (sus contraseñas criptográficas de la sesión 14; OJO: las escritas en el chat — `PalomaGest2026!` — NO abren la keystore; las del archivo sí: keytool lista el alias `palomagest` con la huella `2F:16:CA…7F:2A` EXACTA del LEEME y validez hasta 2056) · **entorno reconstruido** tras el reciclaje del sandbox (JDK 21 Temurin, SDK 36, `npm install`, `prisma generate`, `mobile:build` out/ 6,9 MB, `cap sync`) · **incidente Maven Central 429** (IP compartida del sandbox: Gradle en paralelo dispara el rate-limit): resuelto con reintentos de caché incremental (`scripts/gradle-retry-v4.8.1.sh`) + mirror Aliyun de central vía `~/.gradle/init.gradle` (solo el sandbox; `google()` no afectado) → `gradlew assembleRelease` 204 tareas BUILD SUCCESSFUL · **firma y verificación**: apksigner v2/v3, DN `CN=PalomaGest, OU=PalomaGest, O=Reidel Alcantara`, huella coincidente con el LEEME, zipalign OK, aapt2 `versionCode 40801 / versionName 4.8.1` · **publicación**: release `v4.8.1` (id 461300527) en PalomaGest-APK con asset `PalomaGest-v4.8.1.apk` (7 538 966 B, digest `sha256:656420050dbb85eca7bdb1e51d4231a92a0e38437056b74f60507ac9e80a6315`) + notes con aviso de instalación limpia + CHANGELOG-APK 4.8.1 + README renovado (commit `5875119`) · **verificación end-to-end**: sha256 local == digest del asset · `releases/latest` → 302 → tag `v4.8.1` (el botón del landing apunta ahí) · asset 200 OK con MIME de APK · **HALLAZGO Y FIX del canal de actualización**: el `GITHUB_TOKEN` guardado en Vercel estaba REVOCADO (401 solo con él; anónimo 200) → `/api/release` caía SIEMPRE al fallback (sin `apkSha256` ni tamaño: la APK descargaba sin verificación de digest) — actualizado por API de Vercel al token activo (production+preview) y desplegado con este mismo commit → `/api/release` pasa a `source: "github"` con digest y tamaño reales: la cadena P0-A2 (digest verificado antes de instalar) queda CERRADA · APK entregada al dueño (`download/PalomaGest-v4.8.1.apk`) |
 | 2026-11-28 | 34 | **GITHUB_TOKEN de Vercel renovado sin vencimiento + re-verificación de firma/properties de la v4.8.1**: el dueño generó un PAT classic nuevo (scope `public_repo`, sin caducidad) para las consultas de releases en `/api/release`; verificado contra la API (200, cuota 5000 req/h); la entrada en Vercel era `type:encrypted` (un PATCH con texto plano aplica, pero la relectura devuelve el sobre E2E y no permite verificar) → **borrada y recreada `type:plain`** (production/preview/development) por API y verificada por relectura; aplicada a producción con el deploy de este commit · contraseñas re-verificadas: «PalomaGest2026!» NO abre la keystore v2 (keytool la rechaza); las válidas son las aleatorias de `palomagest.properties` (abren la keystore: alias `palomagest`, RSA-4096, huella `2F:16:CA…7F:2A` = LEEME = APK publicada) — se recomienda conservarlas por fortaleza · firma re-auditada con apksigner: **esquema v2** (v1/v3/v4 inactivos; corregido «v2/v3» en `docs/release-v4.8.1-apk.md` y en el README del repo APK), zipalign OK, `40801/4.8.1`, DN `CN=PalomaGest, O=Reidel Alcantara` · cadena de actualización re-verificada: sha256 local = digest GitHub (`656420…6315`) = `apkSha256` de producción · `releases/latest` 302→v4.8.1 · asset 200 (7 538 966 B) · `/api/release` `source:"github"` |
 | 2026-11-28 | 35 | **v4.8.3 — FIX VISUAL: NOMBRE COMPLETO EN LAS TARJETAS DE MI PALOMAR + primera release funcional publicada por el pipeline automático** (reporte del dueño: al registrar «Cenizo Colu» la tarjeta mostraba «CENIZO CO…»; exigencia: «sin romper tamaño de tarjeta ni organización»): **causa** — `PigeonCard.tsx` forzaba el nombre a una sola línea con `truncate` y al no caber en el ancho de la columna (la grilla `responsive-grid` va de 1 a 4 columnas según pantalla) se recortaba con elipsis · **fix** — el `<h3>` pasa a `line-clamp-2 break-words` (hasta 2 líneas con salto de palabra natural) **reservando SIEMPRE el espacio de 2 líneas** (`min-h-[2.5em]` + `leading-tight`): el nombre se ve completo y TODAS las tarjetas conservan exactamente la misma altura — la cuadrícula no se rompe; `title` con el nombre completo en hover para nombres que excedan 2 líneas · **verificación local**: tsc 0 errores · eslint 0 errores (1 warning preexistente ajeno en `LoftSetupScreen.tsx`) · vitest **646/646** · **bump v4.8.3** (`APP_VERSION` + changelog del diálogo de actualización, `package.json`/lock, `versionCode 40803`/`versionName 4.8.3`) → push `d301996`: CI success (run 46114432342) + deploy en producción (`/api/version` 4.8.3) · **pipeline automático**: push de `VERSION=4.8.3` + CHANGELOG-APK + README en PalomaGest-APK (commit `8e873dd`) → run 46114460168 **success en 150 s** (cachés npm/Gradle calientes de la 4.8.2) → release `v4.8.3` con asset `PalomaGest-v4.8.3.apk` (7 539 686 B, digest `sha256:72e70ef2…f24b`) · **verificación end-to-end**: sha256 de la descarga == digest del asset · apksigner firma VÁLIDA, huella `2F:16:CA…7F:2A` (keystore v2) · zipalign OK · aapt2 `40803/4.8.3` · `releases/latest` 302→v4.8.3 (landing) · `/api/release` `source:"github"` con digest y tamaño reales (fallback solo durante la ventana ISR de 5 min entre deploy y release) |
+| 2026-12-02 | 36 | **F9 DESBLOQUEADA — VEREDICTO DE QVAPAY LLEGADO: APK PUESTA AL DÍA (4.14.0 → 4.22.2), LAS 4 PLATAFORMAS SINCRONIZADAS** (encargo del dueño: «ya la miniapp qvapay está operativa y con 30 cuentas registradas, pon el apk al día con el resto de plataformas»): F8 pasa a **PUBLICADA Y OPERATIVA** (dato del dueño, 30 cuentas registradas) y F9 (métricas, soporte Conversación, contabilidad) queda **desbloqueada** · **APK v4.22.2**: pre-chequeo local del bundle estático (`mobile:build` EXIT=0, 3 rutas estáticas, restauradores del parche CSP verificados) → `VERSION` 4.22.2 + entrada `CHANGELOG-APK.md` (salto 4.14.0→4.22.2 englobando Fases 3-4) en PalomaGest-APK (commit `34fe8e8`) → pipeline `release-apk.yml` **success en 3m17s** (run 46956476367, cachés calientes): sincronía 4.22.2/42202 ✓ · firma V2 keystore v2 huella `2F:16:CA…7F:2A` ✓ · apksigner verify ✓ · zipalign ✓ · aapt2 `42202/4.22.2` ✓ → release `v4.22.2` (id 466808247) con asset `PalomaGest-v4.22.2.apk` (7 573 682 B) · **verificación end-to-end**: sha256 de la descarga == digest del asset de GitHub == reporte del pipeline (`bb532c1e…6b18`) · `/api/release` en producción `available:true, source:"github"`, apkUrl + digest correctos (tras la ventana ISR) · **pendiente crítico del paso 3a**: verificar `sandbox_mode` OFF — el token de sesión QvaPay caducó (renovación: PIN al email del dueño, §10.4) y desde BD no se distingue factura de prueba de pago real · docs: F8/F9/§10/§9 de este documento + nota APK en el CHANGELOG 4.22.2 · docs-only, sin bump (D3) |
 
 ## 10. Próximo hito
 
@@ -586,24 +587,38 @@ con la CSP nueva (qvapay.com en frame-ancestors/script-src/img-src) ·
 
 **F8 — EN REVISIÓN: esperar veredicto de QvaPay y ejecutar el plan post-aprobación**
 
-La mini-app `palomagest` está en estado `review` (`waiting_on: qvapay`) desde el
-2026-11-09 16:18 UTC. El equipo de QvaPay ya probó 3 flujos de pago completos con
-facturas de prueba (webhooks 200 OK — logs de la App 16:56–17:17).
+> **✅ VEREDICTO LLEGADO (2026-12-02, sesión 36)**: el dueño confirmó la mini-app
+> **operativa con 30 cuentas registradas**. Ese mismo día se puso la **APK al día**
+> (4.14.0 → 4.22.2; pipeline verde, SHA-256 verificado de forma independiente,
+> `/api/release` sirviendo la actualización con digest) — las cuatro plataformas
+> (web, Telegram, QvaPay, APK) quedan sincronizadas en 4.22.2.
+> **Pendiente crítico del paso 3a**: verificar `sandbox_mode` OFF con
+> `GET /app/{uuid}` — el token de sesión QvaPay caducó (renovación: §10.4, requiere
+> PIN al email del dueño). Hasta verificarlo, no asumir que los cobros de la ficha
+> pública son reales: con sandbox ON todo pago entra como factura de prueba (el
+> usuario recibiría Pro sin pagar). **F9 queda desbloqueada** como próximo bloque.
 
-1. **Vigilar el veredicto** (login por API si el token caducó): `GET /app/{uuid}/miniapp` →
-   leer `miniapp.status` y el `thread` (mensajes nuevos de QvaPay). Responder SIEMPRE por
-   `POST /app/{uuid}/miniapp/messages` (máx 1.000 chars, 5 mensajes/10 min).
-2. **Si piden cambios**: corregir, retirar de revisión → borrador → reenviar (nota breve con
-   qué cambió).
+La mini-app `palomagest` estuvo en estado `review` (`waiting_on: qvapay`) desde el
+2026-11-09 16:18 UTC hasta la publicación — el dueño confirmó la mini-app operativa
+el 2026-12-02. El equipo de QvaPay probó 3 flujos de pago completos con facturas de
+prueba durante la revisión (webhooks 200 OK — logs de la App 16:56–17:17). Plan
+post-publicación (el de abajo, con lo ya cumplido):
+
+1. ~~Vigilar el veredicto~~ **CUMPLIDO** — publicada y operativa (2026-12-02, dato del dueño:
+   30 cuentas registradas).
+2. ~~Si piden cambios~~ — no pidieron cambios durante la revisión.
 3. **Al publicar** (orden estricta):
-   a. **`PATCH /app/{uuid}` con `{"sandbox_mode": false}` INMEDIATAMENTE** — crítico: con
+   a. **Verificar `sandbox_mode` OFF con `GET /app/{uuid}`** — ⚠️ PENDIENTE y crítico: con
       sandbox ON todo pago real sería una factura de prueba (el usuario recibiría Pro sin
-      pagar). Verificar con `GET /app/{uuid}` → `sandbox_mode: false`.
-   b. Verificar la ficha pública `https://www.qvapay.com/apps/palomagest` (debe existir al
-      publicar) y el catálogo (categoría `tools`).
+      pagar). Requiere renovar el token de sesión (ver 4). Si quedó ON tras publicar:
+      `PATCH /app/{uuid}` con `{"sandbox_mode": false}` INMEDIATAMENTE.
+   b. Verificar la ficha pública `https://www.qvapay.com/apps/palomagest` y el catálogo
+      (categoría `tools`) — desde el sandbox de trabajo responde HTTP 403 con cuerpo
+      de ~10 KB (posible protección anti-bot; verificar desde un navegador).
    c. Prueba de pago real de 1 qUSD con una cuenta de un TERCERO (el dueño no puede pagar
       sus propias facturas) → webhook 200 → licencia 365 días en BD.
-   d. Arrancar **F9** (métricas, soporte Conversación, contabilidad de cada cobro).
+   d. Arrancar **F9** (métricas, soporte Conversación, contabilidad de cada cobro) —
+      DESBLOQUEADA desde el 2026-12-02.
 4. Token de sesión QvaPay (180 días) en `work/qvapay-token.txt` (chmod 600, fuera del
    repo). Si caduca: `POST /auth/login` sin código → 202 → `POST /auth/request-pin` → PIN
    nuevo al email → login con `two_factor_code`.

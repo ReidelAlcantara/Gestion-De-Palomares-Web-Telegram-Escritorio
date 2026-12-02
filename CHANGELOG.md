@@ -74,6 +74,14 @@ que se corrigen en el mismo PR (D3: cambios de código → bump).
   rotación de credenciales (§3). Fase 4 COMPLETADA.
 - Bump PATCH v4.22.2 (4 puntos: version.ts, package.json + lock, build.gradle 42202). Sin release
   de APK (bloque web/server; APK vigente 4.14.0 por diseño).
+- **APK v4.22.2 publicada después, el mismo día (desbloqueo F9)**: el dueño confirmó la mini-app
+  de QvaPay operativa (30 cuentas registradas) y pidió la APK al día — `VERSION` 4.22.2 + entrada
+  CHANGELOG-APK (salto 4.14.0→4.22.2) al repo `PalomaGest-APK` (commit `34fe8e8`) → pipeline
+  `release-apk.yml` verde (run 46956476367: sincronía 4.22.2/42202, firma keystore v2, zipalign) →
+  release con asset `PalomaGest-v4.22.2.apk` (7 573 682 B, SHA-256 `bb532c1e…6b18` verificado de
+  forma independiente) y `/api/release` en producción sirviendo la actualización con digest
+  (`available:true`, source `github`). Las cuatro plataformas (web, Telegram, QvaPay, APK)
+  quedan sincronizadas en 4.22.2. Detalle en docs/ESTADO-DESARROLLO.md §9 (sesión 36).
 
 ---
 
