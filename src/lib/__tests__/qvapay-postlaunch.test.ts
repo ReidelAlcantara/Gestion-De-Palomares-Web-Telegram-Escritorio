@@ -282,3 +282,29 @@ describe('F9: soporte de la Conversación (validación y lector tolerante)', () 
     expect(out).toContain('[Yo]\nRespuesta');
   });
 });
+
+describe('F9: contrato de casing de los alias SQL del informe (bug v4.23.0 corregido)', () => {
+  // Hallazgo de la primera corrida real (dispatch del 2026-12-02): PostgreSQL
+  // DOBLA A MINÚSCULAS todo alias no entrecomillado — "AS usuariosPro" llegaba
+  // como "usuariospro" y el informe mostraba undefined/NaN. Los alias
+  // todo-minúsculas (activas, qvapay, dau…) por eso sí funcionaban. Este
+  // contrato ata el casing del SQL del script: todo alias con mayúscula DEBE
+  // ir entrecomillado, y los que el formateo lee por nombre deben existir.
+  it('ningún alias con mayúscula queda sin comillas (PG lo doblaría a minúsculas)', () => {
+    const src = readFileSync(join(ROOT, 'scripts/qvapay-postlaunch.mjs'), 'utf8');
+    const unquoted = [...src.matchAll(/\bAS\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)].map((m) => m[1]);
+    const conMayuscula = unquoted.filter((a) => /[A-Z]/.test(a));
+    expect(
+      conMayuscula,
+      `alias sin comillas con mayúsculas (PostgreSQL los dobla a minúsculas): ${conMayuscula.join(', ')}`
+    ).toEqual([]);
+  });
+
+  it('los alias camelCase que lee el formateo van citados en el SQL', () => {
+    const src = readFileSync(join(ROOT, 'scripts/qvapay-postlaunch.mjs'), 'utf8');
+    const quoted = [...src.matchAll(/\bAS\s+"([A-Za-z_][A-Za-z0-9_]*)"/g)].map((m) => m[1]);
+    for (const alias of ['porVencer30d', 'usuariosPro', 'qvapayTotal', 'starsTotal', 'qvapayQusd', 'starsImporte']) {
+      expect(quoted, `el alias "${alias}" debe ir citado para conservar el camelCase`).toContain(alias);
+    }
+  });
+});

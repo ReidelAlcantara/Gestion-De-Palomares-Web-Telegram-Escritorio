@@ -298,21 +298,21 @@ async function runMetrics(client) {
     client.query(`
       SELECT
         COUNT(*) FILTER (WHERE "isActive" AND "expiresAt" > NOW())::int AS activas,
-        COUNT(*) FILTER (WHERE "isActive" AND "expiresAt" > NOW() AND "expiresAt" < NOW() + INTERVAL '30 days')::int AS porVencer30d,
+        COUNT(*) FILTER (WHERE "isActive" AND "expiresAt" > NOW() AND "expiresAt" < NOW() + INTERVAL '30 days')::int AS "porVencer30d",
         COUNT(*) FILTER (WHERE type = 'QVAPAY' AND "isActive" AND "expiresAt" > NOW())::int AS qvapay,
         COUNT(*) FILTER (WHERE type = 'STARS' AND "isActive" AND "expiresAt" > NOW())::int AS stars,
         COUNT(*) FILTER (WHERE type = 'MANUAL' AND "isActive" AND "expiresAt" > NOW())::int AS manual,
         COUNT(*) FILTER (WHERE type = 'GIFT' AND "isActive" AND "expiresAt" > NOW())::int AS gift,
-        COUNT(DISTINCT "userId") FILTER (WHERE "isActive" AND "expiresAt" > NOW())::int AS usuariosPro
+        COUNT(DISTINCT "userId") FILTER (WHERE "isActive" AND "expiresAt" > NOW())::int AS "usuariosPro"
       FROM licenses`),
     client.query(`
       SELECT
         COUNT(*) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%' AND "createdAt" >= NOW() - INTERVAL '7 days')::int AS qvapay7d,
-        COUNT(*) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%')::int AS qvapayTotal,
+        COUNT(*) FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%')::int AS "qvapayTotal",
         COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%' AND "createdAt" >= NOW() - INTERVAL '7 days')::int AS stars7d,
-        COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%')::int AS starsTotal,
-        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS qvapayQusd,
-        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS starsImporte
+        COUNT(*) FILTER (WHERE "transactionUuid" LIKE 'stars:%')::int AS "starsTotal",
+        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" NOT LIKE 'stars:%'), 0)::float AS "qvapayQusd",
+        COALESCE(SUM("importe") FILTER (WHERE "transactionUuid" LIKE 'stars:%'), 0)::float AS "starsImporte"
       FROM qvapay_charges`),
     client.query(`
       SELECT COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pendientes

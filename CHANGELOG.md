@@ -73,6 +73,12 @@ acumulado (13/13 del bloque).
 - La iteración de F9 (featured, i18n, mainButton, `share()` en logros, GOLD, vinculación
   cruzada de identidades) queda como backlog propio de la fase — cada ítem con su bump cuando
   se ejecute.
+- **Fix del mismo día (antes de la primera corrida programada)**: la primera corrida manual del
+  informe semanal (dispatch del workflow) mostró campos `undefined` — PostgreSQL dobla a
+  minúsculas todo alias SQL no entrecomillado (`AS usuariosPro` llegaba como `usuariospro`).
+  Corregido citando los 6 alias camelCase y atado por un **test de contrato de casing** (la
+  clase exacta del bug: ningún alias con mayúscula sin comillas). Sin bump (solo script
+  operativo, no código de la app — mismo criterio que B5).
 
 ---
 
