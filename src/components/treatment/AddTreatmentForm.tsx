@@ -35,6 +35,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { isOnline } from '@/lib/platform';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
@@ -148,16 +149,15 @@ export function AddTreatmentForm() {
       } catch { /* espejo no disponible: seguir con red */ }
 
       try {
-        const [pigeonsRes, knowledgeRes] = await Promise.all([
-          apiFetch('/api/pigeons?status=ACTIVE'),
+        // Fase 3 (PG-21): pacientes por páginas acotadas (cursor); el
+        // vademécum sigue por apiFetch (respuesta única de catálogo)
+        const [rows, knowledgeRes] = await Promise.all([
+          fetchAllPages<PigeonOption>('/api/pigeons?status=ACTIVE'),
           apiFetch('/api/treatments/medical-knowledge'),
         ]);
 
-        if (pigeonsRes.ok) {
-          const rows = await pigeonsRes.json();
-          setPigeons(rows);
-          void cacheRows('pigeons', rows);
-        }
+        setPigeons(rows);
+        void cacheRows('pigeons', rows);
         if (knowledgeRes.ok) {
           const k = await knowledgeRes.json();
           setFrequenciesList(k.frequencies);

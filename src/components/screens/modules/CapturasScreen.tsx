@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import { CaptureGroupCard } from '@/components/capture/CaptureGroupCard';
-import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import type { SyncRow } from '@/lib/sync/types';
 
@@ -126,12 +126,10 @@ export function CapturasScreen() {
       // 2. Refresco online
       setLoading(true);
       try {
-        const res = await apiFetch('/api/captures');
-        if (res.ok) {
-          const rows = await res.json();
-          setCaptures(rows);
-          void cacheRows('captures', rows);
-        }
+        // Fase 3 (PG-21): conjunto completo por páginas acotadas (cursor)
+        const rows = await fetchAllPages<CaptureData>('/api/captures');
+        setCaptures(rows);
+        void cacheRows('captures', rows);
       } catch (error) {
         // Sin red: el espejo local (si se cargó arriba) queda en pantalla
         console.error(error);

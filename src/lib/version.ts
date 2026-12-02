@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.17.0';
+export const APP_VERSION = '4.18.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.18.0',
+    date: '2026-12-02',
+    title: 'Listados por páginas: tu historial completo sin transferirlo de golpe',
+    changes: [
+      '📄 Las listas de palomas, capturas, tratamientos, transacciones, reproducciones y competiciones ya NO viajan completas en una sola respuesta: se entregan por páginas de 100 y la app las encadena sola (PG-21)',
+      '🔗 La paginación profunda usa un cursor (paginación por clave) en vez de saltar con offset: responder la página 50 cuesta lo mismo que la primera, aunque el palomar tenga años de historial',
+      '🧠 La app arma el conjunto completo página a página y tu espejo offline se alimenta igual — la experiencia, los KPIs y la búsqueda no cambian nada',
+      '🛡️ Ningún listado puede responder más de 200 filas por petición, venga quien venga: el tope es del servidor',
+    ],
+  },
   {
     version: '4.17.0',
     date: '2026-12-02',

@@ -30,6 +30,7 @@ import { SelectionDrawer } from '@/components/ui/selection-drawer';
 import { useAppStore } from '@/store/app-store';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { isOnline } from '@/lib/platform';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
 
@@ -109,19 +110,17 @@ export function AddBreedingForm() {
 
       // 2. Refresco online
       try {
-        const [malesRes, femalesRes, allRes] = await Promise.all([
+        const [malesRes, femalesRes, allRows] = await Promise.all([
           apiFetch('/api/pigeons/eligible?sex=MALE'),
           apiFetch('/api/pigeons/eligible?sex=FEMALE'),
-          apiFetch('/api/pigeons?status=ACTIVE'),
+          // Fase 3 (PG-21): todas las activas por páginas acotadas (cursor)
+          fetchAllPages<EligiblePigeon>('/api/pigeons?status=ACTIVE'),
         ]);
 
         if (malesRes.ok) setEligibleMales(await malesRes.json());
         if (femalesRes.ok) setEligibleFemales(await femalesRes.json());
-        if (allRes.ok) {
-          const rows = await allRes.json();
-          setAllPigeons(rows);
-          void cacheRows('pigeons', rows);
-        }
+        setAllPigeons(allRows);
+        void cacheRows('pigeons', allRows);
       } catch (error) {
         // Sin red: los elegibles del espejo ya están cargados arriba
         if (isOnline()) toast.error('Error al sincronizar ejemplares disponibles');

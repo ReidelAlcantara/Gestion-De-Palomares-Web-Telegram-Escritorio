@@ -58,7 +58,9 @@ describe('TratamientosScreen — P2-05 calendario honesto', () => {
       if (String(url).startsWith('/api/treatments/calendar')) {
         return { ok: true, json: async () => ({ treatments: [], totalDaysInMonth: 30 }) };
       }
-      return { ok: true, json: async () => LIST };
+      // Fase 3 (PG-21): el listado viaja por fetchAllPages, que lee el
+      // header x-next-cursor — la respuesta debe ser una Response real
+      return new Response(JSON.stringify(LIST), { status: 200 });
     });
   });
 
@@ -69,7 +71,7 @@ describe('TratamientosScreen — P2-05 calendario honesto', () => {
   it('red caída + espejo vacío → aviso "No se pudo cargar" visible con botón Reintentar', async () => {
     apiFetch.mockImplementation(async (url: string) => {
       if (String(url).startsWith('/api/treatments/calendar')) throw new Error('network down');
-      return { ok: true, json: async () => LIST };
+      return new Response(JSON.stringify(LIST), { status: 200 });
     });
     getCachedRows.mockResolvedValue([]);
 
@@ -86,7 +88,7 @@ describe('TratamientosScreen — P2-05 calendario honesto', () => {
   it('red caída + espejo con datos → respaldo etiquetado como "sin actualizar" (datos viejos marcados)', async () => {
     apiFetch.mockImplementation(async (url: string) => {
       if (String(url).startsWith('/api/treatments/calendar')) throw new Error('network down');
-      return { ok: true, json: async () => LIST };
+      return new Response(JSON.stringify(LIST), { status: 200 });
     });
     // El espejo devuelve filas → el calendario se pinta desde el espejo
     getCachedRows.mockResolvedValue([

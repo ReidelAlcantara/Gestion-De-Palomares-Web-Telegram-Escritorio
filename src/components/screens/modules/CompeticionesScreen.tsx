@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { resolveUserKey } from '@/lib/sync/engine';
@@ -140,15 +141,11 @@ export function CompeticionesScreen() {
       }
     } catch { /* sin caché */ }
     try {
-      const [compsRes] = await Promise.all([
-        apiFetch('/api/competitions'),
-      ]);
-      if (compsRes.ok) {
-        const fresh: Competition[] = await compsRes.json();
-        setCompetitions(fresh);
-        setCacheAges((prev) => ({ ...prev, competitions: null }));
-        void writeGlobalCache('competitions', fresh);
-      }
+      // Fase 3 (PG-21): feed global por páginas acotadas (cursor)
+      const fresh: Competition[] = await fetchAllPages<Competition>('/api/competitions');
+      setCompetitions(fresh);
+      setCacheAges((prev) => ({ ...prev, competitions: null }));
+      void writeGlobalCache('competitions', fresh);
     } catch { toast.error('Error al cargar'); }
     finally { setLoading(false); }
   }, []);

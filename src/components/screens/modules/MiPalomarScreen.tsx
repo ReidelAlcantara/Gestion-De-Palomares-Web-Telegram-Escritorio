@@ -32,7 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/app-store';
 import { PigeonCard, type PigeonCardData } from '@/components/pigeon/PigeonCard';
-import { apiFetch } from '@/lib/api';
+import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import type { SyncRow } from '@/lib/sync/types';
 import { calculateAge } from '@/lib/age-calculator';
@@ -147,19 +147,16 @@ export function MiPalomarScreen() {
       if (activeFilter && !activeFilter.startsWith('sex:')) params.set('status', activeFilter);
       if (activeFilter.startsWith('sex:')) params.set('sex', activeFilter.replace('sex:', ''));
 
-      const res = await apiFetch(`/api/pigeons?${params.toString()}`);
-      if (res.ok) {
-        const rows = await res.json();
-        setPigeons(rows);
-        // Espejo local (sync offline v3.8.0): alimentado por cada lectura online
-        void cacheRows('pigeons', rows);
-        // v4.3.1 (auditoría): sin filtros, la respuesta YA es el conjunto
-        // completo → los KPIs de población usan esos datos reales
-        if (!searchQuery.trim() && !activeFilter) setAllPigeons(rows);
-      } else {
-        const data = await res.json();
-        setError(data.error || 'Error al cargar');
-      }
+      // Fase 3 (PG-21): fetchAllPages reconstruye el conjunto completo por
+      // páginas acotadas (limit 100 + cursor) — sin ?limit la ruta ya NO
+      // responde el historial entero en una sola respuesta HTTP
+      const rows = await fetchAllPages<PigeonCardData>(`/api/pigeons?${params.toString()}`);
+      setPigeons(rows);
+      // Espejo local (sync offline v3.8.0): alimentado por cada lectura online
+      void cacheRows('pigeons', rows);
+      // v4.3.1 (auditoría): sin filtros, el conjunto es el completo →
+      // los KPIs de población usan esos datos reales
+      if (!searchQuery.trim() && !activeFilter) setAllPigeons(rows);
     } catch (err) {
       // Sin red (sync offline v3.8.0): mostrar el espejo local filtrado
       const cached = await getCachedRows('pigeons');

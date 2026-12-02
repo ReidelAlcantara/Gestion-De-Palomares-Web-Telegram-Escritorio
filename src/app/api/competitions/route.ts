@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
-import { parseListPagination } from '@/lib/pagination';
+import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from '@/lib/pagination';
 
 
 export async function GET(request: NextRequest) {
@@ -21,14 +21,26 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
 
-    // Sprint 2: paginación opcional (validación fail-fast)
-    const pagination = parseListPagination(searchParams);
+    // Sprint 2: paginación limit/offset/cursor.
+    // Fase 3 (PG-21): defaultLimit — sin ?limit la ruta responde 100
+    // filas + x-next-cursor (feed global de competiciones)
+    const pagination = parseListPagination(searchParams, {
+      defaultLimit: DEFAULT_LIST_LIMIT,
+    });
     if (!pagination.ok) {
       return NextResponse.json({ error: pagination.error }, { status: 400 });
     }
 
     const where: any = {};
     if (status) where.status = status;
+
+    // Fase 3 (PG-21): keyset por (date, id) — feed global ordenado por fecha
+    if (pagination.cursor) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        listCursorCondition(pagination.cursor, 'date'),
+      ];
+    }
 
     const competitions = await db.competition.findMany({
       where,
@@ -38,7 +50,8 @@ export async function GET(request: NextRequest) {
         },
         createdBy: { select: { username: true, loftName: true } },
       },
-      orderBy: { date: 'desc' },
+      // Orden estable (Fase 3): date desc + id desc (keyset)
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
       take: pagination.take,
       skip: pagination.skip,
     });
@@ -51,7 +64,13 @@ export async function GET(request: NextRequest) {
       results: c.results.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
     }));
 
-    return NextResponse.json(result);
+    // Fase 3 (PG-21): header x-next-cursor cuando la página salió llena
+    const nextCursor = buildNextListCursor(competitions, pagination.take, 'date');
+    const response = NextResponse.json(result);
+    if (nextCursor) {
+      response.headers.set('x-next-cursor', nextCursor);
+    }
+    return response;
   } catch (error) {
     console.error('Error al listar competiciones:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
