@@ -49,6 +49,7 @@ import {
 } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 import { fetchAllPages } from '@/lib/list-pages';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
@@ -327,7 +328,11 @@ export function PigeonProfileScreen() {
         }
         setIsUploadingPhoto(false);
       };
-      reader.readAsDataURL(file);
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir — reduce
+      // fotos de cámara (12 MP / 5 MB → ~0,3-0,4 MB) en el cliente;
+      // ante cualquier fallo devuelve el archivo original intacto
+      const prepared = await prepareImageForUpload(file);
+      reader.readAsDataURL(prepared.blob);
     } catch { setIsUploadingPhoto(false); }
   };
 

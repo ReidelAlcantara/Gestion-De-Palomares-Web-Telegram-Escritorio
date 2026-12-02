@@ -17,6 +17,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, Loader2, Trash2, X, Images } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 import { optimizedImageUrl } from '@/lib/image-url';
 
 interface GalleryPhoto {
@@ -71,11 +72,14 @@ export function PigeonGallery({ pigeonId, isActive }: PigeonGalleryProps) {
     }
     setIsUploading(true);
     try {
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir (reduce fotos de
+      // cámara en el cliente; ante cualquier fallo, original intacto)
+      const prepared = await prepareImageForUpload(file);
       const reader = new FileReader();
       const dataUrl = await new Promise<string>((resolve, reject) => {
         reader.onloadend = () => resolve(String(reader.result || ''));
         reader.onerror = reject;
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(prepared.blob);
       });
       // 1. Subir a Cloudinary (misma vía que la foto principal)
       const up = await apiFetch('/api/upload', {

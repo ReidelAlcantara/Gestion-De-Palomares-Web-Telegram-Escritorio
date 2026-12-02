@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TransactionCard } from '@/components/transaction/TransactionCard';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 import { fetchAllPages } from '@/lib/list-pages';
 import { toast } from 'sonner';
 import { haptic } from '@/lib/haptics';
@@ -126,7 +127,11 @@ export function CompraVentaScreen() {
         }
         setUploadingImage(false);
       };
-      reader.readAsDataURL(file);
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir — reduce
+      // fotos de cámara (12 MP / 5 MB → ~0,3-0,4 MB) en el cliente;
+      // ante cualquier fallo devuelve el archivo original intacto
+      const prepared = await prepareImageForUpload(file);
+      reader.readAsDataURL(prepared.blob);
     } catch {
       setUploadingImage(false);
       toast.error('Error de conexión');

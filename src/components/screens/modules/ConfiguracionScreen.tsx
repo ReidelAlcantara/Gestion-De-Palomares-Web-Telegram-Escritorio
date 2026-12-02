@@ -78,6 +78,7 @@ import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { SyncDeadLetterSection } from '@/components/sync/SyncDeadLetterSection';
 import { apiFetch } from '@/lib/api';
+import { prepareImageForUpload } from '@/lib/image-resize';
 // Guía de la app (2026-11-22): manual completo embebido — se carga
 // bajo demanda porque trae ~10 capturas de pantalla.
 import dynamic from 'next/dynamic';
@@ -210,11 +211,14 @@ export function ConfiguracionScreen() {
     setLogoPreview(URL.createObjectURL(file));
     setUploadingLogo(true);
     try {
+      // Fase 3 (PG-23): procesar la imagen ANTES de subir (reduce fotos de
+      // cámara en el cliente; ante cualquier fallo, original intacto)
+      const prepared = await prepareImageForUpload(file);
       const reader = new FileReader();
       const base64 = await new Promise<string>((resolve, reject) => {
         reader.onloadend = () => resolve(reader.result as string);
         reader.onerror = () => reject(new Error('read-error'));
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(prepared.blob);
       });
       const res = await apiFetch('/api/upload', {
         method: 'POST',
