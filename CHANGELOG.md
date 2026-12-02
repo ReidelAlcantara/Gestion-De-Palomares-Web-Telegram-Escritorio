@@ -4,6 +4,56 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.22.0] — 2026-12-02: Disclaimer veterinario por contrato + endpoints operativos documentados (ítems 4-5, plan fase 4)
+
+#### Contexto
+Bloque **B2 del plan fase 4** (docs/plan-fase4-endurecimiento.md §B2) — cierre del **ítem 4**
+(revisión veterinaria del catálogo y disclaimer) + **ítem 5** (endpoint genérico `/api` o
+documentación del endpoint de salud).
+
+#### Hallazgo (re-verificación del estado de entrada)
+El endpoint ya servía `disclaimer` desde v4.9.0 (PG-26) — con una redacción DIVERGENTE del
+texto visible del formulario, y el formulario no consumía el campo: el aviso seguía
+dependiendo de que la UI lo pintara (exactamente el riesgo del informe: "un consumidor
+futuro no lo vería"… ni la propia app veía el del contrato).
+
+#### Qué entra
+- **`src/lib/medical-disclaimer.ts` (fuente única):** `MEDICAL_DISCLAIMER` + función pura
+  `resolveMedicalDisclaimer` — el texto del servidor gana cuando llega válido; offline/sin
+  campo/vacío/otro tipo mantiene el respaldo local (la MISMA constante: el aviso jamás
+  desaparece).
+- **`/api/treatments/medical-knowledge`:** sirve `disclaimer: MEDICAL_DISCLAIMER` — el
+  contrato lleva el aviso (la redacción anterior divergía de la UI).
+- **`AddTreatmentForm`:** estado `disclaimerText` inicializado con la constante (respaldo
+  local), actualizado desde `k.disclaimer` del servidor y renderizado — sustituye el texto
+  quemado de v4.9.0: la app nunca muestra una redacción divergente del contrato.
+- **`docs/DEPLOY.md` §"Endpoints operativos públicos" (ítem 5):** tabla de la superficie
+  pública SIN auth (`/api/health` = endpoint de salud con ping a Neon, público a propósito,
+  consumido por health-monitor.yml; `/api/version`; `/api/release` fail-closed PG-15;
+  **`/api` raíz → 404**, decisión explícita del informe — sin endpoint genérico).
+  Ajuste post-revisión (Codex P2 en el PR): la afirmación de autenticación quedó ACOTADA —
+  la superficie sin sesión son exactamente 3 grupos con su propio mecanismo (operativos
+  públicos / login con credencial del proveedor: telegram, google, exchange y
+  telegram-link / webhooks con secreto compartido), el resto exige sesión según el
+  manifiesto verificado del smoke + `auth-guard.test.ts`, no como inventario exhaustivo.
+- **Pruebas:** contrato del endpoint (disclaimer no vacío con mención a veterinario e
+  idéntico a la constante única) + decisión pura del respaldo (fail-safe ante campo
+  inválido/ausente) + wiring estático del formulario (import/estado/render, sin texto
+  quemado) + **compuerta `no-generic-api-endpoint.test.ts`** (`src/app/api/route.ts` no
+  puede existir; los 3 endpoints documentados sí) + **smoke diario de producción**:
+  aserción nueva `GET /api` raíz → 404.
+- **`docs/fase4-pasos-manuales.md` (nuevo):** §1 = checklist de la **revisión veterinaria
+  del contenido del catálogo** (paso manual del dueño: qué revisar en
+  DISEASES/MEDICATIONS/CATEGORIES/FREQUENCIES, cómo documentar correcciones y firma con
+  fecha — criterio de salida 8 de la fase).
+
+#### Notas
+- Bump MINOR (contrato nuevo en el catálogo: campo `disclaimer` con texto unificado). Sin
+  release de APK (bloque web/server; cuando el dueño quiera empaquetar: subir `VERSION` en
+  el repo APK).
+
+---
+
 ## [4.21.1] — 2026-12-02: Gráficos sin HTML crudo (ítem 3, plan fase 4)
 
 #### Contexto
