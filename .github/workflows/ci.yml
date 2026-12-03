@@ -358,7 +358,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Inicializar CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
           # B4: scripts/qvapay-sim/index.html es el harness LOCAL de
@@ -376,7 +376,7 @@ jobs:
       # JS/TS no requiere build: la extracción de la base de datos se
       # hace sobre el código fuente.
       - name: Analizar
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           # Repo privado sin GitHub Advanced Security: sin upload a la
           # pestaña de code scanning (el SARIF queda como artifact).
