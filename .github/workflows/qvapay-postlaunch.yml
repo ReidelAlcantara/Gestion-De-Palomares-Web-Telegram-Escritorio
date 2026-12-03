@@ -164,7 +164,7 @@ jobs:
       # Retención de 365 días: los cierres fiscales no se borran al
       # año (el backup de la BD retiene 90 — el export contable, más)
       - name: Guardar CSV como artifact (365 días)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: palomagest-contabilidad-${{ github.run_id }}
           path: palomagest-contabilidad-*.csv
