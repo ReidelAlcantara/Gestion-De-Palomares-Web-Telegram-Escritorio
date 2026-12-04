@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.25.0';
+export const APP_VERSION = '4.25.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.25.1',
+    date: '2026-12-05',
+    title: 'Autenticación en la APK reparada: el CORS del proxy aceptaba las cabeceras del cliente salvo una, y esa una rompía todo el canal nativo',
+    changes: [
+      '🔐 El login de la APK ya no muere en «Error de conexión»: el WebView de la APK llama a la API desde su propio origen (https://localhost) y toda llamada cruza de dominio, lo que dispara una verificación previa (preflight) del navegador; el servidor aceptaba casi todas las cabeceras de la app salvo X-Palomagest-Platform, que se envía SIEMPRE — el WebView rechazaba la verificación y TODO el canal nativo fallaba',
+      '🕊️ Con la cabecera admitida, vuelve a funcionar el acceso con Telegram en la APK (generar el código, esperar la confirmación del bot y recibir la sesión) y también el de Google (el regreso del navegador de Google, la devolución de la sesión a la app por App Link verificado y la validación final de la sesión)',
+      '🧪 El contrato cliente ↔ CORS quedó atado con un test de paridad: si la app gana una cabecera nueva, el test obliga a admitirla en el servidor a la vez — la clase de rotura «funciona en web, muere en la APK» no puede volver a colarse sin romper CI',
+    ],
+  },
   {
     version: '4.25.0',
     date: '2026-12-04',
