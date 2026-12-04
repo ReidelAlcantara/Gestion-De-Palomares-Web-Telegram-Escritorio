@@ -4,6 +4,44 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.25.1] — 2026-12-05: Fix autenticación en la APK (Telegram y Google) — el preflight CORS del proxy rechazaba X-Palomagest-Platform y mataba todo el canal nativo
+
+#### Contexto
+Reporte del propietario: la autenticación de la APK v4.25.0 está rota por los DOS métodos
+disponibles (Telegram y Google). Diagnóstico con evidencia en producción: el WebView de la
+APK corre la app en su propio origen (`https://localhost`, androidScheme https de Capacitor)
+y llama a la API de `gestiondepalomares.cu` de forma CROSS-ORIGIN: cada `apiFetch` dispara un
+preflight OPTIONS y el navegador exige que TODA cabecera solicitada figure en
+`Access-Control-Allow-Headers`. `apiFetch` adjunta SIEMPRE `X-Palomagest-Platform`
+(telemetría de plataforma que consume `/api/feedback`, desde la fase 1 de sesiones) y esa
+cabecera FALTABA de la lista del proxy (`src/proxy.ts`) → el WebView rechazaba el preflight
+→ todo `apiFetch` fallaba dentro de la APK con «Error de conexión». El canal web no se veía
+afectado (same-origin, sin preflight), por eso la rotura solo se veía en la APK.
+
+Consecuencias por método:
+- **Telegram**: `POST /api/auth/telegram-link/start` (pedir el código) y el polling de
+  `/status` mueren al instante con el preflight rechazado — el login jamás arrancaba.
+- **Google**: el flujo completo (botón GIS → redirect → callback → cookie → link-code →
+  App Link verificado → canje del código) avanzaba, pero la validación final de la sesión
+  (`apiFetch('/api/auth/session')` desde el shell) fallaba por el mismo preflight → la
+  sesión nunca se confirmaba y el usuario quedaba en el login. De paso, TODA la API estaba
+  muerta dentro de la APK (datos, sync, licencias).
+
+#### Fix
+- `src/proxy.ts`: `X-Palomagest-Platform` añadida a `Access-Control-Allow-Headers` del
+  contrato CORS. Además se exporta `CLIENT_SENT_HEADERS` (la lista de cabeceras que el
+  cliente envía) como fuente única de paridad cliente ↔ CORS.
+- `src/lib/__tests__/csp-middleware.test.ts`: 2 tests de regresión nuevos — (1) el
+  preflight exacto que emite el WebView de la APK (con `x-palomagest-platform` solicitada)
+  ahora pasa con 204 y todas las cabeceras admitidas; (2) test de PARIDAD: toda cabecera
+  de `CLIENT_SENT_HEADERS` debe figurar en `Access-Control-Allow-Headers` — si `apiFetch`
+  gana una cabecera nueva, el CI obliga a ampliar el CORS a la vez (la clase de rotura
+  «funciona en web, muere en la APK» no puede volver a colarse en silencio).
+- Documentación: nota del contrato CORS del canal nativo en `docs/CAPACITOR-APK.md` (§
+  CORS/preflight) y entrada de estado en `docs/ESTADO-DESARROLLO.md`.
+
+---
+
 ## [4.25.0] — 2026-12-04: Remediación P0 (auditoría comparativa 4.24.0) + Fase 0 offline — cuotas atómicas, premiaciones idempotentes, JWT legacy de un solo uso, fail-closed de secretos y cierre de sesión sin pérdida de datos
 
 #### Contexto

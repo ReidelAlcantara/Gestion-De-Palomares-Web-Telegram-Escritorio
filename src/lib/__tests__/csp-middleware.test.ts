@@ -246,3 +246,53 @@ describe('PG-12: regresión del proxy existente (rate-limit/CORS acotados a /api
     expect(res.status).toBe(403);
   });
 });
+
+describe('v4.25.1 — fix auth APK: preflight CORS del shell nativo (https://localhost)', () => {
+  // El WebView de la APK llama a la API CROSS-ORIGIN (origen https://localhost
+  // → gestiondepalomares.cu): cada apiFetch dispara un preflight OPTIONS y el
+  // navegador exige que TODA cabecera del cliente figure en Allow-Headers.
+  // X-Palomagest-Platform faltaba de la lista (v4.8.1..v4.25.0) → el WebView
+  // rechazaba el preflight → login con Telegram (start/polling) y cierre del
+  // login con Google (validación de sesión tras el App Link) rotos en la APK.
+
+  it('preflight desde https://localhost: TODAS las cabeceras del cliente permitidas', () => {
+    const req = new NextRequest(new URL('https://gestiondepalomares.cu/api/auth/telegram-link/start'), {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://localhost', // APK Capacitor
+        'access-control-request-method': 'POST',
+        // Lo EXACTO que pide el WebView al preflight de un apiFetch
+        'access-control-request-headers': 'authorization, content-type, x-palomagest-platform',
+      },
+    });
+    const res = proxy(req);
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '')
+      .toLowerCase()
+      .split(',')
+      .map((h) => h.trim());
+    // Regla CORS: cada cabecera solicitada debe estar en la lista (o *)
+    for (const requested of ['authorization', 'content-type', 'x-palomagest-platform']) {
+      expect(allowed).toContain(requested);
+    }
+  });
+
+  it('PARIDAD cliente ↔ CORS: todo header que apiFetch envía está en Allow-Headers', async () => {
+    // Contrato compartido: la lista de cabeceras que el cliente envía vive
+    // exportada en el proxy (CLIENT_SENT_HEADERS). Si apiFetch gana una
+    // cabecera nueva, este test obliga a ampliar CORS_HEADERS a la vez.
+    const { CLIENT_SENT_HEADERS } = await import('@/proxy');
+    const req = new NextRequest(new URL('https://gestiondepalomares.cu/api/sync/push'), {
+      headers: { origin: 'https://localhost' }, // APK Capacitor (allowlist)
+    });
+    const res = proxy(req);
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '')
+      .toLowerCase()
+      .split(',')
+      .map((h) => h.trim());
+    for (const header of CLIENT_SENT_HEADERS) {
+      expect(allowed).toContain(header.toLowerCase());
+    }
+  });
+});

@@ -74,8 +74,30 @@ const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
   'Access-Control-Allow-Headers':
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Telegram-Init-Data',
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Telegram-Init-Data, X-Palomagest-Platform',
 };
+
+// v4.25.1 (fix auth APK): PARIDAD CLIENTE ↔ CORS. El cliente SIEMPRE envía
+// X-Palomagest-Platform (apiFetch lo adjunta en TODA llamada para la
+// telemetría de plataforma que consume /api/feedback, desde v4.8.1). El
+// WebView de la APK corre en el origen https://localhost (androidScheme
+// https de Capacitor) y llama a la API CROSS-ORIGIN: cada petición dispara
+// un preflight OPTIONS y el navegador exige que TODA cabecera solicitada
+// figure en Access-Control-Allow-Headers. La cabecera faltaba de la lista
+// desde la fase 1 de sesiones → el WebView rechazaba el preflight → TODO
+// apiFetch fallaba dentro de la APK con "Error de conexión": el login con
+// Telegram moría en el primer POST (start del código) y el de Google moría
+// al validar la sesión tras el App Link de retorno; el canal web no se veía
+// afectado (same-origin, sin preflight). La lista de cabeceras del cliente
+// vive aquí como fuente única para el test de paridad del proxy
+// (csp-middleware.test.ts) — si apiFetch gana una cabecera nueva, el test
+// obliga a tocar esta lista a la vez.
+export const CLIENT_SENT_HEADERS = [
+  'Authorization',
+  'Content-Type',
+  'X-Telegram-Init-Data',
+  'X-Palomagest-Platform',
+] as const;
 
 /** Orígenes extra de la env CORS_EXTRA_ORIGINS (exactos o *.dominio). */
 function extraOriginAllowed(origin: string): boolean {

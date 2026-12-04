@@ -145,6 +145,29 @@ NEXT_PUBLIC_APP_URL="https://gestion-de-palomares-web-telegram-e.vercel.app" npm
 ### En Vercel (para web):
 Ya está configurado en el dashboard de Vercel → Settings → Environment Variables.
 
+## 🛡️ CORS del WebView nativo (contrato obligatorio — lección v4.25.1)
+
+La APK sirve el bundle desde el WebView con origen `https://localhost`
+(androidScheme https de Capacitor) y llama a la API de
+`gestiondepalomares.cu` de forma **cross-origin**: cada `apiFetch` dispara un
+**preflight OPTIONS** y el navegador/WebView exige que TODA cabecera solicitada
+figure en `Access-Control-Allow-Headers` del proxy (`src/proxy.ts`).
+
+`apiFetch` adjunta SIEMPRE `X-Palomagest-Platform` (telemetría de plataforma
+que consume `/api/feedback`). Esa cabecera faltaba de la lista entre la fase 1
+de sesiones y v4.25.0: el WebView rechazaba el preflight y **toda la API
+moría dentro de la APK** — el login con Telegram fallaba en el primer POST y
+el de Google fallaba al validar la sesión tras el App Link de retorno (en web
+nada se notaba: same-origin, sin preflight). El fix va anclado a un test de
+paridad: la lista de cabeceras del cliente está exportada en el propio proxy
+(`CLIENT_SENT_HEADERS`) y `csp-middleware.test.ts` exige que cada una figure
+en el allowlist — si `apiFetch` gana una cabecera nueva, el CI obliga a
+ampliar el CORS en el mismo cambio.
+
+**Regla**: cualquier cabecera que el cliente añada a `apiFetch`/`fetch`
+cross-origin debe entrar a `CORS_HEADERS` (y a `CLIENT_SENT_HEADERS`) en el
+mismo commit.
+
 ---
 
 ## 🔄 Auto-actualización de la APK (desde v3.6.0)
