@@ -19,6 +19,10 @@ const dbMock = vi.hoisted(() => ({
     create: vi.fn(),
   },
   pigeonProfileHistory: { create: vi.fn() },
+  // v4.25.0 (N-04): la creación va en $transaction con candado de cuota
+  // — el mock ejecuta el callback con el MISMO objeto (tx === db).
+  $executeRaw: vi.fn(async () => 0),
+  $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(dbMock)),
 }));
 
 const authMock = vi.hoisted(() => ({ extractUserId: vi.fn() }));

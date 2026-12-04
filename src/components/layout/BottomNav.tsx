@@ -29,6 +29,7 @@ import { useAppStore, type Screen } from '@/store/app-store';
 import { haptic } from '@/lib/haptics';
 import { useFloatingBottomBar } from '@/components/hooks/usePlatformLayout';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLogoutGuard } from '@/components/layout/LogoutGuardDialog';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { APP_VERSION } from '@/lib/version';
 import { toast } from 'sonner';
@@ -149,7 +150,9 @@ export function BottomNav() {
   const navigate = useAppStore((s) => s.navigate);
   const userData = useAppStore((s) => s.userData);
   const isPremium = useAppStore((s) => s.isPremium);
-  const { logout, platform } = useAuth();
+  const { platform } = useAuth();
+  // v4.25.0 (OFF-01): logout protegido — diálogo si hay pendientes offline.
+  const logoutGuard = useLogoutGuard();
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Decisión de presentación (cliente): useSyncExternalStore resuelve
@@ -316,11 +319,10 @@ export function BottomNav() {
                     onClick={() => {
                       haptic.medium();
                       // F2-fix: logout EXPLÍCITO — el único que cierra la
-                      // mini-app de QvaPay (Q.close() → catálogo).
-                      logout('user');
+                      // mini-app de QvaPay (Q.close() → catálogo). v4.25.0:
+                      // pasa por el guard de pendientes offline (OFF-01).
                       setMoreOpen(false);
-                      toast.success('Sesión cerrada');
-                      navigate(platform === 'telegram' ? 'desktop-login' : platform === 'qvapay' ? 'register' : 'landing');
+                      logoutGuard.confirmLogout();
                     }}
                     className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
                   >
@@ -335,6 +337,8 @@ export function BottomNav() {
             </motion.div>
           )}
         </AnimatePresence>
+        {/* v4.25.0 (OFF-01): diálogo de protección de pendientes offline */}
+        {logoutGuard.dialog}
       </>
     );
   }

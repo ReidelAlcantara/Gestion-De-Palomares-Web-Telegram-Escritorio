@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.24.0';
+export const APP_VERSION = '4.25.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,21 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.25.0',
+    date: '2026-12-04',
+    title: 'Remediación P0 de la auditoría 4.24.0 + Fase 0 offline: cuotas blindadas, premiaciones idempotentes y cierre de sesión que no pierde tus cambios',
+    changes: [
+      '🔒 Las cuotas del plan Free ya no se pueden superar ni con clicks dobles ni desde dos apps a la vez: todas las creaciones (palomas, pichones, capturas, tratamientos, compras/ventas, mercado y sync) reservan el cupo dentro de una misma transacción con candado por usuario',
+      '🐣 Registrar 3 pichones con cupo para 1 ya no se cuela: se revalida el total de tu palomar dentro de la transacción, y las operaciones fallidas ya no consumen cupo fantasma del resto del lote',
+      '🏆 Las premiaciones de rankings ya no se pueden duplicar por concurrencia (reclamo único del período en la base de datos) y los empates tienen regla clara: quien empata comparte puesto y premio — dos primeros empatados cobran 200 cada uno',
+      '🔑 El canje de la sesión antigua (JWT legacy) ahora es de una sola vez por token, y el servidor se niega a arrancar en producción con secretos de firma débiles o de ejemplo (fail-closed)',
+      '📴 Cerrar sesión ya no borra en silencio tus cambios sin sincronizar: si tienes pendientes, eliges entre sincronizar y salir, conservarlos en el dispositivo o descartarlos tú mismo',
+      '📴 En un dispositivo compartido, los pendientes de cada cuenta quedan en cuarentena (ocultos para las demás) y se restauran al volver a entrar con esa cuenta',
+      '📴 Las ediciones offline ya no se pierden de vista: se guardan con su versión base, el sincronizador no las pisa al traer datos del servidor y las operaciones pendientes siempre aparecen en pantalla',
+      '📋 Los listados de más de 10.000 registros ya no se guardan a medias en silencio: se avisa del truncamiento, la importación rechaza archivos demasiado grandes antes de procesarlos y el ejemplo de configuración vuelve a coincidir con el precio real (500 CUP)',
+    ],
+  },
   {
     version: '4.24.0',
     date: '2026-12-02',

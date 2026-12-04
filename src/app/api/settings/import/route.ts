@@ -20,8 +20,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
 import { requireProFeature } from "@/lib/freemium";
+import { readJsonWithByteLimit, BodyTooLargeError, BodyNotJsonError } from "@/lib/body-limit";
 
 const MAX_TOTAL_RECORDS = 5000;
+// v4.25.0 (N-10, auditoría 4.24.0 — P2): tope DURO de bytes del body,
+// aplicado por stream ANTES de parsear. El límite de 5.000 REGISTROS no
+// protegía el parseo: un JSON con pocos registros y estructuras anidadas
+// gigantes consumía memoria antes de la validación de cantidad. 5.000
+// registros completos caben de sobra en ~25 MB (los respaldos reales
+// rondan unas decenas de KB por sección); con Content-Length ausente
+// (chunked) el tope se aplica trozo a trozo (ver src/lib/body-limit.ts).
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
 // Whitelists por entidad (mass-assignment seguro — paridad con las
 // WHITELISTS de /api/sync/push)
 const WHITELISTS: Record<
@@ -92,7 +101,9 @@ export async function POST(request: NextRequest) {
     const proDeny = await requireProFeature(userId, 'import');
     if (proDeny) return proDeny;
 
-    const body = await request.json();
+    // v4.25.0 (N-10): lectura con tope de bytes ANTES de parsear — el
+    // rechazo 413 llega sin consumir la memoria del JSON completo.
+    const body = await readJsonWithByteLimit<Record<string, unknown>>(request, MAX_BODY_BYTES);
 
     if (!body || typeof body !== "object") {
       return NextResponse.json(
@@ -447,6 +458,20 @@ export async function POST(request: NextRequest) {
       { status: success ? 200 : 207 }
     );
   } catch (error) {
+    // v4.25.0 (N-10): el rechazo por tamaño/JSON inválido del lector
+    // con tope NO es un 500 — respuesta 413/400 clara y sin stack.
+    if (error instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 413 }
+      );
+    }
+    if (error instanceof BodyNotJsonError) {
+      return NextResponse.json(
+        { error: "El archivo de respaldo no es un JSON válido." },
+        { status: 400 }
+      );
+    }
     console.error("Error al importar datos:", error);
     return NextResponse.json(
       {

@@ -34,7 +34,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { dbCheckRateLimit } from '@/lib/rate-limit';
+import { createHash } from 'crypto';
 import { extractAuthContext, verifyJWT } from '@/lib/auth';
+import { Prisma } from '@/generated/prisma/client';
 import {
   buildSessionCookie,
   createSession,
@@ -160,8 +162,37 @@ export async function POST(request: NextRequest) {
             );
           }
 
+          // v4.25.0 (N-11, auditoría 4.24.0 — P1/P2): CANJE ÚNICO. ANTES
+          // el mismo JWT legacy podía canjearse repetidamente mientras
+          // siguiera vigente (cada canje creaba una sesión nueva) — el
+          // comentario del código prometía «una sola vez» sin cumplirlo,
+          // ampliando la vida práctica de un token comprometido. AHORA
+          // el hash SHA-256 del token se registra en legacy_jwt_redeems
+          // (tokenHash UNIQUE) DENTRO de la transacción que crea la
+          // sesión: el segundo canje choca con el UNIQUE, revierte y
+          // responde 401. Se guarda el HASH, nunca el token.
+          const tokenHash = createHash('sha256').update(bearer).digest('hex');
           const { kind, platform } = await readLegacyBodyKind(request);
-          const created = await createSession({ userId: legacyUserId, kind, platform });
+          let created;
+          try {
+            created = await db.$transaction(async (tx) => {
+              await tx.legacyJwtRedeem.create({
+                data: { tokenHash, userId: legacyUserId },
+              });
+              return createSession({ userId: legacyUserId, kind, platform }, tx);
+            });
+          } catch (err) {
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+              // Ya canjeado: el token legacy cumplió su única vida —
+              // exigir login nuevo (misma respuesta que un token muerto:
+              // el cliente legacy de B5 limpia el residuo al recibir 401).
+              return NextResponse.json(
+                { error: 'Sesión inválida, expirada o ya rotada' },
+                { status: 401 }
+              );
+            }
+            throw err;
+          }
 
           if (kind === 'cookie') {
             return NextResponse.json(

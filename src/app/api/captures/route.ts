@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireFreeTierQuota } from "@/lib/freemium";
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 
 // ============================================
@@ -172,6 +172,12 @@ export async function POST(request: NextRequest) {
     // v4.7.0 (freemium real): la creación respeta los límites del
     // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
     // ilimitado. Editar y borrar es siempre libre.
+    // v4.25.0 (auditoría 4.24.0, N-04): fast-fail amable; la reserva
+    // REAL corre dentro de la transacción de creación bajo el candado
+    // por usuario (antes: count y create sueltos → TOCTOU con dos POST
+    // concurrentes). Se reserva SOLO el cupo de captura, igual que el
+    // camino de sync (la paloma auto-creada es parte del efecto de la
+    // captura, paridad REST/sync).
     const quotaDeny = await requireFreeTierQuota(userId, 'capture');
     if (quotaDeny) return quotaDeny;
 
@@ -242,86 +248,101 @@ export async function POST(request: NextRequest) {
     // Parsear la fecha de captura
     const captureDateParsed = new Date(captureDate);
 
-    // 1. Crear el registro de captura
-    const capture = await db.capture.create({
-      data: {
-        userId: user.id,
-        capturerPigeonId,
-        capturedName: capturedName.trim(),
-        ringNumber: body.ringNumber?.trim() || null,
-        capturedColor: capturedColor.trim(),
-        capturedSex,
-        capturedBreed: body.capturedBreed?.trim() || null,
-        captureDate: captureDateParsed,
-        captureTime: body.captureTime || null,
-        weatherConditions: body.weatherConditions || null,
-        observations: body.observations?.trim() || null,
-      },
-      include: {
-        capturerPigeon: {
-          select: {
-            id: true,
-            name: true,
-            color: true,
-            role: true,
-            sex: true,
-            photo: true,
-          },
-        },
-      },
-    });
+    // v4.25.0 (N-04): captura + paloma capturada + DOS historiales en
+    // UNA transacción con el candado de cuota del usuario y la reserva
+    // DENTRO. Antes los 4 writes corrían sueltos: un fallo a mitad
+    // dejaba captura sin paloma (o historiales huérfanos), y el conteo
+    // de cuota tenía ventana de carrera frente a POST/sync concurrentes.
+    let quotaDenyTx: NextResponse | null = null;
+    const created = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'capture');
+      if (deny) {
+        quotaDenyTx = deny;
+        return null;
+      }
 
-    // 2. Auto-crear la paloma capturada con rol 'Captura'
-    const newPigeon = await db.pigeon.create({
-      data: {
-        userId: user.id,
-        name: capturedName.trim(),
-        color: capturedColor.trim(),
-        breed: body.capturedBreed?.trim() || null,
-        sex: capturedSex,
-        role: "CAPTURE",
-        birthDate: null, // Las palomas capturadas tienen fecha de nacimiento desconocida (evita edad incorrecta)
-        status: "ACTIVE",
-        // No hay restricciones de edición por edad para palomas capturadas
-        // ya que no son pichones nacidos en el palomar
-      },
-    });
-
-    // 3. Crear PigeonProfileHistory para la nueva paloma capturada
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: newPigeon.id,
-        module: "CAPTURE",
-        action: "CREATED",
-        summary: `Paloma "${newPigeon.name}" capturada por "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
-        metadata: JSON.stringify({
-          captureId: capture.id,
-          capturedBy: capturerPigeon.name,
-          capturedColor: capturedColor.trim(),
-          capturedSex: capturedSex,
-          ringNumber: body.ringNumber?.trim() || null,
-          weatherConditions: body.weatherConditions || null,
-        }),
-        relatedId: capture.id,
-      },
-    });
-
-    // 4. Crear PigeonProfileHistory para la paloma captora
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: capturerPigeonId,
-        module: "CAPTURE",
-        action: "CREATED",
-        summary: `Capturó a "${capturedName.trim()}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
-        metadata: JSON.stringify({
-          captureId: capture.id,
+      // 1. Crear el registro de captura
+      const captureRow = await tx.capture.create({
+        data: {
+          userId: user.id,
+          capturerPigeonId,
           capturedName: capturedName.trim(),
+          ringNumber: body.ringNumber?.trim() || null,
           capturedColor: capturedColor.trim(),
-          capturedSex: capturedSex,
-        }),
-        relatedId: capture.id,
-      },
+          capturedSex,
+          capturedBreed: body.capturedBreed?.trim() || null,
+          captureDate: captureDateParsed,
+          captureTime: body.captureTime || null,
+          weatherConditions: body.weatherConditions || null,
+          observations: body.observations?.trim() || null,
+        },
+      });
+
+      // 2. Auto-crear la paloma capturada con rol 'Captura'
+      const newPigeonRow = await tx.pigeon.create({
+        data: {
+          userId: user.id,
+          name: capturedName.trim(),
+          color: capturedColor.trim(),
+          breed: body.capturedBreed?.trim() || null,
+          sex: capturedSex,
+          role: "CAPTURE",
+          birthDate: null, // Las palomas capturadas tienen fecha de nacimiento desconocida (evita edad incorrecta)
+          status: "ACTIVE",
+          // No hay restricciones de edición por edad para palomas capturadas
+          // ya que no son pichones nacidos en el palomar
+        },
+      });
+
+      // 3. Crear PigeonProfileHistory para la nueva paloma capturada
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: newPigeonRow.id,
+          module: "CAPTURE",
+          action: "CREATED",
+          summary: `Paloma "${newPigeonRow.name}" capturada por "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
+          metadata: JSON.stringify({
+            captureId: captureRow.id,
+            capturedBy: capturerPigeon.name,
+            capturedColor: capturedColor.trim(),
+            capturedSex,
+            ringNumber: body.ringNumber?.trim() || null,
+            weatherConditions: body.weatherConditions || null,
+          }),
+          relatedId: captureRow.id,
+        },
+      });
+
+      // 4. Crear PigeonProfileHistory para la paloma captora
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: capturerPigeonId,
+          module: "CAPTURE",
+          action: "CREATED",
+          summary: `Capturó a "${capturedName.trim()}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
+          metadata: JSON.stringify({
+            captureId: captureRow.id,
+            capturedName: capturedName.trim(),
+            capturedColor: capturedColor.trim(),
+            capturedSex,
+          }),
+          relatedId: captureRow.id,
+        },
+      });
+
+      return { capture: captureRow, newPigeon: newPigeonRow };
     });
+    if (quotaDenyTx) return quotaDenyTx;
+    // Defensivo (tipado): solo null cuando la cuota rechazó (arriba)
+    if (!created) {
+      return NextResponse.json(
+        { error: "No se pudo crear la captura" },
+        { status: 500 },
+      );
+    }
+    const capture = created.capture;
+    const newPigeon = created.newPigeon;
 
     return NextResponse.json(
       {

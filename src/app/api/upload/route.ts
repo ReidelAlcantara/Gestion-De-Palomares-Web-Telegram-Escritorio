@@ -20,6 +20,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cloudinaryPublicIdFromUrl } from '@/lib/image-url';
 import cloudinary from '@/lib/cloudinary';
 import { extractUserId } from '@/lib/auth';
+import { readJsonWithByteLimit, BodyTooLargeError } from '@/lib/body-limit';
 import { checkUploadRateLimit } from '@/lib/rate-limit';
 
 // Tamaño máximo aceptado del payload base64 (~4MB de imagen)
@@ -106,13 +107,33 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const body = await request.json();
-    const { image } = body;
+    // v4.25.0 (PG-23, auditoría 4.24.0 §6.3): tope REAL por stream — sin
+    // Content-Length (chunked) el body entero se leía y parseaba antes
+    // del control. El lector con tope cubre ambos casos (ver
+    // src/lib/body-limit.ts); el rechazo de arriba sigue siendo el más
+    // barato cuando el header existe.
+    let body: { image?: string };
+    try {
+      body = await readJsonWithByteLimit<{ image?: string }>(request, MAX_BODY_BYTES);
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        return NextResponse.json(
+          { error: `La imagen es demasiado grande (máximo ~4MB).` },
+          { status: 413 }
+        );
+      }
+      throw err; // JSON inválido → el catch general responde 500 como antes
+    }
+    const image: string | undefined = body?.image;
 
     // Validar que sea un data URL de imagen
-    const mimeMatch = image && typeof image === 'string'
-      ? image.match(/^data:(image\/(?:jpeg|png|webp|gif|heic|avif));base64,/i)
-      : null;
+    if (typeof image !== 'string') {
+      return NextResponse.json(
+        { error: 'Imagen inválida: se requiere un data URL de imagen (data:image/...)' },
+        { status: 400 }
+      );
+    }
+    const mimeMatch = image.match(/^data:(image\/(?:jpeg|png|webp|gif|heic|avif));base64,/i);
     if (!mimeMatch) {
       return NextResponse.json(
         { error: 'Imagen inválida: se requiere un data URL de imagen (data:image/...)' },

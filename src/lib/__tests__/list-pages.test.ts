@@ -73,9 +73,20 @@ describe('fetchAllPages', () => {
     await expect(fetchAllPages('/api/captures')).rejects.toThrow('no-array');
   });
 
-  it('guard anticiclado: nunca más de 100 requests aunque el header siempre venga', async () => {
+  it('v4.25.0 (N-06): guard agotado con cursor pendiente → LIST_TRUNCATED (nunca un parcial silencioso)', async () => {
     const full = Array.from({ length: 100 }, (_, i) => ({ id: `x${i}` }));
     apiFetchMock.mockImplementation(async () => pageResponse(full, '1700000000000|x99'));
+    await expect(fetchAllPages('/api/captures')).rejects.toThrow('Listado truncado');
+    expect(apiFetchMock).toHaveBeenCalledTimes(100);
+  });
+
+  it('v4.25.0 (N-06): fin exacto en la última página permitida (sin cursor tras la 100ª) → array completo, sin throw', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ id: `x${i}` }));
+    // 99 páginas con cursor + la página 100 SIN cursor (fin del listado)
+    for (let i = 0; i < 99; i++) {
+      apiFetchMock.mockImplementationOnce(async () => pageResponse(full, '1700000000000|x99'));
+    }
+    apiFetchMock.mockImplementationOnce(async () => pageResponse(full));
     const rows = await fetchAllPages('/api/captures');
     expect(apiFetchMock).toHaveBeenCalledTimes(100);
     expect(rows).toHaveLength(10000);

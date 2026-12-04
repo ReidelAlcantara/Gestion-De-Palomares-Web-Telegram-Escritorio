@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireFreeTierQuota } from '@/lib/freemium';
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from '@/lib/freemium';
 import { parseListPagination } from '@/lib/pagination';
 
 // Página por defecto del mercado: ~2-3 pantallas de tarjetas
@@ -78,6 +78,8 @@ export async function POST(request: NextRequest) {
     // v4.7.0 (freemium real): la creación respeta los límites del
     // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
     // ilimitado. Editar y borrar es siempre libre.
+    // v4.25.0 (auditoría 4.24.0, N-04): fast-fail; la reserva REAL va
+    // dentro de la transacción de creación, bajo el candado por usuario.
     const quotaDeny = await requireFreeTierQuota(userId, 'marketListing');
     if (quotaDeny) return quotaDeny;
 
@@ -106,19 +108,34 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const listing = await db.marketListing.create({
-      data: {
-        sellerId: userId,
-        type,
-        title: title.trim(),
-        description: description?.trim() || null,
-        price: parsedPrice,
-        currency: currency?.trim() || 'USD',
-        pigeonId: pigeonId || null,
-        imageUrl: imageUrl?.trim() || null,
-        contactInfo: contactInfo?.trim() || null,
-      },
+    // v4.25.0 (N-04): candado + reserva + create en UNA transacción —
+    // antes el conteo de cuota y el create corrían sueltos (TOCTOU).
+    let quotaDenyTx: NextResponse | null = null;
+    const listing = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'marketListing');
+      if (deny) {
+        quotaDenyTx = deny;
+        return null;
+      }
+      return tx.marketListing.create({
+        data: {
+          sellerId: userId,
+          type,
+          title: title.trim(),
+          description: description?.trim() || null,
+          price: parsedPrice,
+          currency: currency?.trim() || 'USD',
+          pigeonId: pigeonId || null,
+          imageUrl: imageUrl?.trim() || null,
+          contactInfo: contactInfo?.trim() || null,
+        },
+      });
     });
+    if (quotaDenyTx) return quotaDenyTx;
+    if (!listing) {
+      return NextResponse.json({ error: 'No se pudo crear la publicación' }, { status: 500 });
+    }
 
     return NextResponse.json({
       ...listing,

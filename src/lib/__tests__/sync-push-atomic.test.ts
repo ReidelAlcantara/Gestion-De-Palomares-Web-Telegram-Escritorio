@@ -146,9 +146,12 @@ describe('PG-01/PG-03: atomicidad del sync push (v4.9.0)', () => {
     expect(res.status).toBe(200);
 
     expect(state.txUsed).toBe(true);
-    // Lock adquirido dentro de la tx (pg_advisory_xact_lock con la clave del usuario)
+    // Lock adquirido dentro de la tx. v4.25.0 (N-04/PG-03): la clave es
+    // AHORA la compartida 'user-quota:' (src/lib/freemium.ts) — el push se
+    // serializa contra REST y register-chick del mismo usuario (antes la
+    // clave era propia 'sync-push:' y no se serializaban entre sí).
     expect(
-      state.rawCalls.some((q) => q.includes('pg_advisory_xact_lock') && q.includes('sync-push:user-1'))
+      state.rawCalls.some((q) => q.includes('pg_advisory_xact_lock') && q.includes('user-quota:user-1'))
     ).toBe(true);
   });
 

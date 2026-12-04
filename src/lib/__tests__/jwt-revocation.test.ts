@@ -74,6 +74,27 @@ vi.mock('@/lib/db', () => ({
       create: vi.fn(async () => ({})),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
+    // v4.25.0 (N-11): el canje legacy registra el anti-replay y crea la
+    // sesión en UNA transacción — el mock ejecuta el callback con la
+    // misma db (tx === db) y legacyJwtRedeem acepta cualquier hash
+    // (estos tests no cubren el replay; los de N-11 sí).
+    legacyJwtRedeem: {
+      create: vi.fn(async ({ data }: { data: { tokenHash: string } }) => ({ ...data })),
+    },
+    $transaction: vi.fn(
+      async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
+        fn({
+          legacyJwtRedeem: {
+            create: vi.fn(async ({ data }: { data: { tokenHash: string } }) => ({ ...data })),
+          },
+          session: {
+            create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+              id: `sess-${Math.random().toString(36).slice(2)}`,
+              ...data,
+            })),
+          },
+        })
+    ),
   },
 }));
 

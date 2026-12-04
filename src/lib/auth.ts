@@ -37,26 +37,108 @@ if (!JWT_SECRET) {
 // Aserción de tipo: después del throw arriba, JWT_SECRET es string (no undefined)
 const JWT_SECRET_STRING: string = JWT_SECRET;
 
-// v4.9.0 (PG-08): rechazo explícito de placeholders conocidos en
-// RUNTIME de producción (NO en build: el CI compila con semillas
-// dummy y el módulo se importa durante el prerender — un throw rompería
-// el build; los placeholders del ejemplo nunca deben llegar a prod).
+// v4.25.0 (N-12/N-05, auditoría 4.24.0 — P1): la lista de débiles
+// cubre EXACTAMENTE los placeholders reales documentados (la auditoría
+// detectó que el valor de .env.example NO estaba en la lista: un deploy
+// copiado del ejemplo pasaba el filtro). Fuentes: .env.example,
+// docs/DEPLOY.md, docs/INSTRUCCIONES-INSTALACION.md.
 const KNOWN_WEAK_SECRETS = new Set([
-  'tu-semilla-secreta-muy-segura-aqui-2025', // .env.example
+  'tu-semilla-secreta-muy-segura-aqui-2025', // docs/DEPLOY.md
+  'tu-semilla-secreta-muy-segura', // docs/INSTRUCCIONES-INSTALACION.md
+  'tu-semilla-de-licencias-muy-segura-aqui-2025', // .env.example (faltaba — N-12)
   'ci-dummy-seed-for-build-only', // CI (solo build)
   'changeme',
   'secret',
   'test',
 ]);
-if (
+
+/**
+ * v4.25.0 (N-12 — P1, auditoría 4.24.0): validación FAIL-CLOSED del
+ * secreto de firma. ANTES un secreto débil en producción solo producía
+ * un console.error y el runtime seguía firmando/validando sesiones con
+ * él («fail-open» silencioso). AHORA, en runtime de producción (NO en
+ * build: el CI compila con semillas dummy y el módulo se importa
+ * durante el prerender), un secreto ausente, placeholder conocido o
+ * menor de 32 caracteres ES FATAL: se lanza al importar y la ruta
+ * responde 500 en vez de emitir sesiones inseguras.
+ *
+ * Extraída como función pura para poder probarla sin bailar con las
+ * variables de entorno del import (matriz de la auditoría §8: «JWT
+ * secret débil/ausente en producción → el runtime falla cerrado»).
+ */
+export function validateSessionSecret(
+  secret: string | null | undefined,
+  opts: { isProductionRuntime: boolean }
+): { ok: true } | { ok: false; fatal: boolean; reason: string } {
+  if (!secret) {
+    return {
+      ok: false,
+      fatal: opts.isProductionRuntime,
+      reason: 'ausente: configura AUTH_JWT_SECRET con un valor aleatorio de 32+ caracteres',
+    };
+  }
+  if (KNOWN_WEAK_SECRETS.has(secret)) {
+    return {
+      ok: false,
+      fatal: opts.isProductionRuntime,
+      reason: 'placeholder conocido de la documentación/example',
+    };
+  }
+  if (secret.length < 32) {
+    return {
+      ok: false,
+      fatal: opts.isProductionRuntime,
+      reason: `demasiado corto (${secret.length} < 32 caracteres)`,
+    };
+  }
+  return { ok: true };
+}
+
+// Runtime de producción de Vercel: NODE_ENV=production + VERCEL=1 y
+// NO estamos en la fase de build (NEXT_PHASE=phase-production-build
+// durante `next build`/prerender — allí el throw rompería el build con
+// las semillas dummy del CI; los placeholders nunca deben llegar a
+// prod, y si llegan, el runtime TIENE que negarse a firmar).
+const IS_PRODUCTION_RUNTIME =
   process.env.NODE_ENV === 'production' &&
   process.env.VERCEL === '1' &&
-  (KNOWN_WEAK_SECRETS.has(JWT_SECRET_STRING) || JWT_SECRET_STRING.length < 32)
-) {
+  process.env.NEXT_PHASE !== 'phase-production-build';
+
+const secretCheck = validateSessionSecret(JWT_SECRET_STRING, {
+  isProductionRuntime: IS_PRODUCTION_RUNTIME,
+});
+if (!secretCheck.ok) {
+  if (secretCheck.fatal) {
+    // FAIL-CLOSED (N-12): mejor producción caída y ruidosa que
+    // sesiones firmadas con un secreto débil. El 500 resultante es
+    // la alarma operativa: la corrección es configurar/rotar
+    // AUTH_JWT_SECRET en Vercel (checklist docs/fase4-pasos-manuales.md).
+    throw new Error(
+      '[AUTH] El secreto de firma JWT es débil (' + secretCheck.reason + '). ' +
+        'El runtime se niega a firmar sesiones. Configura AUTH_JWT_SECRET en Vercel ' +
+        'con un valor aleatorio de 32+ caracteres y vuelve a desplegar.'
+    );
+  }
   console.error(
-    '[AUTH] El secreto de firma JWT es débil (placeholder conocido o <32 chars). ' +
-      'Configura AUTH_JWT_SECRET en Vercel con un valor aleatorio de 32+ caracteres. ' +
-      'Las sesiones firmadas con este secreto NO son seguras.'
+    '[AUTH] El secreto de firma JWT es débil (' + secretCheck.reason + '). ' +
+      'Configura AUTH_JWT_SECRET con un valor aleatorio de 32+ caracteres.'
+  );
+}
+
+// v4.25.0 (N-12, aviso de separación de dominios): AUTH_JWT_SECRET
+// vigente que COINCIDE con LICENSE_SECRET_SEED = los dos dominios
+// criptográficos (sesiones y licencias) comparten semilla. No es
+// fatal (la ventana de migración de la fase 1 lo hizo a propósito),
+// pero la rotación independiente queda en el checklist manual.
+if (
+  process.env.AUTH_JWT_SECRET &&
+  process.env.LICENSE_SECRET_SEED &&
+  process.env.AUTH_JWT_SECRET === process.env.LICENSE_SECRET_SEED
+) {
+  console.warn(
+    '[AUTH] AUTH_JWT_SECRET coincide con LICENSE_SECRET_SEED: sesiones y licencias ' +
+      'comparten dominio criptográfico. Rota AUTH_JWT_SECRET a un valor independiente ' +
+      '(checklist docs/fase4-pasos-manuales.md, sección credenciales).'
   );
 }
 

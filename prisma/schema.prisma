@@ -1146,3 +1146,52 @@ model SessionLinkCode {
   @@index([expiresAt])        // Limpieza de expirados
   @@map("session_link_codes")
 }
+
+// ============================================
+// RECLAMO DE PERÍODO DE PREMIACIÓN (v4.25.0 — N-07, auditoría 4.24.0)
+// ============================================
+// Idempotencia REAL de /api/rankings/award. ANTES la comprobación de
+// "ya premiado" (findFirst por reason) corría FUERA de la transacción
+// que acredita los puntos: dos POST administrativos simultáneos del
+// mismo período leían ambos "no premiado" y otorgaban DOS veces los
+// 200/120/80 puntos. AHORA el período se RECLAMA insertando esta fila
+// con periodKey ÚNICO dentro de la MISMA transacción que acredita —
+// el segundo POST concurrente choca con la restricción UNIQUE
+// (P2002), la transacción se revierte completa y responde 409.
+// Sin FK a users (mismo criterio que step_up_challenges/session_link_codes):
+// fila de auditoría de vida larga, el borrado de un usuario no debe
+// frenar por un reclamo histórico.
+// ============================================
+model RankingAwardClaim {
+  id        String   @id @default(cuid())
+  periodKey String   @unique // ranking_month_2026-11 | ranking_year_2026
+  awardedBy String             // userId del administrador que reclamó el período
+  awardedAt DateTime @default(now())
+  summary   String?            // JSON de auditoría: premiados, capturas y puntos
+
+  @@map("ranking_award_claims")
+}
+
+// ============================================
+// CANJE ÚNICO DE JWT LEGACY (v4.25.0 — N-11, auditoría 4.24.0)
+// ============================================
+// La ventana de migración de /api/auth/refresh permite canjear un JWT
+// legacy por una sesión opaca, pero NO registraba el consumo: el MISMO
+// JWT podía canjearse repetidamente mientras siguiera vigente (cada
+// canje creaba una sesión nueva — el comentario del código prometía
+// «una sola vez» sin cumplirlo). AHORA el hash SHA-256 del token se
+// inserta con UNIQUE en la MISMA transacción que crea la sesión: el
+// segundo canje choca con la restricción (P2002) y responde 401.
+// Se guarda el HASH, nunca el token (un volcado de BD no resurrecta
+// sesiones). Sin FK: el usuario puede borrarse, el registro de canje
+// es solo un anti-replay.
+// ============================================
+model LegacyJwtRedeem {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique // SHA-256 hex del JWT legacy ya canjeado
+  userId     String
+  redeemedAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("legacy_jwt_redeems")
+}

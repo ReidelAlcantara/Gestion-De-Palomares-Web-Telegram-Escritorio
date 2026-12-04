@@ -126,6 +126,15 @@ export function getLocalDb(): PalomaLocalDb | null {
   return _db;
 }
 
+/**
+ * v4.25.0 (OFF-02, informe offline 4.24.0 — P1): contexto de proyección
+ * de una mutación. La proyección optimista (put/patch/remove del espejo)
+ * corre DENTRO de la misma transacción Dexie que encola la op — así un
+ * cierre abrupto entre outbox y espejo ya no puede dejar la op encolada
+ * con la pantalla local sin reflejarla.
+ */
+export type MutationProjection = () => Promise<void>;
+
 // ============================================
 // Interfaz de almacenamiento (testeable / sustituible por SQLite)
 // ============================================
@@ -150,6 +159,16 @@ export interface LocalStore {
   globalGet(key: string): Promise<GlobalCacheRow | undefined>;
   globalPut(row: GlobalCacheRow): Promise<void>;
   globalDelete(key: string): Promise<void>;
+  /**
+   * v4.25.0 (OFF-02, informe offline 4.24.0 — P1): encola la op en el
+   * outbox y aplica la proyección optimista del espejo en UNA SOLA
+   * transacción. ANTES eran dos operaciones IndexedDB separadas
+   * (outboxAdd y luego put/patch/remove): un cierre abrupto entre ambas
+   * dejaba la operación encolada pero la vista local sin su cambio.
+   * Si IndexedDB no está disponible lanza StoreUnavailableError (la op
+   * NO puede garantizarse — P0-4b).
+   */
+  commitMutation(op: Omit<OutboxRow, 'seq'>, projection: MutationProjection): Promise<void>;
 }
 
 /** Implementación Dexie de LocalStore. No-op segura si no hay BD. */
@@ -296,5 +315,41 @@ export class DexieStore implements LocalStore {
     const db = this.db();
     if (!db) return;
     await db.global_cache.delete(key);
+  }
+
+  async commitMutation(
+    op: Omit<OutboxRow, 'seq'>,
+    projection: MutationProjection
+  ): Promise<void> {
+    const db = this.db();
+    // v4.25.0 (OFF-02): sin IndexedDB no hay entrega diferida posible —
+    // lanzar para que syncMutate lo reporte como error (P0-4b), nunca un
+    // falso "guardado offline".
+    if (!db) throw new StoreUnavailableError();
+    // UNA transacción Dexie 'rw' que cubre el outbox, TODAS las tablas de
+    // entidades (la proyección toca la de la op; listamos todas porque la
+    // proyección también puede leer pares, p. ej. remove_patient) y meta.
+    // Si el proceso muere a mitad: rollback total (ni op ni espejo) o
+    // commit total (ambos) — jamás op sin proyección ni viceversa.
+    await db.transaction(
+      'rw',
+      [
+        db.pigeons,
+        db.breedings,
+        db.captures,
+        db.treatments,
+        db.transactions,
+        db.catalog,
+        db.profile,
+        db.outbox,
+        db.meta,
+      ],
+      async () => {
+        await db.outbox.add(op);
+        // La proyección usa los métodos del store (put/patch/remove/get):
+        // dentro del callback se unen a ESTA transacción ambiente de Dexie.
+        await projection();
+      }
+    );
   }
 }

@@ -105,13 +105,47 @@ async function mergedPut(entity: SyncEntity, rows: SyncRow[]): Promise<void> {
   await store.put(entity, merged);
 }
 
-async function applyPullBatch(data: PullResponse): Promise<void> {
+/**
+ * v4.25.0 (OFF-03, informe offline 4.24.0 — P1): ids con operaciones
+ * PENDIENTES en el outbox, por entidad. El pull NO adopta la versión del
+ * servidor para esas filas (ni vivas ni tumbas): la proyección local del
+ * usuario es la verdad visible hasta que el push la confirme o el
+ * conflicto la resuelva. ANTES el pull podía pisar una edición pendiente
+ * en el espejo; ahora la proyección pendiente NUNCA se reemplaza por el
+ * pull — el push aplica/rechaza y el pull post-push reconcilia.
+ */
+async function pendingIdsByEntity(): Promise<Map<SyncEntity, Set<string>>> {
+  const pending = new Map<SyncEntity, Set<string>>();
+  const ops = await store.outboxAll();
+  for (const op of ops) {
+    if (op.id === undefined || op.id === null) continue;
+    const set = pending.get(op.entity) ?? new Set<string>();
+    set.add(String(op.id));
+    pending.set(op.entity, set);
+  }
+  return pending;
+}
+
+async function applyPullBatch(
+  data: PullResponse,
+  pending: Map<SyncEntity, Set<string>>
+): Promise<void> {
   for (const entity of SYNC_ENTITIES) {
     const rows = data.entities?.[entity] ?? [];
-    const alive = rows.filter((r) => !r.deletedAt);
+    const pendingIds = pending.get(entity);
+    // v4.25.0 (OFF-03): las filas con ops pendientes NO se adoptan del
+    // pull — la proyección local del usuario manda hasta que el push
+    // confirme (applied) o el conflicto se resuelva (resolver 'server'
+    // adopta el estado del servidor explícitamente).
+    const alive = rows.filter((r) => !r.deletedAt && !(pendingIds?.has(r.id) ?? false));
     if (alive.length > 0) await mergedPut(entity, alive);
     for (const dead of rows) {
-      if (dead.deletedAt && dead.id) await store.remove(entity, dead.id);
+      // Tumbas de filas con ops pendientes: tampoco (la intención local
+      // —p. ej. una edición sobre una fila luego borrada en el server—
+      // viaja al push, que responderá conflicto con el estado servidor)
+      if (dead.deletedAt && dead.id && !(pendingIds?.has(dead.id) ?? false)) {
+        await store.remove(entity, dead.id);
+      }
     }
   }
 
@@ -153,9 +187,12 @@ async function applyPullBatch(data: PullResponse): Promise<void> {
   }
 
   // Perfil (Fase C1): registro único con id local sintético 'me' (la fila
-  // real del server puede tener cualquier id — el espejo siempre usa 'me')
+  // real del server puede tener cualquier id — el espejo siempre usa 'me').
+  // v4.25.0 (OFF-03): si hay una edición de perfil pendiente en el outbox,
+  // la proyección local manda — el pull no la pisa (paridad con entidades).
   const profileRows = data.entities?.profile;
-  if (profileRows && profileRows.length > 0) {
+  const pendingProfileIds = pending.get('profile');
+  if (profileRows && profileRows.length > 0 && !(pendingProfileIds && pendingProfileIds.size > 0)) {
     await store.put('profile', [{ ...profileRows[0], id: PROFILE_LOCAL_ID }]);
   }
 }
@@ -193,7 +230,19 @@ async function applyServerRecord(entity: SyncEntity, record: unknown): Promise<v
   await mergedPut(entity, [row]);
 }
 
-async function pullAll(): Promise<void> {
+/**
+ * Resultado del pull (v4.25.0, OFF-09 — informe offline 4.24.0):
+ * `complete: false` = el guard anticiclado cortó el bucle QUEDANDO
+ * páginas por descargar. ANTES el corte silencioso dejaba a fullSync
+ * marcando lastResult 'ok' con un espejo INCOMPLETO (cuentas grandes);
+ * ahora el ciclo lo sabe y reporta 'partial' — el siguiente ciclo
+ * continúa desde el cursor guardado (que avanza página a página).
+ */
+export interface PullOutcome {
+  complete: boolean;
+}
+
+async function pullAll(): Promise<PullOutcome> {
   const storedEpoch = (await store.metaGet<number>('epoch')) ?? 0;
   let cursor = await store.metaGet<string>('cursor');
 
@@ -215,20 +264,29 @@ async function pullAll(): Promise<void> {
     data = await fullRes.json();
   }
 
+  // v4.25.0 (OFF-03): ids con ops pendientes — el pull no pisa esas filas
+  const pending = await pendingIdsByEntity();
+
   // Bucle de paginación (hasMore) con guard anticiclado
   let guard = 0;
   for (;;) {
-    await applyPullBatch(data);
+    await applyPullBatch(data, pending);
     // El cursor solo avanza (guard anti-regresión: un lote vacío o un
     // reloj rezagado nunca debe devolver el cursor hacia atrás)
     cursor = !cursor || data.cursor > cursor ? data.cursor : cursor;
     await store.metaSet('cursor', cursor);
     if (!data.hasMore) break;
-    if (++guard > 100) break;
+    if (++guard > 100) {
+      // OFF-09: guard activado CON páginas pendientes → pull incompleto.
+      // El cursor quedó guardado (avanzó con cada página aplicada): el
+      // próximo ciclo continúa exactamente desde aquí, sin re-descargar.
+      return { complete: false };
+    }
     const res = await apiFetch(`/api/sync/pull?since=${encodeURIComponent(cursor)}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`pull HTTP ${res.status}`);
     data = await res.json();
   }
+  return { complete: true };
 }
 
 // ============================================
@@ -284,13 +342,24 @@ function toDeadLetter(
 
 /**
  * v4.15.0 (PG-04, plan fase 2 §2.3): copia local COMPLETA del estado de la
- * entidad para la dead-letter. Es "tu versión" del diff: la fila del espejo
- * (con la edición optimista aplicada). En deletes ya aplicados localmente la
- * fila ya no existe — la intención del usuario era ELIMINAR (no hay campos
- * que comparar); en updates sin fila de espejo (edge) se conserva la data
- * de la op como pista mínima.
+ * entidad para la dead-letter. Es "tu versión" del diff.
+ *
+ * v4.25.0 (OFF-03, informe offline 4.24.0 — P1): el pull corre ANTES del
+ * push, así que para cuando un conflicto stale-write se captura, el espejo
+ * puede haber adoptado YA la versión remota — leer "tu versión" del espejo
+ * producía un diff incompleto (la base de la edición local perdida). La
+ * fuente correcta (la que exige el informe) es baseSnapshot + op.data: la
+ * fila EXACTA en el momento de editar más los campos cambiados. El espejo
+ * queda como fallback para ops viejas (encoladas por versiones previas
+ * sin snapshot) y la data de la op como última pista.
  */
 async function captureLocalState(entity: SyncEntity, op: OutboxRow): Promise<Record<string, unknown> | null> {
+  // 1. Snapshot base + cambios: "tu versión" fiel (OFF-03)
+  if (op.baseSnapshot && typeof op.baseSnapshot === 'object') {
+    return { ...op.baseSnapshot, ...(op.data ?? {}) } as Record<string, unknown>;
+  }
+  // 2. Fallback para ops sin snapshot (versiones previas): la fila del
+  //    espejo CON la edición optimista aplicada — si el pull aún no la pisó
   const row = op.id ? await store.get(entity, op.id) : undefined;
   if (row) return { ...(row as Record<string, unknown>) };
   if (op.action === 'update' && op.data) return { ...op.data, id: op.id };
@@ -425,6 +494,14 @@ export async function deadLetterRetry(clientOpIds?: string[]): Promise<number> {
  * Descarta operaciones de la dead-letter (acción EXPLÍCITA del usuario:
  * acepta el estado del servidor y renuncia al cambio local). Sin
  * clientOpIds → descarta TODAS (con confirmación en la UI).
+ *
+ * v4.25.0 (Fase 0): al descartar un CREATE se elimina también su
+ * proyección optimista del espejo — el rebuild de proyección la pinta
+ * (invariante: toda op pendiente es visible) y, sin esto, un create
+ * rechazado quedaba como fila fantasma que el pull jamás traería
+ * (el servidor no la conoce o es de otro usuario). Los updates no se
+ * revierten aquí: el próximo pull trae la versión del servidor y la
+ * adopta (ya no hay op pendiente que la proteja).
  */
 export async function deadLetterDiscard(clientOpIds?: string[]): Promise<number> {
   const rows = await store.dlqAll();
@@ -432,6 +509,15 @@ export async function deadLetterDiscard(clientOpIds?: string[]): Promise<number>
     ? rows.filter((r) => clientOpIds.includes(r.clientOpId))
     : rows;
   if (selected.length > 0) {
+    for (const row of selected) {
+      if (row.action === 'create' && row.id && row.entity !== 'profile') {
+        try {
+          await store.remove(row.entity, row.id);
+        } catch {
+          /* best-effort: la fila puede no existir en el espejo */
+        }
+      }
+    }
     await store.dlqRemove(selected.map((r) => r.clientOpId));
     await refreshPending();
   }
@@ -646,6 +732,90 @@ export async function resolveDeadLetter(
 // ============================================
 let syncing = false;
 
+/**
+ * v4.25.0 (OFF-01 + OF-15/OF-16, informe offline 4.24.0 — P0):
+ * CUARENTENA por cuenta. ANTES el cambio de cuenta (dispositivo
+ * compartido) hacía wipe TOTAL: si el usuario saliente tenía
+ * operaciones offline pendientes, su única copia se destruía en
+ * silencio (OF-15 roto) — y el logout ni siquiera limpiaba la DLQ
+ * (OF-16 roto). AHORA:
+ *   - El espejo/tablas del usuario saliente se limpian SIEMPRE (el
+ *     entrante no ve NADA del saliente: filas, outbox ni DLQ).
+ *   - Las operaciones PENDIENTES (outbox + DLQ) del saliente se ponen
+ *     en cuarentena bajo 'quarantine:<userKey>' y se restauran solo
+ *     cuando ESE usuario vuelva a entrar. La decisión de destruirlas
+ *     es exclusivamente suya (logout con descarte explícito).
+ */
+const QUARANTINE_PREFIX = 'quarantine:';
+
+interface QuarantinePayload {
+  outbox: Array<Omit<OutboxRow, 'seq'>>;
+  dlq: Array<Omit<DeadLetterRow, 'seq'>>;
+}
+
+/** Quita el seq (autoincremento interno) para serializar la cuarentena. */
+function stripSeq<T extends { seq?: number }>(row: T): Omit<T, 'seq'> {
+  const { seq: _seq, ...rest } = row;
+  void _seq;
+  return rest;
+}
+
+async function readQuarantine(userKey: string): Promise<QuarantinePayload | undefined> {
+  const raw = await store.metaGet<QuarantinePayload>(QUARANTINE_PREFIX + userKey);
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
+    dlq: Array.isArray(raw.dlq) ? raw.dlq : [],
+  };
+}
+
+/**
+ * v4.25.0 (Fase 0, ítem 5 del informe offline): REHACE la proyección
+ * local de las operaciones pendientes sobre el espejo. Cierra el hueco
+ * de ops encoladas cuya proyección optimista no llegó a aplicarse
+ * (crash entre pasos en versiones previas a v4.25.0, cuarentena
+ * restaurada tras un pull) y garantiza el invariante del informe:
+ * «una operación pendiente siempre aparece en la vista local». Corre
+ * ANTES del pull — así el pull ve las filas como pendientes y no las
+ * pisa (OFF-03). Idempotente: re-aplicar la misma proyección no
+ * cambia el resultado.
+ */
+async function rebuildPendingProjection(): Promise<void> {
+  const ops = await store.outboxAll();
+  for (const op of ops) {
+    try {
+      if (op.action === 'create' && op.id) {
+        const existing = await store.get(op.entity, op.id);
+        if (!existing) {
+          await store.put(op.entity, [
+            { ...(op.data ?? {}), id: op.id, updatedAt: new Date().toISOString(), deletedAt: null } as SyncRow,
+          ]);
+        }
+      } else if (op.action === 'update' && op.id && op.data) {
+        await store.patch(op.entity, op.id, { ...op.data, updatedAt: new Date().toISOString() });
+      } else if (op.action === 'delete' && op.id) {
+        if (op.entity === 'pigeons') {
+          await store.patch(op.entity, op.id, { status: 'INACTIVE', updatedAt: new Date().toISOString() });
+        } else {
+          await store.remove(op.entity, op.id);
+        }
+      } else if (op.action === 'remove_patient' && op.id && op.data) {
+        const pigeonId = String(op.data.pigeonId ?? '');
+        const row = await store.get(op.entity, op.id);
+        if (row && pigeonId && Array.isArray(row.pigeonIds)) {
+          const next = (row.pigeonIds as unknown[]).filter((pid) => String(pid) !== pigeonId);
+          if (next.length !== (row.pigeonIds as unknown[]).length) {
+            await store.patch(op.entity, op.id, { pigeonIds: next });
+          }
+        }
+      }
+    } catch {
+      /* la proyección es best-effort: la op vive en el outbox y el
+         push la aplicará igual — nunca abortar el ciclo por esto */
+    }
+  }
+}
+
 export async function fullSync(): Promise<void> {
   if (syncing) return;
   if (!isOnline()) {
@@ -655,7 +825,7 @@ export async function fullSync(): Promise<void> {
   syncing = true;
   setSyncStatus({ state: 'syncing' });
   try {
-    // ¿Cambió la cuenta local? (login distinto / reset) → wipe + re-pull
+    // ¿Cambió la cuenta local? (login distinto / reset) → cuarentena + wipe
     const userKey = resolveUserKey();
     // v4.2.0 (auditoría C-1 — crítico): 'anon' NO es una cuenta nueva:
     // es una sesión cerrada/expirada (el 401 borra localStorage ANTES
@@ -667,18 +837,67 @@ export async function fullSync(): Promise<void> {
       return;
     }
     const storedUser = await store.metaGet<string>('userKey');
+    let restoreQuarantine: QuarantinePayload | undefined;
     if (storedUser !== undefined && storedUser !== userKey) {
+      // v4.25.0 (OFF-01/OF-15/OF-16): recoger lo del saliente y la
+      // cuarentena del ENTRANTE ANTES del wipe (el wipe borra meta).
+      const outgoingOps = (await store.outboxAll()).map(stripSeq);
+      const outgoingDlq = (await store.dlqAll()).map(stripSeq);
+      const outgoingQuarantine = await readQuarantine(storedUser);
+      restoreQuarantine = await readQuarantine(userKey);
+
       await store.wipe();
+
+      // Cuarentena del saliente (fusión con la que ya tenía): sus
+      // pendientes SOBREVIVEN ocultos hasta su regreso.
+      if (outgoingOps.length > 0 || outgoingDlq.length > 0 || outgoingQuarantine) {
+        await store.metaSet(QUARANTINE_PREFIX + storedUser, {
+          outbox: [...(outgoingQuarantine?.outbox ?? []), ...outgoingOps],
+          dlq: [...(outgoingQuarantine?.dlq ?? []), ...outgoingDlq],
+        } satisfies QuarantinePayload);
+      }
     }
     await store.metaSet('userKey', userKey);
 
-    await pullAll();
+    // v4.25.0 (Fase 0, ítem 5): la vista local refleja las ops
+    // pendientes ANTES del pull (y el pull no las pisa — OFF-03).
+    await rebuildPendingProjection();
+
+    const pull1 = await pullAll();
+
+    // v4.25.0 (OFF-01): restaurar la cuarentena del usuario ENTRANTE
+    // (leída antes del wipe). Se restaura TRAS el pull para que el
+    // posible wipe de época del pull no la destruya, y ANTES del push
+    // para que sus ops salgan en este mismo ciclo. Después se
+    // re-proyectan sobre el espejo (mismo invariante de la Fase 0).
+    if (restoreQuarantine) {
+      for (const op of restoreQuarantine.outbox) {
+        await store.outboxAdd(op);
+      }
+      for (const row of restoreQuarantine.dlq) {
+        await store.dlqAdd(row);
+      }
+      await store.metaSet(QUARANTINE_PREFIX + userKey, { outbox: [], dlq: [] } satisfies QuarantinePayload);
+      // Re-proyectar las ops recién restauradas sobre el espejo
+      await rebuildPendingProjection();
+      await refreshPending();
+    }
+
     const pushSummary = await pushOutbox();
 
     // Re-pull corto: traer las versiones de servidor de lo recién aplicado
-    await pullAll();
+    const pull2 = await pullAll();
 
-    setSyncStatus({ state: 'idle', lastSyncAt: Date.now(), lastResult: 'ok' });
+    // v4.25.0 (OFF-09): si algún pull quedó incompleto (guard de
+    // paginación con páginas pendientes), el ciclo NO se declara 'ok' —
+    // 'partial' informa a la UI que el espejo no está completo todavía
+    // y que el próximo ciclo continúa desde el cursor guardado.
+    const syncComplete = pull1.complete && pull2.complete;
+    setSyncStatus({
+      state: 'idle',
+      lastSyncAt: Date.now(),
+      lastResult: syncComplete ? 'ok' : 'partial',
+    });
 
     if (typeof window !== 'undefined' && (pushSummary.ok > 0 || pushSummary.conflicted > 0)) {
       window.dispatchEvent(
@@ -694,6 +913,42 @@ export async function fullSync(): Promise<void> {
     syncing = false;
     await refreshPending();
   }
+}
+
+// ============================================
+// v4.25.0 (OFF-01, informe offline 4.24.0 — P0): resumen y purga para
+// el flujo de logout protegido. El logout YA NO borra nada en silencio:
+// consulta este resumen y, solo si el usuario decide descartar
+// explícitamente, purga los datos locales de la cuenta.
+// ============================================
+
+/** Pendientes offline de la cuenta actual (para el diálogo de logout). */
+export async function getOfflinePendingSummary(): Promise<{
+  pendingOps: number;
+  activeConflicts: number;
+}> {
+  const [ops, dead] = await Promise.all([store.outboxAll(), store.dlqAll()]);
+  const activeDead = dead.filter((d) => (d.resolution ?? null) === null);
+  return { pendingOps: ops.length, activeConflicts: activeDead.length };
+}
+
+/**
+ * PURGA EXPLÍCITA de los datos locales de la cuenta (logout con
+ * descarte): espejo + outbox + DLQ + cuarentena del usuario + metas.
+ * Solo la llama la acción explícita del usuario — nunca un flujo
+ * automático (regla F0 del informe: nada se destruye en silencio).
+ */
+export async function purgeLocalAccountData(): Promise<void> {
+  const userKey = resolveUserKey();
+  await store.wipe();
+  // El wipe ya limpió meta (incluida la cuarentena); esto es
+  // defensivo por si un store futuro no borra meta en wipe().
+  try {
+    await store.metaSet(QUARANTINE_PREFIX + userKey, { outbox: [], dlq: [] } satisfies QuarantinePayload);
+  } catch {
+    /* best-effort */
+  }
+  await refreshPending();
 }
 
 // ============================================
@@ -740,11 +995,85 @@ export async function syncMutate(
     id,
     data,
     baseUpdatedAt,
+    // v4.25.0 (OFF-03, informe offline 4.24.0 — P1): copia COMPLETA de la
+    // fila ANTES del cambio. El pull corre ANTES del push: puede adoptar
+    // la versión remota en el espejo y la captura de "tu versión" para el
+    // diff leería un espejo SOBRESCRITO. Con el snapshot, el diff se arma
+    // desde baseSnapshot + op.data (lo que exige el informe), nunca desde
+    // un espejo ya actualizado. Los creates no tienen base (null).
+    baseSnapshot:
+      action === 'create' || !prevRow
+        ? null
+        : { ...(prevRow as Record<string, unknown>) },
     enqueuedAt: Date.now(),
     attempts: 0,
   };
+
+  // v4.25.0 (OFF-02, informe offline 4.24.0 — P1): la proyección optimista
+  // del espejo corre AHORA como callback de store.commitMutation — el
+  // outbox y el espejo se escriben en UNA transacción Dexie. ANTES eran
+  // dos operaciones IndexedDB separadas (v4.3.1 encolaba primero y
+  // proyectaba después): un cierre abrupto entre ambas dejaba la op
+  // encolada pero la pantalla local sin reflejarla. Con el commit
+  // atómico: o ambas cosas, o ninguna.
+  const applyOptimisticProjection = async (): Promise<void> => {
+    if (action === 'create' && id) {
+      const row = {
+        ...(data ?? {}),
+        id,
+        updatedAt: new Date().toISOString(),
+        deletedAt: null,
+      } as SyncRow;
+      await store.put(entity, [row]);
+    } else if (action === 'update' && id) {
+      await store.patch(entity, id, { ...(data ?? {}), updatedAt: new Date().toISOString() });
+    } else if (action === 'delete' && id) {
+      // v4.3.3 (P1-06 del informe): para PALOMAS el delete del sync es
+      // BAJA (el servidor marca status INACTIVE y devuelve la fila —
+      // paridad con DELETE /api/pigeons/[id]). Antes el espejo borraba
+      // la fila y el applyServerRecord del push la "resucitaba": la
+      // paloma desaparecía de la lista y volvía a aparecer como baja.
+      // Ahora el espejo aplica la baja optimista: la fila queda INACTIVE
+      // (consistente con el flujo online y con lo que devolverá el
+      // servidor). El resto de entidades (tratamientos, reproducciones)
+      // sí usan tombstone deletedAt: quitar la fila local es correcto.
+      if (entity === 'pigeons') {
+        await store.patch(entity, id, { status: 'INACTIVE', updatedAt: new Date().toISOString() });
+      } else {
+        await store.remove(entity, id);
+      }
+    } else if (action === 'remove_patient' && id) {
+      // Fase C3: quitar el paciente del espejo del tratamiento (pigeonIds
+      // y/o el array pigeons cacheado del GET online)
+      const pigeonId = String(data?.pigeonId ?? '');
+      const row = await store.get(entity, id);
+      if (row && pigeonId) {
+        const changes: Record<string, unknown> = {};
+        let wasLinked = false;
+        if (Array.isArray(row.pigeonIds)) {
+          const next = (row.pigeonIds as unknown[]).filter((pid) => String(pid) !== pigeonId);
+          if (next.length !== (row.pigeonIds as unknown[]).length) wasLinked = true;
+          changes.pigeonIds = next;
+        }
+        if (Array.isArray(row.pigeons)) {
+          const next = (row.pigeons as unknown[]).filter(
+            (p) => String((p as { id?: unknown } | null)?.id ?? '') !== pigeonId
+          );
+          if (next.length !== (row.pigeons as unknown[]).length) wasLinked = true;
+          changes.pigeons = next;
+        }
+        if (wasLinked && Number.isInteger(row.pigeonCount)) {
+          changes.pigeonCount = Math.max(0, Number(row.pigeonCount) - 1);
+        }
+        if (Object.keys(changes).length > 0) {
+          await store.patch(entity, id, { ...changes, updatedAt: new Date().toISOString() });
+        }
+      }
+    }
+  };
+
   // v4.3.3 (P0-4b del informe): si IndexedDB no está disponible (modo
-  // privado, cuota, restricciones del navegador), el outboxAdd lanza
+  // privado, cuota, restricciones del navegador), el commit lanza
   // StoreUnavailableError. Offline sin almacenamiento = la operación NO
   // puede garantizarse → error explícito al usuario (antes: no-op
   // silencioso y "queued: true" falso — la op se perdía para siempre).
@@ -752,7 +1081,9 @@ export async function syncMutate(
   // también error explícito (nunca un falso encolado).
   let opQueued = false;
   try {
-    await store.outboxAdd(op);
+    // v4.25.0 (OFF-02): commit atómico — outbox + proyección del espejo
+    // en UNA transacción Dexie (o ambas cosas o ninguna).
+    await store.commitMutation(op, applyOptimisticProjection);
     opQueued = true;
   } catch {
     if (!isOnline()) {
@@ -764,62 +1095,6 @@ export async function syncMutate(
     }
     // Sin outbox pero con red: seguir directo al push (abajo). El
     // espejo no existe en este modo — no hay optimismo que aplicar.
-  }
-
-  // 1. Aplicación local optimista (solo si la op quedó encolada: sin
-  //    outbox no hay espejo operativo en el que aplicar optimismo)
-  if (opQueued && action === 'create' && id) {
-    const row = {
-      ...(data ?? {}),
-      id,
-      updatedAt: new Date().toISOString(),
-      deletedAt: null,
-    } as SyncRow;
-    await store.put(entity, [row]);
-  } else if (opQueued && action === 'update' && id) {
-    await store.patch(entity, id, { ...(data ?? {}), updatedAt: new Date().toISOString() });
-  } else if (opQueued && action === 'delete' && id) {
-    // v4.3.3 (P1-06 del informe): para PALOMAS el delete del sync es
-    // BAJA (el servidor marca status INACTIVE y devuelve la fila —
-    // paridad con DELETE /api/pigeons/[id]). Antes el espejo borraba
-    // la fila y el applyServerRecord del push la "resucitaba": la
-    // paloma desaparecía de la lista y volvía a aparecer como baja.
-    // Ahora el espejo aplica la baja optimista: la fila queda INACTIVE
-    // (consistente con el flujo online y con lo que devolverá el
-    // servidor). El resto de entidades (tratamientos, reproducciones)
-    // sí usan tombstone deletedAt: quitar la fila local es correcto.
-    if (entity === 'pigeons') {
-      await store.patch(entity, id, { status: 'INACTIVE', updatedAt: new Date().toISOString() });
-    } else {
-      await store.remove(entity, id);
-    }
-  } else if (opQueued && action === 'remove_patient' && id) {
-    // Fase C3: quitar el paciente del espejo del tratamiento (pigeonIds
-    // y/o el array pigeons cacheado del GET online)
-    const pigeonId = String(data?.pigeonId ?? '');
-    const row = await store.get(entity, id);
-    if (row && pigeonId) {
-      const changes: Record<string, unknown> = {};
-      let wasLinked = false;
-      if (Array.isArray(row.pigeonIds)) {
-        const next = (row.pigeonIds as unknown[]).filter((pid) => String(pid) !== pigeonId);
-        if (next.length !== (row.pigeonIds as unknown[]).length) wasLinked = true;
-        changes.pigeonIds = next;
-      }
-      if (Array.isArray(row.pigeons)) {
-        const next = (row.pigeons as unknown[]).filter(
-          (p) => String((p as { id?: unknown } | null)?.id ?? '') !== pigeonId
-        );
-        if (next.length !== (row.pigeons as unknown[]).length) wasLinked = true;
-        changes.pigeons = next;
-      }
-      if (wasLinked && Number.isInteger(row.pigeonCount)) {
-        changes.pigeonCount = Math.max(0, Number(row.pigeonCount) - 1);
-      }
-      if (Object.keys(changes).length > 0) {
-        await store.patch(entity, id, { ...changes, updatedAt: new Date().toISOString() });
-      }
-    }
   }
 
   // 2. Envío inmediato si hay red (un solo camino: /api/sync/push)

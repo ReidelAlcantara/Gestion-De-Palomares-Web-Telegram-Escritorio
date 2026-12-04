@@ -212,7 +212,11 @@ vi.mock('@/lib/db', () => {
   };
   // $transaction interactiva: ejecuta el callback con el mismo mock
   // (los advisory locks son no-ops — $executeRaw)
-  mockDb.$transaction = vi.fn(
+    // v4.25.0 (N-11): anti-replay del canje legacy ( UNIQUE tokenHash en BD)
+  mockDb.legacyJwtRedeem = {
+    create: vi.fn(async ({ data }: { data: { tokenHash: string } }) => ({ ...data })),
+  };
+mockDb.$transaction = vi.fn(
     async (fn: (tx: typeof mockDb) => Promise<unknown>) => fn(mockDb)
   );
   return { db: mockDb };

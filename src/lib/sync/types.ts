@@ -56,6 +56,16 @@ export interface OutboxRow {
   force?: boolean; // solo resolutor de conflictos (§2.4)
   enqueuedAt: number;
   attempts: number;
+  /**
+   * v4.25.0 (OFF-03, informe offline 4.24.0 — P1): copia COMPLETA de la
+   * fila del espejo en el momento de editar, tomada ANTES de aplicar el
+   * optimismo. Es la materia prima del diff local/servidor cuando el pull
+   * ya adoptó la versión remota ANTES del push: sin ella, la captura de
+   * "tu versión" leía un espejo SOBRESCRITO y el diff quedaba incompleto
+   * (el informe lo exige: construir el diff desde baseSnapshot + op.data,
+   * nunca desde un espejo ya actualizado). null en creates (no hay base).
+   */
+  baseSnapshot?: Record<string, unknown> | null;
 }
 
 // ============================================

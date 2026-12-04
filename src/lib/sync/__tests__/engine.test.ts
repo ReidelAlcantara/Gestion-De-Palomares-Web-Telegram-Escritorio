@@ -76,6 +76,14 @@ class FakeStore implements LocalStore {
   async globalGet(key: string) { return this.globalCache.get(key); }
   async globalPut(row: GlobalCacheRow) { this.globalCache.set(row.key, row); }
   async globalDelete(key: string) { this.globalCache.delete(key); }
+
+  // v4.25.0 (OFF-02): commitMutation del fake — secuencial (sin Dexie no
+  // hay transacción real que emular; los asserts prueban el ORDEN y el
+  // contenido, la atomicidad la garantiza DexieStore en producción).
+  async commitMutation(op: Omit<OutboxRow, 'seq'>, projection: () => Promise<void>) {
+    await this.outboxAdd(op);
+    await projection();
+  }
 }
 
 // ---- Módulo bajo test (con store inyectable) ----
@@ -309,7 +317,11 @@ describe('fullSync (push del outbox)', () => {
     const dlq = await store.dlqAll();
     expect(dlq).toHaveLength(1);
     expect(dlq[0]).toMatchObject({ clientOpId: 'op-2', reason: 'conflict', serverError: 'Recurso ajeno' });
-    expect((await store.list('pigeons')).map((r) => r.id)).toEqual(['p1']);
+    // v4.25.0 (Fase 0, invariante de proyección): p2 SIGUE visible en el
+    // espejo mientras el conflicto espera decisión (el rebuild pinta toda
+    // op pendiente; "nada desaparece en silencio"). Al resolverlo como
+    // 'server' o descartarlo, la proyección se retira.
+    expect((await store.list('pigeons')).map((r) => r.id)).toEqual(['p1', 'p2']);
     expect((await store.list('captures')).map((r) => r.id)).toEqual(['c1']);
   });
 

@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
-import { requireFreeTierQuota } from '@/lib/freemium';
+import { acquireUserQuotaLock, requireFreeTierQuota, reserveFreeTierQuotaInTx } from '@/lib/freemium';
 import { PigeonRole } from '@/generated/prisma/client';
 
 export async function POST(
@@ -41,6 +41,15 @@ export async function POST(
     // v4.7.0 (freemium real): la creación respeta los límites del
     // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
     // ilimitado. Editar y borrar es siempre libre.
+    // v4.25.0 (auditoría 4.24.0, N-02 — P1): este pre-chequeo de UN
+    // cupo es solo un fast-fail amable (usuario 8/8); NO es la
+    // autoridad: el guard contaba 1 paloma antes de parsear `chicks`
+    // y permitía registrar hasta 3 pichones sin revalidar el TOTAL
+    // del usuario. La reserva REAL (current + chicks.length ≤ límite)
+    // corre ahora DENTRO de la transacción, bajo el candado por
+    // usuario compartido con REST y sync (acquireUserQuotaLock), así
+    // que ni los 3 pichones de golpe ni dos POST concurrentes pueden
+    // superar la cuota.
     const quotaDeny = await requireFreeTierQuota(userId, 'pigeon');
     if (quotaDeny) return quotaDeny;
 
@@ -99,8 +108,20 @@ export async function POST(
     // ya mutados con un error de respuesta).
     const createdChicks: Array<{ id: string; name: string; birthDate: string | null }> = [];
     let newState = breeding.state;
+    // v4.25.0 (N-02): la respuesta 402 de la reserva se captura aquí y
+    // se devuelve DESPUÉS de que el throw revierta la transacción (sin
+    // crear nada) — el catch la reconoce por el centinela y no la
+    // convierte en 500.
+    let quotaDenyResponse: NextResponse | null = null;
 
     await db.$transaction(async (tx) => {
+      // v4.25.0 (N-02, candado por usuario — ANTES del lock de fila de
+      // la reproducción, mismo orden en todos los caminos de cuota):
+      // serializa este alta contra cualquier POST REST, push de sync o
+      // register-chick concurrente del MISMO usuario. El conteo total
+      // de palomas que sigue corre BAJO este candado.
+      await acquireUserQuotaLock(tx, userId);
+
       // FOR UPDATE serializa los registros concurrentes de la misma
       // reproducción (lock de fila hasta COMMIT/ROLLBACK de esta tx)
       // y devuelve el estado FRESCO de la fila (el de ANTES de la tx
@@ -122,6 +143,19 @@ export async function POST(
       if (existingChicks + chicks.length > 3) {
         throw new Error(`MAX_CHICKS:${existingChicks}`);
       }
+
+      // v4.25.0 (N-02 — LA corrección): reservar chicks.length cupos del
+      // TOTAL de palomas del usuario, dentro de la tx y bajo el candado
+      // por usuario. Antes solo existía el pre-chequeo de 1 cupo (arriba)
+      // — un usuario 7/8 podía registrar 3 pichones y acabar con 10/8.
+      // Return temprano del callback (no throw): la transacción confirma
+      // SIN escribir nada y el flujo devuelve la 402 detallada tras ella.
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'pigeon', chicks.length);
+      if (deny) {
+        quotaDenyResponse = deny;
+        return;
+      }
+
       for (let i = 0; i < chicks.length; i++) {
         const chickData = chicks[i];
         const birthDate = chickData.birthDate ? new Date(chickData.birthDate) : new Date();
@@ -173,6 +207,13 @@ export async function POST(
         await tx.breeding.update({ where: { id: breedingId }, data: { state: 'CHICKS_BORN' } });
       }
     });
+
+    // v4.25.0 (N-02): la reserva de cuota rechazó el lote completo
+    // (transacción revertida, cero pichones creados) — devolver el 402
+    // con el code FREE_LIMIT_REACHED que la UI ya sabe mostrar.
+    if (quotaDenyResponse) {
+      return quotaDenyResponse;
+    }
 
     // v4.3.19 (auditoría 5ª verificación): if (!userId) muerto eliminado —
     // userId ya se valida al inicio de la ruta (línea ~33) y una request

@@ -4,6 +4,102 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.25.0] — 2026-12-04: Remediación P0 (auditoría comparativa 4.24.0) + Fase 0 offline — cuotas atómicas, premiaciones idempotentes, JWT legacy de un solo uso, fail-closed de secretos y cierre de sesión sin pérdida de datos
+
+#### Contexto
+Dos informes externos sobre el ZIP 4.24.0 (auditoría comparativa contra los hallazgos
+PG/N, y plan de viabilidad Offline-First) marcaron como prioritarios: cuotas Free
+eludibles por concurrencia (N-02/N-03/N-04), premiaciones duplicables (N-07), empates
+sin regla (N-08), canje reutilizable de JWT legacy (N-11), secretos fail-open (N-12),
+truncamiento silencioso de listados (N-06), precio de ejemplo desactualizado (N-09),
+parseo sin límite de bytes (N-10) y —del lado offline— el borrado silencioso del outbox
+al cerrar sesión (OFF-01), la escritura no atómica outbox/espejo (OFF-02), el pull pisando
+ediciones pendientes (OFF-03) y el pull incompleto reportado como exitoso (OFF-09).
+Esta versión implementa los P0 de ambos informes más las victorias rápidas P1/P2, con
+54 tests de regresión nuevos (1027 en total). Documentación completa de la remediación:
+`docs/auditoria-2026-12-04-remediacion.md`.
+
+#### 1 — Cuotas Free atómicas (N-02/N-03/N-04, PG-03 — candado único por usuario)
+- `src/lib/freemium.ts`: nuevo candado `pg_advisory_xact_lock('user-quota:<userId>')`
+  COMPARTIDO por todos los caminos de creación (antes el sync push usaba una clave
+  propia y REST/register-chick no usaban ninguna), y `reserveFreeTierQuotaInTx()`
+  que cuenta y reserva DENTRO de la transacción del llamador.
+- `register-chick` (N-02): revalida `total de palomas + chicks.length ≤ límite` dentro
+  de la transacción y bajo el candado — antes solo un pre-chequeo de 1 cupo dejaba
+  registrar 3 pichones con 7/8 y acabar con 10/8. El rechazo es atómico (402, cero
+  filas creadas).
+- Sync push (N-03): `BatchQuotaTracker` (`src/lib/push-quota.ts`) encapsula reserva y
+  LIBERACIÓN — una op que termina `error`/`conflict` ya no consume cupo fantasma y las
+  ops válidas siguientes del mismo lote dejan de recibir `FREE_LIMIT_REACHED` falso.
+- Rutas REST (N-04): las 6 creaciones (palomas, capturas + paloma capturada + historiales,
+  transacciones en sus 3 formas, mercado, reproducciones, tratamientos) corren ahora en
+  `$transaction` con candado + reserva — el patrón contar-y-crear suelto (TOCTOU) desaparece.
+
+#### 2 — Rankings: premiación idempotente y empates (N-07/N-08)
+- Nueva tabla `ranking_award_claims` (migración `20261204080000_…`): el período se RECLAMA
+  con `periodKey` UNIQUE dentro de la MISMA transacción que acredita los puntos — dos
+  POST administrativos simultáneos ya no pueden otorgar 200/120/80 duplicados (P2002 →
+  rollback completo → 409). Guardia legacy por `reason` conservada para la historia previa.
+- `src/lib/ranking-ties.ts`: política única de empates (competition ranking: puesto
+  compartido = 1 + estrictamente mejores; desempate determinista por primera captura y
+  userId SOLO para el orden de listado; premio por puesto compartido) aplicada IDÉNTICAMENTE
+  a `/api/rankings` (vista pública, criadores y palomos) y `/api/rankings/award`.
+
+#### 3 — Sesiones: canje único de JWT legacy y fail-closed (N-11/N-12)
+- Nueva tabla `legacy_jwt_redeems` (hash SHA-256 UNIQUE del token): el canje de
+  `/api/auth/refresh` registra el anti-replay en la MISMA transacción que crea la sesión
+  (createSession acepta cliente transaccional) — el mismo JWT ya no genera sesiones
+  repetidas; se persiste el HASH, nunca el token.
+- `validateSessionSecret()` en `src/lib/auth.ts`: en runtime de producción (no en build),
+  secreto ausente/placeholder/corto es FATAL (throw) en vez de `console.error`. La lista
+  de placeholders cubre ahora los valores REALES de `.env.example` (el de licencias
+  faltaba), `docs/DEPLOY.md` e `INSTRUCCIONES-INSTALACION.md`. Verificado en producción:
+  `AUTH_JWT_SECRET` existe en Vercel y `CSP_MODE=enforce` y `MANUAL_PAYMENT_PRICE_CUP=500`
+  siguen activos (API de Vercel, 04-12-2026).
+
+#### 4 — Offline, Fase 0 del informe (OFF-01/02/03/09 + OF-15/OF-16)
+- OFF-01 — Logout protegido: `AuthProvider.logout` YA NO limpia espejo/outbox/DLQ en
+  silencio. Nuevo `useLogoutGuard` (`LogoutGuardDialog.tsx`) en los 3 puntos de salida
+  (Drawer, BottomNav, WebShellRail): con pendientes, diálogo con «Sincronizar y cerrar»,
+  «Cerrar y conservarlos aquí» y «Descartar cambios y cerrar» (única vía destructiva,
+  `purgeLocalAccountData()`).
+- OF-15/OF-16 — Cuarentena por cuenta: el cambio de usuario en dispositivo compartido
+  limpia el espejo SIEMPRE y pone outbox+DLQ del saliente bajo `quarantine:<userKey>`;
+  al volver esa cuenta se restauran y sincronizan. `deadLetterDiscard` retira además la
+  proyección de creates descartados (adiós filas fantasma).
+- OFF-02 — Commit atómico: `LocalStore.commitMutation(op, projection)` (transacción
+  Dexie única overbox+espejo); `syncMutate` lo usa para todas las mutaciones.
+- OFF-03 — Proyección protegida: el outbox guarda `baseSnapshot` (la fila exacta al
+  editar); el pull NO adopta filas con ops pendientes (ni vivas ni tumbas); el diff de
+  conflictos se construye desde `baseSnapshot + op.data`, nunca desde un espejo pisado.
+  `rebuildPendingProjection()` rehace la vista local al arrancar cada ciclo (invariante:
+  toda op pendiente es visible).
+- OFF-09 — Honestidad del pull: `pullAll` devuelve `{complete}`; si el guard de
+  paginación corta con páginas pendientes, `fullSync` marca `lastResult: 'partial'`
+  (nunca 'ok' con espejo truncado) y el próximo ciclo continúa desde el cursor guardado.
+
+#### 5 — P2 rápidos de la auditoría
+- N-06/OFF-10 — `fetchAllPages` lanza `ListTruncatedError` cuando el guard corta con
+  cursor pendiente: ningún caller vuelve a cachear un conjunto incompleto como completo
+  (test anterior que legitimaba el comportamiento, corregido).
+- N-09 — `.env.example` a 500 CUP (coincide con producción y `PRO_PRICE_CUP`) + test de
+  paridad que detecta deriva futura; documentado `CSP_MODE`.
+- N-10/PG-23 — `src/lib/body-limit.ts`: `readJsonWithByteLimit` aplica tope DURO por
+  stream (con o sin Content-Length) ANTES del `JSON.parse`; usado en import (25 MB) y
+  upload; 413/400 claros en vez de 500.
+
+#### 6 — Infra
+- `.github/workflows/ci.yml`: detectado y documentado el typo `branches: ain]` (debería
+  ser `[main]`) presente desde la creación del workflow — GitHub ignora el patrón
+  inválido y por eso el CI sigue corriendo, pero es tierra de nadie. La corrección
+  queda como paso manual del dueño (documentada en
+  `docs/auditoria-2026-12-04-remediacion.md` §3; este entorno de trabajo no permite
+  modificar archivos de workflows).
+- Tests: 54 nuevos (1027 en total) — cuotas (push-quota, register-chick), rankings
+  (ties, award idempotente), sesiones (fail-closed, canje único), offline Fase 0
+  (commit atómico, baseSnapshot, pull que no pisa, cuarentena, purga, partial) y
+  límites de body.
+
 ## [4.24.0] — 2026-12-02: Plan Pro a 1 USD/año (1 qUSD · 50 ⭐ · 500 CUP) + tarjetas de paloma premium + 2 correcciones de desborde de pantalla
 
 #### Contexto

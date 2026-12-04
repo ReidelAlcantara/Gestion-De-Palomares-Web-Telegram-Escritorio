@@ -52,11 +52,11 @@ import { db } from '@/lib/db';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
 import {
-  FREE_TIER_LABELS,
-  FREE_TIER_LIMITS,
+  acquireUserQuotaLock,
   countFreeTierEntity,
   type FreeTierEntity,
 } from '@/lib/freemium';
+import { BatchQuotaTracker } from '@/lib/push-quota';
 import { userHasActivePremium } from '@/lib/license-guard';
 import type { Prisma } from '@/generated/prisma/client';
 
@@ -130,13 +130,16 @@ const MAX_OPS = 200;
 type Tx = Prisma.TransactionClient;
 
 /**
- * Serializa los push concurrentes del MISMO usuario (PG-03: la cuota
- * Free se cuenta bajo el lock → dos solicitudes paralelas no pueden
- * leer el mismo conteo y aprobarse ambas). pg_advisory_xact_lock se
- * libera automáticamente al commit/rollback de la transacción.
+ * v4.25.0 (auditoría 4.24.0 — N-04/PG-03): el push usa AHORA la MISMA
+ * clave de candado que las rutas REST y register-chick
+ * ('user-quota:<userId>', ver src/lib/freemium.ts). Antes la clave era
+ * propia ('sync-push:'), así que un push y un POST REST concurrentes
+ * del mismo usuario NO se serializaban entre sí y ambos podían leer el
+ * mismo conteo Free. Con la clave compartida, TODOS los caminos de
+ * creación del usuario se serializan contra el mismo candado.
  */
 async function acquireUserPushLock(tx: Tx, userId: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'sync-push:' + userId}))`;
+  await acquireUserQuotaLock(tx, userId);
 }
 
 // ============================================
@@ -1162,22 +1165,11 @@ export async function POST(request: NextRequest) {
             })
           );
         }
-        /** ¿Cupo para un create más? (null = aprobado · string = error) */
-        const quotaCheck = (op: PushOp): string | null => {
-          if (isPremiumUser || op.action !== 'create') return null;
-          const entity = PUSH_QUOTA_ENTITIES[op.entity];
-          if (!entity) return null;
-          const limit = FREE_TIER_LIMITS[entity];
-          const current = liveCounts.get(entity) ?? 0;
-          if (current < limit) {
-            liveCounts.set(entity, current + 1);
-            return null;
-          }
-          return (
-            `Límite del plan Free alcanzado: ${limit} ${FREE_TIER_LABELS[entity]}. ` +
-            'Pasa a Pro para crear registros ilimitados.'
-          );
-        };
+        // v4.25.0 (auditoría 4.24.0, N-03): el tracker encapsula la
+        // reserva Y la liberación — antes el incremento no se revertía
+        // cuando la op terminaba error/conflict y consumía cupo fantasma
+        // del resto del batch.
+        const quota = new BatchQuotaTracker(isPremiumUser, liveCounts, PUSH_QUOTA_ENTITIES);
 
         // Pre-chequeo de idempotencia en UNA consulta para todo el
         // batch (I-4). Bajo el advisory lock ya no hay ventana de
@@ -1242,7 +1234,7 @@ export async function POST(request: NextRequest) {
           }
 
           // v4.7.0: cuota del plan Free POR OPERACIÓN (create).
-          const quotaError = quotaCheck(op);
+          const quotaError = quota.reserve(op);
           if (quotaError) {
             batchResults.push({ clientOpId: op.clientOpId, status: 'error', error: quotaError });
             continue;
@@ -1325,6 +1317,17 @@ export async function POST(request: NextRequest) {
           // viaja (readServerRow la filtra antes de llegar aquí).
           if (result.status === 'conflict' && serverRow !== undefined) {
             result.server = serverStatePayload(serverRow);
+          }
+
+          // v4.25.0 (auditoría 4.24.0, N-03): la op reservó cupo en
+          // quota.reserve() ANTES de aplicarse; si NO terminó applied
+          // (error de validación, conflict stale-write o excepción), el
+          // cupo NO se consumió en BD — devolverlo para que las ops
+          // válidas siguientes del mismo batch no reciban un rechazo
+          // falso. Solo 'applied' deja la reserva consumida ('replayed'
+          // nunca reservó: el pre-chequeo de idempotencia salta antes).
+          if (result.status === 'error' || result.status === 'conflict') {
+            quota.release(op);
           }
 
           // Encolar para el log de fin de batch (applied/conflict;

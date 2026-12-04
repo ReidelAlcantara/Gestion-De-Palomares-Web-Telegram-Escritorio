@@ -24,6 +24,7 @@ import {
 import { useAppStore, type Screen } from '@/store/app-store';
 import { haptic } from '@/lib/haptics';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLogoutGuard } from '@/components/layout/LogoutGuardDialog';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { APP_VERSION } from '@/lib/version';
 import { toast } from 'sonner';
@@ -67,7 +68,9 @@ export function WebShellRail() {
   const navigate = useAppStore((s) => s.navigate);
   const userData = useAppStore((s) => s.userData);
   const isPremium = useAppStore((s) => s.isPremium);
-  const { logout, platform } = useAuth();
+  const { platform } = useAuth();
+  // v4.25.0 (OFF-01): logout protegido — diálogo si hay pendientes offline.
+  const logoutGuard = useLogoutGuard();
 
   return (
     <motion.aside
@@ -144,9 +147,8 @@ export function WebShellRail() {
         <button
           onClick={() => {
             haptic.medium();
-            logout('user');
-            toast.success('Sesión cerrada');
-            navigate(platform === 'telegram' ? 'desktop-login' : platform === 'qvapay' ? 'register' : 'landing');
+            // v4.25.0 (OFF-01): pasa por el guard de pendientes offline.
+            logoutGuard.confirmLogout();
           }}
           className="web-shell-rail-item"
           style={{ color: undefined }}
@@ -158,6 +160,8 @@ export function WebShellRail() {
           v{APP_VERSION} Aurora · Architected in Cuba
         </p>
       </div>
+      {/* v4.25.0 (OFF-01): diálogo de protección de pendientes offline */}
+      {logoutGuard.dialog}
     </motion.aside>
   );
 }

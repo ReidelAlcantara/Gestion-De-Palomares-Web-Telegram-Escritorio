@@ -40,6 +40,30 @@ mismos registros).
 | Mercado común (globales) | ✅ caché TTL 24 h + aviso de edad | ❌ online (C4) | escrituras requieren server |
 | Resolución de conflictos | LWW por registro | — | Fase C5 (pendiente) |
 
+## v4.25.0 — Fase 0 del informe Offline-First 4.24.0 (CERRADA)
+
+La auditoría externa del 04-12-2026 (`docs/auditoria-2026-12-04-remediacion.md`)
+priorizó proteger los datos offline existentes antes de ampliar cobertura. Cerrado en
+v4.25.0:
+
+- **Logout protegido (OFF-01):** el logout ya no borra espejo/outbox/DLQ en silencio;
+  con pendientes, diálogo con sincronizar/conservar/descartar (única vía destructiva).
+- **Aislamiento por cuenta (OF-15/OF-16):** cuarentena `quarantine:<userKey>` — el
+  cambio de cuenta oculta los pendientes del saliente sin destruirlos y los restaura
+  a su regreso.
+- **Commit atómico (OFF-02):** `commitMutation(op, projection)` — outbox y espejo en
+  una sola transacción Dexie.
+- **Proyección protegida (OFF-03):** `baseSnapshot` en el outbox; el pull no pisa filas
+  con ops pendientes; el diff de conflictos parte de `baseSnapshot + op.data`.
+- **Pull honesto (OFF-09):** pull incompleto (guard de paginación) → `lastResult:
+  'partial'`, continúa desde el cursor guardado.
+- **Reconstrucción al arranque:** `rebuildPendingProjection()` — toda op pendiente es
+  visible (invariante de la Fase 0).
+
+Las fases 1–5 del informe (perfil offline, dashboard/estadísticas locales, media
+outbox, shell PWA, SQLite/WorkManager) quedan priorizadas en §4 del documento de
+remediación.
+
 ## Fase C5 — Merge campo-a-campo y conflictos UI (única pendiente)
 
 **Qué**: hoy LWW (gana el último en sincronizar) por registro completo.

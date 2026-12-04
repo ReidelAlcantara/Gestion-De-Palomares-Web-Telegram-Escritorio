@@ -5,21 +5,32 @@
 //        SOLO el admin puede ejecutar esto.
 //
 // Body: { period: 'month' | 'year' }
-//   1º = 200pts, 2º = 120pts, 3º = 80pts
+//   Puesto 1 = 200pts · puesto 2 = 120pts · puesto 3 = 80pts
+//   (v4.25.0, N-08: PUESTOS COMPARTIDOS — los empatados comparten
+//   puesto y premio; ver src/lib/ranking-ties.ts para la regla)
 //
 // Este endpoint se llama manualmente por el admin al final
 // de cada mes o año para premiar a los ganadores.
+//
+// v4.25.0 (auditoría 4.24.0, N-07 — P1/P2): idempotencia REAL. ANTES
+// la comprobación de "ya premiado" corría FUERA de la transacción y
+// dos POST simultáneos podían otorgar puntos duplicados. AHORA el
+// período se RECLAMA con una fila de periodKey único (tabla
+// ranking_award_claims) DENTRO de la misma transacción que acredita
+// los puntos: el segundo POST concurrente choca con el UNIQUE,
+// revierte completo y responde 409.
 // ============================================
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId, isAdminUser } from '@/lib/auth';
+import { assignRanks, awardPointsForRank, type CapturesGroup } from '@/lib/ranking-ties';
 
+// v4.25.0 (N-07): PrismaClientKnownRequestError para detectar el
+// P2002 (unique constraint) del reclamo del período.
+import { Prisma } from '@/generated/prisma/client';
 
-const RANK_POINTS: Record<number, number> = {
-  1: 200,
-  2: 120,
-  3: 80,
-};
+/** Tope de grupos por período (distintos usuarios con capturas): margen amplio, el podio con empates vive al inicio. */
+const MAX_GROUPS = 500;
 
 export async function POST(request: NextRequest) {
   try {
@@ -62,21 +73,20 @@ export async function POST(request: NextRequest) {
       periodLabel = `Ranking anual ${now.getFullYear() - 1}`;
     }
 
-    // v4.2.0 (auditoría A5/B8): idempotencia — si este período ya fue
-    // premiado, rechazar en vez de re-premiar (cada llamada del admin
-    // re-otorgaba los puntos completos). La marca es la reason de las
-    // pointTransactions: "ranking_month_YYYY-MM_1st" / "ranking_year_YYYY_1st".
-    //
-    // v4.3.1 (hallazgo #7 del informe): la clave de periodo omitía
-    // mes/año — tras el primer premio mensual, TODOS los meses
-    // posteriores devolvían 409 (la marca "ranking_month_" matcheaba
-    // cualquier mes). Ahora la clave incluye el periodo CONCRETO
-    // (año-mes o año), igual que la reason que se escribe abajo.
+    // v4.2.0 (auditoría A5/B8) + v4.3.1 (hallazgo #7): la clave de
+    // período identifica el período CONCRETO (año-mes o año) — igual
+    // que la reason que se escribe abajo.
     const periodId =
       period === 'month'
         ? `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}`
         : `${now.getFullYear() - 1}`;
     const periodKey = `ranking_${period}_${periodId}`;
+
+    // v4.25.0 (N-07): guard LEGACY — períodos premiados antes de esta
+    // versión no dejaron fila en ranking_award_claims; la marca vieja
+    // (pointTransaction por reason) sigue revisándose para no
+    // re-premiar la historia. La protección contra concurrencia es el
+    // RECLAMO de la transacción (abajo), no esta consulta.
     const alreadyAwarded = await db.pointTransaction.findFirst({
       where: { reason: { startsWith: periodKey } },
       select: { id: true },
@@ -88,73 +98,127 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Obtener top 3 por capturas en el período (sin tumbas del sync)
-    const rankings = await db.capture.groupBy({
-      by: ['userId'],
-      where: {
-        captureDate: { gte: startDate, lte: endDate },
-        deletedAt: null,
-      },
-      _count: { id: true },
-      orderBy: { _count: { id: 'desc' } },
-      take: 3,
-    });
-
-    if (rankings.length === 0) {
-      return NextResponse.json({
-        success: false,
-        message: `No hay capturas registradas en el período ${periodLabel}`,
-      });
-    }
-
-    // Otorgar puntos en transacción
+    // Otorgar puntos en transacción (N-07: el RECLAMO del período vive
+    // DENTRO — P2002 en el UNIQUE revierte todo)
+    let alreadyClaimed = false;
     const awarded = await db.$transaction(async (tx) => {
-      const results: any[] = [];
+      // 1. RECLAMAR el período (idempotencia real): la fila con
+      // periodKey único se inserta ANTES de acreditar nada. Un POST
+      // concurrente del mismo período espera esta transacción y su
+      // insert choca con el UNIQUE → rollback completo + 409.
+      try {
+        await tx.rankingAwardClaim.create({
+          data: {
+            periodKey,
+            awardedBy: userId,
+            // Se completa al final de la tx (summary de auditoría)
+          },
+        });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          alreadyClaimed = true;
+          return [] as Array<{ rank: number; userId: string; captures: number; points: number }>;
+        }
+        throw err;
+      }
 
-      for (let i = 0; i < rankings.length; i++) {
-        const rank = i + 1;
-        const targetUserId = rankings[i].userId;
-        const captures = rankings[i]._count.id;
-        const points = RANK_POINTS[rank] || 0;
+      // 2. Agrupar capturas del período (sin tumbas del sync) CON la
+      // primera captura de cada participante (desempate determinista).
+      const groups: CapturesGroup[] = (
+        await tx.capture.groupBy({
+          by: ['userId'],
+          where: {
+            captureDate: { gte: startDate, lte: endDate },
+            deletedAt: null,
+          },
+          _count: { id: true },
+          _min: { captureDate: true },
+        })
+      )
+        .slice(0, MAX_GROUPS)
+        .map((g) => ({
+          key: g.userId,
+          captures: g._count.id,
+          firstCaptureAt: g._min.captureDate ?? null,
+        }));
 
-        if (points === 0) continue;
+      if (groups.length === 0) {
+        // Período sin capturas: se REVIERTE el reclamo (throw) — el
+        // período podrá premiarse más adelante si llegan capturas
+        // tardías corregidas. Se responde 200 con mensaje, no error.
+        // (El centinela lleva el label: `body` no existe en el catch.)
+        throw new Error(`NO_CAPTURES:${periodLabel}`);
+      }
+
+      // 3. Puestos compartidos (N-08): la MISMA regla que la vista
+      // pública (src/lib/ranking-ties.ts).
+      const ranked = assignRanks(groups);
+      const results: Array<{ rank: number; userId: string; captures: number; points: number }> = [];
+
+      for (const r of ranked) {
+        const points = awardPointsForRank(r.rank);
+        if (points === 0) continue; // fuera del podio
 
         // Upsert UserPoints
         await tx.userPoints.upsert({
-          where: { userId: targetUserId },
+          where: { userId: r.key },
           update: {
             totalPoints: { increment: points },
             pointsFromRanks: { increment: points },
             lastAwardDate: new Date(),
           },
           create: {
-            userId: targetUserId,
+            userId: r.key,
             totalPoints: points,
             pointsFromRanks: points,
             lastAwardDate: new Date(),
           },
         });
 
-        // Crear transacción
+        // Crear transacción (la reason distingue el PUESTO compartido;
+        // dos empatados en 1º escriben dos filas "1st" — correcto)
         await tx.pointTransaction.create({
           data: {
-            userId: targetUserId,
+            userId: r.key,
             amount: points,
-            reason: `ranking_${period}_${periodId}_${rank === 1 ? '1st' : rank === 2 ? '2nd' : '3rd'}`,
-            description: `${rank}º lugar en ${periodLabel} (${captures} capturas)`,
+            reason: `ranking_${period}_${periodId}_${r.rank === 1 ? '1st' : r.rank === 2 ? '2nd' : '3rd'}`,
+            description: `${r.rank}º lugar (compartido) en ${periodLabel} (${r.captures} capturas)`,
           },
         });
 
         results.push({
-          rank,
-          userId: targetUserId,
-          captures,
+          rank: r.rank,
+          userId: r.key,
+          captures: r.captures,
           points,
         });
       }
 
+      // 4. Auditoría del reclamo: quiénes fueron premiados y con cuántos
+      // puntos — la fila del período cuenta la historia completa.
+      await tx.rankingAwardClaim.updateMany({
+        where: { periodKey },
+        data: { summary: JSON.stringify({ periodLabel, awarded: results }) },
+      });
+
       return results;
     });
+
+    // Período ya reclamado por un POST concurrente (N-07): una sola
+    // premiación gana; el otro intento responde 409 sin duplicar.
+    if (alreadyClaimed) {
+      return NextResponse.json(
+        { success: false, error: `El período ${period} ya fue premiado (reclamo concurrente)` },
+        { status: 409 }
+      );
+    }
+
+    if (awarded.length === 0) {
+      return NextResponse.json({
+        success: false,
+        message: `No hay capturas registradas en el período ${periodLabel}`,
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -163,6 +227,14 @@ export async function POST(request: NextRequest) {
       awarded,
     });
   } catch (error) {
+    // Período sin capturas: el throw revirtió el reclamo — mensaje
+    // claro, no un 500 (mismo contrato que la versión anterior).
+    if (error instanceof Error && error.message.startsWith('NO_CAPTURES:')) {
+      return NextResponse.json({
+        success: false,
+        message: `No hay capturas registradas en el período ${error.message.slice('NO_CAPTURES:'.length)}`,
+      });
+    }
     console.error('Error al otorgar puntos de ranking:', error);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
