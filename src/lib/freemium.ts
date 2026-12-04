@@ -168,6 +168,79 @@ export async function requireFreeTierQuota(
 }
 
 // ============================================
+// Reserva atómica de cuota (auditoría 4.24.0 — N-04/PG-03, P0)
+// ============================================
+// ANTES (patrón contar-y-crear suelto): cada ruta REST llamaba a
+// requireFreeTierQuota() FUERA de la transacción de creación — dos
+// POST concurrentes leían el MISMO conteo (p. ej. 7/8) y ambos
+// creaban, superando el límite (TOCTOU). El sync push ya corregía su
+// lado con un advisory lock por usuario (PG-03, v4.9.0), pero usaba
+// una clave propia ('sync-push:'), así que un push y un POST REST
+// del mismo usuario NO se serializaban entre sí.
+//
+// AHORA: UNA sola clave de candado por usuario ('user-quota:') para
+// TODOS los caminos de creación (REST, sync push y register-chick).
+// La reserva cuenta BAJO el candado, dentro de la MISMA transacción
+// que crea el registro → la ventana de carrera desaparece: el segundo
+// escritor espera al commit del primero, re-cuenta y ve el cupo ya
+// ocupado.
+// ============================================
+
+/** Clave del candado de cuota por usuario — compartida por REST/sync/register-chick. */
+const QUOTA_LOCK_PREFIX = 'user-quota:';
+
+/**
+ * Toma el candado de cuota del usuario DENTRO de una transacción
+ * interactiva. pg_advisory_xact_lock se libera solo al COMMIT/ROLLBACK,
+ * así que la reserva y la creación quedan serializadas frente a
+ * cualquier otro escritor del mismo usuario (REST, sync o pichones).
+ */
+export async function acquireUserQuotaLock(
+  client: PrismaTxLike,
+  userId: string
+): Promise<void> {
+  await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${QUOTA_LOCK_PREFIX + userId}))`;
+}
+
+/**
+ * Reserva `count` cupos de la entidad DENTRO de la transacción del
+ * llamador (que DEBE haber tomado acquireUserQuotaLock antes).
+ *
+ * Devuelve null si hay cupo (aprobado) o la respuesta 402 con code
+ * FREE_LIMIT_REACHED si no lo hay. El conteo corre con el cliente
+ * transaccional: ve exactamente el estado post-commit de cualquier
+ * escritor concurrente del mismo usuario que ya confirmó.
+ */
+export async function reserveFreeTierQuotaInTx(
+  tx: PrismaTxLike,
+  userId: string,
+  entity: FreeTierEntity,
+  count = 1
+): Promise<NextResponse | null> {
+  const limit = FREE_TIER_LIMITS[entity];
+  const label = FREE_TIER_LABELS[entity];
+
+  // Pro: sin límites (mismo guard que la ruta, ahora bajo la tx)
+  if (await userHasActivePremium(userId)) return null;
+
+  const current = await countFreeTierEntity(userId, entity, tx);
+  if (current + count <= limit) return null;
+
+  return NextResponse.json(
+    {
+      error:
+        `Límite del plan Free alcanzado: ${limit} ${label}. ` +
+        'Pasa a Pro para crear registros ilimitados, o libera espacio eliminando registros.',
+      code: 'FREE_LIMIT_REACHED',
+      entity,
+      limit,
+      current,
+    },
+    { status: 402 }
+  );
+}
+
+// ============================================
 // Guard de funciones exclusivas Pro
 // ============================================
 /**

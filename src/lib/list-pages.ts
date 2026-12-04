@@ -15,11 +15,35 @@
 // Guard anticiclado: MAX_PAGES (100 páginas = 10.000 filas). El cursor
 // solo retrocede (condición estrictamente menor), así que el bucle
 // termina por diseño; el guard es la red de seguridad.
+//
+// v4.25.0 (N-06/OFF-10, auditoría 4.24.0 — P2): si el guard corta el
+// bucle QUEDANDO páginas por descargar (x-next-cursor presente), la
+// función lanza LIST_TRUNCATED en vez de devolver el array parcial
+// como si fuese completo. ANTES un espejo offline o selector que
+// dependiera de fetchAllPages guardaba silenciosamente una copia
+// INCOMPLETA (y la prueba del guard legitimaba ese comportamiento).
+// Los callers ya tratan un throw mostrando el espejo offline o el
+// error — jamás cachearán un conjunto incompleto como completo.
 // ============================================
 import { apiFetch } from './api';
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
+
+/**
+ * Error explícito de truncamiento: el listado superó el guard de
+ * MAX_PAGES y QUEDAN páginas por descargar. El caller NO debe cachear
+ * el resultado parcial como completo (auditoría N-06).
+ */
+export class ListTruncatedError extends Error {
+  constructor(path: string, public readonly pages: number) {
+    super(
+      `Listado truncado: ${path} superó el máximo de ${pages} páginas ` +
+        'y quedan filas por descargar. No se devuelve un conjunto parcial como completo.'
+    );
+    this.name = 'ListTruncatedError';
+  }
+}
 
 /**
  * Descarga todas las páginas de un listado y devuelve el conjunto
@@ -49,6 +73,12 @@ export async function fetchAllPages<T = unknown>(
     // Fin del listado: página corta (el servidor omite el header) o una
     // última página vacía rematando un lote exacto
     if (!next || rows.length === 0) break;
+    // v4.25.0 (N-06): guard agotado CON cursor pendiente → el listado
+    // NO cabe en el máximo de páginas; error explícito en vez de un
+    // array parcial silencioso (el caller muestra el espejo/error).
+    if (page === MAX_PAGES - 1) {
+      throw new ListTruncatedError(path, MAX_PAGES);
+    }
     url = `${path}${joiner}limit=${PAGE_SIZE}&cursor=${encodeURIComponent(next)}`;
   }
 

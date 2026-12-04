@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireFreeTierQuota } from "@/lib/freemium";
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 import { generateTreatmentPlans } from "@/lib/notifications";
 
@@ -323,7 +323,17 @@ export async function POST(request: NextRequest) {
     // Crear el tratamiento + relaciones + historial en una transacción
     // Garantiza atomicidad: si falla cualquier paso, se hace rollback
     // ============================================
+    // v4.25.0 (auditoría 4.24.0, N-04): candado + reserva de cuota
+    // DENTRO de la transacción (antes el conteo del fast-fail y el
+    // create corrían sueltos → TOCTOU).
+    let quotaDenyTx: NextResponse | null = null;
     const treatment = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'treatment');
+      if (deny) {
+        quotaDenyTx = deny;
+        return null;
+      }
       // Duplicados para el TODO el palomar (isAllLoft): misma
       // enfermedad+medicina con fechas solapadas
       if (isAllLoft) {
@@ -443,6 +453,15 @@ export async function POST(request: NextRequest) {
 
       return created;
     });
+    // v4.25.0 (N-04): la cuota rechazó DENTRO de la tx (revertida,
+    // cero filas ni planes) — devolver el 402 con code FREE_LIMIT_REACHED.
+    if (quotaDenyTx) return quotaDenyTx;
+    if (!treatment) {
+      return NextResponse.json(
+        { error: "No se pudo crear el tratamiento" },
+        { status: 500 },
+      );
+    }
 
     // ============================================
     // Generar TreatmentPlan + Notification fuera de la transacción

@@ -12,7 +12,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireFreeTierQuota } from "@/lib/freemium";
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 import { BreedingState } from "@/generated/prisma/client";
 
@@ -425,7 +425,18 @@ export async function POST(request: NextRequest) {
     // ============================================
     // Crear la reproducción + historiales en una transacción
     // ============================================
+    // v4.25.0 (auditoría 4.24.0, N-04): el candado de cuota y la
+    // reserva corren DENTRO de la transacción — antes el conteo del
+    // fast-fail y el create corrían en operaciones separadas (TOCTOU
+    // frente a POST/sync concurrentes del mismo usuario).
+    let quotaDenyTx: NextResponse | null = null;
     const breeding = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'breeding');
+      if (deny) {
+        quotaDenyTx = deny;
+        return null;
+      }
       const created = await tx.breeding.create({
         data: {
           userId: user.id,
@@ -472,6 +483,15 @@ export async function POST(request: NextRequest) {
 
       return created;
     });
+    // v4.25.0 (N-04): la cuota rechazó DENTRO de la tx (revertida,
+    // cero filas) — devolver el 402 con code FREE_LIMIT_REACHED.
+    if (quotaDenyTx) return quotaDenyTx;
+    if (!breeding) {
+      return NextResponse.json(
+        { error: "No se pudo crear la reproducción" },
+        { status: 500 },
+      );
+    }
 
     return NextResponse.json(
       {

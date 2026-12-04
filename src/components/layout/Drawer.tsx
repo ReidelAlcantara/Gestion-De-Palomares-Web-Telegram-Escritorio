@@ -36,6 +36,7 @@ import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLogoutGuard } from '@/components/layout/LogoutGuardDialog';
 import { APP_VERSION } from '@/lib/version';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -78,7 +79,10 @@ export function Drawer() {
   const navigate = useAppStore((s) => s.navigate);
   const userData = useAppStore((s) => s.userData);
   const isPremium = useAppStore((s) => s.isPremium);
-  const { logout, platform } = useAuth();
+  const { platform } = useAuth();
+  // v4.25.0 (OFF-01): logout protegido — si hay cambios offline
+  // pendientes, diálogo con opciones (sincronizar/conservar/descartar).
+  const logoutGuard = useLogoutGuard();
 
   // Manejar la selección de un módulo del drawer
   const handleModuleClick = (moduleId: Screen) => {
@@ -257,13 +261,11 @@ export function Drawer() {
         <div className="px-6 pt-4">
           <button
             onClick={() => {
-              haptic.medium();
-              // F2-fix: logout EXPLÍCITO — el único que cierra la
-              // mini-app de QvaPay (Q.close() → catálogo).
-              logout('user');
               closeDrawer();
-              toast.success('Sesión cerrada');
-              navigate(platform === 'telegram' ? 'desktop-login' : platform === 'qvapay' ? 'register' : 'landing');
+              // F2-fix: logout EXPLÍCITO — el único que cierra la
+              // mini-app de QvaPay (Q.close() → catálogo). v4.25.0:
+              // pasa por el guard de pendientes offline (OFF-01).
+              logoutGuard.confirmLogout();
             }}
             className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
           >
@@ -280,6 +282,8 @@ export function Drawer() {
           </p>
         </div>
       </SheetContent>
+      {/* v4.25.0 (OFF-01): diálogo de protección de pendientes offline */}
+      {logoutGuard.dialog}
     </Sheet>
   );
 }

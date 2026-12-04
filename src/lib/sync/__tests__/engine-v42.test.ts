@@ -77,6 +77,14 @@ class FakeStore implements LocalStore {
   async globalGet(key: string) { return this.globalCache.get(key); }
   async globalPut(row: GlobalCacheRow) { this.globalCache.set(row.key, row); }
   async globalDelete(key: string) { this.globalCache.delete(key); }
+
+  // v4.25.0 (OFF-02): commitMutation del fake — secuencial (sin Dexie no
+  // hay transacción real que emular; los asserts prueban el ORDEN y el
+  // contenido, la atomicidad la garantiza DexieStore en producción).
+  async commitMutation(op: Omit<OutboxRow, 'seq'>, projection: () => Promise<void>) {
+    await this.outboxAdd(op);
+    await projection();
+  }
 }
 
 import { setLocalStore, syncMutate, fullSync } from '../engine';

@@ -79,3 +79,33 @@ describe('v4.24.0: ventana de transición del cambio de precio', () => {
     }
   });
 });
+
+// ============================================
+// v4.25.0 (N-09, auditoría 4.24.0): paridad .env.example ↔ pricing.ts
+// ============================================
+// El precio de ejemplo de .env.example quedó anclado al valor ANTERIOR
+// (1000 CUP) mientras el vigente es 500 CUP: un despliegue nuevo que
+// copiara el ejemplo cobraría el doble del precio publicado. Este test
+// fija la paridad ejemplo ↔ código para que la deriva no vuelva a
+// colarse silenciosamente.
+// ============================================
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+describe('v4.25.0 (N-09): .env.example no deriva del precio de código', () => {
+  it('MANUAL_PAYMENT_PRICE_CUP del ejemplo == PRO_PRICE_CUP de pricing.ts', () => {
+    const env = readFileSync(join(process.cwd(), '.env.example'), 'utf8');
+    const match = env.match(/^MANUAL_PAYMENT_PRICE_CUP="(\d+)"$/m);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBe(PRO_PRICE_CUP);
+  });
+
+  it('el comentario del ejemplo documenta el precio vigente (500), no el legacy (1000)', () => {
+    const env = readFileSync(join(process.cwd(), '.env.example'), 'utf8');
+    const section = env.slice(env.indexOf('MANUAL_PAYMENT_PRICE_CUP:'), env.indexOf('MANUAL_PAYMENT_PRICE_CUP='));
+    // El bloque de comentario del ejemplo habla del vigente y menciona
+    // el 1000 SOLO como LEGACY de la ventana de transición
+    expect(section).toContain('500 CUP');
+    expect(section).toContain('LEGACY');
+  });
+});

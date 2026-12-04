@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireFreeTierQuota } from "@/lib/freemium";
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 
 // ============================================
@@ -176,6 +176,11 @@ export async function POST(request: NextRequest) {
     // v4.7.0 (freemium real): la creación respeta los límites del
     // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
     // ilimitado. Editar y borrar es siempre libre.
+    // v4.25.0 (auditoría 4.24.0, N-04): fast-fail amable; la reserva
+    // REAL corre dentro de cada transacción de creación bajo el
+    // candado por usuario (antes: count y create sueltos → TOCTOU).
+    // Como el camino de sync, se reserva el cupo de TRANSACCIÓN (la
+    // paloma del PURCHASE es efecto secundario del registro económico).
     const quotaDeny = await requireFreeTierQuota(userId, 'transaction');
     if (quotaDeny) return quotaDeny;
 
@@ -257,7 +262,15 @@ export async function POST(request: NextRequest) {
       // v4.3.1 (hallazgo #6): paloma + historial + transacción en UNA
       // transacción de BD — antes un fallo tras crear la paloma dejaba
       // una paloma huérfana sin registro económico. Ahora: todo-atómico.
+      // v4.25.0 (N-04): candado + reserva de cuota DENTRO de la tx.
+      let quotaDenyPurchase: NextResponse | null = null;
       const purchase = await db.$transaction(async (tx) => {
+        await acquireUserQuotaLock(tx, userId);
+        const deny = await reserveFreeTierQuotaInTx(tx, userId, 'transaction');
+        if (deny) {
+          quotaDenyPurchase = deny;
+          return null;
+        }
         const pigeon = await tx.pigeon.create({
           data: {
             userId: user.id,
@@ -307,6 +320,15 @@ export async function POST(request: NextRequest) {
           },
         });
       });
+      // v4.25.0 (N-04): la cuota rechazó DENTRO de la tx (revertida,
+      // cero filas creadas) — devolver el 402 con code FREE_LIMIT_REACHED.
+      if (quotaDenyPurchase) return quotaDenyPurchase;
+      if (!purchase) {
+        return NextResponse.json(
+          { error: "No se pudo registrar la compra" },
+          { status: 500 },
+        );
+      }
       pigeonId = purchase.pigeonId;
       return NextResponse.json(
         {
@@ -351,7 +373,15 @@ export async function POST(request: NextRequest) {
       // v4.3.1 (hallazgo #6): baja + historial + transacción en UNA
       // transacción de BD — antes un fallo tras la baja dejaba la
       // paloma INACTIVE sin registro de la venta. Ahora: todo-atómico.
+      // v4.25.0 (N-04): candado + reserva de cuota DENTRO de la tx.
+      let quotaDenySale: NextResponse | null = null;
       const sale = await db.$transaction(async (tx) => {
+        await acquireUserQuotaLock(tx, userId);
+        const deny = await reserveFreeTierQuotaInTx(tx, userId, 'transaction');
+        if (deny) {
+          quotaDenySale = deny;
+          return null;
+        }
         await tx.pigeon.update({
           where: { id: body.pigeonId },
           data: {
@@ -397,6 +427,15 @@ export async function POST(request: NextRequest) {
           },
         });
       });
+      // v4.25.0 (N-04): la cuota rechazó DENTRO de la tx (revertida,
+      // la paloma NO quedó dada de baja) — devolver el 402.
+      if (quotaDenySale) return quotaDenySale;
+      if (!sale) {
+        return NextResponse.json(
+          { error: "No se pudo registrar la venta" },
+          { status: 500 },
+        );
+      }
       pigeonId = body.pigeonId;
       return NextResponse.json(
         {
@@ -435,67 +474,85 @@ export async function POST(request: NextRequest) {
     // ============================================
     // Crear la transacción en la base de datos
     // ============================================
-    const transaction = await db.transaction.create({
-      data: {
-        userId: user.id,
-        type,
-        itemType,
-        // Datos de paloma
-        pigeonId: pigeonId,
-        pigeonName:
-          type === "PURCHASE" && itemType === "PIGEON"
-            ? body.pigeonName?.trim()
-            : null,
-        pigeonColor:
-          type === "PURCHASE" && itemType === "PIGEON"
-            ? body.pigeonColor?.trim()
-            : null,
-        pigeonSex:
-          type === "PURCHASE" && itemType === "PIGEON" ? body.pigeonSex : null,
-        pigeonRole:
-          type === "PURCHASE" && itemType === "PIGEON"
-            ? body.pigeonRole?.trim()
-            : null,
-        pigeonBirthDate:
-          type === "PURCHASE" && itemType === "PIGEON" && body.pigeonBirthDate
-            ? new Date(body.pigeonBirthDate)
-            : null,
-        pigeonPhoto:
-          type === "PURCHASE" && itemType === "PIGEON"
-            ? body.pigeonPhoto || null
-            : null,
-        pigeonObservations:
-          type === "PURCHASE" && itemType === "PIGEON"
-            ? body.pigeonObservations?.trim() || null
-            : null,
-        // Datos de artículo
-        articleName: itemType === "ARTICLE" ? body.articleName?.trim() : null,
-        articleCategory:
-          itemType === "ARTICLE" ? body.articleCategory || null : null,
-        articleDescription:
-          itemType === "ARTICLE"
-            ? body.articleDescription?.trim() || null
-            : null,
-        // Campos comunes
-        value: Number(value),
-        contact: body.contact?.trim() || null,
-        observations: body.observations?.trim() || null,
-      },
-      include: {
-        pigeon: {
-          select: {
-            id: true,
-            name: true,
-            color: true,
-            role: true,
-            sex: true,
-            photo: true,
-            status: true,
+    // v4.25.0 (N-04): candado + reserva + create en UNA transacción —
+    // antes el create corría suelto con el conteo hecho fuera (TOCTOU).
+    let quotaDenySimple: NextResponse | null = null;
+    const transaction = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'transaction');
+      if (deny) {
+        quotaDenySimple = deny;
+        return null;
+      }
+      return tx.transaction.create({
+        data: {
+          userId: user.id,
+          type,
+          itemType,
+          // Datos de paloma
+          pigeonId: pigeonId,
+          pigeonName:
+            type === "PURCHASE" && itemType === "PIGEON"
+              ? body.pigeonName?.trim()
+              : null,
+          pigeonColor:
+            type === "PURCHASE" && itemType === "PIGEON"
+              ? body.pigeonColor?.trim()
+              : null,
+          pigeonSex:
+            type === "PURCHASE" && itemType === "PIGEON" ? body.pigeonSex : null,
+          pigeonRole:
+            type === "PURCHASE" && itemType === "PIGEON"
+              ? body.pigeonRole?.trim()
+              : null,
+          pigeonBirthDate:
+            type === "PURCHASE" && itemType === "PIGEON" && body.pigeonBirthDate
+              ? new Date(body.pigeonBirthDate)
+              : null,
+          pigeonPhoto:
+            type === "PURCHASE" && itemType === "PIGEON"
+              ? body.pigeonPhoto || null
+              : null,
+          pigeonObservations:
+            type === "PURCHASE" && itemType === "PIGEON"
+              ? body.pigeonObservations?.trim() || null
+              : null,
+          // Datos de artículo
+          articleName: itemType === "ARTICLE" ? body.articleName?.trim() : null,
+          articleCategory:
+            itemType === "ARTICLE" ? body.articleCategory || null : null,
+          articleDescription:
+            itemType === "ARTICLE"
+              ? body.articleDescription?.trim() || null
+              : null,
+          // Campos comunes
+          value: Number(value),
+          contact: body.contact?.trim() || null,
+          observations: body.observations?.trim() || null,
+        },
+        include: {
+          pigeon: {
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              role: true,
+              sex: true,
+              photo: true,
+              status: true,
+            },
           },
         },
-      },
+  
+      });
     });
-
+    if (quotaDenySimple) return quotaDenySimple;
+    if (!transaction) {
+      return NextResponse.json(
+        { error: "No se pudo registrar la transacción" },
+        { status: 500 },
+      );
+    }
     return NextResponse.json(
       {
         ...transaction,

@@ -346,17 +346,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setToken(null);
     setUser(null);
     clearWebSession();
-    // v4.3.1: wipe del espejo local — dispositivo compartido: el
-    // siguiente usuario no debe leer los datos del anterior
-    void (async () => {
-      try {
-        const { getLocalDb } = await import('@/lib/sync/local-db');
-        const db = getLocalDb();
-        if (db) {
-          await Promise.all([db.pigeons.clear(), db.breedings.clear(), db.captures.clear(), db.treatments.clear(), db.transactions.clear(), db.catalog.clear(), db.profile.clear(), db.outbox.clear(), db.meta.clear()]);
-        }
-      } catch { /* no romper el logout */ }
-    })();
+    // v4.25.0 (OFF-01, informe offline 4.24.0 — P0): el logout YA NO
+    // borra el espejo/outbox/DLQ en silencio. ANTES el wipe destruía la
+    // ÚNICA copia de operaciones offline pendientes (y ni siquiera
+    // limpiaba la DLQ). AHORA:
+    //   - La sesión muere (token/user/cookie) y la app redirige a
+    //     login: sin sesión, NADA del usuario saliente es visible.
+    //   - Sus datos locales quedan en el dispositivo hasta el próximo
+    //     fullSync de OTRA cuenta (que los pone en cuarentena y limpia
+    //     el espejo: aislamiento OF-16) o de la SUYA (que continúa
+    //     donde los dejó: preservación OF-15).
+    //   - La destrucción explícita es una decisión del usuario:
+    //     LogoutPendingGuard (logout con pendientes) o
+    //     Configuración → Sincronización.
     // F6 (mini-app de Telegram): cerrar sesión marca la elección como
     // 'logged-out' — la initData del webview SIGUE presente, pero no
     // cuenta como sesión: la próxima entrada pasa por la pantalla de

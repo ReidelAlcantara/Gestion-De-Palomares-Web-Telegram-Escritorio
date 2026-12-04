@@ -163,8 +163,16 @@ export interface CreatedSession {
 /**
  * Crea una sesión opaca para el usuario. Genera el token, persiste SOLO
  * su hash y devuelve el token una única vez.
+ *
+ * v4.25.0 (N-11, auditoría 4.24.0): `client` opcional — el canje de
+ * JWT legacy registra el anti-replay (legacy_jwt_redeems) y crea la
+ * sesión en la MISMA transacción: o ambas filas confirman, o ninguna
+ * (un crash a mitad ya no consume el canje sin entregar sesión).
  */
-export async function createSession(input: CreateSessionInput): Promise<CreatedSession> {
+export async function createSession(
+  input: CreateSessionInput,
+  client: { session: { create: typeof db.session.create } } = db
+): Promise<CreatedSession> {
   const now = new Date();
   const token = generateSessionToken();
   const id = hashToken(token);
@@ -172,7 +180,7 @@ export async function createSession(input: CreateSessionInput): Promise<CreatedS
   const expiresAt = new Date(now.getTime() + SESSION_TTL_SLIDING_MS);
   const absoluteExpiresAt = new Date(now.getTime() + SESSION_TTL_ABSOLUTE_MS);
 
-  await db.session.create({
+  await client.session.create({
     data: {
       id,
       userId: input.userId,

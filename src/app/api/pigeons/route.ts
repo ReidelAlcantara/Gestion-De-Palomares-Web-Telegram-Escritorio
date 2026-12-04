@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
-import { requireFreeTierQuota } from "@/lib/freemium";
+import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { calculateAge, type AgeResult } from "@/lib/age-calculator";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 
@@ -231,6 +231,11 @@ export async function POST(request: NextRequest) {
     // v4.7.0 (freemium real): la creación respeta los límites del
     // plan Free (8 palomas, 2 reproducciones, ...); el plan Pro es
     // ilimitado. Editar y borrar es siempre libre.
+    // v4.25.0 (auditoría 4.24.0, N-04 — P1): este guard es solo
+    // fast-fail; la reserva REAL corre dentro de la transacción de
+    // creación, bajo el candado por usuario compartido con sync y
+    // register-chick — antes el count y el create corrían sueltos y
+    // dos POST concurrentes leían el mismo conteo (TOCTOU).
     const quotaDeny = await requireFreeTierQuota(userId, 'pigeon');
     if (quotaDeny) return quotaDeny;
 
@@ -333,48 +338,72 @@ export async function POST(request: NextRequest) {
     }
 
     // Crear la paloma en la base de datos
-    const pigeon = await db.pigeon.create({
-      data: {
-        userId: user.id,
-        name: name.trim(),
-        // v4.3.15: No. de anilla (opcional) — pedido del usuario
-        // 25/11/2026; se guarda normalizado (trim) o NULL.
-        ringNumber: body.ringNumber?.trim() || null,
-        color: color.trim(),
-        breed: body.breed?.trim() || null,
-        sex,
-        birthDate: body.birthDate ? new Date(body.birthDate) : null,
-        role: role.trim(),
-        motherId: body.motherId || null,
-        fatherId: body.fatherId || null,
-        photo: body.photo || null,
-        observations: body.observations?.trim() || null,
-        status: "ACTIVE",
-        // Fechas de edición condicional (solo para pichones con fecha de nacimiento)
-        colorEditableAt,
-        sexEditableAt,
-        roleEditableAt,
-      },
-    });
+    // v4.25.0 (N-04): create + historial en UNA transacción con el
+    // candado de cuota del usuario y la reserva DENTRO — el conteo y
+    // la creación ya no tienen ventana de carrera entre ellos ni
+    // frente a pushes de sync o registros de pichones concurrentes.
+    let quotaDenyTx: NextResponse | null = null;
+    const pigeon = await db.$transaction(async (tx) => {
+      await acquireUserQuotaLock(tx, userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'pigeon');
+      if (deny) {
+        quotaDenyTx = deny;
+        return null;
+      }
+      const created = await tx.pigeon.create({
+        data: {
+          userId: user.id,
+          name: name.trim(),
+          // v4.3.15: No. de anilla (opcional) — pedido del usuario
+          // 25/11/2026; se guarda normalizado (trim) o NULL.
+          ringNumber: body.ringNumber?.trim() || null,
+          color: color.trim(),
+          breed: body.breed?.trim() || null,
+          sex,
+          birthDate: body.birthDate ? new Date(body.birthDate) : null,
+          role: role.trim(),
+          motherId: body.motherId || null,
+          fatherId: body.fatherId || null,
+          photo: body.photo || null,
+          observations: body.observations?.trim() || null,
+          status: "ACTIVE",
+          // Fechas de edición condicional (solo para pichones con fecha de nacimiento)
+          colorEditableAt,
+          sexEditableAt,
+          roleEditableAt,
+        },
+      });
 
-    // Registrar en el historial permanente del perfil
-    await db.pigeonProfileHistory.create({
-      data: {
-        pigeonId: pigeon.id,
-        module: "GENERAL",
-        action: "CREATED",
-        summary: `Paloma "${pigeon.name}" registrada en el palomar`,
-        metadata: JSON.stringify({
-          name: pigeon.name,
-          ringNumber: pigeon.ringNumber,
-          color: pigeon.color,
-          sex: pigeon.sex,
-          role: pigeon.role,
-          breed: pigeon.breed,
-          birthDate: pigeon.birthDate,
-        }),
-      },
+      // Registrar en el historial permanente del perfil (misma tx:
+      // paloma y su historia de alta confirman juntas o se revierten juntas)
+      await tx.pigeonProfileHistory.create({
+        data: {
+          pigeonId: created.id,
+          module: "GENERAL",
+          action: "CREATED",
+          summary: `Paloma "${created.name}" registrada en el palomar`,
+          metadata: JSON.stringify({
+            name: created.name,
+            ringNumber: created.ringNumber,
+            color: created.color,
+            sex: created.sex,
+            role: created.role,
+            breed: created.breed,
+            birthDate: created.birthDate,
+          }),
+        },
+      });
+      return created;
     });
+    if (quotaDenyTx) return quotaDenyTx;
+    // Defensivo (tipado): la tx solo devuelve null cuando la cuota
+    // rechazó — caso ya devuelto arriba; aquí pigeon es la fila creada.
+    if (!pigeon) {
+      return NextResponse.json(
+        { error: "No se pudo crear la paloma" },
+        { status: 500 },
+      );
+    }
 
     // Devolver la paloma creada con edad calculada
     return NextResponse.json(
