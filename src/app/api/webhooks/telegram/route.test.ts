@@ -28,7 +28,7 @@ import { NextRequest } from 'next/server';
 // La ruta lee TELEGRAM_WEBHOOK_SECRET / ADMIN_TELEGRAM_ID al CARGAR el
 // módulo: hay que fijarlas ANTES del import (vi.hoisted lo garantiza).
 vi.hoisted(() => {
-  process.env.TELEGRAM_WEBHOOK_SECRET = 'secret-de-test-0123456789abcdef';
+  process.env.TELEGRAM_WEBHOOK_SECRET = 'webhook-secret-de-test-v4252';
   process.env.ADMIN_TELEGRAM_ID = '999';
   process.env.TELEGRAM_BOT_TOKEN = 'token-de-test';
 });
@@ -80,7 +80,7 @@ import { POST } from './route';
 import { db } from '@/lib/db';
 import { sendTelegramApi } from '@/lib/telegram-notify';
 
-const WEBHOOK_SECRET = 'secret-de-test-0123456789abcdef';
+const WEBHOOK_SECRET = 'webhook-secret-de-test-v4252';
 
 // Secret por defecto en TODAS las requests (firma válida); los tests
 // de firma lo anulan/pisan explícitamente.

@@ -15,7 +15,7 @@
 useDefault = true
 
 [[allowlists]]
-description = "Falsos positivos verificados (2026-12-02, v4.22.1): fixtures sintéticos de tests y placeholders de docs"
+description = "Falsos positivos verificados (2026-12-02, v4.22.1; ampliación v4.25.2): fixtures sintéticos de tests y placeholders de docs"
 regexes = [
   '''token-de-sesion-en-bearer''',
   '''legacy\.jwt\.b4''',
@@ -25,4 +25,5 @@ regexes = [
   '''tu-semilla-secreta-muy-segura-aqui-2025''',
   '''cron-secret-aleatorio-123456''',
   '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJzdGFsZSJ9\.invalid-signature''',
+  '''webhook-secret-de-test-v4252''',
 ]
