@@ -4,6 +4,59 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.25.2] — 2026-12-05: Fix botones del bot de Telegram — el webhook estaba registrado sin `callback_query` y las pulsaciones nunca llegaban al servidor
+
+#### Contexto
+Reporte del propietario: al probar el login con código (patrón WhatsApp Web), el mensaje del
+bot con el código llegaba bien, pero pulsar «✅ Conceder acceso» varias veces no producía
+respuesta alguna. Diagnóstico con evidencia en producción (`getWebhookInfo` de la Bot API):
+
+```json
+"allowed_updates": ["message", "pre_checkout_query"]
+```
+
+El webhook se registró por última vez el 2026-11-14 (sesión de sincronización de
+credenciales), cuando el bot aún NO tenía botones inline. Después llegaron v4.5.0
+(botones «✅ Aprobar»/«❌ Rechazar» de licencias) y v4.6.0 («✅ Conceder acceso»/«Cancelar»
+del login por código), pero el registro nunca se repitió: Telegram **filtra los
+`callback_query` en origen** cuando no figuran en `allowed_updates`, así que las pulsaciones
+de TODOS los botones inline se descartaban sin que el servidor supiera que existieron — por
+eso el botón mostraba el spinner y moría en el vacío, sin `answerCallbackQuery` posible.
+El handler de la ruta (`src/app/api/webhooks/telegram/route.ts`) era correcto: el bug no
+estaba en el código sino en la configuración viva de la Bot API, invisible para el repo.
+
+Botones afectados (todos los de callback del bot): «✅ Conceder acceso» y «Cancelar»
+(login web/APK), «✅ Aprobar» y «❌ Rechazar» (aprobación de licencias manuales del admin).
+Botones NO afectados: «🚀 Abrir PalomaGest» (botón `web_app` nativo), «Ver en app» de las
+notificaciones (botón `url` nativo) y los botones de pago con Stars (van por
+`pre_checkout_query`, que sí estaba registrado).
+
+#### Fix
+- **Re-registro del webhook** (operativo, con rotación del `TELEGRAM_WEBHOOK_SECRET` por
+  ser `sensitive` e ilegible por API): `allowed_updates = [message, callback_query,
+  pre_checkout_query]` + `secret_token` + `drop_pending_updates=false` — verificado con
+  `getWebhookInfo` y un smoke end-to-end (callback firmado → canje → sesión emitida).
+- `scripts/set-telegram-webhook.mjs`: registro reproducible (`--check` solo verifica);
+  se niega a correr sin `TELEGRAM_WEBHOOK_SECRET` (cada `setWebhook` REEMPLAZA la config
+  completa: omitirlo dejaría el webhook sin firma y la ruta lo rechazaría todo, fail-closed).
+- `src/lib/telegram-webhook-config.ts`: fuente única de los tipos de update declarados.
+- `src/lib/__tests__/telegram-webhook-updates.test.ts`: **test de contrato** — script ↔
+  config ↔ handler ↔ callback_data emitidos; falla si se añade un botón sin handler, un
+  handler sin registro o cualquier desincronización entre las tres piezas.
+- `src/app/api/webhooks/telegram/route.test.ts`: suite unitaria del handler de callbacks
+  (firma fail-closed 401, timing-safe, «Conceder acceso» con canje atómico y telegramId
+  firmado, código ya usado/expirado con mensajes genéricos anti-enumeración, «Cancelar»,
+  «Aprobar»/«Rechazar» de licencias con control de admin).
+
+#### Verificación
+`vitest` **1041/1041** (12 nuevos) · `tsc --noEmit` ✅ · `eslint` ✅ · CI en verde ·
+deploy Vercel READY · `getWebhookInfo` con `allowed_updates` corregido y sin errores ·
+smoke de producción: webhook 401 con firma inválida (fail-closed intacto), callback
+firmado procesado (200 + canje) y `/api/auth/telegram-link/status` entregó la sesión
+(`linked`) · APK v4.25.2 compilada por el pipeline con las tres versiones sincronizadas.
+
+---
+
 ## [4.25.1] — 2026-12-05: Fix autenticación en la APK (Telegram y Google) — el preflight CORS del proxy rechazaba X-Palomagest-Platform y mataba todo el canal nativo
 
 #### Contexto
