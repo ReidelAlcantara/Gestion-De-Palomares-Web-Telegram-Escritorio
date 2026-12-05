@@ -56,7 +56,9 @@ CRON_SECRET="cron-secret-aleatorio-123456"
 # ID de Telegram del administrador (comandos /activar, aprobaciones)
 ADMIN_TELEGRAM_ID="123456789"
 
-# Secret del webhook de Telegram (setWebhook con secret_token; fail-closed)
+# Secret del webhook de Telegram (setWebhook con secret_token; fail-closed).
+# El registro se hace con scripts/set-telegram-webhook.mjs (v4.25.2) — ver
+# la sección «Registrar el webhook del bot» de este documento.
 TELEGRAM_WEBHOOK_SECRET="tu-webhook-secret"
 
 # Cloudinary (subida de imágenes de palomas)
@@ -160,6 +162,38 @@ configurada en el proyecto. Sin ella, los endpoints responden 401.
 
 1. En BotFather, ir a **Bot Settings** > **Configure Web App** > **Configure domain**
 2. Agregar dominio de Vercel (ej: `palomagest.vercel.app`)
+
+### Registrar el webhook del bot (v4.25.2)
+
+El bot recibe comandos, fotos, pagos y **las pulsaciones de TODOS sus botones inline**
+(«✅ Conceder acceso» del login, «✅ Aprobar»/«❌ Rechazar» de licencias) por el webhook
+`POST /api/webhooks/telegram`. El registro contra la Bot API de Telegram **no es
+automático**: hay que llamar a `setWebhook` con la URL, el `secret_token` (firma que
+exige la ruta, fail-closed 401 sin ella) y la lista de tipos de update.
+
+> ⚠️ **Incidente v4.25.2 (por qué existe este paso documentado):** el registro se hizo a
+> mano una sola vez (14-nov-2026) con `allowed_updates = [message, pre_checkout_query]`.
+> Los botones inline llegaron después y Telegram descartaba los `callback_query` en
+> origen: el botón «Conceder acceso» pulsaba en el vacío. El registro vivía fuera del
+> repo y nadie notó la derivación. Ahora hay script + test de contrato en CI.
+
+```bash
+# Registrar (o corregir) el webhook + verificar con getWebhookInfo:
+TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... \
+  node scripts/set-telegram-webhook.mjs
+
+# Solo verificar la sincronía (sin registrar):
+TELEGRAM_BOT_TOKEN=... node scripts/set-telegram-webhook.mjs --check
+```
+
+- La lista de tipos vive en `src/lib/telegram-webhook-config.ts` (fuente única) y el
+  test `telegram-webhook-updates.test.ts` rompe CI si script ↔ handler ↔ botones
+  emitidos se desincronizan.
+- **Rotación del secret**: `TELEGRAM_WEBHOOK_SECRET` en Vercel es `sensitive` (ilegible
+  por API, por diseño). Si se pierde su valor, generar uno nuevo
+  (`openssl rand -hex 32`), actualizarlo en Vercel, redesplegar y correr el script con
+  el valor nuevo. OJO: cada `setWebhook` REEMPLAZA la configuración completa — el
+  script se niega a correr sin secret para no dejar el webhook sin firma.
 
 ---
 

@@ -15,7 +15,7 @@
 useDefault = true
 
 [[allowlists]]
-description = "Falsos positivos verificados (2026-12-02, v4.22.1): fixtures sintéticos de tests y placeholders de docs"
+description = "Falsos positivos verificados (2026-12-02, v4.22.1; ampliación v4.25.2): fixtures sintéticos de tests y placeholders de docs"
 regexes = [
   '''token-de-sesion-en-bearer''',
   '''legacy\.jwt\.b4''',
@@ -25,4 +25,11 @@ regexes = [
   '''tu-semilla-secreta-muy-segura-aqui-2025''',
   '''cron-secret-aleatorio-123456''',
   '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJzdGFsZSJ9\.invalid-signature''',
+  '''webhook-secret-de-test-v4252''',
+  # v4.25.2: valor sintético del MISMO fixture que vivió un commit
+  # intermedio del PR #39 (renombrado a webhook-secret-de-test-v4252
+  # en el commit siguiente; el diff del PR lo sigue conteniendo y
+  # gitleaks escanea base..head). Nunca fue un secret real: fixture
+  # de test generado para route.test.ts.
+  '''secret-de-test-0123456789abcdef''',
 ]

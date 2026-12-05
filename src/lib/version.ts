@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.25.1';
+export const APP_VERSION = '4.25.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.25.2',
+    date: '2026-12-05',
+    title: 'Los botones del bot de Telegram vuelven a responder: el webhook estaba registrado sin callback_query y Telegram nunca entregaba las pulsaciones',
+    changes: [
+      '🤖 El botón «✅ Conceder acceso» del login (y TODOS los botones inline del bot: «Cancelar», «✅ Aprobar» y «❌ Rechazar» de licencias) no respondían al pulsarlos: el registro del webhook en Telegram databa del 14-nov con una lista de tipos de update que NO incluía callback_query, así que Telegram descartaba las pulsaciones en origen — el botón giraba y moría en el vacío sin que el servidor supiera jamás que lo tocaste',
+      '🔧 El registro del webhook baja a código: nuevo script scripts/set-telegram-webhook.mjs que lo re-registra con la firma (secret_token), la lista completa de tipos y verificación posterior (getWebhookInfo) — antes vivía solo en la memoria de una sesión de mantenimiento y derivó sin que nadie lo notara',
+      '🧪 Un test de contrato ata las tres piezas que deben ir siempre juntas: los tipos de update que el script registra, los que la ruta del webhook despacha y los botones que la app emite — si mañana alguien añade un botón o un tipo nuevo, el CI exige actualizar los tres a la vez (la clase de rotura «el botón no responde» no puede volver a colarse)',
+      '🧪 El handler de los callbacks queda cubierto por tests unitarios end-to-end (firma fail-closed, canje atómico del código, expiración, cancelación, aprobación/rechazo de licencias y control de admin) — hasta ahora solo se probaba con mocks del polling, nunca el webhook real',
+    ],
+  },
   {
     version: '4.25.1',
     date: '2026-12-05',
