@@ -18,7 +18,7 @@ import { persist } from 'zustand/middleware';
 export type Screen =
   | 'splash'
   | 'landing'
-  | 'tips'
+  | 'tour'
   | 'register'
   | 'loft-setup'
   | 'desktop-login'
@@ -55,7 +55,7 @@ export type Screen =
 export const VALID_SCREENS: readonly Screen[] = [
   'splash',
   'landing',
-  'tips',
+  'tour',
   'register',
   'loft-setup',
   'desktop-login',

@@ -203,7 +203,9 @@ const SUBTITLE_BY_SCREEN: Partial<Record<Screen, string | null>> = {
   configuracion: 'Configuración',
   licencia: 'Licencia Pro',
   admin: 'Administración',
-  tips: 'Consejos iniciales',
+  // v4.26.0: replay del tour de bienvenida (antes 'tips' — pantalla
+  // retirada al absorber su contenido el tour de bienvenida)
+  tour: 'Tutorial de la app',
 };
 
 export function screenSubtitle(screen: Screen): string | null {

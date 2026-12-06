@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.25.2';
+export const APP_VERSION = '4.26.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.26.0',
+    date: '2026-12-06',
+    title: 'Tour de bienvenida: al entrar por primera vez conoces TODA la app — una lámina por módulo tras la pantalla de presentación, y lo repites desde Configuración cuando quieras',
+    changes: [
+      '🎓 El tutorial de la app dejó de vivir escondido: antes se disparaba la primera vez que entrabas al módulo Configuración y solo configuraba listas — ahora sale LUEGO de la pantalla de presentación, te explica módulo a módulo cómo funciona la app (registrar palomas, reproducción, tratamientos médicos, capturas, competiciones, compra-venta, estadísticas, configuración y licencia) y TERMINA en tu pantalla de inicio',
+      '👤 Lo ve todo el mundo UNA vez — incluidas las cuentas registradas antes de esta versión: el tour se marca como visto la primera vez que lo cierras (lo cierres por el final o por «Omitir») y no vuelve a aparecer solo',
+      '🔄 ¿Quieres verlo otra vez? Configuración → Sistema → «Tutorial de la App» → «Ver tutorial»: el repaso pasa por las mismas láminas explicativas (sin repetir la configuración de listas ni re-sembrar datos que ya tienes) y te devuelve al inicio',
+      '🧪 La cobertura del tutorial quedó atada por contrato en el CI: si mañana se añade un módulo nuevo a la navegación sin su lámina explicativa, el test rompe — el tour no puede volver a quedarse desactualizado en silencio',
+    ],
+  },
   {
     version: '4.25.2',
     date: '2026-12-05',

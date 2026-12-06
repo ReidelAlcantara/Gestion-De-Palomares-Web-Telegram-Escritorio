@@ -4,6 +4,51 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.26.0] — 2026-12-06: Tour de bienvenida — el tutorial pasa de Configuración a la entrada de la app, cubre TODOS los módulos y se repite desde Configuración
+
+#### Encargo del dueño
+«Quiero esta función [el wizard del módulo Configuración] aplicada luego de la pantalla de
+presentación y no en el módulo Configuración, con las funciones de explicación que tiene más
+incorporarles cómo se registra una paloma, funcionamiento de reproducción, tratamientos médicos,
+capturas y competiciones — en fin, breve descripción de todos los módulos. Luego de este tuto o
+wizard, pantalla de inicio o dashboard, y no se presenta más esta función a no ser que el usuario
+la reproduzca desde Configuración cuando quiera. Aplica a la primera vez de todos, incluso los
+que se encuentran registrados hoy.»
+
+#### Cambios
+- **Ubicación nueva**: el wizard ya NO se dispara al entrar por primera vez a Configuración
+  (gate `currentScreen === 'configuracion'` en AppShell): ahora es un overlay a pantalla completa
+  justo después de la pantalla de presentación, en cuanto hay sesión y el splash terminó —
+  funciona igual venga del splash directo (Telegram con initData), del login web o del
+  loft-setup de un registro nuevo, sin tocar la frágil decisión de navegación del splash
+  (excluye 'splash' y 'loft-setup').
+- **Contenido nuevo** (`src/lib/tour-content.ts`): 8 láminas — una por módulo — con la
+  explicación pedida: cómo se registra una paloma (Mi Palomar), funcionamiento de reproducción,
+  tratamientos médicos, capturas, competiciones, compra-venta, estadísticas y
+  configuración/licencia. Tras las láminas, la configuración clásica de listas (colores, razas)
+  y datos semilla, y el cierre lleva al dashboard.
+- **Una sola vez para TODOS**: flag nuevo por usuario `palomagest-tour-completed` (clave nueva:
+  también lo ven los usuarios registrados antes de esta versión). Se marca al terminarlo O al
+  omitirlo, y NO se borra al cerrar sesión (solo el replay explícito de Configuración lo
+  vuelve a mostrar).
+- **Replay**: nueva pantalla `tour` (Configuración → Sistema → «Tutorial de la App» →
+  «Ver tutorial»): mismas láminas explicativas en modo repaso — sin pasos de setup/seed
+  (no re-siembras catálogos existentes) y sin tocar flags.
+- **Limpieza**: la pantalla `tips` (TipsScreen) llevaba muerta desde v4.6.0 (nada navegaba a
+  ella) y su contenido era el esqueleto de las láminas nuevas — se retiró del store, del mapa
+  de pantallas y de los subtítulos de QvaPay (menos JS inicial).
+- **Contrato en CI** (`tour-content.test.ts`): cada módulo de la navegación (BottomNav:
+  barra flotante + dock + hoja «Más») debe tener lámina o cobertura explícita en el tour —
+  módulo nuevo sin lámina = CI rojo (misma clase de contrato que CLIENT_SENT_HEADERS ↔ CORS).
+
+#### Verificación
+`vitest` **1050/1050** (9 nuevos: contrato del tour + comportamiento del wizard con modos
+first-run/replay, omitir y flags) · e2e de flujos **36/36** (2 nuevos: primera vez
+aparece/omite/no-reaparece y replay desde Configuración) · `tsc --noEmit` ✅ · `eslint` ✅ ·
+CI en verde · deploy Vercel verificado · APK v4.26.0 por pipeline con versionCode 42600.
+
+---
+
 ## [4.25.2] — 2026-12-05: Fix botones del bot de Telegram — el webhook estaba registrado sin `callback_query` y las pulsaciones nunca llegaban al servidor
 
 #### Contexto

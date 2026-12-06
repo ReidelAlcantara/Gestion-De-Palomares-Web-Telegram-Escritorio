@@ -155,8 +155,10 @@ describe('screenSubtitle (header nativo de QvaPay)', () => {
   });
 
   it('todos los subtítulos cumplen el límite oficial de 48 caracteres', () => {
+    // v4.26.0: 'tips' se retiró (absorbido por el tour de bienvenida)
+    // y nació 'tour' (replay del tutorial desde Configuración)
     const screens: Screen[] = [
-      'splash', 'landing', 'tips', 'register', 'loft-setup', 'desktop-login',
+      'splash', 'landing', 'tour', 'register', 'loft-setup', 'desktop-login',
       'dashboard', 'mi-palomar', 'mi-palomar-add', 'mi-palomar-profile',
       'reproduccion', 'reproduccion-add', 'reproduccion-detail',
       'tratamientos', 'tratamientos-add', 'tratamientos-detail',
