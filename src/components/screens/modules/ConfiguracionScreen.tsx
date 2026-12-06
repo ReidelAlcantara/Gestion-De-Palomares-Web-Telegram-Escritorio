@@ -72,6 +72,7 @@ import {
 } from '@/components/ui/dialog';
 import { useTheme } from 'next-themes';
 import { APP_VERSION, CHANGELOG } from '@/lib/version';
+import { haptic } from '@/lib/haptics';
 import { useAppStore } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { toast } from 'sonner';
@@ -1020,6 +1021,32 @@ export function ConfiguracionScreen() {
                  {/* v4.6.0: la tarjeta "Vincular sesión web" (qvapay-link) se
                      retiró — la web/APK autentican SOLO con Telegram o Google;
                      QvaPay entra únicamente por su mini-app. */}
+
+                 {/* Tutorial de la App (v4.26.0): replay del tour de
+                     bienvenida que se muestra tras la presentación la
+                     primera vez por usuario. Aquí se relanza cuando
+                     quiera — modo solo-explicación (sin re-sembrar
+                     catálogos: eso ya lo hizo el wizard inicial). */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                          <BookOpen className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">Tutorial de la App</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">El recorrido de bienvenida, cuando quieras</p>
+                       </div>
+                    </div>
+                    <p className="text-[10px] font-bold text-muted-foreground/70 leading-relaxed">
+                      El mismo tour que viste al entrar por primera vez: una lámina por módulo — registrar palomas, reproducción, tratamientos, capturas, competiciones y más. Menos de 2 minutos.
+                    </p>
+                    <Button
+                      className="w-full btn-auto h-11 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary font-black uppercase tracking-widest text-[10px] transition-all"
+                      onClick={() => { haptic.light(); navigate('tour'); }}
+                    >
+                      <BookOpen className="size-4 mr-2" /> Ver tutorial
+                    </Button>
+                 </div>
 
                  {/* Soporte y Sugerencias (2026-11-21): canal directo con
                      el desarrollador vía bot de Telegram — llega al teléfono

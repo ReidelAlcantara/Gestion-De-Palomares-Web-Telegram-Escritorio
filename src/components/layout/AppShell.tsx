@@ -19,7 +19,6 @@ import { Header } from './Header';
 import { Drawer } from './Drawer';
 import { WebShellRail } from './WebShellRail';
 import { SplashScreen } from '@/components/screens/SplashScreen';
-import { TipsScreen } from '@/components/screens/TipsScreen';
 import { AccountScreen } from '@/components/screens/auth/AccountScreen';
 import { LoftSetupScreen } from '@/components/screens/auth/LoftSetupScreen';
 import { WebLoginScreen } from '@/components/screens/auth/WebLoginScreen';
@@ -29,7 +28,7 @@ import { AndroidBackHandler } from './AndroidBackHandler';
 import { BottomNav } from './BottomNav';
 import { UpdateDialog } from './UpdateDialog';
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
-import { isOnboardingCompleted } from '@/lib/flow';
+import { isTourCompleted } from '@/lib/flow';
 import { getTelegramIdentityChoice } from '@/lib/telegram-identity';
 import { DashboardScreen } from '@/components/screens/DashboardScreen';
 // P0-W2 (auditoría 2026-11-10): boundary por pantalla — un error de
@@ -83,7 +82,9 @@ const AdminScreen = dynamic(() => import('@/components/screens/modules/AdminScre
 // ============================================
 const noHeaderScreens: Screen[] = [
   'splash',
-  'tips',
+  // v4.26.0: el tour de bienvenida (replay desde Configuración) es
+  // pantalla completa sin chrome — igual que el splash
+  'tour',
   'register',
   'loft-setup',
   'desktop-login',
@@ -120,6 +121,18 @@ const pageVariants = {
 };
 
 // ============================================
+// PANTALLA 'tour' — replay del tour de bienvenida (v4.26.0)
+// Se llega desde Configuración («Ver tutorial»): mismas láminas de
+// la primera vez en modo replay — sin pasos de setup/seed (no se
+// re-siembran catálogos existentes) y sin tocar flags. Al terminar
+// (u omitir) vuelve al dashboard.
+// ============================================
+function TourReplayScreen() {
+  const navigate = useAppStore((s) => s.navigate);
+  return <OnboardingWizard mode="replay" onComplete={() => navigate('dashboard')} />;
+}
+
+// ============================================
 // Mapa de pantallas: asocia cada Screen con su componente
 // Los formularios modales (mi-palomar-add, mi-palomar-profile)
 // usan sus propios componentes con diseño full-screen
@@ -127,7 +140,9 @@ const pageVariants = {
 const screenComponents: Record<Screen, React.ComponentType> = {
   splash: SplashScreen,
   landing: LandingScreen,
-  tips: TipsScreen,
+  // v4.26.0: replay del tour de bienvenida (desde Configuración) —
+  // misma láminas de la primera vez, sin setup ni seed
+  tour: TourReplayScreen,
   // v4.0.0: flujo Cuenta (paso 1) → Configurar Palomar (paso 2)
   register: AccountScreen,
   'loft-setup': LoftSetupScreen,
@@ -197,21 +212,35 @@ export function AppShell() {
   // no bloqueante ofrece la recarga — la pestaña nunca se tumba sola
   useSwUpdateToast();
 
-  // Onboarding para recién registrados: estado DERIVADO (sin effect).
-  // El flag de localStorage se lee una sola vez al montar (init perezoso)
-  // y "dismissed" se activa por evento al completar el wizard.
-  // v4.2.0: flag de onboarding POR USUARIO (equipo compartido / cambio
-  // de cuenta) — se relee cuando cambia la identidad autenticada
-  const onboardingCompleted = useMemo(
-    () => isOnboardingCompleted(user?.id),
+  // ============================================
+  // v4.26.0 — TOUR DE BIENVENIDA tras la presentación
+  // ============================================
+  // Directriz del dueño: el tutorial va LUEGO de la pantalla de
+  // presentación (ANTES se disparaba al entrar por primera vez al
+  // módulo Configuración y solo configuraba listas). Ahora:
+  // overlay a pantalla completa en cuanto hay sesión y el splash
+  // terminó — funciona igual venga del splash directo (Telegram con
+  // initData), del login web o del loft-setup de un registro nuevo,
+  // sin tocar la frágil decisión de navegación del splash.
+  // Exclusiones de pantalla: 'splash' (no tapar la presentación) y
+  // 'loft-setup' (el usuario nuevo termina de configurar su palomar
+  // primero); sin sesión isAuthenticated ya lo excluye.
+  // Se muestra UNA vez por usuario (flag TOUR_KEY, v4.26.0 — clave
+  // NUEVA: también lo ven los registrados antes de esta versión, por
+  // encargo explícito). El estado es derivado (mismo patrón v4.2.0
+  // del onboarding viejo): el flag se lee por identidad y
+  // "dismissed" se activa por evento al terminar.
+  const tourCompleted = useMemo(
+    () => isTourCompleted(user?.id),
     [user?.id]
   );
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
-  const showOnboarding =
+  const [tourDismissed, setTourDismissed] = useState(false);
+  const showTour =
     isAuthenticated &&
-    currentScreen === 'configuracion' &&
-    !onboardingCompleted &&
-    !onboardingDismissed;
+    !tourCompleted &&
+    !tourDismissed &&
+    currentScreen !== 'splash' &&
+    currentScreen !== 'loft-setup';
 
   // SAFE AREA APK (Capacitor): marcar <html> con
   // `capacitor-native` para activar las reglas de
@@ -406,9 +435,11 @@ export function AppShell() {
       {/* Botón de retroceso de Android → navegación interna */}
       <AndroidBackHandler />
 
-      {/* Onboarding Wizard (recién registrados) */}
-      {showOnboarding && (
-        <OnboardingWizard onComplete={() => setOnboardingDismissed(true)} />
+      {/* Tour de bienvenida (v4.26.0): overlay tras la presentación,
+          primera vez por usuario — el replay vive en la pantalla
+          'tour' desde Configuración */}
+      {showTour && (
+        <OnboardingWizard mode="first-run" onComplete={() => setTourDismissed(true)} />
       )}
 
       {/* Contenedor de pantallas con animaciones */}

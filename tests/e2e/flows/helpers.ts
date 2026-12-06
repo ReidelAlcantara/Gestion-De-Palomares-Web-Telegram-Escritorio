@@ -124,6 +124,15 @@ export interface FlowsMockOptions {
   session?: { status: number; user?: E2EUser };
   /** Escenario de GET /api/license/status. */
   license?: LicenseScenario;
+  /**
+   * v4.26.0: sembrar el flag «tour ya visto» para que el tour de
+   * bienvenida no tape la UI (default: true, igual que un usuario
+   * real que ya lo cerró). El flow propio del tour (onboarding-tour)
+   * lo pone en false para probar la primera vez real — opt-out en
+   * vez de borrar la clave con addInitScript, que es persistente y
+   * la borraría también en las recargas de verificación.
+   */
+  tourSeen?: boolean;
 }
 
 function json(route: Route, status: number, body: unknown) {
@@ -180,6 +189,20 @@ export async function installFlowsMocks(
   await page.addInitScript(
     () => localStorage.setItem('palomagest-version-seen', '4.2.0')
   );
+
+  // v4.26.0: el tour de bienvenida (overlay tras la presentación) no
+  // debe tapar la UI de los flows existentes — se marca como visto
+  // (mismo mecanismo que un usuario real que ya lo cerró). El flag
+  // es por usuario: se siembran scoped (los dos usuarios de E2E) y
+  // el genérico. Con opts.tourSeen=false se omite la siembra (el
+  // flow del tour prueba la primera vez real).
+  if (opts.tourSeen !== false) {
+    await page.addInitScript(() => {
+      localStorage.setItem('palomagest-tour-completed', 'true');
+      localStorage.setItem('palomagest-tour-completed:e2e-user-existing', 'true');
+      localStorage.setItem('palomagest-tour-completed:e2e-user-fresh', 'true');
+    });
+  }
 
   const record = (url: string, body: unknown) => {
     const key = new URL(url).pathname;

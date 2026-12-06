@@ -66,6 +66,19 @@ const moreModules: NavItem[] = [
 ];
 
 // ============================================
+// v4.26.0 — contrato del tour de bienvenida
+// ============================================
+// Ids de TODOS los módulos navegables (barra flotante + dock + hoja
+// «Más»). El test de contrato del tour (tour-content.test.ts)
+// compara esta lista contra las láminas de TOUR_SLIDES: si se añade
+// un módulo a la navegación sin su lámina explicativa en el tour de
+// bienvenida, el CI rompe — el tour no puede desactualizarse en
+// silencio (misma clase de contrato que CLIENT_SENT_HEADERS ↔ CORS).
+export const NAV_MODULE_IDS: readonly Screen[] = [
+  ...new Set([...floatingNavItems, ...dockedNavItems, ...moreModules].map((i) => i.id)),
+];
+
+// ============================================
 // Lógica compartida de "item activo"
 // ============================================
 function useActiveIndex(items: NavItem[], currentScreen: Screen | undefined): number {

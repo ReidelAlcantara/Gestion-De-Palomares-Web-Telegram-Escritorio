@@ -1,12 +1,15 @@
 // ============================================
-// FLUJO POST-REGISTRO - PalomaGest (v4.0.0)
-// Helpers del flujo: Cuenta → Configurar Palomar → Wizard → Dashboard.
+// FLUJO POST-REGISTRO - PalomaGest (v4.0.0 → v4.26.0)
+// Helpers del flujo: Cuenta → Configurar Palomar → Tour+Wizard → Dashboard.
 //
-// El orden correcto de onboarding es:
+// El orden correcto de onboarding es (v4.26.0, directriz del dueño:
+// el tutorial va LUEGO DE LA PRESENTACIÓN, no dentro de Configuración):
 //   1. Crear cuenta (Google / Telegram)
 //   2. Configurar el palomar (logo elegido por el usuario, nombre, ubicación)
-//   3. Wizard de listas + datos semilla
-//   4. Dashboard
+//   3. Tour de bienvenida tras la pantalla de presentación: láminas de
+//      TODOS los módulos + configuración de listas + datos semilla
+//   4. Dashboard — y ya no se presenta más salvo replay desde
+//      Configuración («Ver tutorial»)
 //
 // needsLoftSetup(user) decide, tras cada login/registro, si falta el paso 2:
 //   - flag local por USUARIO "palomagest-loft-setup-done:<userId>"
@@ -17,10 +20,18 @@
 //
 // clearOnboardingFlags() borra todos los flags de todas las cuentas:
 // se invoca en logout (v4.2.0) para que no sobrevivan al cerrar sesión.
+// El flag del TOUR (v4.26.0) se EXCLUYE a propósito: se muestra UNA
+// vez por usuario — cerrar sesión y volver a entrar no lo repite
+// (solo el replay explícito de Configuración).
 // ============================================
 
 const LOFT_SETUP_KEY = 'palomagest-loft-setup-done';
 export const ONBOARDING_KEY = 'palomagest-onboarding-completed';
+// v4.26.0: flag NUEVO (clave nueva) para que también lo vean una vez
+// los usuarios registrados ANTES de esta versión — el encargo fue
+// explícito: «aplica a la primera vez de todos, incluso los que se
+// encuentran registrados hoy».
+export const TOUR_KEY = 'palomagest-tour-completed';
 
 interface LoftSetupUser {
   id?: string | null;
@@ -68,6 +79,30 @@ export function markOnboardingCompleted(userId?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(scopedKey(ONBOARDING_KEY, userId), 'true');
+  } catch {
+    // localStorage bloqueado: no crítico
+  }
+}
+
+/** ¿El tour de bienvenida ya se mostró a este usuario? (v4.26.0) */
+export function isTourCompleted(userId?: string | null): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return !!localStorage.getItem(scopedKey(TOUR_KEY, userId));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marca el tour de bienvenida como visto (v4.26.0). Se llama al
+ * terminarlo O al omitirlo — el encargo es «no se presenta más a no
+ * ser que el usuario lo reproduzca desde Configuración».
+ */
+export function markTourCompleted(userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(scopedKey(TOUR_KEY, userId), 'true');
   } catch {
     // localStorage bloqueado: no crítico
   }
