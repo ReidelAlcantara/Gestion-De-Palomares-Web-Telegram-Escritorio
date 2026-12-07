@@ -13,6 +13,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore, type Screen } from '@/store/app-store';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiFetch } from '@/lib/api';
+// V5 Fase A (P8-1/P8-2): rehidratación post-montaje del idioma y del
+// contexto de cuidador (skipHydration en ambos stores evita romper la
+// hidratación de React con el HTML generado en el servidor).
+import { rehydrateLocale } from '@/lib/i18n-store';
+import { rehydrateLoftContext } from '@/lib/loft-context-store';
 import { useDrawerNavigation, useWebShell, useSyncPlatformWebClass } from '@/components/hooks/usePlatformLayout';
 import { useSwUpdateToast } from '@/hooks/useSwUpdateToast';
 import { Header } from './Header';
@@ -253,6 +258,20 @@ export function AppShell() {
     if (isNativeApp) {
       document.documentElement.classList.add('capacitor-native');
     }
+  }, []);
+
+  // ============================================
+  // V5 Fase A (P8-1/P8-2): rehidratar idioma (i18n ES/EN) y contexto de
+  // cuidador DESPUÉS del primer render. Ambos stores persisten en
+  // localStorage con skipHydration: el HTML del servidor se genera en
+  // español y sobre el propio palomar — React 19 exige que el primer
+  // render del cliente coincida; si el usuario había elegido EN o
+  // colaborar en otro palomar, la UI cambia justo después de montarse
+  // (en caliente, sin recargar la sesión — criterio de salida P8-2).
+  // ============================================
+  useEffect(() => {
+    rehydrateLocale();
+    rehydrateLoftContext();
   }, []);
 
   // ============================================

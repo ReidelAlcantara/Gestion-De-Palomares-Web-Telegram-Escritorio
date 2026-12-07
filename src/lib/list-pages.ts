@@ -50,20 +50,26 @@ export class ListTruncatedError extends Error {
  * completo. Mantiene los query params existentes del path (search,
  * filtros) — la paginación se añade encima.
  *
+ * V5 Fase A (P8-1): opts.fetcher permite sustituir apiFetch por
+ * loftFetch (capturas del modo cuidador — mismas páginas y cursor,
+ * pero con el header del palomar del dueño). Sin fetcher, el
+ * comportamiento es idéntico al histórico (cero regresión).
+ *
  * @example
  *   const rows = await fetchAllPages('/api/captures');
  *   const activos = await fetchAllPages('/api/pigeons?status=ACTIVE');
  */
 export async function fetchAllPages<T = unknown>(
   path: string,
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; fetcher?: typeof apiFetch } = {},
 ): Promise<T[]> {
+  const doFetch = opts.fetcher ?? apiFetch;
   const joiner = path.includes('?') ? '&' : '?';
   let url = `${path}${joiner}limit=${PAGE_SIZE}`;
   const out: T[] = [];
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await apiFetch(url, opts.signal ? { signal: opts.signal } : undefined);
+    const res = await doFetch(url, opts.signal ? { signal: opts.signal } : undefined);
     if (!res.ok) throw new Error(`list HTTP ${res.status}: ${path}`);
     const rows = (await res.json()) as T[];
     if (!Array.isArray(rows)) throw new Error(`list no-array: ${path}`);

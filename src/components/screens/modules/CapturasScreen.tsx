@@ -17,6 +17,10 @@ import { CaptureGroupCard } from '@/components/capture/CaptureGroupCard';
 import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import type { SyncRow } from '@/lib/sync/types';
+// V5 Fase A (P8-1/P8-2): modo cuidador (capturas del dueño vía loftFetch,
+// online declarado) + idioma para el aviso del modo
+import { useLoftContextStore, loftFetch } from '@/lib/loft-context-store';
+import { useI18n } from '@/lib/i18n-store';
 
 // ============================================
 // Tipos
@@ -102,6 +106,9 @@ function toCaptureData(c: SyncRow, pigeonsById: Map<string, SyncRow>): CaptureDa
 export function CapturasScreen() {
   const navigate = useAppStore((s) => s.navigate);
   const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
+  // V5 Fase A (P8-1): contexto de cuidador + idioma para el aviso
+  const activeLoft = useLoftContextStore((s) => s.activeLoft);
+  const { t } = useI18n();
 
   const [loading, setLoading] = useState(true);
   const [captures, setCaptures] = useState<CaptureData[]>([]);
@@ -110,6 +117,31 @@ export function CapturasScreen() {
   // Cargar datos (sync offline v3.8.0: cache-first + espejo en cada lectura)
   useEffect(() => {
     async function loadCaptures() {
+      // V5 Fase A (P8-1): MODO CUIDADOR — las capturas del palomar del
+      // dueño se sirven ONLINE (loftFetch inyecta el header que el
+      // servidor valida contra la membresía ACTIVA). El espejo Dexie del
+      // cuidador NO se toca en este modo: sus datos offline propios
+      // siguen siendo SUYOS (privacy by design) y los del dueño no se
+      // mezclan en él. Sin conexión → estado vacío con aviso (plan V5
+      // §7.5: las operaciones que exigen red lo declaran explícito).
+      if (activeLoft) {
+        setLoading(true);
+        try {
+          const rows = await fetchAllPages<CaptureData>('/api/captures', {
+            fetcher: loftFetch,
+          });
+          setCaptures(rows);
+        } catch (error) {
+          // Sin red o acceso revocado: se limpia la vista del modo (los
+          // datos del dueño jamás se mezclan con los del cuidador)
+          console.error(error);
+          setCaptures([]);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
       // 1. Espejo local al instante (offline incluido): resolver el nombre
       //    de la paloma captora desde el espejo local de palomas
       try {
@@ -138,7 +170,7 @@ export function CapturasScreen() {
       }
     }
     loadCaptures();
-  }, []);
+  }, [activeLoft?.loftId]); // re-carga al cambiar de contexto (propietario ↔ cuidador)
 
   // Agrupar capturas
   const groups = useMemo(() => {
@@ -203,6 +235,16 @@ export function CapturasScreen() {
     >
       {/* Fondo aurora boreal */}
       <div className="absolute inset-0 aurora-bg opacity-40 pointer-events-none" />
+      {/* V5 Fase A (P8-1): aviso del modo cuidador — capturas del dueño,
+          registro online (conexión necesaria) */}
+      {activeLoft && (
+        <div className="mx-5 mt-4 rounded-2xl border border-violet-500/30 bg-violet-500/10 px-4 py-3 flex items-center gap-3">
+          <Target className="size-4 text-violet-400 shrink-0" />
+          <p className="text-[10px] font-bold text-violet-300 leading-relaxed">
+            {t('capture.caregiverNotice', { name: activeLoft.ownerUsername })}
+          </p>
+        </div>
+      )}
       {/* Cabecera Statify */}
       <div className="px-5 pt-8 pb-4">
         <div className="flex items-center justify-between">

@@ -42,29 +42,37 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { LogOut } from 'lucide-react';
 import { haptic } from '@/lib/haptics';
+// V5 Fase A (P8-2, i18n ES/EN): etiquetas del menú bilingües vía
+// diccionario — mismo valor en 'es' que los literales históricos
+// (cero cambio visual en español; 'en' traduce al cambiar el idioma).
+import { useI18n } from '@/lib/i18n-store';
 
 // ============================================
 // Definición de los módulos del drawer
 // Orden exacto según las especificaciones del AGENTS.md
+// V5 Fase A (P8-2): el `label` pasa a ser la CLAVE del diccionario
+// i18n (espacio nav.*) — se resuelve con t() al renderizar, así el
+// menú cambia de idioma en caliente al elegir el idioma en
+// Configuración sin recargar nada.
 // ============================================
 interface DrawerModule {
   id: Screen;
-  label: string;
+  label: string; // clave i18n (nav.*)
   icon: React.ElementType;
   badge?: string;
   color: string; // Color aurora del módulo
 }
 
 const drawerModules: DrawerModule[] = [
-  { id: 'mi-palomar', label: 'Mi Palomar', icon: Home, color: 'oklch(0.65 0.29 350)' },        // magenta
-  { id: 'reproduccion', label: 'Reproducción', icon: Heart, color: 'oklch(0.55 0.25 295)' },   // violeta
-  { id: 'tratamientos', label: 'Tratamientos Médicos', icon: Pill, color: 'oklch(0.82 0.20 85)' }, // amarillo
-  { id: 'capturas', label: 'Registro de Capturas', icon: Target, color: 'oklch(0.78 0.18 200)' }, // cian
-  { id: 'competiciones', label: 'Competiciones', icon: Trophy, color: 'oklch(0.82 0.20 85)' },
-  { id: 'compra-venta', label: 'Compra Venta', icon: DollarSign, color: 'oklch(0.65 0.22 160)' }, // esmeralda
-  { id: 'estadisticas', label: 'Estadísticas Generales', icon: BarChart3, color: 'oklch(0.78 0.18 200)' }, // cian
-  { id: 'configuracion', label: 'Configuración', icon: Settings, color: 'oklch(0.55 0.25 295)' }, // violeta
-  { id: 'licencia', label: 'Licencia', icon: Key, color: 'oklch(0.82 0.20 85)' }, // amarillo
+  { id: 'mi-palomar', label: 'nav.miPalomar', icon: Home, color: 'oklch(0.65 0.29 350)' },        // magenta
+  { id: 'reproduccion', label: 'nav.reproduccion', icon: Heart, color: 'oklch(0.55 0.25 295)' },   // violeta
+  { id: 'tratamientos', label: 'nav.tratamientos', icon: Pill, color: 'oklch(0.82 0.20 85)' }, // amarillo
+  { id: 'capturas', label: 'nav.capturas', icon: Target, color: 'oklch(0.78 0.18 200)' }, // cian
+  { id: 'competiciones', label: 'nav.competiciones', icon: Trophy, color: 'oklch(0.82 0.20 85)' },
+  { id: 'compra-venta', label: 'nav.compraVenta', icon: DollarSign, color: 'oklch(0.65 0.22 160)' }, // esmeralda
+  { id: 'estadisticas', label: 'nav.estadisticas', icon: BarChart3, color: 'oklch(0.78 0.18 200)' }, // cian
+  { id: 'configuracion', label: 'nav.configuracion', icon: Settings, color: 'oklch(0.55 0.25 295)' }, // violeta
+  { id: 'licencia', label: 'nav.licencia', icon: Key, color: 'oklch(0.82 0.20 85)' }, // amarillo
 ];
 
 // ============================================
@@ -80,6 +88,8 @@ export function Drawer() {
   const userData = useAppStore((s) => s.userData);
   const isPremium = useAppStore((s) => s.isPremium);
   const { platform } = useAuth();
+  // V5 Fase A (P8-2): idioma activo para las etiquetas del menú
+  const { t } = useI18n();
   // v4.25.0 (OFF-01): logout protegido — si hay cambios offline
   // pendientes, diálogo con opciones (sincronizar/conservar/descartar).
   const logoutGuard = useLogoutGuard();
@@ -153,10 +163,10 @@ export function Drawer() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-white font-black text-sm truncate uppercase tracking-tight leading-tight">
-                  {userData?.loftName ?? 'Mi Palomar'}
+                  {userData?.loftName ?? t('drawer.loftFallback')}
                 </p>
                 <p className="text-white/60 text-[10px] font-bold truncate mt-0.5">
-                  @{userData?.username || 'usuario'}
+                  @{userData?.username || t('drawer.userFallback')}
                 </p>
               </div>
             </div>
@@ -224,9 +234,9 @@ export function Drawer() {
                     style={isActive ? { color: '#fff' } : { color: `${module.color.replace(')', ' / 0.8)')}` }}
                   />
 
-                  {/* Nombre del módulo */}
+                  {/* Nombre del módulo (V5 Fase A: bilingüe vía t()) */}
                   <span className="flex-1 text-left truncate">
-                    {module.label}
+                    {t(module.label)}
                   </span>
 
                   {/* Badge opcional */}
@@ -270,7 +280,7 @@ export function Drawer() {
             className="w-full flex items-center justify-center gap-2 h-12 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive font-black uppercase tracking-widest text-[10px] hover:bg-destructive/20 transition-colors"
           >
             <LogOut className="size-4" />
-            Cerrar Sesión
+            {t('drawer.logout')}
           </button>
         </div>
 

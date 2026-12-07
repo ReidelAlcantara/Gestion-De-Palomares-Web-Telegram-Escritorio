@@ -174,6 +174,12 @@ model User {
   googleToken   String?                                    // Token OAuth de Google para acceso a APIs
   isDarkMode    Boolean   @default(false)                  // Preferencia de tema oscuro del usuario
   reducedMotion Boolean   @default(false)                  // Preferencia de reducción de animaciones (accesibilidad)
+  // V5 Fase A (plan V5 §6.8 P8-2, i18n ES/EN): idioma de la interfaz
+  // elegido MANUALMENTE por el usuario (no el del teléfono — backlog F9).
+  // 'es' por defecto para las ~30 cuentas existentes y para el idioma
+  // nativo del producto; 'en' abre la versión bilingüe. El cliente lo
+  // persiste además en localStorage para arranques offline sin sesión.
+  locale        String    @default("es")                   // Idioma de la interfaz: 'es' | 'en' (selección manual)
   tipsCompleted Boolean   @default(false)                  // Indica si el usuario completó los tips iniciales
   tokenVersion   Int       @default(0)                      // Revocación de JWT (Fase 2): bump invalida sesiones activas
   createdAt     DateTime  @default(now())                  // Fecha de creación del registro
@@ -199,6 +205,13 @@ model User {
   purchases         MarketListing[]    @relation("MarketPurchase")  // Compras realizadas en el mercado
   emailAccount      EmailAccount?                        // Cuenta de email (login sin Telegram)
   sessions          Session[]                            // Sesiones propias opacas (plan fase 1 — PG-05/06/10)
+
+  // V5 Fase A (plan V5 §6.8 P8-1, roles del palomar): palomares que
+  // este usuario administra como dueño, y palomares ajenos donde
+  // colabora como cuidador. Un usuario puede ser dueño de su palomar
+  // y a la vez cuidador en otros (los roles no son excluyentes).
+  loftsOwned        LoftMember[]  @relation("LoftOwner")        // Cuidadores invitados a MI palomar (yo soy el dueño)
+  caregiverIn       LoftMember[]  @relation("LoftCaregiver")    // Membresías donde YO soy el cuidador invitado
 
   @@map("users")
 }
@@ -1194,4 +1207,77 @@ model LegacyJwtRedeem {
 
   @@index([userId])
   @@map("legacy_jwt_redeems")
+}
+
+// ============================================
+// V5 FASE A — EQUIPO DEL PALOMAR (P8-1, plan V5 §6.8)
+// ============================================
+// Rol de un miembro dentro del palomar de un dueño. OWNER no se
+// persiste como fila (el dueño YA es el usuario dueño de la data:
+// las filas LoftMember solo representan a los INVITADOS); se declara
+// en el enum para que el código server-side hable de roles con un
+// vocabulario único y para futuros roles (Fase H, plan de clubes).
+// ============================================
+enum LoftRole {
+  OWNER      // El dueño del palomar: acceso total (implícito, no se guarda como fila)
+  CAREGIVER  // Cuidador invitado: lee el palomar y registra capturas (ver loft-team.ts)
+}
+
+// Estado de una membresía. INVITED cubre el instante entre el canje
+// del código y la aceptación explícita (previsión para invitaciones
+// dirigidas a una identidad concreta en bloques posteriores; hoy el
+// canje del código crea la fila directamente en ACTIVE y REVOKED es
+// el estado final tras la revocación del dueño).
+enum LoftMemberStatus {
+  INVITED  // Invitación aceptada pendiente (reserva para bloques futuros)
+  ACTIVE   // Cuidador activo: puede leer el palomar y registrar capturas
+  REVOKED  // Revocado por el dueño: sin acceso (se conserva por auditoría)
+}
+
+// Membresía de un cuidador en el palomar de un dueño. La regla de
+// permisos vive en src/lib/loft-team.ts (server-side, única fuente):
+// el cuidador LEE los datos del dueño y REGISTRA capturas; jamás ve
+// finanzas ni baja palomas. La fila es la autoridad de la relación;
+// los datos siempre pertenecen al dueño (privacy by default).
+model LoftMember {
+  id        String           @id @default(cuid())
+  loftId    String                                     // UserId del DUEÑO (el palomar donde se colabora)
+  memberId  String                                     // UserId del CUIDADOR (el invitado)
+  role      LoftRole        @default(CAREGIVER)       // Rol del invitado (hoy siempre CAREGIVER)
+  status    LoftMemberStatus @default(ACTIVE)          // ACTIVE al canjear el código; REVOKED al revocar
+  joinedAt  DateTime        @default(now())          // Momento del canje del código de invitación
+  revokedAt DateTime?                                 // Auditoría: cuándo el dueño revocó el acceso
+
+  // Relaciones explícitas (dos caras de User: dueño y cuidador)
+  loft      User @relation("LoftOwner", fields: [loftId], references: [id], onDelete: Cascade)
+  member    User @relation("LoftCaregiver", fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([loftId, memberId]) // Un cuidador no puede estar dos veces en el mismo palomar
+  @@index([memberId])          // Búsqueda de colaboraciones del cuidador (contexto activo)
+  @@index([status])             // Filtrado de activos/revocados
+  @@map("loft_members")
+}
+
+// ============================================
+// V5 FASE A — CÓDIGO DE INVITACIÓN AL PALOMAR (P8-1)
+// ============================================
+// Un dueño genera un código de un solo uso que un futuro cuidador
+// canjea desde su propia cuenta («Unirse a un palomar»). Mismo patrón
+// anti-replay de SessionLinkCode/T8-hash: se persiste el SHA-256 del
+// código (nunca el claro), caduca en 7 días y se consume una sola vez
+// (fail-closed). Sin FK a users: fila de auditoría de vida corta, el
+// borrado de una cuenta no debe frenar el alta de invitaciones.
+// ============================================
+model LoftInviteCode {
+  id          String    @id @default(cuid())
+  loftId      String                                   // UserId del dueño que generó el código
+  codeHash    String    @unique                        // SHA-256 hex del código (nunca el código en claro)
+  createdAt   DateTime  @default(now())              // Emisión
+  expiresAt   DateTime                                  // Caducidad (7 días — ventana de convivencia con el cuidador)
+  consumedAt  DateTime?                                 // Consumo (un solo uso; fail-closed ante reuso)
+  consumedBy  String?                                   // UserId del cuidador que lo canjeó (auditoría)
+
+  @@index([loftId])       // Telemetría/limpieza por dueño
+  @@index([expiresAt])    // Limpieza de expirados (patrón session_link_codes)
+  @@map("loft_invite_codes")
 }

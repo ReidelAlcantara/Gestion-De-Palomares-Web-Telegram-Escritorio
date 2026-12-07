@@ -38,6 +38,7 @@ import {
   ChevronRight,
   Crown,
   User,
+  Users,
   LayoutGrid,
   Egg,
   AlertTriangle,
@@ -49,6 +50,11 @@ import { useAppStore, type Screen } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
 import { timeAgo } from '@/lib/time-ago';
 import { Badge } from '@/components/ui/badge';
+// V5 Fase A (P8-2, i18n ES/EN): saludo y rótulos del dashboard bilingües
+import { useI18n } from '@/lib/i18n-store';
+// V5 Fase A (P8-1): banner cuando el usuario opera como cuidador sobre
+// el palomar de un dueño (modo online declarado — plan V5 §7.5)
+import { useLoftContextStore } from '@/lib/loft-context-store';
 
 // ============================================
 // Variantes de Animación
@@ -326,12 +332,18 @@ export function DashboardScreen() {
   }, [loading]);
 
   // Lógica de Saludo
+  // V5 Fase A (P8-2): devuelve la CLAVE i18n del saludo (no el literal):
+  // el idioma se resuelve al renderizar con t(), así cambia en caliente
+  // si el usuario conmuta el idioma desde Configuración.
   const greetingData = useMemo(() => {
     const hour = new Date().getHours();
-    if (hour < 12) return { text: 'Buenos días', emoji: '☀️' };
-    if (hour < 18) return { text: 'Buenas tardes', emoji: '🌤️' };
-    return { text: 'Buenas noches', emoji: '🌙' };
+    if (hour < 12) return { text: 'dashboard.greetingMorning', emoji: '☀️' };
+    if (hour < 18) return { text: 'dashboard.greetingAfternoon', emoji: '🌤️' };
+    return { text: 'dashboard.greetingEvening', emoji: '🌙' };
   }, []);
+  const { t } = useI18n();
+  // V5 Fase A (P8-1): contexto de cuidador activo (banner del modo)
+  const activeLoft = useLoftContextStore((s) => s.activeLoft);
 
   // Carga de datos: misma forma que el resto de pantallas del repo
   // (función async declarada dentro del effect). reloadKey permite
@@ -455,6 +467,26 @@ export function DashboardScreen() {
       {/* Fondo aurora boreal */}
       <div className="absolute inset-0 aurora-bg opacity-60 pointer-events-none" />
 
+      {/* ============================================
+          V5 Fase A (P8-1): banner del modo cuidador — cuando el usuario
+          opera sobre el palomar de un dueño, el dashboard lo declara
+          arriba de todo (conexión requerida para capturas; el resto de
+          los módulos siguen mostrando SU propio palomar en este bloque).
+          ============================================ */}
+      {activeLoft && (
+        <div className="mx-5 sm:mx-8 lg:mx-12 mt-4 rounded-2xl border border-violet-500/30 bg-violet-500/10 px-4 py-3 flex items-center gap-3">
+          <Users className="size-4 text-violet-400 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-black text-violet-400 truncate">
+              {t('team.collaborating', { name: activeLoft.ownerUsername })}
+            </p>
+            <p className="text-[9px] font-bold text-muted-foreground">
+              {t('team.collaboratingOnline')}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Cabecera Premium "Statify Branding" */}
       <div className="px-5 sm:px-8 lg:px-12 pt-8 pb-4 flex items-center justify-between relative z-10">
         <div className="space-y-1">
@@ -465,7 +497,7 @@ export function DashboardScreen() {
               transition={{ delay: 0.1 }}
               className="text-sm font-black text-muted-foreground uppercase tracking-[0.2em]"
             >
-              {greetingData.text} {greetingData.emoji}
+              {t(greetingData.text)} {greetingData.emoji}
             </motion.h2>
             {/* v4.3.0: el sello PRIME solo aparece con licencia activa —
                 antes se mostraba siempre, dijera la verdad o no */}
@@ -479,7 +511,7 @@ export function DashboardScreen() {
             transition={{ delay: 0.2 }}
             className="text-3xl font-black text-foreground tracking-tighter"
           >
-            {userData?.username || 'Palomero'}
+            {userData?.username || t('dashboard.userFallback')}
           </motion.h1>
         </div>
         <div className="flex items-center gap-2">
@@ -528,12 +560,12 @@ export function DashboardScreen() {
             <section>
               <div className="px-5 sm:px-8 lg:px-12 mb-3 flex items-center justify-between">
                 <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                  <LayoutGrid className="size-3" /> Resumen Global
+                  <LayoutGrid className="size-3" /> {t('dashboard.resumenGlobal')}
                 </h3>
               </div>
               <div className="kpi-scroll flex gap-3 px-5 sm:px-8 lg:px-12 overflow-x-auto no-scrollbar pb-4">
                 <StatCard
-                  label="Palomas"
+                  label={t('dashboard.kpi.pigeons')}
                   value={stats?.totalPigeons || 0}
                   icon={Bird}
                   colorClass="text-blue-500"
@@ -541,7 +573,7 @@ export function DashboardScreen() {
                   onClick={() => navigate('mi-palomar')}
                 />
                 <StatCard
-                  label="En Cría"
+                  label={t('dashboard.kpi.breeding')}
                   value={stats?.activeBreedings || 0}
                   icon={Heart}
                   colorClass="text-pink-500"
@@ -562,7 +594,7 @@ export function DashboardScreen() {
                   }
                 />
                 <StatCard
-                  label="Salud"
+                  label={t('dashboard.kpi.health')}
                   value={stats?.activeTreatments || 0}
                   icon={Pill}
                   colorClass="text-orange-500"
@@ -570,7 +602,7 @@ export function DashboardScreen() {
                   onClick={() => navigate('tratamientos')}
                 />
                 <StatCard
-                  label="Capturas"
+                  label={t('dashboard.kpi.captures')}
                   value={stats?.capturesThisMonth || 0}
                   icon={Target}
                   colorClass="text-cyan-500"
@@ -593,24 +625,24 @@ export function DashboardScreen() {
             <section className="px-5 sm:px-8 lg:px-12 relative z-10">
               <div className="mb-4">
                 <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                  <Zap className="size-3 text-primary animate-pulse" /> Acciones Inteligentes
+                  <Zap className="size-3 text-primary animate-pulse" /> {t('dashboard.quickActions')}
                 </h3>
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <QuickActionButton
-                  label="Registrar Paloma"
+                  label={t('dashboard.qa.registerPigeon')}
                   icon={Bird}
                   onClick={() => navigate('mi-palomar-add')}
                   gradient="from-blue-600 to-indigo-600"
                 />
                 <QuickActionButton
-                  label="Nueva Cría"
+                  label={t('dashboard.qa.newBreeding')}
                   icon={Heart}
                   onClick={() => navigate('reproduccion-add')}
                   gradient="from-pink-600 to-rose-600"
                 />
                 <QuickActionButton
-                  label="Tratamiento"
+                  label={t('dashboard.qa.treatment')}
                   icon={Pill}
                   onClick={() => navigate('tratamientos-add')}
                   gradient="from-orange-600 to-amber-600"
@@ -625,13 +657,13 @@ export function DashboardScreen() {
             <section className="px-5 sm:px-8 lg:px-12 relative z-10">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2">
-                  <Activity className="size-3 text-success" /> Actividad Reciente
+                  <Activity className="size-3 text-success" /> {t('dashboard.recentActivity')}
                 </h3>
                 <button
                   onClick={() => navigate('estadisticas')}
                   className="text-[9px] font-black text-primary uppercase tracking-widest hover:underline"
                 >
-                  Ver Todo
+                  {t('dashboard.viewAll')}
                 </button>
               </div>
               <div className="glass-card overflow-hidden">

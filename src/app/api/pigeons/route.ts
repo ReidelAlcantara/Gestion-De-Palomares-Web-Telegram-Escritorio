@@ -10,6 +10,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractUserId } from "@/lib/auth";
+// V5 Fase A (P8-1, roles del palomar): SOLO el GET adopta el contexto
+// de cuidador (lectura del palomar del dueño, permiso canReadLoftData).
+// Las mutaciones de esta ruta (POST/PUT/DELETE) siguen operando sobre
+// el usuario autenticado — un cuidador nunca crea/edita/borra en el
+// palomar ajeno (matriz de permisos de loft-team.ts).
+import { resolveLoftAccess } from "@/lib/loft-team";
 import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { calculateAge, type AgeResult } from "@/lib/age-calculator";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
@@ -61,14 +67,17 @@ interface PigeonWithAge {
 // ============================================
 export async function GET(request: NextRequest) {
   try {
-    // Extraer userId de los headers
-    const userId = await extractUserId(request);
+    // V5 Fase A (P8-1): el dueño lista sus palomas (v4 clásico) y el
+    // cuidador invitado lista las del dueño (lectura permitida: la
+    // captora del registro de capturas vive en el palomar del dueño).
+    // Sin header de contexto → comportamiento idéntico a la v4.
+    const access = await resolveLoftAccess(request);
 
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
-    if (!userId) {
+    if (!access.ok) {
       return NextResponse.json(
         { error: "No autorizado: se requiere autenticación válida" },
-        { status: 401 },
+        { status: access.status },
       );
     }
 
@@ -92,7 +101,7 @@ export async function GET(request: NextRequest) {
 
     // Construir la cláusula WHERE de forma dinámica
     const where: Record<string, unknown> = {
-      userId, // filtro estricto por usuario (Fase 0)
+      userId: access.userId, // filtro estricto por el DUEÑO de los datos (Fase 0 + V5 P8-1)
       deletedAt: null, // soft delete (v3.8.0): excluir tumbas
     };
 
