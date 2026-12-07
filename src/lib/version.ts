@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.26.0';
+export const APP_VERSION = '4.27.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.27.0',
+    date: '2026-12-07',
+    title: 'Fase A de la V5 «Cimientos»: la app es bilingüe ES/EN y tu palomar puede tener equipo — cuidadores invitados que registran capturas mientras viajas',
+    changes: [
+      '🌍 La app habla dos idiomas: Configuración → Sistema → «Idioma / Language» — Español o English con selección manual (no el idioma del teléfono), se aplica AL INSTANTE sin recargar la sesión y queda guardado en tu dispositivo; el menú, el dashboard y la Configuración ya están traducidos y los módulos internos se bilingüizan por bloques',
+      '👥 Equipo del Palomar (Pro): invita a un cuidador con un código de un solo uso (vence en 7 días) desde Configuración → Sistema; el cuidador lo canjea en su propia cuenta («Unirse a un palomar»), registra capturas en tu palomar desde su dispositivo y tú las ves al instante — con notificación en tu bandeja cada vez que él registra',
+      '🔒 El cuidador lee tu palomar y registra capturas, PERO jamás ve tus finanzas ni borra nada; puedes revocar su acceso cuando quieras y el corte es inmediato; su modo es online (declarado: el registro como cuidador necesita conexión) y sus datos offline propios siguen siendo suyos',
+      '🏗️ Cimientos técnicos V5: esquema de datos extendido por adición (idioma del usuario, membresías y códigos de invitación — migración reversible que no toca ninguna tabla v4), permisos verificados en servidor en cada petición y suite de pruebas ampliada a 1.119 (antes 1.050)',
+      '✅ Verificación semanal del modo sandbox de QvaPay ya en verde por diseño del workflow F9 — queda pendiente únicamente renovar el token de sesión (paso manual del dueño) para activarla',
+    ],
+  },
   {
     version: '4.26.0',
     date: '2026-12-06',

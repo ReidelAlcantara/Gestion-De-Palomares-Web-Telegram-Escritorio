@@ -11,7 +11,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
 [![Licencia](https://img.shields.io/badge/Licencia-Privada-red?style=flat-square)](LICENSE)
 
-**Web/PWA**: [gestiondepalomares.cu](https://gestiondepalomares.cu) · **APK Android**: auto-actualizable · **Mini-app QvaPay**: en preparación
+**Web/PWA**: [gestiondepalomares.cu](https://gestiondepalomares.cu) · **APK Android**: auto-actualizable · **Mini-app QvaPay**: publicada y operativa · **Mini-app Telegram + bot**: operativos
 
 </div>
 
@@ -29,10 +29,15 @@ Construida como **SPA de una sola ruta** con navegación por estado (Zustand) y 
 bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK Android
 (Capacitor) y como contenedor embebido (mini-apps).
 
-> 🚧 **Ruta estratégica actual (2026-Q4)**: inserción en el **marketplace de mini-apps de QvaPay**
-> con auth propia de la plataforma y monetización **freemium real: Free para siempre con
-> límites / Pro anual ilimitado a 4 USD (4 qUSD · 200 ⭐ · 1000 CUP manual)**.
-> Ver el plan completo: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
+> 🚀 **Ruta estratégica actual (dic-2026)**: **transformación V5** sobre la base ultrasólida
+> v4.26 — de gestor de registros a **plataforma del deporte en español** en ocho pilares
+> (genética cuantificada, salud preventiva, temporadas y rivalidades, clubes y torneos,
+> copiloto IA, mercado con reputación, telemetría, equipo e i18n ES/EN). Fase A «Cimientos»
+> ya en producción (v4.27.0): interfaz bilingüe ES/EN y Equipo del Palomar (cuidadores
+> invitados). Monetización freemium real: **Free para siempre con límites / Pro 1 USD/año
+> (1 qUSD · 50 ⭐ · 500 CUP)**.
+> Ver el plan completo: [`docs/plan-v5.md`](docs/plan-v5.md) · Historial QvaPay:
+> [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
 
 ### 🔐 Autenticación exclusiva por plataforma (v4.6.0)
 

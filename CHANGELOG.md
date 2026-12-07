@@ -4,6 +4,56 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.27.0] — 2026-12-07: Fase A de la V5 «Cimientos» — i18n ES/EN con selección manual + Equipo del Palomar (cuidadores invitados)
+
+#### Contexto
+Arranca la transformación V5 (plan maestro `docs/plan-v5.md`) sobre la base v4.26.0. Fase A
+«Cimientos»: i18n ES/EN (P8-2), roles del palomar (P8-1), verificación semanal de sandbox de
+QvaPay (P8-3) y esquema base de entidades V5. Criterio de salida: interfaz bilingüe conmutable,
+el cuidador registra y el dueño ve. Cero cambios de contrato sobre las tablas v4: migración
+puramente aditiva y reversible.
+
+#### Cambios
+- **i18n ES/EN (P8-2)**: núcleo puro `src/lib/i18n.ts` (diccionarios ES/EN, función `t`,
+  fallback ES→EN jamás vacío) + store Zustand persistido (`palomagest-locale`) con
+  rehidratación post-montaje (el HTML del servidor sigue generándose en español — React 19 no
+  admite texto distinto en hidratación) + selector manual en Configuración → Sistema
+  («Idioma / Language», aplica en caliente sin recargar la sesión) + persistencia en
+  `User.locale` vía `PUT /api/settings/profile` (fail-closed: solo es|en). Bilingüizados:
+  Drawer, Dashboard, Configuración (pestañas y tarjetas). Las pantallas internas de los módulos
+  se bilingüizan por bloques (fallback ES documentado — sin huecos visibles).
+- **Equipo del Palomar (P8-1, Pro)**: modelos `LoftMember`/`LoftInviteCode` (código de un solo
+  uso, vence a 7 días, se persiste su SHA-256 — patrón SessionLinkCode) + rutas
+  `/api/loft/invites|join|members|context` + `resolveLoftAccess` en `src/lib/loft-team.ts`
+  (matriz de permisos server-side: el cuidador LEE el palomar del dueño y REGISTRA capturas;
+  jamás muta datos ni ve finanzas; membresía validada en BD en cada petición — revocación con
+  corte inmediato). Enforcement en `GET/POST /api/captures` y `GET /api/pigeons` (solo lectura):
+  con header `X-Palomagest-Loft` el cuidador opera sobre el palomar del dueño con la cuota y la
+  captora del dueño, y el dueño recibe notificación GENERAL (canal del procesador vigente) cada
+  vez que su cuidador registra. Modo cuidador = online declarado (plan V5 §7.5): el espejo Dexie
+  del cuidador nunca se contamina con datos del dueño (privacy by design).
+- **Cliente**: store de contexto `palomagest-loft-context` + `loftFetch` (header solo en las
+  llamadas de capturas del modo cuidador — jamás global) + sección «Equipo del Palomar» en
+  Configuración (dueño: invitar/listar/revocar con puerta Pro; cuidador: unirse por código,
+  ver sus colaboraciones y entrar/salir del modo) + banner del modo cuidador en Dashboard y
+  Capturas.
+- **Sandbox QvaPay (P8-3)**: el chequeo semanal ya vive en `qvapay-postlaunch.yml`
+  (`--check-sandbox` con exit 2 → alerta Telegram al dueño); sin cambios de código. Pendiente
+  del dueño: renovar `QVAPAY_SESSION_TOKEN` (login + PIN al email) para activarlo.
+- **Esquema base V5 (migración `20261207120000_v5_fase_a_cimientos`)**: `User.locale` (default
+  'es'), enums `LoftRole`/`LoftMemberStatus`, tablas `loft_members` (unique loft+miembro,
+  estado REVOKED por auditoría) y `loft_invite_codes` (hash único, índices de limpieza).
+  Aditiva al 100%: ADD COLUMN con default + CREATE TABLE — reversible en un paso.
+- **Pruebas**: +69 (i18n puro, matriz de permisos y anti-replay de códigos, las cinco rutas de
+  loft, capturas en modo cuidador). Suite total: 1.119 en verde (antes 1.050).
+
+#### Directrices del repositorio aplicadas
+D1-D9 completas: versión 4.27.0 en los 5 puntos sincronizados, documentación actualizada
+(`docs/plan-v5.md` nuevo, README, ESTADO-DESARROLLO), flujo git completo con CI verde, APK por
+pipeline (`PalomaGest-APK` `VERSION`), comentarios en español explícitos.
+
+---
+
 ## [4.26.0] — 2026-12-06: Tour de bienvenida — el tutorial pasa de Configuración a la entrada de la app, cubre TODOS los módulos y se repite desde Configuración
 
 #### Encargo del dueño
