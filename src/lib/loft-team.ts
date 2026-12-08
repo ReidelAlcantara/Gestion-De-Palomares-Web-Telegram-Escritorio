@@ -26,7 +26,7 @@
 //      cuidador que tiene la membresía activa — el dueño de datos
 //      sigue siendo quien manda (privacy by default, plan V5 §5.3).
 // ============================================
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomInt } from 'crypto';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 // Constante compartida con el cliente (mismo nombre de header a ambos
@@ -146,12 +146,17 @@ export const MAX_ACTIVE_INVITES_PER_LOFT = 5;
 /** Máximo de palomares donde un usuario puede ser cuidador activo. */
 export const MAX_ACTIVE_MEMBERSHIPS_PER_USER = 5;
 
-/** Genera un código de invitación legible (solo se devuelve UNA vez). */
+/** Genera un código de invitación legible (solo se devuelve UNA vez).
+ *
+ * randomInt (NO randomBytes + módulo): el SAST del CI (CodeQL) marcó
+ * el `%` sobre el buffer aleatorio como sesgo estadístico real —
+ * 256 % 27 ≠ 0 hace algunos símbolos más probables. randomInt genera
+ * enteros uniformes por muestreo de rechazo interno: mismo alfabeto,
+ * distribución exacta y alerta resuelta de raíz. */
 export function generateInviteCode(): string {
-  const bytes = randomBytes(INVITE_CODE_LENGTH);
   let code = '';
   for (let i = 0; i < INVITE_CODE_LENGTH; i++) {
-    code += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+    code += INVITE_ALPHABET[randomInt(0, INVITE_ALPHABET.length)];
   }
   return code;
 }
