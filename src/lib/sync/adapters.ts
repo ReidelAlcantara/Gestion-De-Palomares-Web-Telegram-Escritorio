@@ -14,6 +14,9 @@ import { calculateAge } from '@/lib/age-calculator';
 import type { TreatmentCardData } from '@/components/treatment/TreatmentCard';
 import type { BreedingCardData } from '@/components/breeding/BreedingCard';
 import type { SyncRow } from './types';
+// V5 Fase C (P2-2): fórmula única de la ventana de retirada para el
+// espejo offline (núcleo puro, cliente-seguro).
+import { computeWithdrawalUntil } from '@/lib/withdrawal-core';
 
 // ============================================
 // Helpers de coerción (el espejo es plano y sin tipos)
@@ -143,6 +146,29 @@ export function toTreatmentData(t: SyncRow, pigeonsById?: Map<string, SyncRow>):
     veterinarian: nstr(t.veterinarian),
     observations: nstr(t.observations),
     isAllLoft: bool(t.isAllLoft),
+    // V5 Fase C (P2-2): retirada del espejo — paridad offline con el
+    // contrato del servidor. withdrawalUntil ISO (o null); inWithdrawal
+    // se deriva HOY con la MISMA fórmula (until > ahora). Tratamientos
+    // v4 sin retirada: días 0/null → badge apagado (aditivo). Los
+    // creados OFFLINE sin withdrawalUntil (el servidor lo resolverá al
+    // confirmar) se recalculan aquí con la MISMA fórmula del núcleo puro
+    // — el chip de retirada enciende sin red, sin duplicar lógica.
+    withdrawalDays: num(t.withdrawalDays, 0),
+    withdrawalUntil: (() => {
+      const iso = nstr(t.withdrawalUntil);
+      if (iso) return iso;
+      const days = num(t.withdrawalDays, 0);
+      if (days <= 0) return null;
+      return computeWithdrawalUntil(new Date(endDate), days)?.toISOString() ?? null;
+    })(),
+    inWithdrawal: (() => {
+      const iso = nstr(t.withdrawalUntil);
+      if (iso) return new Date(iso).getTime() > Date.now();
+      const days = num(t.withdrawalDays, 0);
+      if (days <= 0) return false;
+      const until = computeWithdrawalUntil(new Date(endDate), days);
+      return !!until && until.getTime() > Date.now();
+    })(),
     createdAt: str(t.createdAt, t.updatedAt),
     progress,
     isActive,

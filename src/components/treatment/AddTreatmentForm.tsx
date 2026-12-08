@@ -43,6 +43,9 @@ import { loadCatalogOptions } from '@/lib/sync/catalog';
 // texto del contrato de /api/treatments/medical-knowledge (medical-disclaimer.ts);
 // respaldo local cuando el endpoint no está disponible.
 import { MEDICAL_DISCLAIMER, resolveMedicalDisclaimer } from '@/lib/medical-disclaimer';
+// V5 Fase C (P2-2): retirada — prefill del vademécum al elegir
+// medicamento (match tolerante, misma lib del servidor).
+import { findMedicationFicha } from '@/lib/vademecum';
 
 // ============================================
 // Interfaces y Tipado
@@ -108,6 +111,10 @@ export function AddTreatmentForm() {
   const [endDate, setEndDate] = useState('');
   const [veterinarian, setVeterinarian] = useState('');
   const [observations, setObservations] = useState('');
+  // V5 Fase C (P2-2): días de retirada tras el tratamiento. Prefill
+  // automático del vademécum al elegir medicamento; editable por el
+  // criador (su federación manda — el valor es orientativo).
+  const [withdrawalDays, setWithdrawalDays] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // --- Catálogos ---
@@ -211,6 +218,9 @@ export function AddTreatmentForm() {
     try {
       // Sync offline (v3.9.0): protocolo sanitario registrable sin red —
       // se aplica local y se sincroniza al reconectar (pigeonIds incluidos)
+      // V5 Fase C (P2-2): withdrawalDays viaja al outbox — el servidor lo
+      // resuelve a ventana (withdrawalUntil) al confirmar la op.
+      const parsedWithdrawalDays = withdrawalDays.trim() === '' ? undefined : Number(withdrawalDays);
       const result = await syncMutate('treatments', 'create', {
         data: {
           disease: disease.trim(),
@@ -223,6 +233,10 @@ export function AddTreatmentForm() {
           pigeonIds: isAllLoft ? undefined : pigeonIds,
           veterinarian: veterinarian.trim() || null,
           observations: observations.trim() || null,
+          withdrawalDays:
+            parsedWithdrawalDays !== undefined && Number.isFinite(parsedWithdrawalDays)
+              ? Math.min(Math.max(Math.floor(parsedWithdrawalDays), 0), 90)
+              : undefined,
         },
       });
 
@@ -456,6 +470,35 @@ export function AddTreatmentForm() {
                       </div>
                    </motion.div>
                 )}
+
+                {/* V5 Fase C (P2-2): período de retirada — días que el
+                    ejemplar no puede competir tras la última dosis. Prefill
+                    del vademécum (orientativo, ajustable a la federación).
+                    La ventana endDate + días la calcula el servidor. */}
+                <div className="mt-6 space-y-2">
+                   <div className="flex items-center justify-between">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">
+                         Período de Retirada (Días)
+                      </Label>
+                      {withdrawalDays !== '' && Number(withdrawalDays) > 0 && endDate && (
+                         <span className="text-[8px] font-black uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                            ⛔ No compite hasta ~+{withdrawalDays}d tras el fin
+                         </span>
+                      )}
+                   </div>
+                   <Input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={withdrawalDays}
+                      onChange={(e) => setWithdrawalDays(e.target.value)}
+                      placeholder="0 — sin retirada (prefill del vademécum)"
+                      className="h-12 rounded-xl bg-background/50 border-white/5 px-4 font-bold"
+                   />
+                   <p className="text-[9px] text-muted-foreground leading-relaxed px-1">
+                      {disclaimerText}
+                   </p>
+                </div>
              </div>
           </motion.div>
 
@@ -522,7 +565,18 @@ export function AddTreatmentForm() {
           showSearch
           options={medicationsList.map(m => ({ value: m, label: m }))}
           selectedValue={medication}
-          onSelect={setMedication}
+          onSelect={(value: string) => {
+            setMedication(value);
+            // V5 Fase C (P2-2): prefill de retirada del vademécum al elegir
+            // medicamento — el criador puede ajustarlo (federación manda).
+            // Solo si el campo está vacío o era el prefill anterior: no
+            // pisa una cifra que el usuario ya escribió a mano.
+            const ficha = findMedicationFicha(value);
+            const previous = findMedicationFicha(medication);
+            if (ficha && (withdrawalDays === '' || previous?.withdrawalDays === Number(withdrawalDays))) {
+              setWithdrawalDays(String(ficha.withdrawalDays));
+            }
+          }}
        />
        <SelectionDrawer
           open={showFrequencyDropdown}

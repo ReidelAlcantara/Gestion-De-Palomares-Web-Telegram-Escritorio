@@ -21,6 +21,12 @@ export interface TreatmentCardData {
   veterinarian: string | null;
   observations: string | null;
   isAllLoft: boolean;
+  // V5 Fase C (P2-2): retirada del tratamiento — días del snapshot,
+  // ventana ISO y estado HOY (offline: derivado del espejo con la MISMA
+  // fórmula del servidor, ver adapters.ts).
+  withdrawalDays?: number;
+  withdrawalUntil?: string | null;
+  inWithdrawal?: boolean;
   createdAt: string;
   progress: number;
   isActive: boolean;
@@ -78,6 +84,13 @@ export function TreatmentCard({ treatment, index = 0 }: TreatmentCardProps) {
                <p className="text-[10px] font-bold text-muted-foreground uppercase opacity-50 tracking-wider">
                  {treatment.medication}
                </p>
+               {/* V5 Fase C (P2-2): chip de retirada activa — el ejemplar no
+                   compite hasta la fecha; tap lleva al detalle con la ventana. */}
+               {treatment.inWithdrawal && treatment.withdrawalUntil && (
+                 <p className="text-[9px] font-black uppercase tracking-wider text-orange-600 dark:text-orange-400 mt-0.5">
+                   ⛔ Retirada hasta {formatDate(treatment.withdrawalUntil)}
+                 </p>
+               )}
              </div>
           </div>
           <Badge className={`border-none text-[8px] font-black uppercase tracking-widest h-5 ${

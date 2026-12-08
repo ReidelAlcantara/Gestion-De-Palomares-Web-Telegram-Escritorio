@@ -86,13 +86,13 @@ del canal (`extractUserId`) y el canal de contacto del pago manual:
 |---|---|---|
 | 1 | **Mi Palomar** | Fichas de palomas con genealogía, sexo/rol por edad, bajas (muerte/pérdida/venta) y recuperación, historial inmutable |
 | 2 | **Reproducción** | Máquina de estados del cruce (registro → huevos → incubación → pichones → completado/fallido), registro automático de pichones |
-| 3 | **Tratamientos** | Vademécum pre-cargado, planes con pacientes multi-selección, calendario, anti-duplicados |
+| 3 | **Tratamientos** | Vademécum ampliado (14 fichas con prevención y temporada), planes con pacientes multi-selección, calendario, anti-duplicados · **V5 Salud 2.0**: calendario sanitario anual con recordatorios por bot, período de retirada (compuerta de competición) y botiquín con vencimientos (Pro) |
 | 4 | **Capturas** | Registro offline de capturas agrupadas por palomo seductor, datos de clima |
 | 5 | **Competiciones** | Competiciones globales, rankings de capturas, puntos canjeables por licencia |
 | 6 | **Compra-Venta** | Transacciones del palomar con balance financiero + **mercado común** multiusuario |
 | 7 | **Estadísticas** | Recharts + snapshots mensuales automáticos |
 | 8 | **Configuración** | Perfil, listas configurables (colores/razas/clima/…), import/export JSON, panel de sync |
-| 9 | **Licencia** | Freemium real (v4.7.0): Free para siempre — 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones, 2 publicaciones del mercado · Pro anual 4 USD: 4 qUSD (QvaPay) · 200 ⭐ (Telegram) · 1000 CUP transferencia automatizada contra el bot · gift |
+| 9 | **Licencia** | Freemium real (v4.7.0): Free para siempre — 8 palomas, 2 reproducciones, 2 tratamientos, 2 capturas, 2 transacciones, 2 publicaciones del mercado, 1 plan preventivo activo · Pro anual 4 USD: 4 qUSD (QvaPay) · 200 ⭐ (Telegram) · 1000 CUP transferencia automatizada contra el bot · gift |
 
 ### 🏦 Activación manual automatizada (v4.5.0)
 
@@ -255,6 +255,8 @@ tests/                    # e2e (Playwright)
 | [`AGENTS.md`](AGENTS.md) | **Directrices del repositorio**: reglas vinculantes de desarrollo, versionado, flujo git/CI/Vercel y APK |
 | [`docs/AGENTS-palomagest.md`](docs/AGENTS-palomagest.md) | Biblia del producto: diseño, reglas de negocio, esquema, rutas API |
 | [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md) | **Plan maestro**: mini-app QvaPay, auth, monetización Free/Pro 1 qUSD |
+| [`docs/plan-v5.md`](docs/plan-v5.md) | **Plan maestro V5** (vigente): los 8 pilares, fases A–H y registro de ejecución |
+| [`docs/v5-fase-c-salud.md`](docs/v5-fase-c-salud.md) | Módulo Salud 2.0 (Fase C): calendario sanitario, retirada, botiquín — reglas del pilar |
 | [`docs/ESTADO-DESARROLLO.md`](docs/ESTADO-DESARROLLO.md) | **Estado de ejecución fase a fase** (F0–F9) y decisiones técnicas del plan QvaPay |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historial de versiones |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) / [`docs/INSTRUCCIONES-INSTALACION.md`](docs/INSTRUCCIONES-INSTALACION.md) | Despliegue e instalación |

@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.28.0';
+export const APP_VERSION = '4.29.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.29.0',
+    date: '2026-12-09',
+    title: 'Fase C de la V5 «Salud 2.0»: de tratar a prevenir y a competir limpio — calendario sanitario con recordatorios por bot, período de retirada y botiquín de medicamentos',
+    changes: [
+      '🗓️ Calendario Sanitario Anual (Tratamientos → Prevención): planes preventivos recurrentes para todo el palomar o un grupo (vacunación paramixo anual, desparasitación pre-temporada, ciclos contra la tricomoniasis) con próxima cita visible y recordatorio automático por el bot de Telegram — mismo pipeline que ya te avisa las dosis, sin configurar nada',
+      '⛔ Período de Retirada (la pieza que exige todo organizador): cada medicamento del vademécum lleva sus días de retirada (orientativos: 10 para antimicrobianos, siguiendo la referencia del sector; ajustables a tu federación). Al registrar un tratamiento, la app marca la ventana en la que el ejemplar no compite: chip «En retirada hasta…» en la tarjeta, detalle con fecha de liberación y tarjeta «Salud» en el perfil con los días restantes',
+      '🚧 La compuerta de competición queda montada y probada: la inscripción a torneos (Fase E de la V5) usará esta ventana para avisar y bloquear — la regla ya está viva en el motor, con pruebas de bloqueo y liberación exacta al vencer',
+      '💊 Botiquín de medicamentos (plan Pro): frascos y sobres con fecha de vencimiento, avisos de «por vencer/vencido» y consumo que se descuenta solo al registrar tratamientos (un curso de tratamiento consume una unidad del lote más próximo a vencer)',
+      '📚 Biblioteca médica ampliada: las 9 fichas de enfermedades pasan a 14, cada una con prevención y guía por temporada (cuándo actuar en pre-temporada, cría u otoño), y el catálogo de medicamentos trae vía de administración y retirada — todo servido por el contrato del vademécum con el aviso veterinario de siempre',
+      '❤️ Historia clínica consolidada en la ficha de cada ejemplar: retirada activa, tratamientos activos y del historial, últimos episodios y próximas citas preventivas que le aplican — sobre el historial permanente de siempre, sin duplicar nada',
+      '⚙️ Técnica: retirada precalculada en el tratamiento (snapshot + ventana indexada, defensiva con la historia v4), protocolos/stock como funciones online declaradas (los tratamientos siguen offline-first), migración aditiva reversible validada en rama efímera de Neon y suite completa en 1.220 (antes 1.150)',
+    ],
+  },
   {
     version: '4.28.0',
     date: '2026-12-08',

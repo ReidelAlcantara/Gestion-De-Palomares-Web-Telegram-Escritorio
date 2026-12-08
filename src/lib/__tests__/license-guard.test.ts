@@ -213,7 +213,9 @@ describe('requireFreeTierQuota', () => {
     expect(countMock).not.toHaveBeenCalled();
   });
 
-  it('los límites del plan Free son los acordados (8/2/2/2/2/2)', () => {
+  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario)', () => {
+    // V5 Fase C (P2-1): healthProtocol 1 — calendario sanitario «Free
+    // básico / Pro completo» (un plan preventivo ACTIVO para Free).
     expect(FREE_TIER_LIMITS).toEqual({
       pigeon: 8,
       breeding: 2,
@@ -221,6 +223,7 @@ describe('requireFreeTierQuota', () => {
       capture: 2,
       transaction: 2,
       marketListing: 2,
+      healthProtocol: 1,
     });
   });
 });

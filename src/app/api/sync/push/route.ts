@@ -72,6 +72,10 @@ const PUSH_QUOTA_ENTITIES: Partial<Record<Entity, FreeTierEntity>> = {
 };
 import { cancelTreatmentPlans } from '@/lib/notifications';
 import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
+// V5 Fase C (P2-2/P2-3): paridad del motor offline — la retirada y el
+// consumo de botiquín se aplican igual por sync push que por POST REST.
+import { resolveWithdrawalFor } from '@/lib/withdrawal';
+import { consumeStockOnTreatment } from '@/lib/medication-stock';
 
 // ============================================
 // Tipos y validación
@@ -283,8 +287,12 @@ const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: st
     required: ['capturerPigeonId', 'capturedName', 'capturedColor', 'captureDate'],
   },
   treatments: {
-    create: ['disease', 'medication', 'dosage', 'frequency', 'startDate', 'endDate', 'veterinarian', 'observations', 'isAllLoft'],
-    update: ['disease', 'medication', 'dosage', 'frequency', 'startDate', 'endDate', 'veterinarian', 'observations', 'isAllLoft'],
+    // V5 Fase C (P2-2): withdrawalDays entra al create offline — la
+    // retirada se registra igual sin red (el formulario prellena el
+    // valor del vademécum); withdrawalUntil la calcula el servidor
+    // dentro de applyTreatmentOp (paridad con el POST REST).
+    create: ['disease', 'medication', 'dosage', 'frequency', 'startDate', 'endDate', 'veterinarian', 'observations', 'isAllLoft', 'withdrawalDays'],
+    update: ['disease', 'medication', 'dosage', 'frequency', 'startDate', 'endDate', 'veterinarian', 'observations', 'isAllLoft', 'withdrawalDays'],
     dates: ['startDate', 'endDate'],
     required: ['disease', 'medication', 'dosage', 'frequency', 'startDate', 'endDate'],
   },
@@ -468,6 +476,21 @@ async function applyTreatmentOp(tx: Tx, userId: string, op: PushOp): Promise<OpR
 
     const duration = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
 
+    // V5 Fase C (P2-2): snapshot de retirada — misma regla que el POST
+    // REST (resolveWithdrawalFor: input explícito o default del vademécum,
+    // + ventana precalculada). Se sobreescribe sobre `data` para que el
+    // create/update de abajo lo persista en ambos caminos.
+    const withdrawal = resolveWithdrawalFor(
+      String(data.medication),
+      end,
+      data.withdrawalDays,
+    );
+    const dataWithWithdrawal = {
+      ...data,
+      withdrawalDays: withdrawal.withdrawalDays,
+      withdrawalUntil: withdrawal.withdrawalUntil,
+    };
+
     // Duplicados simultáneos (misma enfermedad+medicación, fechas solapadas)
     if (pigeonIds.length > 0) {
       const overlapping = await tx.treatment.findMany({
@@ -496,9 +519,18 @@ async function applyTreatmentOp(tx: Tx, userId: string, op: PushOp): Promise<OpR
 
     // v4.3.13 (P0-9): create + vínculos + historial en UNA secuencia
     // atómica. v4.9.0 (PG-01): la secuencia corre en la tx del batch.
+    // V5 Fase C: los create/update persisten la retirada resuelta
+    // (dataWithWithdrawal) y el create descuenta el botiquín FEFO.
     const row = existing
-      ? await tx.treatment.update({ where: { id: existing.id }, data: { ...data, duration } })
-      : await tx.treatment.create({ data: { ...data, duration, id: op.id, userId } as any });
+      ? await tx.treatment.update({ where: { id: existing.id }, data: { ...dataWithWithdrawal, duration } })
+      : await tx.treatment.create({ data: { ...dataWithWithdrawal, duration, id: op.id, userId } as any });
+
+    // V5 Fase C (P2-3): consumo derivado del botiquín (1 unidad FEFO por
+    // curso de tratamiento) — solo en CREATE: el update offline no
+    // re-consume (el descuento pertenece al momento del registro).
+    if (!existing) {
+      await consumeStockOnTreatment(tx, userId, String(data.medication));
+    }
 
     // Vínculos con pacientes (skipDuplicates → replay idempotente)
     if (pigeonIds.length > 0) {

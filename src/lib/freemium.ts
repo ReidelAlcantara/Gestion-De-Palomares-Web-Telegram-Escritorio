@@ -44,7 +44,11 @@ export type FreeTierEntity =
   | 'treatment'
   | 'capture'
   | 'transaction'
-  | 'marketListing';
+  | 'marketListing'
+  // V5 Fase C (plan V5 §6.2 P2-1): calendario sanitario «Free básico /
+  // Pro completo» — Free administra 1 plan preventivo ACTIVO; Pro es
+  // ilimitado (varios ciclos por temporada).
+  | 'healthProtocol';
 
 export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   pigeon: 8,
@@ -53,6 +57,7 @@ export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   capture: 2,
   transaction: 2,
   marketListing: 2,
+  healthProtocol: 1,
 };
 
 /** Etiqueta legible de cada entidad (mensajes de la API y la UI). */
@@ -63,17 +68,21 @@ export const FREE_TIER_LABELS: Record<FreeTierEntity, string> = {
   capture: 'capturas',
   transaction: 'transacciones de compra-venta',
   marketListing: 'publicaciones del mercado',
+  healthProtocol: 'planes preventivos activos del calendario sanitario',
 };
 
 // ============================================
 // Funciones exclusivas del plan Pro
 // ============================================
-export type ProFeature = 'estadisticas' | 'export' | 'import';
+export type ProFeature = 'estadisticas' | 'export' | 'import' | 'stock';
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   estadisticas: 'Estadísticas avanzadas',
   export: 'Exportar respaldo de datos',
   import: 'Importar respaldo de datos',
+  // V5 Fase C (plan V5 §6.2 P2-3): el botiquín con vencimientos y
+  // consumo derivado es la función Pro del pilar salud.
+  stock: 'Stock de medicamentos (botiquín)',
 };
 
 // ============================================
@@ -108,6 +117,13 @@ export async function countFreeTierEntity(
       // Las publicaciones del mercado no se borran (se venden/cancelan):
       // cuentan todas las del vendedor (historial de publicaciones).
       return client.marketListing.count({ where: { sellerId: userId } });
+    case 'healthProtocol':
+      // V5 Fase C (P2-1): cuenta solo los planes ACTIVOS — pausar un plan
+      // libera el cupo del Free (puede alternar entre ciclos), borrarlo
+      // también. Los pausados siguen visibles en su calendario histórico.
+      return client.healthProtocol.count({
+        where: { userId, active: true },
+      });
   }
 }
 

@@ -14,6 +14,10 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { TreatmentCard, type TreatmentCardData } from '@/components/treatment/TreatmentCard';
+// V5 Fase C (P2-1/P2-3): pestañas de Salud 2.0 — calendario preventivo
+// y botiquín con consumo derivado.
+import { ProtocolsSection } from '@/components/treatment/ProtocolsSection';
+import { StockSection } from '@/components/treatment/StockSection';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api';
 import { fetchAllPages } from '@/lib/list-pages';
@@ -309,18 +313,31 @@ export function TratamientosScreen() {
           </div>
         )}
 
-        {/* Tabs Moderna */}
+        {/* Tabs Moderna — V5 Fase C: 4 pestañas (curso, prevención,
+            botiquín, historial) para cubrir el pilar P2 completo */}
         <Tabs defaultValue="active" className="space-y-6">
-          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
+          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm grid grid-cols-4 gap-1">
             <TabsTrigger 
               value="active" 
-              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-orange-500 data-[state=active]:shadow-sm"
+              className="rounded-xl text-[9px] font-black uppercase tracking-widest px-1 data-[state=active]:bg-background data-[state=active]:text-orange-500 data-[state=active]:shadow-sm"
             >
               En Curso
             </TabsTrigger>
             <TabsTrigger 
+              value="prevencion" 
+              className="rounded-xl text-[9px] font-black uppercase tracking-widest px-1 data-[state=active]:bg-background data-[state=active]:text-orange-500 data-[state=active]:shadow-sm"
+            >
+              Prevención
+            </TabsTrigger>
+            <TabsTrigger 
+              value="stock" 
+              className="rounded-xl text-[9px] font-black uppercase tracking-widest px-1 data-[state=active]:bg-background data-[state=active]:text-orange-500 data-[state=active]:shadow-sm"
+            >
+              Stock
+            </TabsTrigger>
+            <TabsTrigger 
               value="history" 
-              className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-muted-foreground data-[state=active]:shadow-sm"
+              className="rounded-xl text-[9px] font-black uppercase tracking-widest px-1 data-[state=active]:bg-background data-[state=active]:text-muted-foreground data-[state=active]:shadow-sm"
             >
               Historial
             </TabsTrigger>
@@ -367,6 +384,18 @@ export function TratamientosScreen() {
                     </motion.div>
                   )}
                </AnimatePresence>
+             </TabsContent>
+
+             {/* V5 Fase C (P2-1): calendario sanitario preventivo — planes
+                 recurrentes con recordatorio por bot; función online. */}
+             <TabsContent value="prevencion" className="mt-0">
+               <ProtocolsSection />
+             </TabsContent>
+
+             {/* V5 Fase C (P2-3): botiquín con vencimientos y consumo
+                 derivado de los tratamientos; función Pro. */}
+             <TabsContent value="stock" className="mt-0">
+               <StockSection />
              </TabsContent>
           </div>
         </Tabs>
