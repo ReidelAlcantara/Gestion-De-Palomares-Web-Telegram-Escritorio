@@ -52,7 +52,7 @@ digitales, mercado con reputación y subastas.
 | Fase | Alcance | Criterios de salida | Versión | Estado |
 |---|---|---|---|---|
 | **A. Cimientos** | Esquema base entidades V5, i18n ES/EN (P8-2), roles del palomar (P8-1), verificación sandbox QvaPay (P8-3) | Interfaz bilingüe conmutable; cuidador registra y el dueño ve; sandbox semanal en verde | **4.27.0** | ✅ **COMPLETADA (2026-12-07)** |
-| B. Genética | P1 completo: COI, COI pareja, planificador, matriz, pedigrí 5 gen., fenotipo, camadas, linajes | Casos de prueba genética verdes; PDF 5 gen.; planificador recomienda con explicación | 4.28.0 | Pendiente |
+| B. Genética | P1 completo: COI, COI pareja, planificador, matriz, pedigrí 5 gen., fenotipo, camadas, linajes | Casos de prueba genética verdes; PDF 5 gen.; planificador recomienda con explicación | 4.28.0 | ✅ **COMPLETADA (2026-12-08)** |
 | C. Salud 2.0 | P2: calendario sanitario, retirada, stock, biblioteca ampliada, historia clínica | Retirada bloquea inscripción (pruebas); recordatorios por bot | 4.29.0 | Pendiente |
 | D. Capturas pro | P3: temporadas, jornadas, rivalidades, clima, entrenamientos | Ciclo offline de jornada; ranking velocidad; correlación clima | 4.30.0 | Pendiente |
 | E. Liga y clubes | P4: clubes, torneos, resultados, tabla en vivo, ranking federado, cobros, certificados | Torneo de 2 jornadas con 2 miembros end-to-end en staging y producción | 4.31.0 | Pendiente |
@@ -99,4 +99,5 @@ Cada fase agrega sus entidades con su migración, validada primero en rama efím
 
 | Fecha | Bloque | Resultado |
 |---|---|---|
+| 2026-12-08 | **Fase B (v4.28.0)** | ✅ COI por algoritmo tabular (5 gen., tarjeta del perfil + PDF + cron de recómputo 05:30 UTC); planificador de cruces con recomendación ordenada por COI y explicación por pareja (pantalla Reproducción→ADN); pedigrí de 5 generaciones (UI plegable «Profundidad de línea» + PDF gen 4-5); COI de pareja en el formulario de cría; linajes (tabla catálogo + campo en Pigeon), fenotipo (ojo/plumaje) y cache de COI por pareja con sellos; migración aditiva validada en rama efímera de Neon; +31 pruebas → suite 1.150 verde |
 | 2026-12-07 | **Fase A (v4.27.0)** | ✅ i18n ES/EN con selección manual (shell global bilingüizado: Drawer/Dashboard/Configuración; módulos internos por bloques siguientes); Equipo del Palomar completo (invitación por código de un solo uso, permisos server-side, enforcement en capturas + lectura de palomas, notificación al dueño, revocación inmediata, modo cuidador online declarado); esquema base V5 migrado (aditivo/reversible); +69 pruebas → suite 1.119 verde; sandbox QvaPay: sin cambios de código (workflow F9 ya lo cubre; pendiente renovar `QVAPAY_SESSION_TOKEN` — paso manual del dueño) |

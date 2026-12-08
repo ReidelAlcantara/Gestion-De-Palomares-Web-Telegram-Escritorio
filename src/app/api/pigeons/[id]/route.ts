@@ -251,6 +251,32 @@ export async function PUT(
     if (body.motherId !== undefined) updateData.motherId = body.motherId || null;
     if (body.fatherId !== undefined) updateData.fatherId = body.fatherId || null;
 
+    // V5 Fase B (plan V5 §5 P1): fenotipo y linaje del ejemplar.
+    // Contrato del servidor (mismo estilo N-03 del anilla): texto ≤ 120
+    // tras trim, o null. El linaje NO valida existencia contra la tabla
+    // lineages: es una referencia suave que se resuelve al consultar
+    // (el catálogo se gestiona aparte y un nombre aún sin catalogar
+    // sigue siendo un dato legítimo del criador).
+    for (const [field, label] of [
+      ['eyeColor', 'color de ojo'],
+      ['featherPattern', 'patrón de plumaje'],
+      ['lineageName', 'linaje'],
+    ] as const) {
+      if (body[field] !== undefined) {
+        const value = body[field];
+        if (
+          value !== null &&
+          (typeof value !== 'string' || value.trim().length === 0 || value.trim().length > 120)
+        ) {
+          return NextResponse.json(
+            { error: `El ${label} debe ser un texto de 1 a 120 caracteres` },
+            { status: 400 }
+          );
+        }
+        updateData[field] = value?.trim() || null;
+      }
+    }
+
     // Permitir actualizar fecha de nacimiento siempre
     if (body.birthDate !== undefined) {
       if (body.birthDate) {

@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Heart, Plus, Search, Baby, Egg, History, Activity, Calendar } from 'lucide-react';
+import { Heart, Plus, Search, Baby, Egg, History, Activity, Calendar, Dna } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -105,13 +105,26 @@ export function ReproduccionScreen() {
             </h1>
             <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em]">Gestión de Cruces y Linajes</p>
           </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => navigate('reproduccion-add')}
-            className="size-11 rounded-2xl bg-gradient-to-br from-pink-600 to-rose-600 text-white shadow-lg flex items-center justify-center p-0.5"
-          >
-             <Plus className="size-6" />
-          </motion.button>
+          <div className="flex items-center gap-2">
+            {/* V5 Fase B (P1): planificador de cruces — evalúa parejas por
+                COI esperado de la descendencia con explicación de cada
+                recomendación (criterio de salida de la Fase B) */}
+            <motion.button
+              whileTap={{ scale: 0.9 }}
+              onClick={() => navigate('reproduccion-plan')}
+              title="Planificador de cruces (COI)"
+              className="size-11 rounded-2xl glass-card border border-pink-500/20 text-pink-500 flex items-center justify-center"
+            >
+              <Dna className="size-5" />
+            </motion.button>
+            <motion.button
+              whileTap={{ scale: 0.9 }}
+              onClick={() => navigate('reproduccion-add')}
+              className="size-11 rounded-2xl bg-gradient-to-br from-pink-600 to-rose-600 text-white shadow-lg flex items-center justify-center p-0.5"
+            >
+              <Plus className="size-6" />
+            </motion.button>
+          </div>
         </div>
       </div>
 

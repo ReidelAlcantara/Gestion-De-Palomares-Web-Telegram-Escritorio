@@ -1,16 +1,26 @@
 // ============================================
-// ÁRBOL GENEALÓGICO (3 GENERACIONES) - PalomaGest v4.4.0
+// ÁRBOL GENEALÓGICO (5 GENERACIONES) - PalomaGest v4.28.0 (V5 Fase B)
 // ============================================
-// Dibuja el pedigree del ejemplar: abuelos (2×2) → padres (1×2) →
-// la paloma. Cada nodo navega al perfil de esa paloma (mismo gesto
-// que la lista de descendencia). Los huecos se muestran como nodos
-// fantasma "Desconocido/a" — un criador ve de un vistazo qué rama
-// le falta por registrar.
-// Datos: GET /api/pigeons/[id]/pedigree (la pantalla lo carga).
+// Dibuja el pedigrí del ejemplar: tatarabuelos (16) → bisabuelos (8)
+// → abuelos (4) → padres (2) → la paloma. V4.4.0 dibujaba 3
+// generaciones; la Fase B del plan V5 extiende a 5 (31 posiciones).
+//
+// Decisión de UI (móvil primero — el árbol completo de 16 columnas no
+// cabe en 375 px): las generaciones 4-5 se muestran como SECCIÓN
+// PLEGABLE «Profundidad de línea» con chips compactos, no como grid
+// gigante: el criador ve la línea profunda SIN scroll horizontal y
+// el árbol clásico (3 gen) sigue idéntico para no re-aprender el
+// gesto. Los huecos son nodos fantasma "Desconocido/a".
+//
+// Cada nodo navega al perfil de esa paloma (mismo gesto que v4.4.0).
+// Datos: GET /api/pigeons/[id]/pedigree (campos nuevos opcionales
+// greatGrandparents/greatGreatGrandparents — servidor nuevo, cliente
+// tolera su ausencia si el árbol vino de un espejo offline viejo).
 // ============================================
 'use client';
 
-import { Bird, ChevronDown } from 'lucide-react';
+import { useState } from 'react';
+import { Bird, ChevronDown, Dna } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { getSexLabel } from '@/lib/age-calculator';
 
@@ -24,6 +34,14 @@ export interface PedigreeNodeDto {
   ringNumber: string | null;
 }
 
+/** Nodo compacto de generaciones 4-5 (contrato de la API V5 Fase B). */
+export interface DeepPedigreeNodeDto {
+  id: string;
+  name: string;
+  ringNumber: string | null;
+  slot: number;
+}
+
 export interface PedigreeTreeDto {
   pigeon: PedigreeNodeDto;
   father: PedigreeNodeDto | null;
@@ -32,6 +50,12 @@ export interface PedigreeTreeDto {
   paternalGrandmother: PedigreeNodeDto | null;
   maternalGrandfather: PedigreeNodeDto | null;
   maternalGrandmother: PedigreeNodeDto | null;
+  /** V5 Fase B: 5 (servidor nuevo); undefined = espejo offline v4. */
+  generations?: number;
+  /** V5 Fase B: bisabuelos (8 posiciones; null = hueco). */
+  greatGrandparents?: (DeepPedigreeNodeDto | null)[];
+  /** V5 Fase B: tatarabuelos (16 posiciones; null = hueco). */
+  greatGreatGrandparents?: (DeepPedigreeNodeDto | null)[];
 }
 
 interface PedigreeTreeProps {
@@ -78,7 +102,34 @@ function NodeCard({
   );
 }
 
+/** Chip de un ancestro profundo (gen 4-5): compacto, navegable. */
+function DeepChip({ node, gen }: { node: DeepPedigreeNodeDto | null; gen: number }) {
+  const navigate = useAppStore((s) => s.navigate);
+  const setSelectedPigeonId = useAppStore((s) => s.setSelectedPigeonId);
+
+  if (!node) {
+    return (
+      <span className="px-2 py-1 rounded-lg border border-dashed border-border/30 text-[9px] font-bold text-muted-foreground/40 italic">
+        ?
+      </span>
+    );
+  }
+  return (
+    <button
+      onClick={() => {
+        setSelectedPigeonId(node.id);
+        navigate('mi-palomar-profile');
+      }}
+      title={`Gen ${gen} · ${node.ringNumber ? node.ringNumber + ' · ' : ''}${node.name}`}
+      className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[9px] font-bold text-foreground/90 hover:bg-white/10 transition-colors truncate max-w-full"
+    >
+      {node.name}
+    </button>
+  );
+}
+
 export function PedigreeTree({ tree }: PedigreeTreeProps) {
+  const [deepOpen, setDeepOpen] = useState(false);
   const hasAnyGrandparent = Boolean(
     tree.paternalGrandfather ||
     tree.paternalGrandmother ||
@@ -86,12 +137,20 @@ export function PedigreeTree({ tree }: PedigreeTreeProps) {
     tree.maternalGrandmother
   );
   const hasParents = Boolean(tree.father || tree.mother);
-  if (!hasParents && !hasAnyGrandparent) return null;
+
+  // V5 Fase B: ancestros profundos (pueden no existir en espejos viejos)
+  const greats = tree.greatGrandparents ?? [];
+  const greatGreats = tree.greatGreatGrandparents ?? [];
+  const knownGreats = greats.filter(Boolean).length;
+  const knownGreatGreats = greatGreats.filter(Boolean).length;
+  const hasDeep = knownGreats > 0 || knownGreatGreats > 0;
+
+  if (!hasParents && !hasAnyGrandparent && !hasDeep) return null;
 
   return (
     <div className="glass-card p-5 rounded-2xl space-y-3">
       <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-        <Bird className="size-3" /> Pedigree · 3 Generaciones
+        <Bird className="size-3" /> Pedigree · {tree.generations ?? 3} Generaciones
       </p>
 
       {/* Gen 3 — abuelos (2×2: lado paterno arriba-izquierda) */}
@@ -138,6 +197,52 @@ export function PedigreeTree({ tree }: PedigreeTreeProps) {
           </p>
         </div>
       </button>
+
+      {/* V5 Fase B: profundidad de línea (gen 4-5) plegable */}
+      {hasDeep && (
+        <div className="space-y-2 pt-1">
+          <button
+            onClick={() => setDeepOpen((v) => !v)}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-muted/20 border border-border/20"
+          >
+            <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Dna className="size-3 text-pink-500" />
+              Profundidad de línea · {knownGreats}/8 bis · {knownGreatGreats}/16 tatar
+            </span>
+            <ChevronDown
+              className={`size-3.5 text-muted-foreground transition-transform ${deepOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {deepOpen && (
+            <div className="space-y-2.5">
+              {knownGreats > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground/70">
+                    Gen 4 · Bisabuelos
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {greats.map((n, i) => (
+                      <DeepChip key={n ? n.id : `hueco-g4-${i}`} node={n} gen={4} />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {knownGreatGreats > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground/70">
+                    Gen 5 · Tatarabuelos
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {greatGreats.map((n, i) => (
+                      <DeepChip key={n ? n.id : `hueco-g5-${i}`} node={n} gen={5} />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

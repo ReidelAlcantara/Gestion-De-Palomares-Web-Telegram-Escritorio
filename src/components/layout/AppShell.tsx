@@ -66,6 +66,8 @@ const PigeonProfileScreen = dynamic(() => import('@/components/pigeon/PigeonProf
 const ReproduccionScreen = dynamic(() => import('@/components/screens/modules/ReproduccionScreen').then(m => m.ReproduccionScreen), { loading: LazyScreenFallback });
 const AddBreedingForm = dynamic(() => import('@/components/breeding/AddBreedingForm').then(m => m.AddBreedingForm), { loading: LazyScreenFallback });
 const BreedingDetailScreen = dynamic(() => import('@/components/breeding/BreedingDetailScreen').then(m => m.BreedingDetailScreen), { loading: LazyScreenFallback });
+// V5 Fase B (P1): planificador de cruces (carga perezosa igual que el resto)
+const CrossPlannerScreen = dynamic(() => import('@/components/breeding/CrossPlannerScreen').then(m => m.CrossPlannerScreen), { loading: LazyScreenFallback });
 const TratamientosScreen = dynamic(() => import('@/components/screens/modules/TratamientosScreen').then(m => m.TratamientosScreen), { loading: LazyScreenFallback });
 const AddTreatmentForm = dynamic(() => import('@/components/treatment/AddTreatmentForm').then(m => m.AddTreatmentForm), { loading: LazyScreenFallback });
 const TreatmentDetailScreen = dynamic(() => import('@/components/treatment/TreatmentDetailScreen').then(m => m.TreatmentDetailScreen), { loading: LazyScreenFallback });
@@ -98,6 +100,7 @@ const noHeaderScreens: Screen[] = [
   'mi-palomar-add',
   'mi-palomar-profile',
   'reproduccion-add',
+  'reproduccion-plan',
   'reproduccion-detail',
   'tratamientos-add',
   'tratamientos-detail',
@@ -161,6 +164,8 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   reproduccion: ReproduccionScreen,
   'reproduccion-add': AddBreedingForm,
   'reproduccion-detail': BreedingDetailScreen,
+  // V5 Fase B (P1): planificador de cruces con COI
+  'reproduccion-plan': CrossPlannerScreen,
   // Módulo Tratamientos Médicos: listado, formulario y detalle
   tratamientos: TratamientosScreen,
   'tratamientos-add': AddTreatmentForm,
