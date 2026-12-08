@@ -34,6 +34,11 @@ import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+// V5 Fase A (P8-1): modo cuidador — registro DIRECTO online contra el
+// palomar del dueño (loftFetch inyecta el header de contexto). El
+// outbox offline NO se usa en este modo: syncMutate encolaría la captura
+// a nombre del propio cuidador (el sync no conoce el contexto).
+import { useLoftContextStore, loftFetch } from '@/lib/loft-context-store';
 import { loadCatalogOptions } from '@/lib/sync/catalog';
 
 // ============================================
@@ -77,6 +82,9 @@ const itemVariants = {
 
 export function AddCaptureForm() {
   const navigate = useAppStore((s) => s.navigate);
+  // V5 Fase A (P8-1): contexto de cuidador activo (registro a nombre
+  // del palomar del dueño, online declarado)
+  const activeLoft = useLoftContextStore((s) => s.activeLoft);
 
   // --- Estado del formulario ---
   const [capturerPigeonId, setCapturerPigeonId] = useState('');
@@ -104,17 +112,40 @@ export function AddCaptureForm() {
 
   useEffect(() => {
     async function loadData() {
-      // Cache-first (Fase C1 v4.1.0): catálogos desde el espejo del sync
-      // (→ localStorage → REST) y palomas del espejo local — permite
-      // registrar capturas sin red desde el primer uso
+      // Catálogos cache-first (Fase C1 v4.1.0): colores/razas siguen
+      // siendo los del propio usuario (solo sugerencias de texto).
       try {
-        const [colorsV, breedsV, cachedPigeons] = await Promise.all([
+        const [colorsV, breedsV] = await Promise.all([
           loadCatalogOptions('colors'),
           loadCatalogOptions('breeds'),
-          getCachedRows('pigeons'),
         ]);
         if (colorsV.length > 0) setColorOptions(colorsV);
         if (breedsV.length > 0) setBreedOptions(breedsV);
+      } catch { /* catálogos no disponibles: seguir con red */ }
+
+      // V5 Fase A (P8-1): MODO CUIDADOR — las captoras son las palomas
+      // ACTIVAS del palomar del DUEÑO (GET /api/pigeons con header de
+      // contexto, online). NO se cachean en el espejo Dexie del cuidador
+      // (privacy: los datos del dueño no se mezclan con los suyos) y no
+      // se lee su espejo propio: el selector refleja solo el palomar
+      // del dueño mientras colabora.
+      if (useLoftContextStore.getState().activeLoft) {
+        try {
+          const rows = await fetchAllPages<ExistingPigeon>('/api/pigeons?status=ACTIVE', {
+            fetcher: loftFetch,
+          });
+          setExistingPigeons(rows);
+        } catch (error) {
+          console.warn('[AddCaptureForm] palomas del dueño no disponibles:', error);
+          toast.error('Sin conexión: como cuidador necesitas red para registrar');
+        }
+        return;
+      }
+
+      // Cache-first (Fase C1 v4.1.0): palomas del espejo local — permite
+      // registrar capturas sin red desde el primer uso
+      try {
+        const cachedPigeons = await getCachedRows('pigeons');
         if (cachedPigeons.length > 0) {
           setExistingPigeons(
             cachedPigeons
@@ -161,6 +192,39 @@ export function AddCaptureForm() {
     }
     setIsSubmitting(true);
     try {
+      // ============================================
+      // V5 Fase A (P8-1): MODO CUIDADOR — POST directo online contra el
+      // palomar del dueño. NO pasa por syncMutate (el outbox offline no
+      // conoce el contexto de cuidador y encolaría a nombre propio).
+      // Requiere conexión y la UI lo declara (plan V5 §7.5).
+      // ============================================
+      if (activeLoft) {
+        const res = await loftFetch('/api/captures', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            capturerPigeonId,
+            capturedName: capturedName.trim(),
+            ringNumber: ringNumber.trim() || null,
+            capturedColor: capturedColor.trim(),
+            capturedSex,
+            capturedBreed: capturedBreed.trim() || null,
+            captureDate: new Date(captureDate).toISOString(),
+            captureTime: captureTime || null,
+            weatherConditions: weatherConditions || null,
+            observations: observations.trim() || null,
+          }),
+        });
+        if (res.ok) {
+          toast.success(`Captura de "${capturedName.trim()}" registrada en el palomar de ${activeLoft.ownerUsername}`);
+          navigate('capturas');
+        } else {
+          const data = await res.json().catch(() => ({}));
+          toast.error(data.error || 'Error al registrar en el palomar del dueño');
+        }
+        return;
+      }
+
       // Sync offline (v3.8.0): registro en campo sin datos móviles —
       // se guarda local y se sincroniza al reconectar
       const result = await syncMutate('captures', 'create', {

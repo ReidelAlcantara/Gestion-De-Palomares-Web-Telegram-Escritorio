@@ -40,6 +40,10 @@ export async function GET(request: NextRequest) {
       isDarkMode: user.isDarkMode,
       reducedMotion: user.reducedMotion,
       tipsCompleted: user.tipsCompleted,
+      // V5 Fase A (P8-2, i18n ES/EN): idioma persistido en el perfil
+      // (fuente servidor; el cliente combina localStorage + este valor
+      // para restaurar el idioma en un dispositivo nuevo).
+      locale: user.locale,
     });
   } catch (error) {
     console.error('Error al obtener perfil del usuario:', error);
@@ -53,7 +57,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const { loftName, username, location, loftPhoto } = body;
+    const { loftName, username, location, loftPhoto, locale } = body;
 
     // Extraer userId de los headers
     const userId = await extractUserId(request);
@@ -77,6 +81,9 @@ export async function PUT(request: NextRequest) {
     }
 
     // Construir objeto de actualización solo con campos proporcionados
+    // V5 Fase A (P8-2): locale SOLO acepta los dos idiomas soportados
+    // (fail-closed: basura en el body jamás llega a la BD; el resto
+    // del perfil no cambia si el valor es inválido).
     const updateData: Record<string, string | null> = {};
     if (loftName !== undefined) updateData.loftName = loftName?.trim() || null;
     if (username !== undefined) {
@@ -90,6 +97,15 @@ export async function PUT(request: NextRequest) {
     }
     if (location !== undefined) updateData.location = location?.trim() || null;
     if (loftPhoto !== undefined) updateData.loftPhoto = loftPhoto || null;
+    if (locale !== undefined) {
+      if (locale !== 'es' && locale !== 'en') {
+        return NextResponse.json(
+          { error: 'Idioma no soportado: usa es o en.' },
+          { status: 400 }
+        );
+      }
+      updateData.locale = locale;
+    }
 
     // Actualizar el perfil
     const updatedUser = await db.user.update({
@@ -103,6 +119,7 @@ export async function PUT(request: NextRequest) {
       loftName: updatedUser.loftName,
       loftPhoto: updatedUser.loftPhoto,
       location: updatedUser.location,
+      locale: updatedUser.locale,
       message: 'Perfil actualizado exitosamente',
     });
   } catch (error) {

@@ -1,0 +1,311 @@
+// ============================================
+// I18N — NÚCLEO PURO (V5 Fase A, plan V5 §6.8 P8-2)
+// ============================================
+// Internacionalización ES/EN de PalomaGest con SELECCIÓN MANUAL del
+// idioma (directriz del plan V5: «no solo el idioma del teléfono» —
+// el usuario elige, el sistema NO adivina por locale del navegador).
+//
+// Decisiones de diseño (todas dictadas por el plan V5 §5.3/§7.6):
+//   1. Español es el idioma POR DEFECTO y la fuente de verdad: todo
+//      lo no traducido aún (pantallas de módulos que se bilingüizan
+//      por bloques) se muestra en español en AMBOS idiomas — la app
+//      jamás muestra una cadena vacía ni un placeholder raro.
+//   2. Fallback ES→EN: si a una clave le falta la traducción inglesa,
+//      se muestra la española (mismo criterio inverso de seguridad).
+//   3. Sin dependencias externas (no next-intl): el nicho exige APK
+//      offline y ~2 KB de diccionario bastan para el shell; el
+//      bundle PWA/APK no debe engordar (presupuesto de rendimiento
+//      del plan V5 §7.5).
+//   4. Función `t` PURA (locale y clave entran, cadena sale): sin
+//      React, sin hooks — testeable con vitest sin jsdom y usable
+//      desde cualquier componente vía el store de Zustand.
+// ============================================
+
+/** Idiomas soportados por la interfaz. 'es' es el valor por defecto. */
+export type Locale = 'es' | 'en';
+
+/** Lista de idiomas válidos (para validación de inputs y UI). */
+export const LOCALES: readonly Locale[] = ['es', 'en'] as const;
+
+/** Clave de localStorage donde persiste el idioma elegido (offline-first). */
+export const LOCALE_STORAGE_KEY = 'palomagest-locale';
+
+/**
+ * Guarda de tipo: valida que un valor desconocido (localStorage, BD,
+ * query param) sea un idioma soportado. Fail-closed: valor inválido →
+ * false → el llamador se queda con el default 'es'.
+ */
+export function isLocale(value: unknown): value is Locale {
+  return value === 'es' || value === 'en';
+}
+
+// ============================================
+// DICCIONARIO ESPAÑOL (fuente de verdad)
+// ============================================
+// Cobertura de la Fase A: shell global de la app — navegación lateral
+// (Drawer), cabecera, dashboard, configuración (incluye el selector
+// de idioma y el equipo del palomar) y cadenas comunes. Las pantallas
+// internas de los módulos se bilingüizan en bloques siguientes sin
+// romper nada: siguen leyendo sus literales en español hasta que su
+// clave entre aquí.
+// ============================================
+export const DICTIONARY_ES: Record<string, string> = {
+  // --- Navegación lateral (Drawer) ---
+  'nav.miPalomar': 'Mi Palomar',
+  'nav.reproduccion': 'Reproducción',
+  'nav.tratamientos': 'Tratamientos Médicos',
+  'nav.capturas': 'Registro de Capturas',
+  'nav.competiciones': 'Competiciones',
+  'nav.compraVenta': 'Compra Venta',
+  'nav.estadisticas': 'Estadísticas Generales',
+  'nav.configuracion': 'Configuración',
+  'nav.licencia': 'Licencia',
+
+  // --- Drawer: cabecera y pie ---
+  'drawer.loftFallback': 'Mi Palomar',
+  'drawer.userFallback': 'usuario',
+  'drawer.logout': 'Cerrar Sesión',
+
+  // --- Cabecera (Header) ---
+  'header.defaultTitle': 'PalomaGest',
+
+  // --- Dashboard ---
+  'dashboard.welcome': 'Bienvenido',
+  'dashboard.summary': 'Resumen de tu palomar',
+  'dashboard.greetingMorning': 'Buenos días',
+  'dashboard.greetingAfternoon': 'Buenas tardes',
+  'dashboard.greetingEvening': 'Buenas noches',
+  'dashboard.userFallback': 'Palomero',
+  'dashboard.resumenGlobal': 'Resumen Global',
+  'dashboard.kpi.pigeons': 'Palomas',
+  'dashboard.kpi.breeding': 'En Cría',
+  'dashboard.kpi.health': 'Salud',
+  'dashboard.kpi.captures': 'Capturas',
+  'dashboard.quickActions': 'Acciones Inteligentes',
+  'dashboard.qa.registerPigeon': 'Registrar Paloma',
+  'dashboard.qa.newBreeding': 'Nueva Cría',
+  'dashboard.qa.treatment': 'Tratamiento',
+  'dashboard.recentActivity': 'Actividad Reciente',
+  'dashboard.viewAll': 'Ver Todo',
+
+  // --- Capturas (modo cuidador P8-1) ---
+  'capture.caregiverNotice':
+    'Viendo las capturas del palomar de {name} — el registro como cuidador necesita conexión',
+
+  // --- Configuración: secciones y títulos ---
+  'config.title': 'Configuración',
+  'config.section.perfil': 'Perfil del Palomar',
+  'config.section.sistema': 'Sistema',
+  'config.section.listas': 'Mis Listas',
+  'config.section.equipo': 'Equipo del Palomar',
+  'config.section.equipoDesc':
+    'Invita cuidadores: registran capturas en tu palomar mientras viajas',
+  'config.section.idioma': 'Idioma / Language',
+  'config.section.idiomaDesc': 'Elige el idioma de la interfaz (se aplica al instante)',
+  'tab.help': 'Ayuda',
+  'tab.profile': 'Mi Perfil',
+  'tab.lists': 'Listas',
+  'tab.appearance': 'Diseño',
+  'tab.system': 'Sistema',
+
+  // --- Equipo del palomar (P8-1) ---
+  'team.title': 'Equipo del Palomar',
+  'team.proRequired': 'El equipo del palomar es una función del plan Pro',
+  'team.caregivers': 'Cuidadores',
+  'team.noMembers': 'Aún no tienes cuidadores invitados',
+  'team.noMembersDesc': 'Genera un código de invitación y compártelo con tu cuidador',
+  'team.invite': 'Invitar cuidador',
+  'team.inviteDesc': 'El código vence en 7 días y puede usarse una sola vez',
+  'team.generateCode': 'Generar código',
+  'team.codeReady': 'Código de invitación listo',
+  'team.codeHint': 'Compártelo con tu cuidador: él lo canjea en su cuenta',
+  'team.copy': 'Copiar',
+  'team.copied': 'Copiado',
+  'team.revoke': 'Revocar',
+  'team.revokeConfirm':
+    '¿Revocar el acceso de este cuidador a tu palomar? Dejará de ver tus datos de inmediato.',
+  'team.you': 'Tú',
+  'team.active': 'Activo',
+  'team.revoked': 'Revocado',
+  'team.joinTitle': 'Unirse a un palomar',
+  'team.joinDesc': '¿Te invitaron a cuidar un palomar? Canjea el código del dueño',
+  'team.joinCode': 'Código de invitación',
+  'team.join': 'Unirme',
+  'team.joinInvalid': 'Código inválido, vencido o ya usado',
+  'team.joinOk': 'Ya colaboras en este palomar',
+  'team.collaborating': 'Colaborando en el palomar de {name}',
+  'team.collaboratingOnline': 'Modo cuidador: registro de capturas online',
+  'team.backToMine': 'Volver a mi palomar',
+  'team.switchedOwn': 'De vuelta en tu palomar',
+  'team.caregiverOf': 'Palomares donde colaboras',
+
+  // --- Idioma (P8-2) ---
+  'lang.es': 'Español',
+  'lang.en': 'English',
+};
+
+// ============================================
+// DICCIONARIO INGLÉS
+// ============================================
+// Mismas claves que ES. Si una clave falta aquí, `t` devuelve la
+// española (fail-safe documentado arriba).
+// ============================================
+export const DICTIONARY_EN: Record<string, string> = {
+  // --- Navegación lateral (Drawer) ---
+  'nav.miPalomar': 'My Loft',
+  'nav.reproduccion': 'Breeding',
+  'nav.tratamientos': 'Medical Treatments',
+  'nav.capturas': 'Capture Log',
+  'nav.competiciones': 'Competitions',
+  'nav.compraVenta': 'Buy & Sell',
+  'nav.estadisticas': 'Statistics',
+  'nav.configuracion': 'Settings',
+  'nav.licencia': 'License',
+
+  // --- Drawer: cabecera y pie ---
+  'drawer.loftFallback': 'My Loft',
+  'drawer.userFallback': 'user',
+  'drawer.logout': 'Log Out',
+
+  // --- Cabecera (Header) ---
+  'header.defaultTitle': 'PalomaGest',
+
+  // --- Dashboard ---
+  'dashboard.welcome': 'Welcome',
+  'dashboard.summary': 'Your loft at a glance',
+  'dashboard.greetingMorning': 'Good morning',
+  'dashboard.greetingAfternoon': 'Good afternoon',
+  'dashboard.greetingEvening': 'Good evening',
+  'dashboard.userFallback': 'Fancier',
+  'dashboard.resumenGlobal': 'Global Overview',
+  'dashboard.kpi.pigeons': 'Pigeons',
+  'dashboard.kpi.breeding': 'Breeding',
+  'dashboard.kpi.health': 'Health',
+  'dashboard.kpi.captures': 'Captures',
+  'dashboard.quickActions': 'Smart Actions',
+  'dashboard.qa.registerPigeon': 'Add Pigeon',
+  'dashboard.qa.newBreeding': 'New Pairing',
+  'dashboard.qa.treatment': 'Treatment',
+  'dashboard.recentActivity': 'Recent Activity',
+  'dashboard.viewAll': 'View All',
+
+  // --- Capturas (modo cuidador P8-1) ---
+  'capture.caregiverNotice':
+    'Browsing {name}\u2019s loft captures — logging as a caregiver needs a connection',
+
+  // --- Configuración: secciones y títulos ---
+  'config.title': 'Settings',
+  'config.section.perfil': 'Loft Profile',
+  'config.section.sistema': 'System',
+  'config.section.listas': 'My Lists',
+  'config.section.equipo': 'Loft Team',
+  'config.section.equipoDesc': 'Invite caregivers: they log captures in your loft while you travel',
+  'config.section.idioma': 'Language / Idioma',
+  'config.section.idiomaDesc': 'Choose the interface language (applies instantly)',
+  'tab.help': 'Help',
+  'tab.profile': 'My Profile',
+  'tab.lists': 'Lists',
+  'tab.appearance': 'Design',
+  'tab.system': 'System',
+
+  // --- Equipo del palomar (P8-1) ---
+  'team.title': 'Loft Team',
+  'team.proRequired': 'The loft team is a Pro plan feature',
+  'team.caregivers': 'Caregivers',
+  'team.noMembers': 'No caregivers invited yet',
+  'team.noMembersDesc': 'Generate an invite code and share it with your caregiver',
+  'team.invite': 'Invite caregiver',
+  'team.inviteDesc': 'The code expires in 7 days and can be used once',
+  'team.generateCode': 'Generate code',
+  'team.codeReady': 'Invite code ready',
+  'team.codeHint': 'Share it with your caregiver: they redeem it from their account',
+  'team.copy': 'Copy',
+  'team.copied': 'Copied',
+  'team.revoke': 'Revoke',
+  'team.revokeConfirm':
+    'Revoke this caregiver\u2019s access to your loft? They will stop seeing your data immediately.',
+  'team.you': 'You',
+  'team.active': 'Active',
+  'team.revoked': 'Revoked',
+  'team.joinTitle': 'Join a loft',
+  'team.joinDesc': 'Were you invited to look after a loft? Redeem the owner\u2019s code',
+  'team.joinCode': 'Invite code',
+  'team.join': 'Join',
+  'team.joinInvalid': 'Invalid, expired or already used code',
+  'team.joinOk': 'You now collaborate in this loft',
+  'team.collaborating': 'Collaborating in {name}\u2019s loft',
+  'team.collaboratingOnline': 'Caregiver mode: online capture logging',
+  'team.backToMine': 'Back to my loft',
+  'team.switchedOwn': 'Back in your own loft',
+  'team.caregiverOf': 'Lofts where you collaborate',
+
+  // --- Idioma (P8-2) ---
+  'lang.es': 'Español',
+  'lang.en': 'English',
+};
+
+/** Mapa de diccionarios por idioma. */
+const DICTIONARIES: Record<Locale, Record<string, string>> = {
+  es: DICTIONARY_ES,
+  en: DICTIONARY_EN,
+};
+
+// ============================================
+// FUNCIÓN DE TRADUCCIÓN (PURA)
+// ============================================
+/**
+ * Traduce una clave al idioma dado. Reglas de seguridad (plan V5:
+ * «ninguna función nueva rompe datos v4» — aplicado a la UI):
+ *   - clave existente en el diccionario del idioma → traducción
+ *   - clave que solo existe en ES (módulo aún no bilingüizado) → ES
+ *   - clave desconocida en ambos → la propia clave (depurable en
+ *     pruebas, visible en vez de un hueco vacío en producción)
+ */
+export function t(locale: Locale, key: string): string {
+  const dict = DICTIONARIES[isLocale(locale) ? locale : 'es'];
+  const value = dict[key] ?? DICTIONARY_ES[key];
+  return value ?? key;
+}
+
+/**
+ * Interpolación simple de {placeholders}: t('team.collaborating', {name})
+ * → 'Colaborando en el palomar de {name}' con {name} sustituido.
+ * Placeholders sin valor se conservan tal cual (depurables).
+ */
+export function interpolate(template: string, params?: Record<string, string>): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, token: string) => {
+    const value = params[token];
+    return value !== undefined ? value : match;
+  });
+}
+
+// ============================================
+// RESOLUCIÓN DEL IDIOMA INICIAL
+// ============================================
+/**
+ * Resuelve el idioma inicial leyendo localStorage. Directriz del
+ * plan V5: SOLO selección manual persistida — si el valor guardado no
+ * es válido (o no hay valor) se devuelve 'es'; jamás se consulta el
+ * idioma del dispositivo (navigator.language NO se lee: esa es
+ * precisamente la deuda de backlog F9 que este diseño corrige).
+ *
+ * Recibe `storage` inyectado (localStorage real en el cliente;
+ * un stub en pruebas) para mantener la función pura y testeable.
+ */
+export function resolveInitialLocale(storage: {
+  getItem(key: string): string | null;
+}): Locale {
+  try {
+    const raw = storage.getItem(LOCALE_STORAGE_KEY);
+    if (raw === null) return 'es';
+    // El valor se persiste como JSON («"es"») por el middleware persist
+    // de Zustand; toleramos también texto plano por si un futuro bloque
+    // cambia de mecanismo de persistencia.
+    const parsed = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+    return isLocale(parsed) ? parsed : 'es';
+  } catch {
+    // localStorage inaccesible (modo privado de un webview, etc.) → ES
+    return 'es';
+  }
+}

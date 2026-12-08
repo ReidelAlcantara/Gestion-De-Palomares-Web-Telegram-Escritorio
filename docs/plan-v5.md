@@ -1,0 +1,102 @@
+# PLAN MAESTRO V5 — PalomaGest «Transformación radical» (documento vigente)
+
+> **Estado: VIGENTE.** Adaptación operativa del Plan Maestro V5.0 (PDF entregado al dueño,
+> 7-dic-2026, elaborado por GLM 5.3/Z.ai para Reidel Alcantara Castellano). Este documento
+> es la referencia de trabajo en el repo; el PDF original queda como fuente completa de
+> contexto (investigación de nicho, matriz de competencia, anexos de fuentes).
+
+**Producto:** PalomaGest — Gestión Integral de Palomares · Web/PWA · APK Android · QvaPay · Telegram/Bot
+**Base de partida:** v4.26.0 (2026-12-06) · **Sello final previsto:** 5.0.0
+**Duración estimada:** 14-16 semanas en bloques por sesión (misma cadencia de F0-F9)
+
+---
+
+## 1. Tesis estratégica
+
+PalomaGest no reescribe lo que funciona: **evolución de la base, revolución de las
+funciones**. Ningún competidor hispano combina hoy español nativo + offline real + pagos
+locales (qUSD/estrellas/CUP) + cuatro canales. La V5 salta de «gestor de registros» a
+«plataforma del deporte»: genética cuantificada, copiloto IA en español, clubes y torneos
+digitales, mercado con reputación y subastas.
+
+## 2. Principios rectores (innegociables)
+
+1. **Compatibilidad primero**: esquema y API evolutivos; migraciones reversibles; ninguna
+   función V5 rompe datos v4.
+2. **Reglas absolutas intactas**: tiempos de pichones, bajas, anti-duplicados — cada fase
+   AGREGA pruebas de contrato, no las relaja.
+3. **Offline como requisito**: toda función de registro nueva pasa por Dexie/outbox o
+   declara explícitamente su necesidad de conexión.
+4. **Privacidad por defecto**: perfiles/rivalidades/clubes opt-in; el punto de captura jamás
+   sale de la cuenta del usuario.
+5. **Monetización honesta**: Free generoso; Pro 1 USD/año (1 qUSD · 50 ⭐ · 500 CUP); plan
+   Club (referencia ~20 USD/año por club, a validar por el dueño).
+6. **Directrices del repositorio (D1-D9)**: español, versionado de 5 puntos, flujo
+   git/CI/Vercel/APK completo, documentación por fase.
+
+## 3. Los ocho pilares
+
+| Pilar | Concepto | Módulos | Fase | Prioridad |
+|---|---|---|---|---|
+| **P1 Genética y pedigrí avanzado** | Del árbol al COI cuantificado y planificador de cruces | Mi Palomar, Reproducción | B | Alta |
+| **P2 Salud 2.0** | Calendario preventivo, stock y **período de retirada** | Tratamientos | C | Alta |
+| **P3 Capturas y entrenamiento pro** | Temporadas, jornadas, rivalidades, clima | Capturas, Estadísticas | D | Alta |
+| **P4 Liga digital y clubes** | Clubes de usuario, torneos, tabla en vivo | Competiciones | E | Alta |
+| **P5 Copiloto IA** | Asistente en español sobre los datos del propio palomar | Todos + bot | G | Diferenciadora |
+| **P6 Comunidad y mercado 2.0** | Subastas, reputación, perfiles, se busca, insignias | Compra-Venta | F | Media-alta |
+| **P7 Telemetría e integraciones** | Chip/RFID, GPX/KML, export CSV, API v1 | Capturas, Export | H | Media |
+| **P8 Equipo y plataforma** | Roles del palomar, i18n ES/EN, refresco visual | Configuración | **A** | Base |
+
+## 4. Hoja de ruta (fases → versiones menores)
+
+| Fase | Alcance | Criterios de salida | Versión | Estado |
+|---|---|---|---|---|
+| **A. Cimientos** | Esquema base entidades V5, i18n ES/EN (P8-2), roles del palomar (P8-1), verificación sandbox QvaPay (P8-3) | Interfaz bilingüe conmutable; cuidador registra y el dueño ve; sandbox semanal en verde | **4.27.0** | ✅ **COMPLETADA (2026-12-07)** |
+| B. Genética | P1 completo: COI, COI pareja, planificador, matriz, pedigrí 5 gen., fenotipo, camadas, linajes | Casos de prueba genética verdes; PDF 5 gen.; planificador recomienda con explicación | 4.28.0 | Pendiente |
+| C. Salud 2.0 | P2: calendario sanitario, retirada, stock, biblioteca ampliada, historia clínica | Retirada bloquea inscripción (pruebas); recordatorios por bot | 4.29.0 | Pendiente |
+| D. Capturas pro | P3: temporadas, jornadas, rivalidades, clima, entrenamientos | Ciclo offline de jornada; ranking velocidad; correlación clima | 4.30.0 | Pendiente |
+| E. Liga y clubes | P4: clubes, torneos, resultados, tabla en vivo, ranking federado, cobros, certificados | Torneo de 2 jornadas con 2 miembros end-to-end en staging y producción | 4.31.0 | Pendiente |
+| F. Comunidad | P6: subastas, reputación, destacados, se busca, perfiles, tarjetas, insignias | Subasta completa con 2 usuarios; insignias por hitos; perfil público | 4.32.0 | Pendiente |
+| G. Copiloto IA | P5: asistente, hallazgos semanales, análisis foto, cruce explicado, pronóstico | Respuestas <4 s con datos reales; informe semanal; límites y auditoría | 4.33.0 | Pendiente |
+| H. Telemetría y cierre | P7 + refresco visual V5, tour V5, landing, estabilización | API v1 documentada; GPX verificado; suite completa verde; lanzamiento | **5.0.0** | Pendiente |
+
+### Orden y dependencias
+A crea el terreno (esquema, idiomas, roles — y el cierre del pendiente de sandbox).
+Genética (B) va antes que el copiloto (G) porque la IA consume el COI. Capturas pro (D)
+antes que la liga (E) porque los torneos puntúan sobre jornadas. Comunidad (F) después de
+la liga para que el perfil tenga temporada y medallero que presumir. Telemetría (H) cierra
+(menor dependencia interna).
+
+## 5. Entidades nuevas por pilar (resumen del plan §7.1)
+
+| Pilar | Entidades Prisma | Notas |
+|---|---|---|
+| **P8 (Fase A)** | `User.locale`, `LoftMember`, `LoftInviteCode` | ✅ migración `20261207120000_v5_fase_a_cimientos` |
+| P1 Genética | `Lineage`, cache de relaciones/COI, campos fenotipo y linaje en `Pigeon` | COI recalculado por trabajo programado |
+| P2 Salud | `HealthProtocol`, `MedicationStock`, días de retirada en catálogo | Vademécum ampliado por semilla versionada |
+| P3 Capturas | `Season`, `SeasonEnrollment`, `Round`, `Training`, campos rival/clima en `Capture` | Capturas existentes → temporada por omisión |
+| P4 Liga | `Club`, `ClubMembership`, `Tournament`, `TournamentRound`, `TournamentResult`, `ClubEnrollment` | Reutiliza motor de pagos y Licencia |
+| P5 Copiloto | Registro de consultas + caché de hallazgos | Sin PII; retención corta |
+| P6 Comunidad | `Auction`, `Bid`, `Rating`, `PublicLoftProfile`, `Badge`, `UserBadge`, `LostAlert` | Mercado migra por adición de estado |
+| P7 Telemetría | `GpsTrack`, `ApiToken` | GPX comprimidos fuera de la BD relacional |
+
+Cada fase agrega sus entidades con su migración, validada primero en rama efímera de Neon
+(técnica F0-F9) y aplicada en el build de Vercel.
+
+## 6. Métricas de éxito (objetivos de gestión, línea base con métricas F9)
+
+| Métrica | 90 días desde 5.0.0 | 180 días |
+|---|---|---|
+| Cuentas registradas | +50 % | cierre x3-x5 de la base |
+| WAU | +30 % | +100 % |
+| Conversión Free→Pro | mantener o superar base | tendencia al alza |
+| Clubes activos | 10 | 25 |
+| Ejemplares con COI | mayoría de palomares Pro | cobertura estándar |
+| Subastas completadas | primeras 50 | flujo mensual estable |
+| CI/suite | ampliada por fase, siempre verde | idem + presupuesto rendimiento |
+
+## 7. Registro de ejecución del plan
+
+| Fecha | Bloque | Resultado |
+|---|---|---|
+| 2026-12-07 | **Fase A (v4.27.0)** | ✅ i18n ES/EN con selección manual (shell global bilingüizado: Drawer/Dashboard/Configuración; módulos internos por bloques siguientes); Equipo del Palomar completo (invitación por código de un solo uso, permisos server-side, enforcement en capturas + lectura de palomas, notificación al dueño, revocación inmediata, modo cuidador online declarado); esquema base V5 migrado (aditivo/reversible); +69 pruebas → suite 1.119 verde; sandbox QvaPay: sin cambios de código (workflow F9 ya lo cubre; pendiente renovar `QVAPAY_SESSION_TOKEN` — paso manual del dueño) |

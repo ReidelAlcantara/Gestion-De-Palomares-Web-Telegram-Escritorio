@@ -10,9 +10,15 @@
 // ============================================
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { extractUserId } from "@/lib/auth";
 import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
+// V5 Fase A (P8-1, roles del palomar): el cuidador invitado LEE el
+// palomar del dueño y REGISTRA capturas desde aquí. resolveLoftAccess
+// decide a nombre de quién filtra cada query (dueño o dueño-ajeno) —
+// sin header de contexto el comportamiento es EXACTAMENTE el de la
+// v4 (cero regresión para las cuentas de producción).
+import { resolveLoftAccess, canCreateCapture } from "@/lib/loft-team";
+import { sendGeneralNotification } from "@/lib/notifications";
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -25,14 +31,18 @@ import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_
 // ============================================
 export async function GET(request: NextRequest) {
   try {
-    // Extraer userId de los headers
-    const userId = await extractUserId(request);
+    // V5 Fase A (P8-1): la sesión autentica y el contexto de palomar
+    // decide CONTRA QUIÉN se filtra: el dueño ve sus capturas (como
+    // siempre) y el cuidador invitado ve las del dueño (lectura
+    // permitida por canReadLoftData — implícita en el GET de capturas,
+    // primer módulo habilitado para el modo cuidador).
+    const access = await resolveLoftAccess(request);
 
     // SEGURIDAD (Fase 0): rechazar requests sin autenticación válida
-    if (!userId) {
+    if (!access.ok) {
       return NextResponse.json(
         { error: "No autorizado: se requiere autenticación válida" },
-        { status: 401 },
+        { status: access.status },
       );
     }
 
@@ -45,7 +55,7 @@ export async function GET(request: NextRequest) {
 
     // Construir cláusula WHERE dinámica
     const where: Record<string, unknown> = {
-      userId, // filtro estricto por usuario (Fase 0)
+      userId: access.userId, // filtro estricto por el DUEÑO de los datos (Fase 0 + V5 P8-1)
       deletedAt: null, // soft delete (v3.8.0): excluir tumbas
     };
 
@@ -161,12 +171,24 @@ export async function POST(request: NextRequest) {
     // SEGURIDAD: autenticación y licencia ANTES de tocar el
     // body — un llamador sin sesión recibe 401 fail-fast y no
     // feedback de validación (mismo orden que los GET)
-    // Extraer userId de los headers
-    const userId = await extractUserId(request);
+    // V5 Fase A (P8-1): resolveLoftAccess decide a nombre de qué
+    // palomar se registra: dueño (v4 clásico) o cuidador invitado
+    // (el registro cae en el palomar del dueño, con SU plan).
+    const access = await resolveLoftAccess(request);
 
     // Rechazar si no hay autenticación válida
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!access.ok) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: access.status });
+    }
+
+    // P8-1: el cuidador puede REGISTRAR capturas (permiso explícito de
+    // la matriz loft-team.ts — borrar/editar sigue siendo solo del
+    // dueño en las demás rutas, que no leen el header de contexto).
+    if (!canCreateCapture(access.role)) {
+      return NextResponse.json(
+        { error: "Tu rol no permite registrar capturas" },
+        { status: 403 },
+      );
     }
 
     // v4.7.0 (freemium real): la creación respeta los límites del
@@ -178,7 +200,10 @@ export async function POST(request: NextRequest) {
     // concurrentes). Se reserva SOLO el cupo de captura, igual que el
     // camino de sync (la paloma auto-creada es parte del efecto de la
     // captura, paridad REST/sync).
-    const quotaDeny = await requireFreeTierQuota(userId, 'capture');
+    // V5 Fase A (P8-1): el cupo que manda es el del DUEÑO del palomar
+    // (access.userId): el cuidador Free registra sobre un palomar Pro
+    // sin fricción (la función es Pro por el DUEÑO que invita).
+    const quotaDeny = await requireFreeTierQuota(access.userId, 'capture');
     if (quotaDeny) return quotaDeny;
 
     const body = await request.json();
@@ -226,20 +251,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que la paloma captora existe y pertenece al usuario
+    // Verificar que la paloma captora existe y pertenece al palomar
+    // objetivo (V5 Fase A: del DUEÑO — el cuidador solo puede señalar
+    // captoras del palomar donde está invitado)
     const capturerPigeon = await db.pigeon.findUnique({
       where: { id: capturerPigeonId },
     });
 
-    if (!capturerPigeon || capturerPigeon.userId !== userId) {
+    if (!capturerPigeon || capturerPigeon.userId !== access.userId) {
       return NextResponse.json(
         { error: "La paloma captora no existe o no tienes permiso" },
         { status: 404 },
       );
     }
 
-    // Buscar el usuario
-    const user = await db.user.findUnique({ where: { id: userId } });
+    // Buscar el usuario DUEÑO del palomar objetivo
+    const user = await db.user.findUnique({ where: { id: access.userId } });
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -255,8 +282,10 @@ export async function POST(request: NextRequest) {
     // de cuota tenía ventana de carrera frente a POST/sync concurrentes.
     let quotaDenyTx: NextResponse | null = null;
     const created = await db.$transaction(async (tx) => {
-      await acquireUserQuotaLock(tx, userId);
-      const deny = await reserveFreeTierQuotaInTx(tx, userId, 'capture');
+      // V5 Fase A (P8-1): candado y reserva contra el DUEÑO del palomar
+      // (access.userId) — el cuidador consume el plan de quien lo invitó.
+      await acquireUserQuotaLock(tx, access.userId);
+      const deny = await reserveFreeTierQuotaInTx(tx, access.userId, 'capture');
       if (deny) {
         quotaDenyTx = deny;
         return null;
@@ -343,6 +372,31 @@ export async function POST(request: NextRequest) {
     }
     const capture = created.capture;
     const newPigeon = created.newPigeon;
+
+    // ============================================
+    // V5 Fase A (P8-1): si un CUIDADOR registró esta captura, el dueño
+    // se entera en su bandeja (criterio de salida de la fase: «cuidador
+    // registra y el dueño las ve»). La notificación GENERAL entra como
+    // PENDING y el procesador de notificaciones vigente la lleva al bot
+    // — mismo canal que cría/tratamientos, sin rutas nuevas.
+    // ============================================
+    if (access.role === 'CAREGIVER') {
+      const caregiver = await db.user.findUnique({
+        where: { id: access.actorUserId },
+        select: { username: true },
+      });
+      await sendGeneralNotification(
+        access.userId,
+        "Tu cuidador registró una captura",
+        `${caregiver?.username ?? 'Tu cuidador'} registró la captura de "${capturedName.trim()}" con "${capturerPigeon.name}" el ${captureDateParsed.toLocaleDateString("es-ES")}`,
+        undefined,
+        capture.id,
+      ).catch((error) => {
+        // Best-effort: la captura YA está guardada; una notificación
+        // caída no debe fallar el 201 al cuidador (queda en logs).
+        console.error('[LOFT-TEAM] Notificación al dueño falló:', error);
+      });
+    }
 
     return NextResponse.json(
       {

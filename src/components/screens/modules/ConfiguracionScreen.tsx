@@ -55,6 +55,8 @@ import {
   BookOpen,
   LogOut,
   BellRing,
+  // V5 Fase A (P8-2): icono del selector de idioma
+  Languages as LanguagesIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,6 +80,12 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { toast } from 'sonner';
 import { useOfflineSync } from '@/lib/offline-queue';
 import { SyncDeadLetterSection } from '@/components/sync/SyncDeadLetterSection';
+// V5 Fase A (P8-1/P8-2): idioma ES/EN con selección manual + equipo
+// del palomar (cuidadores invitados por código) — dos tarjetas nuevas
+// en la pestaña Sistema y pestañas bilingües vía diccionario.
+import { useI18n } from '@/lib/i18n-store';
+import { LOCALES } from '@/lib/i18n';
+import { LoftTeamSection } from '@/components/settings/LoftTeamSection';
 import { apiFetch } from '@/lib/api';
 import { prepareImageForUpload } from '@/lib/image-resize';
 // Guía de la app (2026-11-22): manual completo embebido — se carga
@@ -138,11 +146,13 @@ const FEEDBACK_MIN_LEN = 10;
 const FEEDBACK_MAX_LEN = 2000;
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType; color: string; bg: string }> = [
-  { id: 'help', label: 'Ayuda', icon: BookOpen, color: 'text-primary', bg: 'bg-primary/10' },
-  { id: 'profile', label: 'Mi Perfil', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
-  { id: 'lists', label: 'Listas', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
-  { id: 'appearance', label: 'Diseño', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
-  { id: 'system', label: 'Sistema', icon: Database, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+  // V5 Fase A (P8-2): label pasa a ser clave i18n (tab.*) — se resuelve
+  // con t() al renderizar para cambiar de idioma en caliente.
+  { id: 'help', label: 'tab.help', icon: BookOpen, color: 'text-primary', bg: 'bg-primary/10' },
+  { id: 'profile', label: 'tab.profile', icon: User, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+  { id: 'lists', label: 'tab.lists', icon: List, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+  { id: 'appearance', label: 'tab.appearance', icon: Palette, color: 'text-pink-500', bg: 'bg-pink-500/10' },
+  { id: 'system', label: 'tab.system', icon: Database, color: 'text-amber-500', bg: 'bg-amber-500/10' },
 ];
 
 // ============================================
@@ -152,6 +162,8 @@ export function ConfiguracionScreen() {
   const { theme, setTheme } = useTheme();
   const { setTipsCompleted, setUserData, userData, setRegistered, setLicenseStatus, navigate } = useAppStore();
   const { user } = useAuth();
+  // V5 Fase A (P8-2): idioma activo para pestañas y tarjetas nuevas
+  const { t, locale, setLocale } = useI18n();
 
   // ============================================
   // Verificación de admin via backend (segura)
@@ -801,7 +813,7 @@ export function ConfiguracionScreen() {
                 }`}
               >
                  <tab.icon className={`size-4 ${activeTab === tab.id ? '' : tab.color}`} />
-                 {tab.label}
+                 {t(tab.label)}
               </button>
            ))}
          </div>
@@ -820,7 +832,7 @@ export function ConfiguracionScreen() {
                     <tab.icon className="size-4.5" />
                  </div>
                  <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === tab.id ? 'text-primary' : 'text-muted-foreground'}`}>
-                   {tab.label}
+                   {t(tab.label)}
                  </span>
               </motion.button>
            ))}
@@ -1021,6 +1033,47 @@ export function ConfiguracionScreen() {
                  {/* v4.6.0: la tarjeta "Vincular sesión web" (qvapay-link) se
                      retiró — la web/APK autentican SOLO con Telegram o Google;
                      QvaPay entra únicamente por su mini-app. */}
+
+                 {/* ============================================
+                     V5 Fase A (P8-2, i18n ES/EN): selector de idioma con
+                     selección MANUAL (directriz del plan: no el idioma del
+                     teléfono). Dos pills (Español/English) — el cambio se
+                     aplica EN CALIENTE (los componentes re-renderizan con el
+                     nuevo idioma sin recargar nada) y persiste en localStorage
+                     + User.locale (la sincronización al servidor es best-effort
+                     desde el store; si no hay red, el idioma ya cambió igual).
+                     ============================================ */}
+                 <div className="glass-card p-5 sm:p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                          <LanguagesIcon className="size-5" />
+                       </div>
+                       <div className="flex-1">
+                          <h3 className="text-[10px] font-black uppercase tracking-[0.2em]">{t('config.section.idioma')}</h3>
+                          <p className="text-[9px] font-bold text-muted-foreground opacity-70">{t('config.section.idiomaDesc')}</p>
+                       </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                       {LOCALES.map((loc) => (
+                          <button
+                            key={loc}
+                            onClick={() => { haptic.light(); setLocale(loc); }}
+                            className={`h-11 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+                              locale === loc
+                                ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500'
+                                : 'border-white/5 bg-muted/10 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {t(`lang.${loc}`)}
+                          </button>
+                       ))}
+                    </div>
+                 </div>
+
+                 {/* V5 Fase A (P8-1): equipo del palomar — dueño invita
+                     cuidadores por código de un solo uso; el cuidador
+                     registra capturas online en el palomar del dueño. */}
+                 <LoftTeamSection />
 
                  {/* Tutorial de la App (v4.26.0): replay del tour de
                      bienvenida que se muestra tras la presentación la
