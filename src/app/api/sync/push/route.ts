@@ -69,6 +69,12 @@ const PUSH_QUOTA_ENTITIES: Partial<Record<Entity, FreeTierEntity>> = {
   treatments: 'treatment',
   captures: 'capture',
   transactions: 'transaction',
+  // V5 Fase D (P3): las entidades de Capturas pro reservan cupo Free
+  // igual que el resto (Free 2 temporadas / 4 jornadas abiertas /
+  // 2 entrenamientos — cerrar la jornada libera su cupo).
+  seasons: 'season',
+  rounds: 'round',
+  trainings: 'training',
 };
 import { cancelTreatmentPlans } from '@/lib/notifications';
 import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
@@ -76,11 +82,14 @@ import { BreedingState, ConfigurableListType } from '@/generated/prisma/client';
 // consumo de botiquín se aplican igual por sync push que por POST REST.
 import { resolveWithdrawalFor } from '@/lib/withdrawal';
 import { consumeStockOnTreatment } from '@/lib/medication-stock';
+// V5 Fase D (P3): validaciones de las entidades de Capturas pro en el
+// camino offline — mismo motor de velocidad como validador compartido.
+import { parseHHmm, isValidWindDirection } from '@/lib/speed';
 
 // ============================================
 // Tipos y validación
 // ============================================
-type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile';
+type Entity = 'pigeons' | 'breedings' | 'captures' | 'treatments' | 'transactions' | 'catalog' | 'profile' | 'seasons' | 'rounds' | 'trainings';
 type Action = 'create' | 'update' | 'delete' | 'remove_patient';
 
 interface PushOp {
@@ -115,7 +124,7 @@ interface OpResult {
   };
 }
 
-const ENTITIES: Entity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions', 'catalog', 'profile'];
+const ENTITIES: Entity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions', 'catalog', 'profile', 'seasons', 'rounds', 'trainings'];
 const ACTIONS: Action[] = ['create', 'update', 'delete', 'remove_patient'];
 // ID generado por el cliente (uuid/cuid): longitud y charset acotados
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -281,8 +290,8 @@ const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: st
     required: ['maleId', 'femaleId'],
   },
   captures: {
-    create: ['capturerPigeonId', 'capturedName', 'ringNumber', 'capturedColor', 'capturedSex', 'capturedBreed', 'captureDate', 'captureTime', 'weatherConditions', 'observations'],
-    update: ['capturedName', 'ringNumber', 'capturedColor', 'capturedSex', 'capturedBreed', 'captureDate', 'captureTime', 'weatherConditions', 'observations'],
+    create: ['capturerPigeonId', 'capturedName', 'ringNumber', 'capturedColor', 'capturedSex', 'capturedBreed', 'captureDate', 'captureTime', 'weatherConditions', 'observations', 'roundId', 'rival', 'windDirection', 'windSpeedKmh', 'temperatureC'],
+    update: ['capturedName', 'ringNumber', 'capturedColor', 'capturedSex', 'capturedBreed', 'captureDate', 'captureTime', 'weatherConditions', 'observations', 'roundId', 'rival', 'windDirection', 'windSpeedKmh', 'temperatureC'],
     dates: ['captureDate'],
     required: ['capturerPigeonId', 'capturedName', 'capturedColor', 'captureDate'],
   },
@@ -316,6 +325,31 @@ const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: st
     update: ['loftName', 'username', 'location', 'loftPhoto'],
     dates: [],
     required: [],
+  },
+  // V5 Fase D (P3, plan V5 §5): las 3 entidades de Capturas pro entran
+  // al motor offline — ciclo temporada → jornada → captura completo sin
+  // red (criterio de salida). Validaciones propias en sus appliers/
+  // branches: la jornada valida su temporada y su hora de suelta (motor
+  // puro), el entrenamiento su grupo de ejemplares (patrón pacientes).
+  seasons: {
+    create: ['name', 'startDate', 'endDate', 'notes'],
+    update: ['name', 'startDate', 'endDate', 'notes'],
+    dates: ['startDate', 'endDate'],
+    required: ['name'],
+  },
+  rounds: {
+    create: ['seasonId', 'number', 'date', 'releasePoint', 'distanceKm', 'releaseTime', 'status', 'notes'],
+    update: ['seasonId', 'number', 'date', 'releasePoint', 'distanceKm', 'releaseTime', 'status', 'notes'],
+    dates: ['date'],
+    required: ['number', 'date'],
+  },
+  trainings: {
+    // pigeonIds viaja FUERA del pick (patrón pacientes de tratamientos):
+    // el applier lo valida y lo convierte en filas del pivote
+    create: ['date', 'distanceKm', 'durationMin', 'notes'],
+    update: ['date', 'distanceKm', 'durationMin', 'notes'],
+    dates: ['date'],
+    required: ['date'],
   },
 };
 
@@ -1099,6 +1133,63 @@ async function applyGenericOp(
   const wl = WHITELISTS[op.entity];
   const data = pick(op.data, op.action === 'create' ? wl.create : wl.update, wl.dates);
 
+  // ============================================
+  // V5 Fase D (P3): validaciones compartidas de las entidades de
+  // Capturas pro — corren en create Y update (el campo puede llegar
+  // por cualquiera de los dos caminos):
+  //   - captures.roundId → jornada del usuario (aislamiento por cuenta)
+  //   - captures.windDirection → lista cerrada del motor de velocidad
+  //   - rounds.seasonId → temporada del usuario
+  //   - rounds.releaseTime → HH:mm (motor puro como validador)
+  //   - rounds.status → lista cerrada OPEN|CLOSED
+  // ============================================
+  const refChecks: Array<{ ok: boolean; error: string }> = [];
+  if ((op.entity === 'captures' || op.entity === 'rounds') && data.roundId !== undefined) {
+    if (data.roundId === null || data.roundId === '') {
+      data.roundId = null;
+    } else if (op.entity === 'captures') {
+      const round = await tx.round.findFirst({
+        where: { id: String(data.roundId), userId, deletedAt: null },
+        select: { id: true },
+      });
+      refChecks.push({
+        ok: !!round,
+        error: 'La jornada indicada no existe o no es tuya',
+      });
+    }
+  }
+  if (op.entity === 'captures' && data.windDirection !== undefined && data.windDirection !== null && String(data.windDirection) !== '') {
+    refChecks.push({
+      ok: isValidWindDirection(data.windDirection),
+      error: 'La dirección del viento debe ser N, NE, E, SE, S, SO, O o NO',
+    });
+  }
+  if (op.entity === 'rounds' && data.seasonId !== undefined) {
+    if (data.seasonId === null || data.seasonId === '') {
+      data.seasonId = null; // jornada «suelta» → temporada por omisión
+    } else {
+      const season = await tx.season.findFirst({
+        where: { id: String(data.seasonId), userId, deletedAt: null },
+        select: { id: true },
+      });
+      refChecks.push({ ok: !!season, error: 'La temporada indicada no existe o no es tuya' });
+    }
+  }
+  if (op.entity === 'rounds' && data.releaseTime !== undefined && data.releaseTime !== null && String(data.releaseTime) !== '') {
+    refChecks.push({ ok: parseHHmm(data.releaseTime) !== null, error: 'La hora de suelta debe tener formato HH:mm' });
+  }
+  if (op.entity === 'rounds' && data.status !== undefined && data.status !== null) {
+    refChecks.push({
+      ok: data.status === 'OPEN' || data.status === 'CLOSED',
+      error: "El estado de la jornada debe ser 'OPEN' o 'CLOSED'",
+    });
+  }
+  for (const check of refChecks) {
+    if (!check.ok) {
+      return { clientOpId: op.clientOpId, status: 'error', error: check.error };
+    }
+  }
+
   if (op.action === 'create') {
     for (const req of wl.required) {
       if (data[req] === undefined || data[req] === null || data[req] === '') {
@@ -1147,6 +1238,82 @@ async function applyGenericOp(
   }
   const record = await model.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
   return { clientOpId: op.clientOpId, status: 'applied', record };
+}
+
+// ============================================
+// V5 Fase D (P3-5) — applier de entrenamientos (grupo de ejemplares)
+// ============================================
+// Patrón de applyTreatmentOp con pacientes: la op lleva `pigeonIds`
+// FUERA del whitelist; el applier valida propiedad y crea el pivote
+// TrainingPigeon dentro de la MISMA escritura. El update con pigeonIds
+// REEMPLAZA el grupo completo (paridad con el PUT REST). El delete es
+// soft (tumba) — el historial de entrenamientos del tirón queda legible.
+// ============================================
+async function applyTrainingOp(tx: Tx, userId: string, op: PushOp): Promise<OpResult> {
+  const wl = WHITELISTS.trainings;
+  const isCreate = op.action === 'create';
+  const data = pick(op.data, isCreate ? wl.create : wl.update, wl.dates);
+
+  // Grupo del tirón: ids válidos, deduped y del usuario
+  const rawIds = op.data?.pigeonIds;
+  const pigeonIds = Array.isArray(rawIds)
+    ? [...new Set(rawIds.filter((p): p is string => typeof p === 'string' && ID_RE.test(p)))]
+    : [];
+  if (pigeonIds.length > 0) {
+    const owned = await tx.pigeon.count({ where: { id: { in: pigeonIds }, userId, deletedAt: null } });
+    if (owned !== pigeonIds.length) {
+      return { clientOpId: op.clientOpId, status: 'conflict', error: 'Alguno de los ejemplares no existe en tu palomar' };
+    }
+  }
+
+  if (isCreate) {
+    for (const req of wl.required) {
+      if (!data[req]) return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+    }
+    // El id del op es el id local de la fila (uuid del cliente); el cast
+    // refleja que la validación de requeridos YA corrió arriba (mismo
+    // patrón de applyTreatmentOp/applyTransactionOp)
+    const row = await tx.training.create({
+      data: { ...data, ...(op.id ? { id: op.id } : {}), userId } as any,
+    });
+    if (pigeonIds.length > 0) {
+      await tx.trainingPigeon.createMany({
+        data: pigeonIds.map((pigeonId) => ({ trainingId: row.id, pigeonId })),
+        skipDuplicates: true,
+      });
+    }
+    return { clientOpId: op.clientOpId, status: 'applied', record: { ...row, pigeonIds } };
+  }
+
+  if (!op.id || !ID_RE.test(op.id)) return { clientOpId: op.clientOpId, status: 'error', error: 'id inválido' };
+  const existing = await tx.training.findUnique({ where: { id: op.id } });
+  if (!existing || existing.userId !== userId) {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'Entrenamiento no encontrado' };
+  }
+
+  if (op.action === 'delete') {
+    // Soft delete (tumba) — misma regla del resto de entidades
+    const record = await tx.training.update({ where: { id: op.id }, data: { deletedAt: new Date() } });
+    return { clientOpId: op.clientOpId, status: 'applied', record };
+  }
+
+  if (existing.deletedAt) {
+    return { clientOpId: op.clientOpId, status: 'conflict', error: 'Entrenamiento eliminado en el servidor' };
+  }
+
+  const row = await tx.training.update({ where: { id: op.id }, data: { ...data, updatedAt: new Date() } });
+  // Reemplazo completo del grupo cuando la op trae pigeonIds (la lista
+  // del body es la verdad — paridad con la edición de pacientes)
+  if (Array.isArray(rawIds)) {
+    await tx.trainingPigeon.deleteMany({ where: { trainingId: op.id } });
+    if (pigeonIds.length > 0) {
+      await tx.trainingPigeon.createMany({
+        data: pigeonIds.map((pigeonId) => ({ trainingId: row.id, pigeonId })),
+        skipDuplicates: true,
+      });
+    }
+  }
+  return { clientOpId: op.clientOpId, status: 'applied', record: { ...row, pigeonIds } };
 }
 
 // ============================================
@@ -1347,6 +1514,16 @@ export async function POST(request: NextRequest) {
                 result = await applyCatalogOp(tx, userId, op);
               } else if (op.entity === 'profile') {
                 result = await applyProfileOp(tx, userId, op);
+              } else if (op.entity === 'seasons') {
+                // V5 Fase D (P3-1): temporadas — CRUD simple validado
+                result = await applyGenericOp(tx, userId, op, tx.season, 'Temporada');
+              } else if (op.entity === 'rounds') {
+                // V5 Fase D (P3-2): jornadas — CRUD con validación de
+                // temporada/hora/estado (en applyGenericOp)
+                result = await applyGenericOp(tx, userId, op, tx.round, 'Jornada');
+              } else if (op.entity === 'trainings') {
+                // V5 Fase D (P3-5): entrenamientos — grupo de ejemplares
+                result = await applyTrainingOp(tx, userId, op);
               } else {
                 result = await applyGenericOp(tx, userId, op, tx.capture, 'captures');
               }

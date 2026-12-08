@@ -4,6 +4,78 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.30.0] — 2026-12-10: Fase D de la V5 «Capturas pro» — temporadas con jornadas, ranking de velocidad en m/min y correlación clima
+
+#### Contexto
+Cuarto bloque de la transformación V5: pilar P3 «Capturas y entrenamiento pro» (plan
+maestro `docs/plan-v5.md` §5). Del registro plano de capturas al deporte organizado:
+temporadas → jornadas → capturas con VELOCIDAD. Criterios de salida de la fase:
+**ciclo offline de jornada** (crear temporada/jornada, capturar y cerrar sin red —
+verificado por suite contra el push del sync), **ranking velocidad** (m/min con el
+motor puro compartido cliente-servidor) y **correlación clima** (Estadísticas). La
+migración es aditiva y reversible (`seasons`/`season_enrollments`/`rounds`/`trainings`
++ `training_pigeons`, y `roundId`/`rival`/`windDirection`/`windSpeedKmh`/
+`temperatureC` en `captures`) — las capturas existentes caen en la «temporada por
+omisión» SIN reescribir una fila (plan §5); borrando una jornada sus capturas quedan
+sueltas (FK SET NULL) — ninguna captura v4 se pierde.
+
+#### Cambios
+- **Temporadas y Jornadas (P3-1/P3-2, Capturas → pestaña «Temporadas»)**: el usuario
+  arma su temporada (nombre + período) y abre jornadas con nº, fecha, punto de suelta
+  (SOLO el nombre — el punto GPS jamás se registra: privacidad por defecto del plan
+  §2.4; GPX/KML llega en Fase H con opt-in), distancia km y hora de suelta. El ciclo
+  completo temporada → jornada → captura → cierre corre OFFLINE por las entidades
+  sincronizadas nuevas (`seasons`/`rounds` en el espejo Dexie con whitelists y
+  validaciones en el push): crear temporada/jornada, capturar dentro de la jornada y
+  cerrarla funciona sin red y sincroniza al reconectar (criterio de salida).
+- **Ranking de Velocidad (P3-4, criterio de salida)**: `src/lib/speed.ts` — núcleo
+  PURO (mismo patrón de withdrawal-core) con la fórmula m/min = distancia_km × 1000 ÷
+  minutos de vuelo (cruce de medianoche legítimo hasta 12 h; horas malformadas o
+  captura imposible → null honesto, jamás 0). El MISMO motor lo ejecutan el servidor
+  (`/api/seasons/[id]/speed-ranking`, detalle de jornada, Estadísticas) y el cliente
+  (ranking de la pestaña Temporadas sobre el espejo, sin red) — cero deriva. El
+  formulario de captura anota la jornada abierta en un selector.
+- **Correlación clima (P3-4, criterio de salida)**: `captureStats.weatherPerformance`
+  — cada condición climática con sus capturas y la velocidad PROMEDIO de las que
+  tienen jornada + `windDirectionPerformance` (viento por dirección) + mejor marca
+  global y su captor; panel «Correlación Clima» en Estadísticas. Los conteos siguen
+  agregados en BD (groupBy); el join captura×jornada corre en JS sobre el subconjunto
+  con jornada (filas chicas, columnas justas).
+- **Rivalidades OPT-IN (P3-3)**: campo `rival` (texto libre, máx 80) en la captura —
+  el usuario marca el rival presente; las Estadísticas agrupan capturas por rival.
+  El dato NUNCA sale de la cuenta (privacidad por defecto, plan §2.4).
+- **Entrenamientos (P3-5, pestaña nueva)**: registro de la tirada de preparación
+  (fecha, distancia, duración, notas) con el GRUPO de ejemplares que participó
+  (`trainings` + pivote `training_pigeons`, patrón de pacientes de tratamientos: la
+  op offline lleva `pigeonIds` y el push del sync materializa el pivote).
+- **Cuotas «Free básico / Pro completo»**: Free 2 temporadas, 4 jornadas ABIERTAS
+  (cerrar la jornada libera el cupo — el historial cerrado queda visible) y 2
+  entrenamientos; Pro ilimitado. Aplicadas en REST y en el push del sync
+  (PUSH_QUOTA_ENTITIES + reserva atómica bajo el candado).
+- **Anotaciones a temporada (online declarada)**: `/api/seasons/[id]/enrollments`
+  (anotar/quitar ejemplar, upsert idempotente) — gestión de gabinete previa a la
+  temporada; el ciclo offline lo exigen jornada y captura (mismo patrón de Fase C
+  con protocolos/stock).
+- **Offline-first intacto**: espejo Dexie v5 con `seasons`/`rounds`/`trainings` (+
+  wipe y transacción atómica outbox+proyección), pull delta con desempate de borde
+  para las 3 entidades, `pigeonIds` aplanados en el pull de entrenamientos (patrón
+  P1-05), capturas con `roundId` en el whitelist del push con validación de
+  propiedad (aislamiento por cuenta) y `windDirection` contra la lista cerrada del
+  motor.
+- **Técnica**: migración `20261210120000_v5_fase_d_capturas`; +75 pruebas (motor de
+  velocidad puro, rutas de temporadas/jornadas/entrenamientos con 401/402/400/404,
+  ranking con orden y honestidad de null, sync push del ciclo completo con
+  validaciones de propiedad, correlación clima de estadísticas) → suite 1.295 verde.
+  Migración validada con la cadena COMPLETA de migraciones sobre PostgreSQL 16 real
+  (desde la baseline 3.5.3) y **deriva CERO** (`prisma migrate diff` entre el esquema
+  y la BD construida de las migraciones) + smoke funcional de insert/leer/FK-SET-NULL.
+  Nota de entorno: el API de Neon exigió este día `org_id` para crear ramas
+  efímeras (cambio de plataforma, sin acceso desde este entorno); la validación
+  equivalente se corrió sobre PostgreSQL local con la MISMA cadena de migraciones
+  que aplicará `vercel-build` en producción.
+
+---
+
 ## [4.29.0] — 2026-12-09: Fase C de la V5 «Salud 2.0» — calendario sanitario con recordatorios por bot, período de retirada y botiquín
 
 #### Contexto

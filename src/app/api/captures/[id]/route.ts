@@ -8,6 +8,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
+// V5 Fase D (P3): validadores del clima pro (lista cerrada del motor de velocidad)
+import { isValidWindDirection } from '@/lib/speed';
 
 // ============================================
 // GET /api/captures/[id] - Obtener detalle de captura
@@ -161,6 +163,67 @@ export async function PUT(
 
     if (body.observations !== undefined) {
       updateData.observations = body.observations?.trim() || null;
+    }
+
+    // ============================================
+    // V5 Fase D (P3) — campos aditivos jornada/rival/clima pro en la
+    // edición: mismos validadores del POST (jornada del usuario,
+    // dirección del viento de la lista cerrada, rangos sanos).
+    // ============================================
+    if (body.roundId !== undefined) {
+      if (body.roundId === null || String(body.roundId) === '') {
+        updateData.roundId = null; // quitar la captura de su jornada
+      } else {
+        const round = await db.round.findFirst({
+          where: { id: String(body.roundId), userId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!round) {
+          return NextResponse.json(
+            { error: 'La jornada indicada no existe o no es tuya' },
+            { status: 404 }
+          );
+        }
+        updateData.roundId = round.id;
+      }
+    }
+    if (body.rival !== undefined) {
+      updateData.rival =
+        typeof body.rival === 'string' && body.rival.trim()
+          ? body.rival.trim().slice(0, 80)
+          : null;
+    }
+    if (body.windDirection !== undefined) {
+      const wind = body.windDirection === null || String(body.windDirection) === ''
+        ? null
+        : String(body.windDirection);
+      if (wind !== null && !isValidWindDirection(wind)) {
+        return NextResponse.json(
+          { error: 'La dirección del viento debe ser N, NE, E, SE, S, SO, O o NO' },
+          { status: 400 }
+        );
+      }
+      updateData.windDirection = wind;
+    }
+    if (body.windSpeedKmh !== undefined) {
+      const speed = body.windSpeedKmh === null ? null : Math.round(Number(body.windSpeedKmh));
+      if (speed !== null && (!Number.isFinite(speed) || speed < 0 || speed > 200)) {
+        return NextResponse.json(
+          { error: 'La velocidad del viento debe estar entre 0 y 200 km/h' },
+          { status: 400 }
+        );
+      }
+      updateData.windSpeedKmh = speed;
+    }
+    if (body.temperatureC !== undefined) {
+      const temp = body.temperatureC === null ? null : Math.round(Number(body.temperatureC));
+      if (temp !== null && (!Number.isFinite(temp) || temp < -50 || temp > 60)) {
+        return NextResponse.json(
+          { error: 'La temperatura debe estar entre -50 y 60 °C' },
+          { status: 400 }
+        );
+      }
+      updateData.temperatureC = temp;
     }
 
     // Actualizar la captura

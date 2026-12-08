@@ -228,6 +228,13 @@ model User {
   healthProtocols HealthProtocol[] // Protocolos sanitarios preventivos (P2-1)
   medicationStock MedicationStock[] // Frascos/sobres del stock (P2-3)
 
+  // V5 Fase D (plan V5 §5 P3, Capturas pro): temporadas deportivas del
+  // usuario, jornadas de captura y registro de entrenamientos (tiradas
+  // de preparación).
+  seasons   Season[] // Temporadas del usuario (P3-1)
+  rounds    Round[] // Jornadas de captura del usuario (P3-2)
+  trainings Training[] // Entrenamientos registrados (P3-5)
+
   @@map("users")
 }
 
@@ -281,6 +288,10 @@ model Pigeon {
   // V5 Fase C (P2-1): membresías en protocolos preventivos cuando el
   // plan no es para todo el palomar (grupo de destinatarios).
   protocolPigeons       HealthProtocolPigeon[] // Asociaciones con planes preventivos
+  // V5 Fase D (P3): anotaciones del ejemplar a temporadas y
+  // participaciones en entrenamientos (grupo del tirón).
+  seasonEnrollments    SeasonEnrollment[] // Temporadas donde está anotado
+  trainingPigeons      TrainingPigeon[] // Entrenamientos donde participó
   captures              Capture[]              @relation("Capturer") // Capturas realizadas por esta paloma
   profileHistory        PigeonProfileHistory[] // Historial permanente del perfil (NUNCA se elimina)
   transactions          Transaction[]          @relation("PigeonTransaction") // Transacciones donde esta paloma fue vendida/comprada
@@ -529,6 +540,21 @@ model Capture {
   captureTime       String? // Hora de la captura en formato HH:mm (opcional)
   weatherConditions String? // Condiciones climáticas durante la captura (de lista configurable)
   observations      String? // Observaciones adicionales del usuario
+  // ============================================
+  // V5 Fase D (plan V5 §5 P3, Capturas pro): campos NUEVOS aditivos —
+  // capturas existentes quedan en NULL y TODO el contrato v4 intacto.
+  //   - roundId: captura registrada dentro de una JORNADA concreta
+  //     (velocidad = distancia de la jornada ÷ tiempo de vuelo).
+  //   - rival: marca OPT-IN del rival presente en la captura (texto
+  //     libre, plan §2.4: la rivalidad JAMÁS sale de la cuenta).
+  //   - clima pro: dirección/velocidad del viento y temperatura en el
+  //     momento de la captura (correlación clima, P3-4).
+  // ============================================
+  roundId           String? // FK a la jornada (Round) en que se capturó (opcional — capturas sueltas v4 intactas)
+  rival             String? // Rival presente en la captura (opt-in, texto libre — privacidad por defecto)
+  windDirection     String? // Dirección del viento (N|NE|E|SE|S|SO|O|NO — validación en código)
+  windSpeedKmh      Int? // Velocidad del viento en km/h (orientativa)
+  temperatureC      Int? // Temperatura en °C (orientativa)
   createdAt         DateTime  @default(now()) // Fecha de creación del registro
   updatedAt         DateTime  @updatedAt // Fecha de última actualización
   deletedAt         DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
@@ -536,12 +562,16 @@ model Capture {
   // Relaciones
   user           User   @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
   capturerPigeon Pigeon @relation("Capturer", fields: [capturerPigeonId], references: [id]) // Paloma que capturó
+  // V5 Fase D (P3): jornada en la que ocurrió la captura (opcional:
+  // NULL = captura suelta, la "temporada por omisión" del plan §5).
+  round          Round? @relation(fields: [roundId], references: [id]) // Jornada de la captura
 
   // Índices para optimizar consultas frecuentes
   @@index([userId, captureDate, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([capturerPigeonId]) // Filtrado por paloma captora
   @@index([captureDate]) // Filtrado por fecha de captura
   @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  @@index([roundId]) // V5 Fase D: capturas de una jornada (detalle + ranking de velocidad)
   @@map("captures")
 }
 
@@ -1493,4 +1523,163 @@ model MedicationStock {
   @@index([userId, deletedAt, medication]) // Listado activo + match por medicamento
   @@index([userId, expiryDate]) // Avisos de vencimiento
   @@map("medication_stock")
+}
+
+// ============================================
+// V5 FASE D — TEMPORADA (P3-1, plan V5 §5 P3 «Capturas pro»)
+// ============================================
+// La temporada deportiva del usuario (p. ej. «Temporada 2026»): marco
+// temporal que agrupa JORNADAS (Round) y sobre el que se computa el
+// ranking de velocidad de sus seductores. Entidad sincronizada
+// offline-first (misma maquinaria que capturas): el ciclo completo de
+// temporada → jornada → captura funciona sin red y sincroniza al
+// reconectar (criterio de salida de la fase). Las capturas SIN jornada
+// (toda la historia v4) caen en la «temporada por omisión» que la API
+// materializa sin fila en BD (plan §5: capturas existentes → temporada
+// por omisión — cero backfill, cero reescritura de datos v4).
+// ============================================
+model Season {
+  id        String    @id @default(cuid())
+  userId    String // Dueño de la temporada (FK a users)
+  name      String // Nombre de la temporada (ej. «Temporada 2026»)
+  startDate DateTime? // Inicio del período (informativo)
+  endDate   DateTime? // Cierre del período (informativo)
+  notes     String? // Notas de la temporada
+  deletedAt DateTime? // Soft delete (sync offline): tumba para el pull delta
+  createdAt DateTime  @default(now()) // Creación
+  updatedAt DateTime  @updatedAt // Última edición
+
+  // Relaciones
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rounds      Round[] // Jornadas de la temporada
+  enrollments SeasonEnrollment[] // Ejemplares anotados en la temporada
+
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  @@index([userId, deletedAt, startDate]) // Listado de temporadas activas
+  @@map("seasons")
+}
+
+// ============================================
+// V5 FASE D — ANOTACIÓN A TEMPORADA (P3-1)
+// ============================================
+// Ejemplares que el usuario anota en la temporada (sus seductores en
+// competición). Función declarada ONLINE (patrón Fase C para contorno):
+// la anotación es una gestión de gabinete previa a la temporada, no un
+// registro de campo — el ciclo OFFLINE lo exige solo para jornada y
+// captura (criterio de salida). El ranking computa igual la actividad
+// real; la anotación añade contexto en la ficha de la temporada.
+// ============================================
+model SeasonEnrollment {
+  id        String    @id @default(cuid())
+  userId    String // Dueño (FK a users — dato privado de la cuenta)
+  seasonId  String // FK a la temporada
+  pigeonId  String // FK a la paloma anotada
+  deletedAt DateTime? // Soft delete (baja de la anotación)
+  createdAt DateTime  @default(now()) // Creación
+  updatedAt DateTime  @updatedAt // Última edición
+
+  // Relaciones
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  pigeon Pigeon @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, pigeonId]) // Un ejemplar anotado una sola vez por temporada
+  @@index([userId, updatedAt]) // Gestión por usuario
+  @@index([pigeonId]) // ¿En qué temporadas está anotado este ejemplar?
+  @@map("season_enrollments")
+}
+
+// ============================================
+// V5 FASE D — JORNADA (P3-2, plan V5 §5 P3)
+// ============================================
+// La jornada es el día de competición de capturas: suelta a distancia
+// conocida + hora de suelta → cada captura dentro de la jornada produce
+// VELOCIDAD (m/min) = distancia ÷ tiempo de vuelo (ranking de
+// velocidad, criterio de salida de la fase). Campos:
+//   - number: nº de jornada dentro de la temporada (1, 2, 3…)
+//   - releasePoint: NOMBRE del punto de suelta (texto — el punto GPS
+//     JAMÁS se registra: plan §2.4 privacidad por defecto; GPX/KML
+//     llega en Fase H con opt-in explícito)
+//   - distanceKm + releaseTime: par de la velocidad
+//   - status OPEN/CLOSED: el ciclo de la jornada (abrir → capturar →
+//     cerrar) corre OFFLINE completo y sincroniza al reconectar
+// Entidad sincronizada offline-first (criterio «ciclo offline de
+// jornada»). seasonId OPCIONAL: jornadas sueltas caen igual en la
+// «temporada por omisión» (compatibilidad con el flujo v4).
+// ============================================
+model Round {
+  id           String    @id @default(cuid())
+  userId       String // Dueño de la jornada (FK a users)
+  seasonId     String? // FK a la temporada (opcional: sin ella = temporada por omisión)
+  number       Int // Nº de jornada (1, 2, 3… dentro de su temporada)
+  date         DateTime // Fecha de la jornada (día de suelta)
+  releasePoint String? // Nombre del punto de suelta (texto, SIN coordenadas — privacidad)
+  distanceKm   Float? // Distancia del punto de suelta en km (para la velocidad)
+  releaseTime  String? // Hora de suelta HH:mm (para la velocidad)
+  status       String    @default("OPEN") // OPEN | CLOSED (validación en código, lista cerrada)
+  notes        String? // Notas de la jornada
+  deletedAt    DateTime? // Soft delete (sync offline): tumba para el pull delta
+  createdAt    DateTime  @default(now()) // Creación
+  updatedAt    DateTime  @updatedAt // Última edición
+
+  // Relaciones
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  season   Season?   @relation(fields: [seasonId], references: [id]) // Temporada (opcional)
+  captures Capture[] // Capturas registradas dentro de esta jornada
+
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  @@index([seasonId, date]) // Jornadas de una temporada por fecha
+  @@index([userId, status]) // Jornadas abiertas (selector del formulario de captura)
+  @@map("rounds")
+}
+
+// ============================================
+// V5 FASE D — ENTRENAMIENTO (P3-5, plan V5 §5 P3)
+// ============================================
+// Registro de la tirada de entrenamiento: fecha, distancia y duración
+// del ejercicio + el grupo de ejemplares que participó (pivote
+// TrainingPigeon, mismo patrón de pacientes de tratamientos para el
+// sync offline). No captura palomas ni altera el palomar: es el diario
+// de preparación del seductor. Entidad sincronizada offline-first.
+// ============================================
+model Training {
+  id          String    @id @default(cuid())
+  userId      String // Dueño del entrenamiento (FK a users)
+  date        DateTime // Fecha del entrenamiento
+  distanceKm Float? // Distancia de la suelta/tirada (km)
+  durationMin Int? // Duración del ejercicio (minutos)
+  notes       String? // Observaciones del entrenamiento
+  deletedAt   DateTime? // Soft delete (sync offline): tumba para el pull delta
+  createdAt   DateTime  @default(now()) // Creación
+  updatedAt   DateTime  @updatedAt // Última edición
+
+  // Relaciones
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pigeons TrainingPigeon[] // Grupo de ejemplares que participó
+
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  @@index([userId, date]) // Historial por fecha
+  @@map("trainings")
+}
+
+// ============================================
+// V5 FASE D — PIVOTE ENTRENAMIENTO-PALOMA (grupo del tirón)
+// ============================================
+// Vincula el entrenamiento con los ejemplares que participaron.
+// @@unique evita duplicar un ejemplar en el mismo entrenamiento.
+// Borrado en cascada al eliminar entrenamiento o paloma (el historial
+// de entrenamiento se consulta por el tirón, no por la paloma).
+// ============================================
+model TrainingPigeon {
+  id         String   @id @default(cuid())
+  trainingId String // FK al entrenamiento
+  pigeonId   String // FK a la paloma participante
+  createdAt  DateTime @default(now()) // Fecha de la asociación
+
+  training Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  pigeon   Pigeon   @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([trainingId, pigeonId]) // Un ejemplar solo una vez por entrenamiento
+  @@index([trainingId]) // Participantes de un entrenamiento
+  @@index([pigeonId]) // Entrenamientos de un ejemplar
+  @@map("training_pigeons")
 }

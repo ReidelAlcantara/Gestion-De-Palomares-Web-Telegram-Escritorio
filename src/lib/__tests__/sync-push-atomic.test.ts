@@ -61,6 +61,11 @@ vi.mock('@/lib/db', () => {
     capture: { count: async () => 0 },
     transaction: { count: async () => 0 },
     marketListing: { count: async () => 0 },
+    // V5 Fase D (P3): cuota de Capturas pro en el push (Free cuenta
+    // todas las entidades del mapa — el mock provee las nuevas)
+    season: { count: async () => 0 },
+    round: { count: async () => 0 },
+    training: { count: async () => 0 },
     pigeonProfileHistory: {
       create: async () => ({}),
       createMany: async () => ({ count: 0 }),

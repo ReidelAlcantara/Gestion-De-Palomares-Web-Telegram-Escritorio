@@ -25,6 +25,9 @@ import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { requireProFeature } from '@/lib/freemium';
 import { checkReportRateLimit, reportQuotaResponse } from '@/lib/rate-limit';
+// V5 Fase D (P3): motor puro de velocidad para la correlación clima
+// (misma fórmula del cliente y del ranking de temporada — cero deriva)
+import { computeVelocityMPerMin } from '@/lib/speed';
 
 export async function GET(request: NextRequest) {
   try {
@@ -271,6 +274,99 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    // ============================================
+    // V5 Fase D (P3-4, correlación clima + rivalidades + velocidad):
+    // agregados de los campos pro de captura — CORRELACIÓN CLIMA (cada
+    // condición: nº de capturas y velocidad PROMEDIO de las capturas con
+    // jornada), RIVALIDADES (capturas frente a cada rival — opt-in del
+    // usuario, texto) y la MEJOR VELOCIDAD global (foto del podio).
+    // Método: las jornadas del usuario en UNA query (columnas justas) y
+    // el join captura×jornada se computa en JS sobre el subconjunto con
+    // jornada (filas chicas); los conteos agrupados siguen en BD.
+    // ============================================
+    const [rivalRows, velocityRows, userRounds] = await Promise.all([
+      db.capture.groupBy({
+        by: ['rival'],
+        where: { deletedAt: null, userId: user.id, rival: { not: null } },
+        _count: true,
+        orderBy: { _count: { rival: 'desc' } },
+        take: 10,
+      }),
+      db.capture.findMany({
+        where: { deletedAt: null, userId: user.id, roundId: { not: null } },
+        select: {
+          weatherConditions: true,
+          windDirection: true,
+          capturerPigeonId: true,
+          roundId: true,
+          captureTime: true,
+        },
+      }),
+      db.round.findMany({
+        where: { deletedAt: null, userId: user.id },
+        select: { id: true, distanceKm: true, releaseTime: true },
+      }),
+    ]);
+
+    const roundById = new Map(userRounds.map((r) => [r.id, r]));
+    const weatherVelocities = new Map<string, number[]>();
+    const windVelocities = new Map<string, number[]>();
+    const captorVelocities = new Map<string, number[]>();
+    for (const c of velocityRows) {
+      const round = c.roundId != null ? roundById.get(c.roundId) : undefined;
+      if (!round) continue;
+      const velocity = computeVelocityMPerMin(round.distanceKm, round.releaseTime, c.captureTime);
+      if (velocity === null) continue;
+      if (c.weatherConditions) {
+        const list = weatherVelocities.get(c.weatherConditions) ?? [];
+        list.push(velocity);
+        weatherVelocities.set(c.weatherConditions, list);
+      }
+      if (c.windDirection) {
+        const list = windVelocities.get(c.windDirection) ?? [];
+        list.push(velocity);
+        windVelocities.set(c.windDirection, list);
+      }
+      const captorList = captorVelocities.get(c.capturerPigeonId) ?? [];
+      captorList.push(velocity);
+      captorVelocities.set(c.capturerPigeonId, captorList);
+    }
+    const avg = (list: number[] | undefined): number | null =>
+      list && list.length > 0 ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null;
+
+    // Correlación clima: condición → capturas + velocidad promedio (el
+    // cruce honesto: solo capturas con jornada y velocidad computable)
+    const byWeatherWithVelocity: Record<string, { count: number; avgVelocity: number | null }> = {};
+    for (const r of weatherRows) {
+      if (r.weatherConditions === null) continue;
+      byWeatherWithVelocity[r.weatherConditions] = {
+        count: r._count,
+        avgVelocity: avg(weatherVelocities.get(r.weatherConditions)),
+      };
+    }
+    // Viento por dirección (la dimensión nueva de clima pro)
+    const byWindDirection: Record<string, { count: number; avgVelocity: number | null }> = {};
+    for (const [direction, list] of windVelocities) {
+      byWindDirection[direction] = { count: list.length, avgVelocity: avg(list) };
+    }
+    // Rivalidades (opt-in): rival → capturas frente a él
+    const byRival: Array<{ name: string; count: number }> = rivalRows
+      .filter((r) => r.rival !== null)
+      .map((r) => ({ name: String(r.rival), count: r._count }));
+
+    // Mejor velocidad global + su captor (la foto del podio pro): el
+    // NOMBRE se resuelve tras cargar los captores top (abajo) — si el
+    // mejor captor no está en el top-5 de capturas, se consulta aparte.
+    let bestVelocity: number | null = null;
+    let bestVelocityCaptorId: string | null = null;
+    for (const [captorId, list] of captorVelocities) {
+      const best = Math.max(...list);
+      if (bestVelocity === null || best > bestVelocity) {
+        bestVelocity = best;
+        bestVelocityCaptorId = captorId;
+      }
+    }
+
     // Nombres de los captores top (solo hasta 5 filas)
     const topCaptorIds = topCaptorGroups.map((g) => g.capturerPigeonId);
     const topCaptorPigeons = topCaptorIds.length
@@ -287,6 +383,22 @@ export async function GET(request: NextRequest) {
       }))
       .sort((a, b) => b.count - a.count);
 
+    // V5 Fase D (P3): nombre del captor con la MEJOR VELOCIDAD (podio
+    // pro) — resuelto tras los captores top; si no está entre ellos se
+    // consulta su fila puntual (una query barata solo cuando aplica).
+    let bestVelocityCaptorName: string | null = null;
+    if (bestVelocityCaptorId) {
+      bestVelocityCaptorName =
+        topCaptorPigeons.find((p) => p.id === bestVelocityCaptorId)?.name ?? null;
+      if (!bestVelocityCaptorName) {
+        const bestCaptor = await db.pigeon.findUnique({
+          where: { id: bestVelocityCaptorId },
+          select: { name: true },
+        });
+        bestVelocityCaptorName = bestCaptor?.name ?? null;
+      }
+    }
+
     const byWeather: Record<string, number> = {};
     for (const r of weatherRows) if (r.weatherConditions !== null) byWeather[r.weatherConditions] = r._count;
     const byCapturedSex: Record<string, number> = {};
@@ -299,6 +411,13 @@ export async function GET(request: NextRequest) {
       topCaptors,
       byWeather,
       byCapturedSex,
+      // V5 Fase D (P3-4): correlación clima + rivalidades + velocidad
+      weatherPerformance: byWeatherWithVelocity,
+      windDirectionPerformance: byWindDirection,
+      rivalries: byRival,
+      bestVelocity,
+      bestVelocityCaptorId,
+      bestVelocityCaptorName,
     };
 
     // ============================================

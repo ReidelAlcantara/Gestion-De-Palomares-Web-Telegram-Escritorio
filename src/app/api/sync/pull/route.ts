@@ -37,6 +37,12 @@ import { db } from '@/lib/db';
 import { catalogListTypeToShort } from '@/lib/catalog-lists';
 import { extractUserId } from '@/lib/auth';
 
+// V5 Fase D (P3): las 3 entidades nuevas de Capturas pro —
+// temporadas, jornadas y entrenamientos — viajan en el MISMO delta
+// (mismos índices (userId, updatedAt), misma ventana BATCH_LIMIT y el
+// mismo desempate de borde. Los entrenamientos aplanan sus pigeonIds
+// (patrón del pull de tratamientos P1-05).
+
 // Límite por lote y entidad: 500 registros (~un palomar completo por lote)
 const BATCH_LIMIT = 500;
 
@@ -76,8 +82,9 @@ export async function GET(request: NextRequest) {
       ...(since ? { updatedAt: { gt: since } } : {}),
     };
 
-    // Consulta delta de las 5 entidades sincronizadas (incluye tumbas)
-    const [pigeons, breedings, captures, treatmentsRaw, transactions, catalog, profile] = await Promise.all([
+    // Consulta delta de las 5 entidades sincronizadas + las 3 de la
+    // V5 Fase D (incluye tumbas)
+    const [pigeons, breedings, captures, treatmentsRaw, transactions, seasons, rounds, trainingsRaw, catalog, profile] = await Promise.all([
       db.pigeon.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
       db.breeding.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
       db.capture.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
@@ -95,6 +102,17 @@ export async function GET(request: NextRequest) {
         include: { treatmentPigeons: { select: { pigeonId: true } } },
       }),
       db.transaction.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      // V5 Fase D (P3-1): temporadas — delta por (userId, updatedAt)
+      db.season.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      // V5 Fase D (P3-2): jornadas — delta por (userId, updatedAt)
+      db.round.findMany({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: BATCH_LIMIT }),
+      // V5 Fase D (P3-5): entrenamientos — delta con su grupo (pivote)
+      db.training.findMany({
+        where,
+        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        take: BATCH_LIMIT,
+        include: { pigeons: { select: { pigeonId: true } } },
+      }),
       // v4.1.0 (Fase C1): catálogo completo (sin delta — decenas de ítems)
       db.configurableList.findMany({
         where: { userId },
@@ -112,7 +130,7 @@ export async function GET(request: NextRequest) {
     // Si take agotó en filas del MISMO updatedAt, traer las restantes
     // de ese timestamp con id > último entregado (mismo orden compuesto).
     async function completeTieEdge<T extends { id: string; updatedAt: Date }>(
-      table: 'pigeon' | 'breeding' | 'capture' | 'treatment' | 'transaction',
+      table: 'pigeon' | 'breeding' | 'capture' | 'treatment' | 'transaction' | 'season' | 'round' | 'training',
       rows: T[]
     ): Promise<T[]> {
       if (rows.length < BATCH_LIMIT) return rows;
@@ -122,22 +140,27 @@ export async function GET(request: NextRequest) {
         updatedAt: last.updatedAt,
         id: { gt: last.id },
       };
-      // El include de pacientes solo aplica a treatments
+      // El include de pacientes solo aplica a treatments (Fase D: el de
+      // participantes a trainings)
       const extra = (await (db[table] as any).findMany({
         where: edgeWhere,
         orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
         take: BATCH_LIMIT * 2,
         ...(table === 'treatment' ? { include: { treatmentPigeons: { select: { pigeonId: true } } } } : {}),
+        ...(table === 'training' ? { include: { pigeons: { select: { pigeonId: true } } } } : {}),
       })) as T[];
       return extra.length > 0 ? [...rows, ...extra] : rows;
     }
 
-    const [pigeonsFull, breedingsFull, capturesFull, treatmentsFull, transactionsFull] = await Promise.all([
+    const [pigeonsFull, breedingsFull, capturesFull, treatmentsFull, transactionsFull, seasonsFull, roundsFull, trainingsFull] = await Promise.all([
       completeTieEdge('pigeon', pigeons),
       completeTieEdge('breeding', breedings),
       completeTieEdge('capture', captures),
       completeTieEdge('treatment', treatmentsRaw),
       completeTieEdge('transaction', transactions),
+      completeTieEdge('season', seasons),
+      completeTieEdge('round', rounds),
+      completeTieEdge('training', trainingsRaw),
     ]);
 
     // Aplanar pigeonIds del servidor dentro de la fila del tratamiento
@@ -157,6 +180,15 @@ export async function GET(request: NextRequest) {
       pigeons: undefined,
     }));
 
+    // V5 Fase D (P3-5): entrenamientos con el grupo aplanado (patrón del
+    // pull de tratamientos: la fila del servidor INVALIDA el enriquecimiento
+    // local `pigeons` para que el merge del cliente resuelva por pigeonIds)
+    const trainings = trainingsFull.map((t) => ({
+      ...t,
+      pigeonIds: (t as { pigeons?: { pigeonId: string }[] }).pigeons?.map((tp) => tp.pigeonId) ?? [],
+      pigeons: undefined,
+    }));
+
     // Época de sync: si cambia, el cliente limpia su BD local y re-pulla
     const syncState = await db.syncState.upsert({
       where: { userId },
@@ -172,6 +204,9 @@ export async function GET(request: NextRequest) {
       ...capturesFull,
       ...treatments,
       ...transactionsFull,
+      ...seasonsFull,
+      ...roundsFull,
+      ...trainings,
       ...catalog,
       ...(profile ? [profile] : []),
     ];
@@ -198,6 +233,10 @@ export async function GET(request: NextRequest) {
     if (captures.length === BATCH_LIMIT) truncatedMax.push(captures[captures.length - 1].updatedAt);
     if (treatmentsRaw.length === BATCH_LIMIT) truncatedMax.push(treatmentsRaw[treatmentsRaw.length - 1].updatedAt);
     if (transactions.length === BATCH_LIMIT) truncatedMax.push(transactions[transactions.length - 1].updatedAt);
+    // V5 Fase D: las 3 entidades nuevas cuentan para el cursor seguro
+    if (seasons.length === BATCH_LIMIT) truncatedMax.push(seasons[seasons.length - 1].updatedAt);
+    if (rounds.length === BATCH_LIMIT) truncatedMax.push(rounds[rounds.length - 1].updatedAt);
+    if (trainingsRaw.length === BATCH_LIMIT) truncatedMax.push(trainingsRaw[trainingsRaw.length - 1].updatedAt);
 
     let cursorIso: string;
     if (truncatedMax.length > 0 && maxUpdated) {
@@ -219,7 +258,10 @@ export async function GET(request: NextRequest) {
       breedings.length === BATCH_LIMIT ||
       captures.length === BATCH_LIMIT ||
       treatmentsRaw.length === BATCH_LIMIT ||
-      transactions.length === BATCH_LIMIT;
+      transactions.length === BATCH_LIMIT ||
+      seasons.length === BATCH_LIMIT ||
+      rounds.length === BATCH_LIMIT ||
+      trainingsRaw.length === BATCH_LIMIT;
 
     // v4.2.0 (auditoría A1): el espejo del cliente filtra por CLAVE
     // CORTA ('colors'…) — devolver el enum crudo de Prisma rompía
@@ -236,6 +278,11 @@ export async function GET(request: NextRequest) {
         captures: capturesFull,
         treatments,
         transactions: transactionsFull,
+        // V5 Fase D (P3): espejo offline del ciclo de temporada →
+        // jornada → captura + entrenamientos (criterio de salida)
+        seasons: seasonsFull,
+        rounds: roundsFull,
+        trainings,
         catalog: catalogShort, // v4.1.0 (Fase C1): lista completa (claves cortas)
         profile: profile ? [profile] : [], // v4.1.0 (Fase C1): registro único
       },

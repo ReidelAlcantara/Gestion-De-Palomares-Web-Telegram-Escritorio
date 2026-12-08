@@ -16,6 +16,8 @@ class FakeStore implements LocalStore {
     pigeons: new Map(), breedings: new Map(), captures: new Map(),
     treatments: new Map(), transactions: new Map(),
     catalog: new Map(), profile: new Map(),
+    // V5 Fase D (P3): las entidades de Capturas pro en el store falso
+    seasons: new Map(), rounds: new Map(), trainings: new Map(),
   };
   outboxRows: OutboxRow[] = [];
   globalCache: Map<string, GlobalCacheRow> = new Map();

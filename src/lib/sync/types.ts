@@ -17,11 +17,19 @@ export type SyncEntity =
   | 'treatments'
   | 'transactions'
   | 'catalog'
-  | 'profile';
+  | 'profile'
+  // V5 Fase D (P3, plan V5 §5): las 3 entidades de Capturas pro —
+  // temporadas, jornadas y entrenamientos — entran al espejo con delta
+  // por cursor: el ciclo temporada → jornada → captura corre completo
+  // sin red (criterio de salida de la fase).
+  | 'seasons'
+  | 'rounds'
+  | 'trainings';
 
-// Entidades replicadas con delta por cursor (las 5 operativas). El catálogo
-// y el perfil viajan completos en cada pull (ver applyPullBatch).
-export const SYNC_ENTITIES: SyncEntity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions'];
+// Entidades replicadas con delta por cursor (las 5 operativas + las 3
+// de la V5 Fase D). El catálogo y el perfil viajan completos en cada pull
+// (ver applyPullBatch).
+export const SYNC_ENTITIES: SyncEntity[] = ['pigeons', 'breedings', 'captures', 'treatments', 'transactions', 'seasons', 'rounds', 'trainings'];
 
 /** Id local sintético de la fila única del espejo de perfil. */
 export const PROFILE_LOCAL_ID = 'me';
@@ -126,6 +134,9 @@ export const DEAD_LETTER_ENTITY_LABELS: Record<SyncEntity, string> = {
   transactions: 'Transacción',
   catalog: 'Lista configurable',
   profile: 'Perfil del palomar',
+  seasons: 'Temporada',
+  rounds: 'Jornada',
+  trainings: 'Entrenamiento',
 };
 
 // Respuesta del servidor. catalog/profile son opcionales (pseudo-entidades

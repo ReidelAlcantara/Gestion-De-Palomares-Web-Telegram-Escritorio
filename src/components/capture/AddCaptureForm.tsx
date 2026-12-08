@@ -15,11 +15,13 @@ import {
   Clock,
   CloudSun,
   FileText,
+  Flag,
+  Wind,
+  Users,
   Tag,
   ChevronRight,
   Sparkles,
   Search,
-  Wind,
   Loader2,
   Activity,
   Box,
@@ -34,6 +36,9 @@ import { conditionRoleGender } from '@/lib/age-calculator';
 import { toast } from 'sonner';
 import { fetchAllPages } from '@/lib/list-pages';
 import { syncMutate, getCachedRows, cacheRows } from '@/lib/sync/engine';
+// V5 Fase D (P3): la lista cerrada de direcciones del viento viene del
+// motor de velocidad (misma fuente que la validación del servidor)
+import { WIND_DIRECTIONS } from '@/lib/speed';
 // V5 Fase A (P8-1): modo cuidador — registro DIRECTO online contra el
 // palomar del dueño (loftFetch inyecta el header de contexto). El
 // outbox offline NO se usa en este modo: syncMutate encolaría la captura
@@ -99,16 +104,34 @@ export function AddCaptureForm() {
   const [observations, setObservations] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // --- V5 Fase D (P3): jornada, rival y clima pro ---
+  const [roundId, setRoundId] = useState('');
+  const [rival, setRival] = useState('');
+  const [windDirection, setWindDirection] = useState('');
+  const [windSpeedKmh, setWindSpeedKmh] = useState('');
+  const [temperatureC, setTemperatureC] = useState('');
+
   // --- Listas ---
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [breedOptions, setBreedOptions] = useState<string[]>([]);
   const [existingPigeons, setExistingPigeons] = useState<ExistingPigeon[]>([]);
+  // Jornadas ABIERTAS del usuario (mirror + REST — la captura se anota a
+  // su jornada y la velocidad nace sola con distancia y hora de suelta)
+  const [openRounds, setOpenRounds] = useState<Array<{
+    id: string;
+    number: number;
+    date: string;
+    releasePoint: string | null;
+    distanceKm: number | null;
+  }>>([]);
 
   // --- Modales ---
   const [showCapturerDropdown, setShowCapturerDropdown] = useState(false);
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showBreedDropdown, setShowBreedDropdown] = useState(false);
   const [showWeatherDropdown, setShowWeatherDropdown] = useState(false);
+  const [showRoundDropdown, setShowRoundDropdown] = useState(false);
+  const [showWindDropdown, setShowWindDropdown] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -122,6 +145,36 @@ export function AddCaptureForm() {
         if (colorsV.length > 0) setColorOptions(colorsV);
         if (breedsV.length > 0) setBreedOptions(breedsV);
       } catch { /* catálogos no disponibles: seguir con red */ }
+
+      // V5 Fase D (P3): jornadas ABIERTAS para anotar la captura —
+      // espejo local primero (offline: la lista ya sincronizada) y
+      // refresco online del selector. En modo cuidador el selector
+      // queda deshabilitado (la jornada es del dueño, gestión de gabinete).
+      if (!useLoftContextStore.getState().activeLoft) {
+        try {
+          const roundRows = await getCachedRows('rounds');
+          const open = roundRows.filter((r) => String(r.status ?? 'OPEN') === 'OPEN');
+          if (open.length > 0) {
+            setOpenRounds(open.map((r) => ({
+              id: String(r.id),
+              number: Number(r.number ?? 1),
+              date: String(r.date ?? ''),
+              releasePoint: (r.releasePoint as string | null) ?? null,
+              distanceKm: (r.distanceKm as number | null) ?? null,
+            })));
+          }
+        } catch { /* espejo no disponible */ }
+        try {
+          const rows = await fetchAllPages<{
+            id: string;
+            number: number;
+            date: string;
+            releasePoint: string | null;
+            distanceKm: number | null;
+          }>('/api/rounds?status=OPEN');
+          setOpenRounds(rows);
+        } catch { /* sin red: espejo */ }
+      }
 
       // V5 Fase A (P8-1): MODO CUIDADOR — las captoras son las palomas
       // ACTIVAS del palomar del DUEÑO (GET /api/pigeons con header de
@@ -239,6 +292,13 @@ export function AddCaptureForm() {
           captureTime: captureTime || null,
           weatherConditions: weatherConditions || null,
           observations: observations.trim() || null,
+          // V5 Fase D (P3): jornada + rival + clima pro (aditivos — el
+          // push del sync los valida igual que el POST REST)
+          roundId: roundId || null,
+          rival: rival.trim() || null,
+          windDirection: windDirection || null,
+          windSpeedKmh: windSpeedKmh ? Number(windSpeedKmh) : null,
+          temperatureC: temperatureC ? Number(temperatureC) : null,
         },
       });
       if (result.ok) {
@@ -452,6 +512,96 @@ export function AddCaptureForm() {
              </div>
           </motion.div>
 
+          {/* Section: V5 Fase D (P3) — Jornada, Rival y Clima Pro */}
+          <motion.div variants={itemVariants} className="space-y-4">
+             <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Jornada y Clima Pro</h2>
+             <div className="glass-card rounded-[2.5rem] p-6 space-y-6">
+                {/* Jornada abierta: al anotar la captura a una jornada con
+                    distancia y hora de suelta, su velocidad (m/min) nace sola */}
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50 flex items-center gap-2">
+                      <Flag className="size-2.5" /> Jornada (velocidad)
+                   </Label>
+                   <button 
+                      onClick={() => openRounds.length > 0 && setShowRoundDropdown(true)}
+                      disabled={openRounds.length === 0 || !!activeLoft}
+                      className="w-full h-14 px-5 rounded-2xl bg-background/50 border border-white/5 flex items-center justify-between disabled:opacity-40 hover:border-cyan-500/30 transition-all text-left"
+                   >
+                      <div className="flex items-center gap-4 min-w-0">
+                         <Flag className="size-5 text-cyan-500/50 shrink-0" />
+                         <span className="text-xs font-black uppercase tracking-tight text-foreground/80 truncate">
+                          {(() => {
+                            const r = openRounds.find((x) => x.id === roundId);
+                            return r
+                              ? `Jornada ${r.number}${r.distanceKm != null ? ` · ${r.distanceKm} km` : ''}`
+                              : openRounds.length === 0 ? 'Sin jornadas abiertas' : 'Captura suelta (sin jornada)';
+                          })()}
+                         </span>
+                      </div>
+                      <ChevronRight className="size-4 text-muted-foreground/30" />
+                   </button>
+                   {roundId && (
+                     <button
+                       onClick={() => setRoundId('')}
+                       className="text-[9px] font-black uppercase tracking-widest text-cyan-400/70"
+                     >
+                       Quitar de la jornada
+                     </button>
+                   )}
+                </div>
+
+                {/* Rival (opt-in — texto libre, jamás sale de la cuenta) */}
+                <div className="space-y-1.5">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Rival presente (opcional)</Label>
+                   <Input 
+                      value={rival} 
+                      onChange={e => setRival(e.target.value)}
+                      placeholder="Ej: Palomo del rival «El Ruso»"
+                      maxLength={80}
+                      className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                   />
+                   <p className="text-[9px] text-muted-foreground ml-1">Marca la captura frente a un rival — tus rivalidades quedan en tu cuenta (privadas).</p>
+                </div>
+
+                {/* Clima pro: dirección del viento + velocidad + temperatura */}
+                <div className="grid grid-cols-2 gap-4">
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Viento</Label>
+                      <button 
+                         onClick={() => setShowWindDropdown(true)}
+                         className="w-full h-12 px-4 rounded-xl bg-background/50 border border-white/5 flex items-center justify-between hover:border-cyan-500/30 transition-all text-left"
+                      >
+                         <div className="flex items-center gap-3 min-w-0">
+                            <Wind className="size-4 text-cyan-500/50 shrink-0" />
+                            <span className="text-[11px] font-black uppercase tracking-tight text-foreground/80 truncate">{windDirection || 'Dir. no anotada'}</span>
+                         </div>
+                         <ChevronRight className="size-4 text-muted-foreground/30" />
+                      </button>
+                   </div>
+                   <div className="space-y-1.5">
+                      <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Vel. viento (km/h)</Label>
+                      <Input 
+                         type="number" inputMode="numeric"
+                         value={windSpeedKmh} 
+                         onChange={e => setWindSpeedKmh(e.target.value)}
+                         placeholder="Ej: 18"
+                         className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                      />
+                   </div>
+                </div>
+                <div className="space-y-1.5">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">Temperatura (°C)</Label>
+                   <Input 
+                      type="number" inputMode="decimal"
+                      value={temperatureC} 
+                      onChange={e => setTemperatureC(e.target.value)}
+                      placeholder="Ej: 27"
+                      className="h-12 rounded-xl bg-background/50 border-none font-bold" 
+                   />
+                </div>
+             </div>
+          </motion.div>
+
           {/* Section: Observaciones (a lo ancho en escritorio) */}
           <motion.div variants={itemVariants} className="space-y-4 form-col-span-2">
              <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground ml-1">Relato de la Captura</h2>
@@ -537,6 +687,30 @@ export function AddCaptureForm() {
           options={WEATHER_OPTIONS.map(w => ({ value: w.label, label: w.label }))}
           selectedValue={weatherConditions}
           onSelect={setWeatherConditions}
+       />
+
+       {/* V5 Fase D (P3): selectores de jornada abierta y dirección del viento */}
+       <SelectionDrawer
+          open={showRoundDropdown}
+          onOpenChange={setShowRoundDropdown}
+          title="Jornada abierta"
+          description="La captura se anota a la jornada — su velocidad nace con la distancia y hora de suelta."
+          options={openRounds.map(r => ({
+             value: r.id,
+             label: `Jornada ${r.number}${r.distanceKm != null ? ` · ${r.distanceKm} km` : ''}`,
+             description: r.releasePoint ?? undefined,
+          }))}
+          selectedValue={roundId}
+          onSelect={setRoundId}
+       />
+
+       <SelectionDrawer
+          open={showWindDropdown}
+          onOpenChange={setShowWindDropdown}
+          title="Dirección del viento"
+          options={WIND_DIRECTIONS.map(d => ({ value: d, label: d }))}
+          selectedValue={windDirection}
+          onSelect={setWindDirection}
        />
     </div>
   );

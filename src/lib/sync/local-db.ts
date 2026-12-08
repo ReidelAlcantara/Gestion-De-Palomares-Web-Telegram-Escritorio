@@ -39,6 +39,11 @@ class PalomaLocalDb extends Dexie {
   catalog!: Table<SyncRow, string>;
   profile!: Table<SyncRow, string>;
   global_cache!: Table<GlobalCacheRow, string>;
+  // V5 Fase D (P3): espejo de Capturas pro — temporadas, jornadas y
+  // entrenamientos (delta por cursor, mismas garantías del resto)
+  seasons!: Table<SyncRow, string>;
+  rounds!: Table<SyncRow, string>;
+  trainings!: Table<SyncRow, string>;
   outbox!: Table<OutboxRow, number>;
   dlq!: Table<DeadLetterRow, number>;
   meta!: Table<MetaRow, string>;
@@ -92,6 +97,16 @@ class PalomaLocalDb extends Dexie {
             if (row.conflictRounds === undefined) row.conflictRounds = 0;
           });
       });
+    // V5 Fase D (P3): tablas NUEVAS de Capturas pro (Dexie aplica la
+    // adición sin tocar los datos de las versiones 1-4). Los índices
+    // cubren las consultas del módulo: jornadas por temporada/estado y
+    // entrenamientos por fecha; las capturas siguen resolviéndose por
+    // su tabla y roundId en la fila.
+    this.version(5).stores({
+      seasons: 'id, updatedAt, deletedAt',
+      rounds: 'id, updatedAt, seasonId, status, date',
+      trainings: 'id, updatedAt, date',
+    });
   }
 }
 
@@ -222,6 +237,10 @@ export class DexieStore implements LocalStore {
       db.transactions.clear(),
       db.catalog.clear(),
       db.profile.clear(),
+      // V5 Fase D (P3): el wipe del espejo incluye las entidades nuevas
+      db.seasons.clear(),
+      db.rounds.clear(),
+      db.trainings.clear(),
       db.outbox.clear(),
       db.dlq.clear(),
       db.meta.clear(),
@@ -341,6 +360,11 @@ export class DexieStore implements LocalStore {
         db.transactions,
         db.catalog,
         db.profile,
+        // V5 Fase D (P3): las entidades de Capturas pro cubiertas por la
+        // transacción atómica outbox + proyección (OFF-02)
+        db.seasons,
+        db.rounds,
+        db.trainings,
         db.outbox,
         db.meta,
       ],

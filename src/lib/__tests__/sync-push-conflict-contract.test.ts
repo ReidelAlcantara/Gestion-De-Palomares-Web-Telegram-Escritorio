@@ -67,6 +67,11 @@ vi.mock('@/lib/db', () => {
     treatment: makeModel(() => state.treatments),
     transaction: makeModel(() => [] as Row[]),
     marketListing: makeModel(() => [] as Row[]),
+    // V5 Fase D (P3): entidades de Capturas pro — el conteo de cuota del
+    // push las consulta para usuarios Free (mock de lista vacía)
+    season: makeModel(() => [] as Row[]),
+    round: makeModel(() => [] as Row[]),
+    training: makeModel(() => [] as Row[]),
     user: {
       ...makeModel(() => state.users),
       findUnique: async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
