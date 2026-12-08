@@ -335,6 +335,42 @@ export function TreatmentDetailScreen() {
              </motion.div>
           </div>
 
+          {/* V5 Fase C (P2-2): período de retirada — ventana en que los
+              ejemplares tratados no pueden competir (días + fecha de
+              liberación; la compuerta de inscripción usa esta ventana). */}
+          {(treatment.withdrawalDays ?? 0) > 0 && (
+            <motion.div variants={itemVariants} className="glass-card rounded-[2rem] p-5 border border-orange-500/20 relative overflow-hidden">
+               <div className="absolute bottom-0 left-0 size-24 bg-orange-500/10 rounded-full blur-3xl -ml-8 -mb-8" />
+               <div className="flex items-center justify-between relative z-10">
+                  <div className="space-y-1">
+                     <p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground opacity-60">Período de Retirada</p>
+                     <p className="text-xs font-black uppercase tracking-wide text-foreground">
+                        {treatment.withdrawalDays} días tras la última dosis
+                     </p>
+                     {treatment.withdrawalUntil && (
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                           Liberación: {formatDate(treatment.withdrawalUntil)}
+                        </p>
+                     )}
+                  </div>
+                  <div className="text-right space-y-1">
+                     {treatment.inWithdrawal ? (
+                       <Badge className="h-6 rounded-lg px-2.5 font-black uppercase tracking-widest text-[9px] border-0 bg-orange-500 text-white">
+                          ⛔ En Retirada
+                       </Badge>
+                     ) : (
+                       <Badge className="h-6 rounded-lg px-2.5 font-black uppercase tracking-widest text-[9px] border-0 bg-emerald-500/10 text-emerald-600">
+                          Retirada Cumplida
+                       </Badge>
+                     )}
+                     <p className="text-[8px] font-bold uppercase tracking-wider text-muted-foreground/60">
+                        Valor orientativo — ajustable a tu federación
+                     </p>
+                  </div>
+               </div>
+            </motion.div>
+          )}
+
           {/* Alcance / Pacientes */}
           <motion.div variants={itemVariants} className="space-y-4">
              <div className="flex items-center justify-between px-1">

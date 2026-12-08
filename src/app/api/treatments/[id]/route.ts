@@ -54,6 +54,11 @@ export async function GET(
     const elapsedDays = Math.max(0, Math.ceil((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
     const progress = Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)));
     const isActive = today >= start && today <= end;
+    // V5 Fase C (P2-2): detalle con la retirada — snapshot de días + ventana
+    // (activa HOY enciende el badge «En retirada» en la pantalla).
+    const inWithdrawal = treatment.withdrawalUntil
+      ? treatment.withdrawalUntil.getTime() > today.getTime()
+      : false;
 
     return NextResponse.json({
       id: treatment.id,
@@ -67,6 +72,9 @@ export async function GET(
       veterinarian: treatment.veterinarian,
       observations: treatment.observations,
       isAllLoft: treatment.isAllLoft,
+      withdrawalDays: treatment.withdrawalDays,
+      withdrawalUntil: treatment.withdrawalUntil ? treatment.withdrawalUntil.toISOString() : null,
+      inWithdrawal,
       createdAt: treatment.createdAt.toISOString(),
       updatedAt: treatment.updatedAt.toISOString(),
       progress,

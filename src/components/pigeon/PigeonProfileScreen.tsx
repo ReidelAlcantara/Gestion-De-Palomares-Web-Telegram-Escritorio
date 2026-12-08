@@ -32,6 +32,7 @@ import {
   Zap,
   Share2,
   Dna,
+  Stethoscope,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -172,6 +173,17 @@ export function PigeonProfileScreen() {
     coi: number;
     commonAncestors: { id: string; name: string; viaFather: number; viaMother: number }[];
   } | null>(null);
+  // V5 Fase C (P2-6): historia clínica consolidada — retirada activa,
+  // tratamientos del historial y próximas citas preventivas. Online
+  // por diseño (agrega en servidor); sin conexión la tarjeta no
+  // aparece y el perfil v4 queda intacto (misma filosofía que COI).
+  const [healthSummary, setHealthSummary] = useState<{
+    withdrawal: { inWithdrawal: boolean; until: string | null; daysRemaining: number; medication: string | null; disease: string | null };
+    activeTreatments: number;
+    totalTreatments: number;
+    recentIncidents: { id: string; summary: string; createdAt: string }[];
+    upcomingAppointments: { protocolId: string; name: string; medication: string; date: string }[];
+  } | null>(null);
 
   // Formulario
   const [isEditing, setIsEditing] = useState(false);
@@ -270,6 +282,7 @@ export function PigeonProfileScreen() {
       // nuevos opcionales) y el COI se pide aparte.
       setPedigree(null);
       setCoiData(null);
+      setHealthSummary(null);
       try {
         const pedRes = await apiFetch(`/api/pigeons/${selectedPigeonId}/pedigree`);
         if (pedRes.ok) setPedigree(await pedRes.json());
@@ -286,6 +299,17 @@ export function PigeonProfileScreen() {
           }
         }
       } catch { /* COI opcional */ }
+      // V5 Fase C (P2-6): resumen de salud del ejemplar (retirada +
+      // historia + citas preventivas). No bloquea el perfil.
+      try {
+        const hsRes = await apiFetch(`/api/pigeons/${selectedPigeonId}/health-summary`);
+        if (hsRes.ok) {
+          const hsJson = await hsRes.json();
+          if (hsJson && (hsJson.totalTreatments > 0 || hsJson.upcomingAppointments?.length > 0)) {
+            setHealthSummary(hsJson);
+          }
+        }
+      } catch { /* resumen de salud opcional */ }
     } catch { toast.error('Error al cargar datos'); }
     finally { setIsLoading(false); }
   }, [selectedPigeonId]);
@@ -710,6 +734,77 @@ export function PigeonProfileScreen() {
                           COI &lt; 6.25 %: abierto · 6.25–12.5 %: línea de cría · &gt; 12.5 %: alto —
                           decisión del criador.
                         </p>
+                      </div>
+                    )}
+                    {/* V5 Fase C (P2-6): tarjeta «Salud» — historia clínica
+                        consolidada: retirada activa (con medicamento que la
+                        causa), episodios recientes y próximas citas del
+                        calendario preventivo que le aplican. */}
+                    {healthSummary && (
+                      <div className="glass-card p-5 rounded-2xl space-y-3">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                          <Stethoscope className="size-3 text-orange-500" /> Salud · Historia clínica
+                        </p>
+                        {healthSummary.withdrawal.inWithdrawal && healthSummary.withdrawal.until ? (
+                          <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 space-y-1">
+                            <p className="text-xs font-black text-orange-600 dark:text-orange-400 uppercase tracking-wide">
+                              ⛔ En retirada — no compite hasta{' '}
+                              {new Date(healthSummary.withdrawal.until).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                            </p>
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+                              {healthSummary.withdrawal.daysRemaining} días restantes ·{' '}
+                              {healthSummary.withdrawal.medication} ({healthSummary.withdrawal.disease})
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Sin retirada activa — apto para competición
+                          </p>
+                        )}
+                        <div className="flex items-center gap-4 text-[9px] font-black uppercase tracking-widest text-muted-foreground">
+                          <span>
+                            <span className="text-foreground">{healthSummary.activeTreatments}</span> activos
+                          </span>
+                          <span>
+                            <span className="text-foreground">{healthSummary.totalTreatments}</span> del historial
+                          </span>
+                        </div>
+                        {healthSummary.recentIncidents.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/70">
+                              Últimos episodios
+                            </p>
+                            {healthSummary.recentIncidents.slice(0, 3).map((inc) => (
+                              <div
+                                key={inc.id}
+                                className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-[10px] font-bold flex justify-between items-center gap-2"
+                              >
+                                <span className="truncate">{inc.summary}</span>
+                                <span className="text-muted-foreground shrink-0">
+                                  {new Date(inc.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {healthSummary.upcomingAppointments.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/70">
+                              Próximas citas preventivas
+                            </p>
+                            {healthSummary.upcomingAppointments.slice(0, 3).map((appt) => (
+                              <div
+                                key={`${appt.protocolId}-${appt.date}`}
+                                className="px-2.5 py-1.5 rounded-lg bg-orange-500/5 border border-orange-500/10 text-[10px] font-bold flex justify-between items-center gap-2"
+                              >
+                                <span className="truncate">{appt.name}</span>
+                                <span className="text-orange-600 dark:text-orange-400 shrink-0">
+                                  {new Date(appt.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                     {/* v4.4.0: pedigree visual (5 generaciones desde V5

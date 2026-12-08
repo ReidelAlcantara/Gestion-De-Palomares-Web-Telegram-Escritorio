@@ -4,6 +4,88 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.29.0] — 2026-12-09: Fase C de la V5 «Salud 2.0» — calendario sanitario con recordatorios por bot, período de retirada y botiquín
+
+#### Contexto
+Tercer bloque de la transformación V5: pilar P2 «Salud 2.0» (plan maestro `docs/plan-v5.md`
+§6.2). De tratar enfermedades a prevenirlas y a competir limpio. Criterios de salida: la retirada
+bloquea la inscripción (probado por suite) y el calendario genera recordatorios por el bot
+existente. Migración puramente aditiva y reversible (`withdrawalDays/withdrawalUntil` en
+tratamientos + tablas `health_protocols`/`health_protocol_pigeons`/`medication_stock`), validada
+en rama efímera de Neon; ningún dato v4 se reescribe.
+
+#### Cambios
+- **Calendario sanitario anual (P2-1, Tratamientos → Prevención)**: planes preventivos
+  recurrentes para todo el palomar o un grupo (p. ej. vacunación paramixo anual,
+  desparasitación pre-temporada, ciclos de tricomoniasis) con próxima cita, pausa/reanudación y
+  recordatorio automático por el bot de Telegram. Los recordatorios se materializan como
+  `Notification HEALTH_PROTOCOL` (idempotentes por `protocol:{id}:{fecha}`) que el MISMO
+  pipeline de 15 min ya entrega — cero infraestructura nueva (Vercel Hobby conserva sus 2 crons).
+  Free: 1 plan activo; Pro: ilimitados.
+- **Período de retirada (P2-2, Todos)**: cada medicamento del vademécum con días de retirada
+  orientativos (antimicrobianos 10 días por la referencia del sector — Zwijnenberg 1992;
+  ajustables por tratamiento a la norma de la federación). Al registrar el tratamiento se
+  persiste el snapshot (`withdrawalDays` + `withdrawalUntil` = fin + días) y la UI marca la
+  ventana: chip «⛔ Retirada hasta…» en la tarjeta, ficha con fecha de liberación, tarjeta
+  «Salud» del perfil con días restantes y `/api/health/withdrawal-status` para el «aviso al
+  inscribir». La COMPUERTA `assertNoWithdrawal` (núcleo puro `withdrawal-core.ts`) queda montada
+  para las inscripciones de torneos (Fase E) con pruebas de bloqueo y liberación exacta al
+  vencer — además recalcula en memoria las ventanas de la historia v4 (columna nueva a null).
+- **Botiquín de medicamentos (P2-3, Pro)**: lotes de frascos/sobres con fecha de vencimiento,
+  estados `ok/expiring(≤30d)/expired`, avisos de faltantes y consumo DERIVADO de los
+  tratamientos: cada curso descuenta 1 unidad del lote FEFO que case (dentro de la misma
+  transacción — si el resto falla, el descuento también revierte).
+- **Biblioteca médica ampliada (P2-5, Todos)**: las 9 fichas de enfermedades pasan a 14, cada
+  una con prevención y guía por temporada; el catálogo de medicamentos trae vía de
+  administración y retirada. Semilla versionada `src/lib/vademecum.ts` (VADEMECUM_VERSION=2)
+  servida por el contrato de `/api/treatments/medical-knowledge` con campos NUEVOS aditivos —
+  el contrato v4 sigue intacto.
+- **Historia clínica consolidada (P2-6, Todos)**: `/api/pigeons/[id]/health-summary` agrega
+  retirada activa, tratamientos activos/totales, últimos episodios (sobre el historial
+  permanente) y próximas citas preventivas que aplican al ejemplar (todo el palomar o su
+  grupo) — tarjeta «Salud» en el perfil.
+- **Offline-first intacto**: los tratamientos ganan el campo de retirada en el espejo
+  (`withdrawalDays` en whitelist del sync push; ventana recalculada en el adaptador con la
+  MISMA fórmula del núcleo puro — el chip enciende sin red). Protocolos y botiquín se declaran
+  como funciones ONLINE (avisos honestos en su pestaña; los tratamientos siguen registrables
+  sin conexión).
+- **Técnica**: migración `20261209120000_v5_fase_c_salud` (incluye `ALTER TYPE
+  NotificationType ADD VALUE 'HEALTH_PROTOCOL'`); +70 pruebas (vademécum, motor de retirada con
+  compuerta, ocurrencias/tick idempotente, rutas de protocolos/stock/estado, contrato GET de
+  tratamientos) → suite 1.220 verde; workflow `notifications-cron.yml` llama al tick
+  `/api/health/protocols/materialize` antes de procesar la cola.
+
+---
+
+## [4.28.0] — 2026-12-08: Fase B de la V5 «Genética» — COI tabular de 5 generaciones, planificador de cruces con explicación y pedigrí extendido
+
+#### Contexto
+Segundo bloque de la transformación V5: pilar P1 «Genética y pedigrí avanzado» (plan maestro
+`docs/plan-v5.md` §6.1). Del árbol genealógico al COI cuantificado. Criterio de salida: casos
+textbook verdes, PDF de 5 generaciones y planificador que recomienda con explicación. Migración
+puramente aditiva (linajes, cache de parentesco, fenotipo en `Pigeon`), validada en rama efímera
+de Neon antes de tocar producción. *Entrada registrada retroactivamente en 4.29.0 (omisión
+corregida de la Fase B).*
+
+#### Cambios
+- **COI del ejemplar**: algoritmo tabular de Wright sobre 5 generaciones, tarjeta «Genética» en
+  el perfil (con los ancestros comunes que lo causan) y sección en el PDF de ficha. Cálculo
+  cacheado en `Pigeon.coi` y refrescado por el trabajo programado `/api/genetics/recompute`
+  (05:30 UTC, vercel.json) — cero coste en las lecturas del usuario.
+- **Planificador de Cruces (Pro, Reproducción → ADN)**: evalúa todas las parejas posibles del
+  ancla contra los elegibles libres, las ordena de MENOS a MÁS consanguinidad esperada de camada
+  y explica cada recomendación (ancestros compartidos, generación por vía, mismo linaje).
+  Informa, nunca bloquea.
+- **Pedigrí de 5 generaciones**: extensión del árbol de 3 a 5 (31 posiciones) con sección
+  plegable «Profundidad de línea» en móvil; PDF gen 4-5 + sección «Genética · COI».
+- **COI de pareja en el formulario de cría** (número exacto antes de registrar el cruce),
+  **linajes** (catálogo CRUD + campo en `Pigeon`), **fenotipo** (ojo/plumaje) y **cache de COI
+  por pareja** con sellos de vigencia.
+- **Técnica**: migración `20261208120000_v5_fase_b_genetica`; +31 pruebas (motor canónico
+  0.25/0.125/0.0625/0.375, cache, pedigrí 4-5, orden del planificador) → suite 1.150 verde.
+
+---
+
 ## [4.27.0] — 2026-12-07: Fase A de la V5 «Cimientos» — i18n ES/EN con selección manual + Equipo del Palomar (cuidadores invitados)
 
 #### Contexto

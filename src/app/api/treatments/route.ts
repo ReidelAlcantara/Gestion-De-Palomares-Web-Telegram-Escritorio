@@ -15,6 +15,11 @@ import { extractUserId } from "@/lib/auth";
 import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from "@/lib/freemium";
 import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_LIST_LIMIT } from "@/lib/pagination";
 import { generateTreatmentPlans } from "@/lib/notifications";
+// V5 Fase C (P2-2): resolución de la retirada al crear (vademécum o input)
+// y estado derivado para el listado.
+import { resolveWithdrawalFor, isWithdrawalActive } from "@/lib/withdrawal";
+// V5 Fase C (P2-3): consumo del botiquín dentro de la misma transacción.
+import { consumeStockOnTreatment } from "@/lib/medication-stock";
 
 // ============================================
 // GET /api/treatments - Listar tratamientos
@@ -136,6 +141,11 @@ export async function GET(request: NextRequest) {
       );
       const isActive = today >= start && today <= end;
 
+      // V5 Fase C (P2-2): retirada del listado — días del snapshot y
+      // ventana (activa HOY → la UI enciende el badge «En retirada»);
+      // los tratamientos v4 sin retirada llegan como días 0 (aditivo).
+      const inWithdrawal = isWithdrawalActive(t.withdrawalUntil, today);
+
       return {
         id: t.id,
         disease: t.disease,
@@ -148,6 +158,9 @@ export async function GET(request: NextRequest) {
         veterinarian: t.veterinarian,
         observations: t.observations,
         isAllLoft: t.isAllLoft,
+        withdrawalDays: t.withdrawalDays,
+        withdrawalUntil: t.withdrawalUntil ? t.withdrawalUntil.toISOString() : null,
+        inWithdrawal,
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
         progress,
@@ -225,6 +238,10 @@ export async function POST(request: NextRequest) {
       isAllLoft,
       veterinarian,
       observations,
+      // V5 Fase C (P2-2): días de retirada explícitos del formulario
+      // (prefill del vademécum, ajustables por el criador). Opcional:
+      // sin input manda el default del vademécum.
+      withdrawalDays,
     } = body;
 
     // Validaciones de campos requeridos
@@ -310,6 +327,12 @@ export async function POST(request: NextRequest) {
       1,
       Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
     );
+
+    // V5 Fase C (P2-2): snapshot de retirada — días explícitos o default
+    // del vademécum, + ventana precalculada (endDate + días). Se guarda
+    // CONGELADO para que revisiones futuras del catálogo no reescriban
+    // la historia clínica de tratamientos ya hechos.
+    const withdrawal = resolveWithdrawalFor(medication.trim(), end, withdrawalDays);
 
     // Verificar duplicados si se seleccionan palomas específicas
     // v4.3.1 (hallazgo del informe): el check de duplicados corría
@@ -398,6 +421,10 @@ export async function POST(request: NextRequest) {
           startDate: start,
           endDate: end,
           duration,
+          // V5 Fase C (P2-2): snapshot de retirada persistido con el
+          // tratamiento (días + ventana precalculada).
+          withdrawalDays: withdrawal.withdrawalDays,
+          withdrawalUntil: withdrawal.withdrawalUntil,
           veterinarian: veterinarian?.trim() || null,
           observations: observations?.trim() || null,
           isAllLoft: !!isAllLoft,
@@ -409,6 +436,12 @@ export async function POST(request: NextRequest) {
               : undefined,
         },
       });
+
+      // V5 Fase C (P2-3): consumo derivado del botiquín — 1 unidad del
+      // lote FEFO que case por medicamento, DENTRO de la misma tx (si
+      // algo anterior falla, el descuento también revierte). Sin lote
+      // que case: no consume (stock opcional por medicamento).
+      await consumeStockOnTreatment(tx, user.id, medication.trim());
 
       // Si es para todo el palomar, registrar en historial de todas las palomas activas
       if (isAllLoft) {
@@ -490,6 +523,12 @@ export async function POST(request: NextRequest) {
         ...treatment,
         startDate: treatment.startDate.toISOString(),
         endDate: treatment.endDate.toISOString(),
+        // V5 Fase C (P2-2): respuesta con la retirada resuelta (días +
+        // ventana) para que el formulario la confirme al usuario.
+        withdrawalDays: withdrawal.withdrawalDays,
+        withdrawalUntil: withdrawal.withdrawalUntil
+          ? withdrawal.withdrawalUntil.toISOString()
+          : null,
         createdAt: treatment.createdAt.toISOString(),
         updatedAt: treatment.updatedAt.toISOString(),
         pigeonCount: isAllLoft ? -1 : pigeonIds?.length || 0,

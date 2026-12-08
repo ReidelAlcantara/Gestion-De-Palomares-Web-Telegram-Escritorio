@@ -55,6 +55,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      # V5 Fase C (P2-1): antes de procesar la cola, materializar los
+      # recordatorios del calendario sanitario (idempotente por
+      # occurrenceKey). Así los planes preventivos entran por el MISMO
+      # pipeline del bot cada 15 min, sin infraestructura adicional.
+      - name: Materializar calendario sanitario
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "ERROR: APP_URL no configurado en GitHub Secrets"
+            exit 1
+          fi
+          AUTH_HEADER=""
+          if [ -n "$CRON_SECRET" ]; then
+            AUTH_HEADER="Authorization: Bearer $CRON_SECRET"
+          fi
+          echo "Llamando $APP_URL/api/health/protocols/materialize..."
+          # Best-effort: si el tick falla, el paso de notificaciones
+          # igual corre (los recordatorios se materializan en el ciclo
+          # siguiente — la idempotencia lo hace seguro).
+          curl -s --max-time 30 \
+            -H "$AUTH_HEADER" \
+            "$APP_URL/api/health/protocols/materialize" || \
+            echo "WARN: tick del calendario sanitario falló (se reintenta en 15 min)"
+
       - name: Call notifications endpoint
         id: call
         env:

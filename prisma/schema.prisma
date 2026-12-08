@@ -75,6 +75,11 @@ enum NotificationType {
   TREATMENT_DAILY
   TREATMENT_END
   TREATMENT_MISSED
+  // V5 Fase C (plan V5 §6.2 P2-1): recordatorio de aplicación de un
+  // protocolo sanitario preventivo (calendario sanitario anual). Se
+  // materializa por el tick de 15 min y viaja por el MISMO pipeline del
+  // bot (scheduledAt + PENDING → /api/notifications/process-pending).
+  HEALTH_PROTOCOL
   GENERAL
 }
 
@@ -218,6 +223,11 @@ model User {
   lineages     Lineage[] // Linajes de cría nombrados (P1)
   kinshipCache PigeonKinshipCache[] // Cache de COI de parejas evaluadas (P1)
 
+  // V5 Fase C (plan V5 §5 P2, Salud 2.0): planes preventivos del
+  // calendario sanitario anual e inventario de medicamentos del palomar.
+  healthProtocols HealthProtocol[] // Protocolos sanitarios preventivos (P2-1)
+  medicationStock MedicationStock[] // Frascos/sobres del stock (P2-3)
+
   @@map("users")
 }
 
@@ -268,6 +278,9 @@ model Pigeon {
   maleFosterBreedings   Breeding[]             @relation("MaleFosterBreeding") // Reproducciones donde es macho corredor (foster)
   femaleFosterBreedings Breeding[]             @relation("FemaleFosterBreeding") // Reproducciones donde es hembra corredora (foster)
   treatmentPigeons      TreatmentPigeon[] // Asociaciones con tratamientos médicos
+  // V5 Fase C (P2-1): membresías en protocolos preventivos cuando el
+  // plan no es para todo el palomar (grupo de destinatarios).
+  protocolPigeons       HealthProtocolPigeon[] // Asociaciones con planes preventivos
   captures              Capture[]              @relation("Capturer") // Capturas realizadas por esta paloma
   profileHistory        PigeonProfileHistory[] // Historial permanente del perfil (NUNCA se elimina)
   transactions          Transaction[]          @relation("PigeonTransaction") // Transacciones donde esta paloma fue vendida/comprada
@@ -401,21 +414,30 @@ model Breeding {
 // Cada tratamiento genera TreatmentPlans (recordatorios programados).
 // ============================================
 model Treatment {
-  id           String    @id @default(cuid())
-  userId       String // FK al usuario propietario (requerido)
-  disease      String // Nombre de la enfermedad/condición a tratar
-  medication   String // Nombre del medicamento recetado
-  dosage       String // Dosis indicada (ej: "5ml por paloma")
-  frequency    String // Frecuencia de administración (ej: "cada 12h", "diario")
-  startDate    DateTime // Fecha de inicio del tratamiento
-  endDate      DateTime // Fecha de finalización del tratamiento
-  duration     Int // Duración total en días (auto-calculada: endDate - startDate)
-  veterinarian String? // Nombre del veterinario que recetó (opcional)
-  observations String? // Observaciones adicionales del usuario
-  isAllLoft    Boolean   @default(false) // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
-  createdAt    DateTime  @default(now()) // Fecha de creación del registro
-  updatedAt    DateTime  @updatedAt // Fecha de última actualización
-  deletedAt    DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  id              String    @id @default(cuid())
+  userId          String // FK al usuario propietario (requerido)
+  disease         String // Nombre de la enfermedad/condición a tratar
+  medication      String // Nombre del medicamento recetado
+  dosage          String // Dosis indicada (ej: "5ml por paloma")
+  frequency       String // Frecuencia de administración (ej: "cada 12h", "diario")
+  startDate       DateTime // Fecha de inicio del tratamiento
+  endDate         DateTime // Fecha de finalización del tratamiento
+  duration        Int // Duración total en días (auto-calculada: endDate - startDate)
+  veterinarian    String? // Nombre del veterinario que recetó (opcional)
+  observations    String? // Observaciones adicionales del usuario
+  isAllLoft       Boolean   @default(false) // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
+  // V5 Fase C (plan V5 §6.2 P2-2, «período de retirada»): días que el
+  // ejemplar NO puede competir tras la última administración. Se
+  // captura como SNAPSHOT al crear el tratamiento (valor del vademécum
+  // o ajuste manual del usuario) para que futuras revisiones del catálogo
+  // no reescriban la historia clínica; withdrawalUntil es endDate + días,
+  // precalculada para que la compuerta de inscripción y los listados
+  // filtren con un solo campo indexado sin recomputar por fila.
+  withdrawalDays  Int       @default(0) // Días de retirada (0 = sin retirada)
+  withdrawalUntil DateTime? // Fin de la ventana de retirada (null si 0 días)
+  createdAt       DateTime  @default(now()) // Fecha de creación del registro
+  updatedAt       DateTime  @updatedAt // Fecha de última actualización
+  deletedAt       DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
@@ -427,6 +449,10 @@ model Treatment {
   @@index([startDate]) // Filtrado por fecha de inicio
   @@index([endDate]) // Filtrado por fecha de fin
   @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  // V5 Fase C (P2-2): la compuerta de retirada filtra por la ventana
+  // (withdrawalUntil > fecha objetivo) — índice compuesto por usuario
+  // para el escaneo de la inscripción y el estado por ejemplar.
+  @@index([userId, withdrawalUntil])
   @@map("treatments")
 }
 
@@ -1370,4 +1396,101 @@ model PigeonKinshipCache {
   @@unique([userId, aId, bId]) // Una fila por pareja y usuario
   @@index([userId, computedAt]) // Limpieza/evicción por antiguos
   @@map("pigeon_kinship_cache")
+}
+
+// ============================================
+// V5 FASE C — PROTOCOLO SANITARIO PREVENTIVO (P2-1, plan V5 §6.2)
+// ============================================
+// Plan preventivo por temporada del calendario sanitario anual: p. ej.
+// «vacunación paramixo anual», «desparasitación pre-temporada», «ciclo
+// mensual contra tricomoniasis». Es una PLANTILLA RECURRENTE, no un
+// tratamiento aplicado: ancla la primera aplicación (anchorDate) y se
+// repite cada intervalDays. El tick de 15 min materializa cada
+// ocurrencia como Notification (HEALTH_PROTOCOL) → el bot la entrega.
+// Cuando el criador APLICA el protocolo, registra el tratamiento
+// correctivo real (mismo formulario de siempre) — el protocolo solo
+// recuerda, nunca duplica la historia clínica.
+// Ámbito: todo el palomar (isAllLoft) o grupo de ejemplares (tabla
+// pivote health_protocol_pigeons), igual patrón que Treatment.
+// ============================================
+model HealthProtocol {
+  id             String   @id @default(cuid())
+  userId         String // Dueño del plan (FK a users)
+  name           String // Nombre del plan (ej: «Vacunación anual paramixo»)
+  medication     String // Medicamento preventivo del vademécum o libre
+  dosage         String? // Dosis orientativa de la aplicación
+  intervalDays   Int // Periodicidad de la aplicación en días (365 = anual)
+  anchorDate     DateTime // Fecha de referencia de la primera aplicación
+  isAllLoft      Boolean  @default(true) // ¿Se aplica a todo el palomar?
+  withdrawalDays Int      @default(0) // Retirada orientativa al aplicar (vademécum)
+  active         Boolean  @default(true) // Activo (pausable sin borrar historia)
+  notes          String? // Notas del criador
+  createdAt      DateTime @default(now()) // Creación
+  updatedAt      DateTime @updatedAt // Última edición
+
+  // Relaciones
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  protocolPigeons HealthProtocolPigeon[] // Ejemplares del grupo (si !isAllLoft)
+
+  @@index([userId, active, anchorDate]) // Listado del calendario por usuario
+  @@index([userId, updatedAt]) // Auditoría/listado reciente
+  @@map("health_protocols")
+}
+
+// ============================================
+// V5 FASE C — PIVOTE PROTOCOLO-PALOMA (grupo destinatario, P2-1)
+// ============================================
+// Solo se usa cuando isAllLoft = false: vincula el plan preventivo a
+// un subconjunto de ejemplares (p. ej. solo los corredores de temporada).
+// @@unique evita duplicar un ejemplar en el mismo plan. Borrado por
+// cascada al eliminar protocolo o paloma (la paloma no pierde historia
+// porque el protocolo nunca escribe en el perfil — solo notifica).
+// ============================================
+model HealthProtocolPigeon {
+  id         String   @id @default(cuid())
+  protocolId String // FK al protocolo preventivo
+  pigeonId   String // FK a la paloma destinataria
+  createdAt  DateTime @default(now()) // Fecha de la asociación
+
+  protocol HealthProtocol @relation(fields: [protocolId], references: [id], onDelete: Cascade)
+  pigeon   Pigeon         @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([protocolId, pigeonId]) // Un ejemplar solo una vez por plan
+  @@index([protocolId]) // Búsqueda por protocolo
+  @@index([pigeonId]) // Búsqueda por paloma
+  @@map("health_protocol_pigeons")
+}
+
+// ============================================
+// V5 FASE C — STOCK DE MEDICAMENTOS (P2-3, plan V5 §6.2)
+// ============================================
+// Inventario de frascos y sobres del botiquín con fecha de vencimiento.
+// El consumo se DERIVA de los tratamientos registrados: al crear un
+// tratamiento se descuenta 1 unidad del lote vigente que coincida por
+// medicamento (convención documentada — un curso de tratamiento consume
+// un frasco/sobre). Función Pro (plan V5 §6.2 P2-3): la creación de
+// lotes pasa por el guard requireProFeature; el consumo derivado corre
+// en TODA creación de tratamiento (un Free no tiene lotes → no consume).
+// soft delete (deletedAt) para no romper el historial de consumos
+// visibles en la tarjeta de tratamiento.
+// ============================================
+model MedicationStock {
+  id              String    @id @default(cuid())
+  userId          String // Dueño del botiquín (FK a users)
+  medication      String // Nombre del medicamento (match con Treatment.medication)
+  presentation    String    @default("FRASCO") // Presentación: FRASCO | SOBRE | TABLETA | OTRO (validación en código, lista cerrada)
+  quantity        Int       @default(0) // Unidades actuales en el botiquín
+  initialQuantity Int       @default(0) // Unidades al abrir el lote (derivado del consumo total visible)
+  expiryDate      DateTime? // Fecha de vencimiento del lote (aviso de caducidad)
+  notes           String? // Notas del lote
+  deletedAt       DateTime? // Soft delete: liberar el lote sin romper historia
+  createdAt       DateTime  @default(now()) // Creación
+  updatedAt       DateTime  @updatedAt // Última edición (consumos incluidos)
+
+  // Relaciones
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, deletedAt, medication]) // Listado activo + match por medicamento
+  @@index([userId, expiryDate]) // Avisos de vencimiento
+  @@map("medication_stock")
 }
