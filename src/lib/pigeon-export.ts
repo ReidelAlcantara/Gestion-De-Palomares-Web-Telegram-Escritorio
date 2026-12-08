@@ -45,8 +45,8 @@ export interface PigeonExportData {
   createdAt: string;
   // v4.4.0: token del enlace público (null/undefined = sin enlace)
   shareToken?: string | null;
-  // v4.4.0: árbol de 3 generaciones (opcional — el PDF imprime la
-  // sección de abuelos solo si llega)
+  // v4.4.0: árbol genealógico (opcional — el PDF imprime la sección
+  // de abuelos solo si llega)
   pedigree?: {
     father: { name: string } | null;
     mother: { name: string } | null;
@@ -54,7 +54,16 @@ export interface PigeonExportData {
     paternalGrandmother: { name: string } | null;
     maternalGrandfather: { name: string } | null;
     maternalGrandmother: { name: string } | null;
+    // V5 Fase B (P1): generaciones 4-5 (opcional — los espejos
+    // offline viejos no las traen; el PDF las imprime si llegan).
+    // Contrato tolerante: array con posibles huecos null (el PDF
+    // los filtra al imprimir)
+    greatGrandparents?: ({ name: string } | null)[] | null;
+    greatGreatGrandparents?: ({ name: string } | null)[] | null;
   } | null;
+  // V5 Fase B (P1): COI del ejemplar (si la pantalla lo cargó: la
+  // sección «Genética» del PDF se imprime solo si llega)
+  coi?: { coi: number } | null;
 }
 
 export interface BreedingExportRow {
@@ -632,6 +641,76 @@ export async function generatePigeonPdf(
       doc.text(name, gx + 4, gy + 8.8);
     });
     y += Math.ceil(grandparents.length / 2) * (gcH + 3) + 3;
+  }
+  // V5 Fase B (P1): bisabuelos (gen 4) y tatarabuelos (gen 5) —
+  // el pedigrí de 5 generaciones del plan V5. Se imprimen como
+  // líneas compactas múltiples (16 tarjetas no caben en A4): el
+  // documento CERTIFICADO de raza estilo colombófilo lista los
+  // ancestros profundos por texto. Solo si la pantalla los pasó.
+  const greats = (pigeon.pedigree?.greatGrandparents ?? []).filter(Boolean) as { name: string }[];
+  if (greats.length > 0) {
+    ensureSpace(14);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.setTextColor(INK_FAINT);
+    doc.text('GEN 4 · BISABUELOS (8 POSICIONES)', MARGIN_X, y + 4);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(INK);
+    // dos columnas de nombres, 4 por línea
+    for (let i = 0; i < greats.length; i += 2) {
+      doc.text(greats[i].name, MARGIN_X, y + 4);
+      if (greats[i + 1]) doc.text(greats[i + 1].name, MARGIN_X + CONTENT_W / 2, y + 4);
+      y += 5;
+    }
+    y += 2;
+  }
+  const greatGreats = (pigeon.pedigree?.greatGreatGrandparents ?? []).filter(Boolean) as { name: string }[];
+  if (greatGreats.length > 0) {
+    ensureSpace(14);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.setTextColor(INK_FAINT);
+    doc.text(`GEN 5 · TATARABUELOS (${greatGreats.length} REGISTRADOS)`, MARGIN_X, y + 4);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(INK);
+    // cuatro columnas de nombres compactos
+    const colW = CONTENT_W / 4;
+    for (let i = 0; i < greatGreats.length; i += 4) {
+      const row = greatGreats.slice(i, i + 4);
+      row.forEach((g, c) => doc.text(g.name, MARGIN_X + c * colW, y + 4));
+      y += 5;
+    }
+    y += 2;
+  }
+  // V5 Fase B (P1): sección «Genética» — el COI cuantificado del
+  // ejemplar (criterio de salida de la Fase B: PDF con el dato).
+  if (pigeon.coi && typeof pigeon.coi.coi === 'number') {
+    ensureSpace(16);
+    const coiPct = (pigeon.coi.coi * 100).toFixed(2);
+    doc.setFillColor('#FDF2F8');
+    doc.setDrawColor('#F9A8D4');
+    doc.setLineWidth(0.3);
+    doc.roundedRect(MARGIN_X, y, CONTENT_W, 12, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.setTextColor('#9D174D');
+    doc.text('GENÉTICA · COI (5 GENERACIONES)', MARGIN_X + 4, y + 4.4);
+    doc.setFontSize(9);
+    doc.setTextColor(INK);
+    doc.text(`${coiPct} %`, MARGIN_X + 4, y + 9.6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.6);
+    doc.setTextColor(INK_FAINT);
+    doc.text(
+      'Consanguinidad sobre el pedigrí de 5 generaciones · < 6.25 % abierto · 6.25–12.5 % línea · > 12.5 % alto',
+      MARGIN_X + 22,
+      y + 9.6
+    );
+    y += 15;
   }
   if (offspring.length > 0) {
     drawSectionTitle('Genealogía · descendencia');

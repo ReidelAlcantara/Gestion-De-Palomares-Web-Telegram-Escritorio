@@ -94,6 +94,52 @@ describe('getPedigree', () => {
     expect(await getPedigree('NOPE', 'u-1')).toBeNull();
     expect(await getPedigree('SUEGRA', 'u-1')).toBeNull();
   });
+
+  // ============================================
+  // V5 Fase B (P1): extensión a 5 generaciones — aditiva: los campos
+  // v4 (pigeon/father/mother/abuelos) siguen idénticos y los nuevos
+  // (generations/greatGrandparents/greatGreatGrandparents) llegan como
+  // arrays de 8/16 posiciones con huecos null.
+  // ============================================
+  it('V5: el contrato v4 queda intacto y añade generations=5', async () => {
+    const tree = await getPedigree('C1', 'u-1');
+    expect(tree!.generations).toBe(5);
+    expect(tree!.father?.name).toBe('Padre'); // gen 2 sin cambios
+    expect(tree!.paternalGrandfather?.name).toBe('Abuelo Paterno'); // gen 3 sin cambios
+  });
+
+  it('V5: bisabuelos (gen 4) — 8 posiciones, huecos null preservados', async () => {
+    const tree = await getPedigree('C1', 'u-1');
+    // C1 → F → GP-M/GM-F: los bisabuelos (padres de los abuelos) no
+    // existen en la familia → 8 huecos null (longitud contractual fija)
+    expect(tree!.greatGrandparents).toHaveLength(8);
+    expect(tree!.greatGrandparents!.every((n) => n === null)).toBe(true);
+  });
+
+  it('V5: bisabuelos registrados llenan su slot con id/nombre/anilla', async () => {
+    // extender la familia: BB (bisabuelo) padre de GP-M
+    FAMILY.push(
+      row('BB-M', 'Bisabuelo', 'MALE', null, null),
+      row('BB-F', 'Bisabuela', 'FEMALE', null, null)
+    );
+    // re-vincular GP-M a sus padres (mutación de la fila ya cargada)
+    const gp = FAMILY.find((r) => r.id === 'GP-M')!;
+    gp.fatherId = 'BB-M';
+    gp.motherId = 'BB-F';
+    const tree = await getPedigree('C1', 'u-1');
+    const greats = tree!.greatGrandparents!;
+    // slot 1-2 = rama del abuelo paterno → Bisabuelo/Bisabuela
+    expect(greats[0]?.name).toBe('Bisabuelo');
+    expect(greats[1]?.name).toBe('Bisabuela');
+    // resto de posiciones huecas
+    expect(greats.filter(Boolean).length).toBe(2);
+    expect(greats[2]).toBeNull();
+  });
+
+  it('V5: tatarabuelos (gen 5) — 16 posiciones; desconocidos → null', async () => {
+    const tree = await getPedigree('C1', 'u-1');
+    expect(tree!.greatGreatGrandparents).toHaveLength(16);
+  });
 });
 
 describe('getKinship', () => {

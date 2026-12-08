@@ -156,62 +156,67 @@ enum LicenseStatus {
 // vinculación con Google para sincronización.
 // ============================================
 model User {
-  id            String    @id @default(cuid())
+  id             String   @id @default(cuid())
   // v5.0 (plan QvaPay §6): nullable — las cuentas creadas vía mini-app
   // QvaPay no tienen identidad Telegram. Las cuentas Telegram
   // existentes lo conservan como dato histórico (ventana v5.0→v5.1).
-  telegramId    String?   @unique                         // ID de Telegram del usuario (único por plataforma; null si es cuenta QvaPay)
+  telegramId     String?  @unique // ID de Telegram del usuario (único por plataforma; null si es cuenta QvaPay)
   // v5.0 (plan QvaPay §6): identidad QvaPay del scope profile.
   // uuid estable que QvaPay asigna al usuario (nunca cambia);
   // username de QvaPay (@handle) para mostrarlo en la UI.
-  qvaPayUuid    String?   @unique                         // UUID del usuario QvaPay (login mini-app; lookup O(1))
-  qvaPayUsername String?                                  // @username de QvaPay (display)
-  username      String                                     // Nombre del usuario (requerido)
-  loftName      String?                                    // Nombre del palomar (opcional, configurable)
-  loftPhoto     String?                                    // URL de la foto del palomar (almacenada en Vercel Blob)
-  location      String?                                    // Ubicación geográfica del palomar
-  googleEmail   String?                                    // Email de Google vinculado para sincronización
-  googleToken   String?                                    // Token OAuth de Google para acceso a APIs
-  isDarkMode    Boolean   @default(false)                  // Preferencia de tema oscuro del usuario
-  reducedMotion Boolean   @default(false)                  // Preferencia de reducción de animaciones (accesibilidad)
+  qvaPayUuid     String?  @unique // UUID del usuario QvaPay (login mini-app; lookup O(1))
+  qvaPayUsername String? // @username de QvaPay (display)
+  username       String // Nombre del usuario (requerido)
+  loftName       String? // Nombre del palomar (opcional, configurable)
+  loftPhoto      String? // URL de la foto del palomar (almacenada en Vercel Blob)
+  location       String? // Ubicación geográfica del palomar
+  googleEmail    String? // Email de Google vinculado para sincronización
+  googleToken    String? // Token OAuth de Google para acceso a APIs
+  isDarkMode     Boolean  @default(false) // Preferencia de tema oscuro del usuario
+  reducedMotion  Boolean  @default(false) // Preferencia de reducción de animaciones (accesibilidad)
   // V5 Fase A (plan V5 §6.8 P8-2, i18n ES/EN): idioma de la interfaz
   // elegido MANUALMENTE por el usuario (no el del teléfono — backlog F9).
   // 'es' por defecto para las ~30 cuentas existentes y para el idioma
   // nativo del producto; 'en' abre la versión bilingüe. El cliente lo
   // persiste además en localStorage para arranques offline sin sesión.
-  locale        String    @default("es")                   // Idioma de la interfaz: 'es' | 'en' (selección manual)
-  tipsCompleted Boolean   @default(false)                  // Indica si el usuario completó los tips iniciales
-  tokenVersion   Int       @default(0)                      // Revocación de JWT (Fase 2): bump invalida sesiones activas
-  createdAt     DateTime  @default(now())                  // Fecha de creación del registro
-  updatedAt     DateTime  @updatedAt                      // Fecha de última actualización
+  locale         String   @default("es") // Idioma de la interfaz: 'es' | 'en' (selección manual)
+  tipsCompleted  Boolean  @default(false) // Indica si el usuario completó los tips iniciales
+  tokenVersion   Int      @default(0) // Revocación de JWT (Fase 2): bump invalida sesiones activas
+  createdAt      DateTime @default(now()) // Fecha de creación del registro
+  updatedAt      DateTime @updatedAt // Fecha de última actualización
 
   // Relaciones con otros modelos
-  pigeons           Pigeon[]                              // Palomas pertenecientes al palomar del usuario
-  pigeonPhotos      PigeonPhoto[]                         // Fotos de galería subidas por el usuario (v4.4.0)
-  breedings         Breeding[]                            // Reproducciones registradas por el usuario
-  treatments        Treatment[]                           // Tratamientos médicos creados por el usuario
-  captures          Capture[]                             // Capturas registradas por el usuario
-  transactions      Transaction[]                         // Transacciones (compras/ventas) del usuario
-  notifications     Notification[]                        // Notificaciones enviadas al usuario
-  licenses          License[]                             // Licencias asociadas al usuario
-  configurableLists ConfigurableList[]                   // Listas configurables personalizadas
-  monthlyStatistics MonthlyStatistics[]                   // Estadísticas mensuales del palomar
-  LicenseRequest    LicenseRequest[]
-  competitions      Competition[]                        // Competiciones creadas por el admin (si es admin)
-  competitionResults CompetitionResult[]                  // Resultados de sus palomas en competiciones
-  points            UserPoints?                          // Puntos acumulados
-  pointTransactions PointTransaction[]                   // Historial de transacciones de puntos
-  marketListings    MarketListing[]                      // Publicaciones de venta en el mercado
-  purchases         MarketListing[]    @relation("MarketPurchase")  // Compras realizadas en el mercado
-  emailAccount      EmailAccount?                        // Cuenta de email (login sin Telegram)
-  sessions          Session[]                            // Sesiones propias opacas (plan fase 1 — PG-05/06/10)
+  pigeons            Pigeon[] // Palomas pertenecientes al palomar del usuario
+  pigeonPhotos       PigeonPhoto[] // Fotos de galería subidas por el usuario (v4.4.0)
+  breedings          Breeding[] // Reproducciones registradas por el usuario
+  treatments         Treatment[] // Tratamientos médicos creados por el usuario
+  captures           Capture[] // Capturas registradas por el usuario
+  transactions       Transaction[] // Transacciones (compras/ventas) del usuario
+  notifications      Notification[] // Notificaciones enviadas al usuario
+  licenses           License[] // Licencias asociadas al usuario
+  configurableLists  ConfigurableList[] // Listas configurables personalizadas
+  monthlyStatistics  MonthlyStatistics[] // Estadísticas mensuales del palomar
+  LicenseRequest     LicenseRequest[]
+  competitions       Competition[] // Competiciones creadas por el admin (si es admin)
+  competitionResults CompetitionResult[] // Resultados de sus palomas en competiciones
+  points             UserPoints? // Puntos acumulados
+  pointTransactions  PointTransaction[] // Historial de transacciones de puntos
+  marketListings     MarketListing[] // Publicaciones de venta en el mercado
+  purchases          MarketListing[]     @relation("MarketPurchase") // Compras realizadas en el mercado
+  emailAccount       EmailAccount? // Cuenta de email (login sin Telegram)
+  sessions           Session[] // Sesiones propias opacas (plan fase 1 — PG-05/06/10)
 
   // V5 Fase A (plan V5 §6.8 P8-1, roles del palomar): palomares que
   // este usuario administra como dueño, y palomares ajenos donde
   // colabora como cuidador. Un usuario puede ser dueño de su palomar
   // y a la vez cuidador en otros (los roles no son excluyentes).
-  loftsOwned        LoftMember[]  @relation("LoftOwner")        // Cuidadores invitados a MI palomar (yo soy el dueño)
-  caregiverIn       LoftMember[]  @relation("LoftCaregiver")    // Membresías donde YO soy el cuidador invitado
+  loftsOwned  LoftMember[] @relation("LoftOwner") // Cuidadores invitados a MI palomar (yo soy el dueño)
+  caregiverIn LoftMember[] @relation("LoftCaregiver") // Membresías donde YO soy el cuidador invitado
+
+  // V5 Fase B (plan V5 §5 P1): linajes de cría propios del usuario y
+  // parejas ya evaluadas por el planificador (cache de resultados).
+  lineages     Lineage[] // Linajes de cría nombrados (P1)
+  kinshipCache PigeonKinshipCache[] // Cache de COI de parejas evaluadas (P1)
 
   @@map("users")
 }
@@ -227,67 +232,94 @@ model User {
 // ============================================
 model Pigeon {
   id              String       @id @default(cuid())
-  userId          String                                        // FK al usuario propietario (requerido)
-  name            String                                        // Nombre de la paloma (requerido, ej: "Campeón 1")
-  ringNumber      String?                                       // No. de anilla (opcional, v4.3.15: identificación colombófila del anillo)
-  color           String                                        // Color de la paloma (requerido, de lista configurable)
-  breed           String?                                       // Raza de la paloma (opcional, de lista configurable)
-  sex             Sex          @default(UNDEFINED)                 // Sexo: MALE, FEMALE, UNDEFINED
-  birthDate       DateTime?                                     // Fecha de nacimiento (opcional, usada para calcular editableAt)
-  role            PigeonRole   @default(UNDEFINED)                 // Rol: SEDUCTOR, REPRODUCTOR, CORREDOR, CAPTURE, CHICK, UNDEFINED
-  motherId        String?                                       // FK a la paloma madre (auto-relación MotherChild)
-  fatherId        String?                                       // FK al paloma padre (auto-relación FatherChild)
-  photo           String?                                       // URL de la foto de la paloma (Vercel Blob)
-  observations    String?                                       // Observaciones libres del usuario
-  status          PigeonStatus @default(ACTIVE)                     // Estado: ACTIVE, INACTIVE
-  bajaType        BajaType?                                     // Tipo de baja: DEATH, LOSS, SALE (solo si status = INACTIVE)
-  bajaDate        DateTime?                                     // Fecha en que se registró la baja
-  bajaReason      String?                                       // Motivo/observaciones detalladas de la baja
-  birthBreedingId String?                                       // FK a la reproducción que produjo esta paloma
-  colorEditableAt DateTime?                                     // Fecha a partir de la cual el color es editable (nacimiento + 15 días)
-  sexEditableAt   DateTime?                                     // Fecha a partir de la cual el sexo es editable (nacimiento + 90 días)
-  roleEditableAt  DateTime?                                     // Fecha a partir de la cual el rol es editable (nacimiento + 90 días)
-  createdAt       DateTime     @default(now())                  // Fecha de creación del registro
-  updatedAt       DateTime     @updatedAt                      // Fecha de última actualización
-  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  userId          String // FK al usuario propietario (requerido)
+  name            String // Nombre de la paloma (requerido, ej: "Campeón 1")
+  ringNumber      String? // No. de anilla (opcional, v4.3.15: identificación colombófila del anillo)
+  color           String // Color de la paloma (requerido, de lista configurable)
+  breed           String? // Raza de la paloma (opcional, de lista configurable)
+  sex             Sex          @default(UNDEFINED) // Sexo: MALE, FEMALE, UNDEFINED
+  birthDate       DateTime? // Fecha de nacimiento (opcional, usada para calcular editableAt)
+  role            PigeonRole   @default(UNDEFINED) // Rol: SEDUCTOR, REPRODUCTOR, CORREDOR, CAPTURE, CHICK, UNDEFINED
+  motherId        String? // FK a la paloma madre (auto-relación MotherChild)
+  fatherId        String? // FK al paloma padre (auto-relación FatherChild)
+  photo           String? // URL de la foto de la paloma (Vercel Blob)
+  observations    String? // Observaciones libres del usuario
+  status          PigeonStatus @default(ACTIVE) // Estado: ACTIVE, INACTIVE
+  bajaType        BajaType? // Tipo de baja: DEATH, LOSS, SALE (solo si status = INACTIVE)
+  bajaDate        DateTime? // Fecha en que se registró la baja
+  bajaReason      String? // Motivo/observaciones detalladas de la baja
+  birthBreedingId String? // FK a la reproducción que produjo esta paloma
+  colorEditableAt DateTime? // Fecha a partir de la cual el color es editable (nacimiento + 15 días)
+  sexEditableAt   DateTime? // Fecha a partir de la cual el sexo es editable (nacimiento + 90 días)
+  roleEditableAt  DateTime? // Fecha a partir de la cual el rol es editable (nacimiento + 90 días)
+  createdAt       DateTime     @default(now()) // Fecha de creación del registro
+  updatedAt       DateTime     @updatedAt // Fecha de última actualización
+  deletedAt       DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
-  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)       // Propietario del palomar
-  mother                 Pigeon?               @relation("MotherChild", fields: [motherId], references: [id])        // Relación madre-hijo/a
-  father                 Pigeon?               @relation("FatherChild", fields: [fatherId], references: [id])        // Relación padre-hijo/a
-  children               Pigeon[]              @relation("MotherChild")                                              // Hijos/as de esta paloma (como madre)
-  sons                   Pigeon[]              @relation("FatherChild")                                              // Hijos/as de esta paloma (como padre)
-  birthBreeding          Breeding?             @relation("BirthBreeding", fields: [birthBreedingId], references: [id])  // Reproducción que produjo esta paloma
-  maleBreedings          Breeding[]            @relation("MaleBreeding")                                             // Reproducciones donde es macho reproductor
-  femaleBreedings        Breeding[]            @relation("FemaleBreeding")                                           // Reproducciones donde es hembra reproductora
-  maleFosterBreedings    Breeding[]            @relation("MaleFosterBreeding")                                       // Reproducciones donde es macho corredor (foster)
-  femaleFosterBreedings  Breeding[]            @relation("FemaleFosterBreeding")                                     // Reproducciones donde es hembra corredora (foster)
-  treatmentPigeons       TreatmentPigeon[]                                                                 // Asociaciones con tratamientos médicos
-  captures               Capture[]             @relation("Capturer")                                                // Capturas realizadas por esta paloma
-  profileHistory         PigeonProfileHistory[]                                                              // Historial permanente del perfil (NUNCA se elimina)
-  transactions           Transaction[]         @relation("PigeonTransaction")                                        // Transacciones donde esta paloma fue vendida/comprada
-  competitionResults     CompetitionResult[]                                                                  // Resultados en competiciones
-  marketListings         MarketListing[]                                                                      // Publicaciones en el mercado
-  photos                 PigeonPhoto[]                                                                        // Galería de fotos (v4.4.0)
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
+  mother                Pigeon?                @relation("MotherChild", fields: [motherId], references: [id]) // Relación madre-hijo/a
+  father                Pigeon?                @relation("FatherChild", fields: [fatherId], references: [id]) // Relación padre-hijo/a
+  children              Pigeon[]               @relation("MotherChild") // Hijos/as de esta paloma (como madre)
+  sons                  Pigeon[]               @relation("FatherChild") // Hijos/as de esta paloma (como padre)
+  birthBreeding         Breeding?              @relation("BirthBreeding", fields: [birthBreedingId], references: [id]) // Reproducción que produjo esta paloma
+  maleBreedings         Breeding[]             @relation("MaleBreeding") // Reproducciones donde es macho reproductor
+  femaleBreedings       Breeding[]             @relation("FemaleBreeding") // Reproducciones donde es hembra reproductora
+  maleFosterBreedings   Breeding[]             @relation("MaleFosterBreeding") // Reproducciones donde es macho corredor (foster)
+  femaleFosterBreedings Breeding[]             @relation("FemaleFosterBreeding") // Reproducciones donde es hembra corredora (foster)
+  treatmentPigeons      TreatmentPigeon[] // Asociaciones con tratamientos médicos
+  captures              Capture[]              @relation("Capturer") // Capturas realizadas por esta paloma
+  profileHistory        PigeonProfileHistory[] // Historial permanente del perfil (NUNCA se elimina)
+  transactions          Transaction[]          @relation("PigeonTransaction") // Transacciones donde esta paloma fue vendida/comprada
+  competitionResults    CompetitionResult[] // Resultados en competiciones
+  marketListings        MarketListing[] // Publicaciones en el mercado
+  photos                PigeonPhoto[] // Galería de fotos (v4.4.0)
 
   // v4.4.0 (mejora 1): token del ENLACE PÚBLICO de la ficha. NULL =
   // sin enlace (privado). Generado con crypto aleatorio al activar el
   // share desde el perfil; revocar = poner NULL. Sin FK ni relación
   // inversa: se consulta puntualmente por el token único.
-  shareToken             String?      @unique
+  shareToken               String? @unique
   // v4.9.0 (PG-24, auditoría 2026-11-28): las observaciones médicas
   // privadas del ejemplar NO se publican en la ficha compartida salvo
   // decisión explícita del dueño (opt-in por enlace). Default: false.
-  shareIncludeObservations Boolean     @default(false)
+  shareIncludeObservations Boolean @default(false)
+
+  // V5 Fase B (plan V5 §5 P1): FENOTIPO — rasgos visuales/heredables
+  // libres que el criador quiere seguir en su programa de cría. NULO =
+  // sin valor (todo lo de la Fase B es aditivo: un palomar v4 se
+  // comporta igual sin estos campos). Texto libre para no congelar el
+  // catálogo (pilar P2 amplía el vademécum por semilla versionada).
+  eyeColor       String? // Color de ojo (fenotipo observable)
+  featherPattern String? // Patrón/dibujo del plumaje (fenotipo observable)
+
+  // V5 Fase B (plan V5 §5 P1): linaje nombrado — referencia suave al
+  // linaje del usuario (SIN FK física: las filas v4 no se tocan y el
+  // linaje se reasigna borrando nada; el nombre se resuelve contra
+  // Lineage.name del mismo userId). Mantenerlo texto suelto evita una
+  // migración de datos v4 y respeta el principio de compatibilidad.
+  lineageName String? // Nombre del linaje (se resuelve contra Lineage del usuario)
+
+  // V5 Fase B (plan V5 §5 P1): COI cacheado del ejemplar (0–1) —
+  // probabilidad de que ambos alelos de un locus sean idénticos por
+  // descendencia. NULO = aún no calculado. Lo refresca el trabajo
+  // programado del cron de genética (vercel.json → /api/genetics/recompute).
+  // PRECISIÓN: double, no decimal — el algoritmo tabular acumula
+  // fracciones binarias y un decimal fijo acumularía redondeo a lo
+  // largo de 5 generaciones.
+  coi           Float? // Coeficiente de consanguinidad cacheado (0–1; null = sin calcular)
+  coiComputedAt DateTime? // Fecha del último cálculo del COI (auditoría)
+  coiDepth      Int? // Generaciones usadas en el cálculo (5; informativo)
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
-  @@index([status])        // Filtrado por estado (activo/inactivo)
-  @@index([role])          // Filtrado por rol
-  @@index([sex])           // Filtrado por sexo
-  @@index([motherId])      // Búsqueda de genealogía (madre)
-  @@index([fatherId])      // Búsqueda de genealogía (padre)
-  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
+  @@index([userId, createdAt, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
+  @@index([status]) // Filtrado por estado (activo/inactivo)
+  @@index([role]) // Filtrado por rol
+  @@index([sex]) // Filtrado por sexo
+  @@index([motherId]) // Búsqueda de genealogía (madre)
+  @@index([fatherId]) // Búsqueda de genealogía (padre)
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
+  @@index([lineageName]) // V5 Fase B: agrupar ejemplares por linaje (P1)
   @@map("pigeons")
 }
 
@@ -302,17 +334,17 @@ model Pigeon {
 // ============================================
 model PigeonPhoto {
   id        String    @id @default(cuid())
-  userId    String                                            // FK al propietario (aislamiento por usuario)
-  pigeonId  String                                            // FK al ejemplar
-  url       String                                            // URL pública de la imagen (Cloudinary)
-  createdAt DateTime  @default(now())                         // Fecha de subida
-  deletedAt DateTime?                                         // Soft delete: la galería oculta tumbas
+  userId    String // FK al propietario (aislamiento por usuario)
+  pigeonId  String // FK al ejemplar
+  url       String // URL pública de la imagen (Cloudinary)
+  createdAt DateTime  @default(now()) // Fecha de subida
+  deletedAt DateTime? // Soft delete: la galería oculta tumbas
 
-  pigeon    Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pigeon Pigeon @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, pigeonId])  // Galería de un ejemplar del usuario
-  @@index([userId])            // Borrado de cuenta en cascada / auditoría
+  @@index([userId, pigeonId]) // Galería de un ejemplar del usuario
+  @@index([userId]) // Borrado de cuenta en cascada / auditoría
   @@map("pigeon_photos")
 }
 
@@ -325,37 +357,37 @@ model PigeonPhoto {
 // al registrar el segundo huevo (fecha segundo huevo + 17 días).
 // ============================================
 model Breeding {
-  id               String   @id @default(cuid())
-  userId           String                                     // FK al usuario propietario (requerido)
-  maleId           String                                     // FK al paloma macho reproductor (requerido)
-  femaleId         String                                     // FK a la paloma hembra reproductora (requerido)
-  firstEggDate     DateTime?                                  // Fecha del primer huevo puesto
-  secondEggDate    DateTime?                                  // Fecha del segundo huevo puesto
-  expectedHatchDate DateTime?                                 // Fecha esperada de eclosión (auto-calculada: segundo huevo + 17 días)
-  useFosters       Boolean   @default(false)                  // Indica si se usan palomas corredoras para incubar
-  fosterMaleId     String?                                    // FK al macho corredor (opcional, si useFosters = true)
-  fosterFemaleId   String?                                    // FK a la hembra corredora (opcional, si useFosters = true)
-  state            BreedingState    @default(CROSS_REGISTERED)    // Estado del cruce: CROSS_REGISTERED, EGGS_LAID, INCUBATING, CHICKS_BORN, COMPLETED, FAILED
-  notes            String?                                    // Notas y observaciones del usuario
-  failedReason     String?                                    // Motivo detallado si la reproducción falló
-  createdAt        DateTime  @default(now())                  // Fecha de creación del registro
-  updatedAt        DateTime  @updatedAt                      // Fecha de última actualización
-  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  id                String        @id @default(cuid())
+  userId            String // FK al usuario propietario (requerido)
+  maleId            String // FK al paloma macho reproductor (requerido)
+  femaleId          String // FK a la paloma hembra reproductora (requerido)
+  firstEggDate      DateTime? // Fecha del primer huevo puesto
+  secondEggDate     DateTime? // Fecha del segundo huevo puesto
+  expectedHatchDate DateTime? // Fecha esperada de eclosión (auto-calculada: segundo huevo + 17 días)
+  useFosters        Boolean       @default(false) // Indica si se usan palomas corredoras para incubar
+  fosterMaleId      String? // FK al macho corredor (opcional, si useFosters = true)
+  fosterFemaleId    String? // FK a la hembra corredora (opcional, si useFosters = true)
+  state             BreedingState @default(CROSS_REGISTERED) // Estado del cruce: CROSS_REGISTERED, EGGS_LAID, INCUBATING, CHICKS_BORN, COMPLETED, FAILED
+  notes             String? // Notas y observaciones del usuario
+  failedReason      String? // Motivo detallado si la reproducción falló
+  createdAt         DateTime      @default(now()) // Fecha de creación del registro
+  updatedAt         DateTime      @updatedAt // Fecha de última actualización
+  deletedAt         DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
-  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)            // Propietario del palomar
-  male             Pigeon            @relation("MaleBreeding", fields: [maleId], references: [id])              // Paloma macho reproductora
-  female           Pigeon            @relation("FemaleBreeding", fields: [femaleId], references: [id])           // Paloma hembra reproductora
-  fosterMale       Pigeon?           @relation("MaleFosterBreeding", fields: [fosterMaleId], references: [id]) // Macho corredor (foster)
-  fosterFemale     Pigeon?           @relation("FemaleFosterBreeding", fields: [fosterFemaleId], references: [id]) // Hembra corredora (foster)
-  chicks           Pigeon[]          @relation("BirthBreeding")                                                  // Pichones nacidos de esta reproducción
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
+  male         Pigeon   @relation("MaleBreeding", fields: [maleId], references: [id]) // Paloma macho reproductora
+  female       Pigeon   @relation("FemaleBreeding", fields: [femaleId], references: [id]) // Paloma hembra reproductora
+  fosterMale   Pigeon?  @relation("MaleFosterBreeding", fields: [fosterMaleId], references: [id]) // Macho corredor (foster)
+  fosterFemale Pigeon?  @relation("FemaleFosterBreeding", fields: [fosterFemaleId], references: [id]) // Hembra corredora (foster)
+  chicks       Pigeon[] @relation("BirthBreeding") // Pichones nacidos de esta reproducción
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
-  @@index([state])         // Filtrado por estado del cruce
-  @@index([maleId])        // Búsqueda por macho reproductor
-  @@index([femaleId])      // Búsqueda por hembra reproductora
-  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
+  @@index([userId, createdAt, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
+  @@index([state]) // Filtrado por estado del cruce
+  @@index([maleId]) // Búsqueda por macho reproductor
+  @@index([femaleId]) // Búsqueda por hembra reproductora
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
   @@map("breedings")
 }
 
@@ -369,32 +401,32 @@ model Breeding {
 // Cada tratamiento genera TreatmentPlans (recordatorios programados).
 // ============================================
 model Treatment {
-  id              String          @id @default(cuid())
-  userId          String                                     // FK al usuario propietario (requerido)
-  disease         String                                     // Nombre de la enfermedad/condición a tratar
-  medication      String                                     // Nombre del medicamento recetado
-  dosage          String                                     // Dosis indicada (ej: "5ml por paloma")
-  frequency       String                                     // Frecuencia de administración (ej: "cada 12h", "diario")
-  startDate       DateTime                                   // Fecha de inicio del tratamiento
-  endDate         DateTime                                   // Fecha de finalización del tratamiento
-  duration        Int                                        // Duración total en días (auto-calculada: endDate - startDate)
-  veterinarian    String?                                    // Nombre del veterinario que recetó (opcional)
-  observations    String?                                    // Observaciones adicionales del usuario
-  isAllLoft       Boolean      @default(false)               // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
-  createdAt       DateTime     @default(now())               // Fecha de creación del registro
-  updatedAt       DateTime     @updatedAt                    // Fecha de última actualización
-  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  id           String    @id @default(cuid())
+  userId       String // FK al usuario propietario (requerido)
+  disease      String // Nombre de la enfermedad/condición a tratar
+  medication   String // Nombre del medicamento recetado
+  dosage       String // Dosis indicada (ej: "5ml por paloma")
+  frequency    String // Frecuencia de administración (ej: "cada 12h", "diario")
+  startDate    DateTime // Fecha de inicio del tratamiento
+  endDate      DateTime // Fecha de finalización del tratamiento
+  duration     Int // Duración total en días (auto-calculada: endDate - startDate)
+  veterinarian String? // Nombre del veterinario que recetó (opcional)
+  observations String? // Observaciones adicionales del usuario
+  isAllLoft    Boolean   @default(false) // ¿Se aplica a todo el palomar? Si true, no se usa TreatmentPigeon
+  createdAt    DateTime  @default(now()) // Fecha de creación del registro
+  updatedAt    DateTime  @updatedAt // Fecha de última actualización
+  deletedAt    DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
-  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario del palomar
-  treatmentPigeons TreatmentPigeon[]                                                         // Palomas asignadas a este tratamiento (si no es palomar completo)
-  plans           TreatmentPlan[]                                                            // Planes de notificación/recordatorio generados
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
+  treatmentPigeons TreatmentPigeon[] // Palomas asignadas a este tratamiento (si no es palomar completo)
+  plans            TreatmentPlan[] // Planes de notificación/recordatorio generados
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
-  @@index([startDate])     // Filtrado por fecha de inicio
-  @@index([endDate])       // Filtrado por fecha de fin
-  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
+  @@index([userId, createdAt, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
+  @@index([startDate]) // Filtrado por fecha de inicio
+  @@index([endDate]) // Filtrado por fecha de fin
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
   @@map("treatments")
 }
 
@@ -405,18 +437,18 @@ model Treatment {
 // Previene duplicados con @@unique([treatmentId, pigeonId]).
 // ============================================
 model TreatmentPigeon {
-  id           String    @id @default(cuid())
-  treatmentId  String                                        // FK al tratamiento (requerido)
-  pigeonId     String                                        // FK a la paloma (requerido)
-  createdAt    DateTime  @default(now())                     // Fecha de creación de la asociación
+  id          String   @id @default(cuid())
+  treatmentId String // FK al tratamiento (requerido)
+  pigeonId    String // FK a la paloma (requerido)
+  createdAt   DateTime @default(now()) // Fecha de creación de la asociación
 
   // Relaciones con cascada: al eliminar tratamiento o paloma, se elimina la asociación
-  treatment    Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
-  pigeon       Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
+  treatment Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  pigeon    Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
 
-  @@unique([treatmentId, pigeonId])  // Prevenir duplicados: una paloma solo una vez por tratamiento
-  @@index([treatmentId])             // Búsqueda por tratamiento
-  @@index([pigeonId])                // Búsqueda por paloma
+  @@unique([treatmentId, pigeonId]) // Prevenir duplicados: una paloma solo una vez por tratamiento
+  @@index([treatmentId]) // Búsqueda por tratamiento
+  @@index([pigeonId]) // Búsqueda por paloma
   @@map("treatment_pigeons")
 }
 
@@ -431,22 +463,22 @@ model TreatmentPigeon {
 //   - Alerta de dosis omitida (si no se marcó como administrada)
 // ============================================
 model TreatmentPlan {
-  id            String    @id @default(cuid())
-  treatmentId   String                                        // FK al tratamiento original (requerido)
-  plannedDate   DateTime                                     // Fecha programada para la notificación
-  plannedTime   String?                                      // Hora programada en formato HH:mm (opcional)
-  type          TreatmentPlanType @default(DAILY_REMINDER)     // Tipo: START_REMINDER, DAILY_REMINDER, END_NOTIFICATION, MISSED_ALERT
-  status        TreatmentPlanStatus @default(PENDING)          // Estado: PENDING, SENT, FAILED, CANCELLED
-  sentAt        DateTime?                                     // Fecha/hora real en que se envió la notificación (null si pendiente)
-  createdAt     DateTime  @default(now())                     // Fecha de creación del plan
+  id          String              @id @default(cuid())
+  treatmentId String // FK al tratamiento original (requerido)
+  plannedDate DateTime // Fecha programada para la notificación
+  plannedTime String? // Hora programada en formato HH:mm (opcional)
+  type        TreatmentPlanType   @default(DAILY_REMINDER) // Tipo: START_REMINDER, DAILY_REMINDER, END_NOTIFICATION, MISSED_ALERT
+  status      TreatmentPlanStatus @default(PENDING) // Estado: PENDING, SENT, FAILED, CANCELLED
+  sentAt      DateTime? // Fecha/hora real en que se envió la notificación (null si pendiente)
+  createdAt   DateTime            @default(now()) // Fecha de creación del plan
 
   // Relación con cascada: al eliminar el tratamiento, se eliminan sus planes
-  treatment     Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  treatment Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
 
   // Índices para optimizar consultas frecuentes
-  @@index([treatmentId])     // Búsqueda por tratamiento
-  @@index([plannedDate])     // Filtrado por fecha programada
-  @@index([status])          // Filtrado por estado (para job de envío)
+  @@index([treatmentId]) // Búsqueda por tratamiento
+  @@index([plannedDate]) // Filtrado por fecha programada
+  @@index([status]) // Filtrado por estado (para job de envío)
   @@map("treatment_plans")
 }
 
@@ -459,31 +491,31 @@ model TreatmentPlan {
 // analizar patrones de captura.
 // ============================================
 model Capture {
-  id                  String    @id @default(cuid())
-  userId              String                                        // FK al usuario propietario (requerido)
-  capturerPigeonId    String                                        // FK a la paloma que realizó la captura (requerido)
-  capturedName        String                                        // Nombre asignado a la paloma capturada
-  ringNumber          String?                                       // Número de anilla de la paloma capturada (si tiene)
-  capturedColor       String                                        // Color de la paloma capturada (requerido)
-  capturedSex         Sex       @default(UNDEFINED)                 // Sexo de la capturada: MALE, FEMALE, UNDEFINED
-  capturedBreed       String?                                       // Raza de la paloma capturada (si se identifica)
-  captureDate         DateTime                                      // Fecha de la captura (requerido)
-  captureTime         String?                                       // Hora de la captura en formato HH:mm (opcional)
-  weatherConditions   String?                                       // Condiciones climáticas durante la captura (de lista configurable)
-  observations        String?                                       // Observaciones adicionales del usuario
-  createdAt           DateTime  @default(now())                     // Fecha de creación del registro
-  updatedAt           DateTime  @updatedAt                         // Fecha de última actualización
-  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  id                String    @id @default(cuid())
+  userId            String // FK al usuario propietario (requerido)
+  capturerPigeonId  String // FK a la paloma que realizó la captura (requerido)
+  capturedName      String // Nombre asignado a la paloma capturada
+  ringNumber        String? // Número de anilla de la paloma capturada (si tiene)
+  capturedColor     String // Color de la paloma capturada (requerido)
+  capturedSex       Sex       @default(UNDEFINED) // Sexo de la capturada: MALE, FEMALE, UNDEFINED
+  capturedBreed     String? // Raza de la paloma capturada (si se identifica)
+  captureDate       DateTime // Fecha de la captura (requerido)
+  captureTime       String? // Hora de la captura en formato HH:mm (opcional)
+  weatherConditions String? // Condiciones climáticas durante la captura (de lista configurable)
+  observations      String? // Observaciones adicionales del usuario
+  createdAt         DateTime  @default(now()) // Fecha de creación del registro
+  updatedAt         DateTime  @updatedAt // Fecha de última actualización
+  deletedAt         DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
-  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)     // Propietario del palomar
-  capturerPigeon      Pigeon    @relation("Capturer", fields: [capturerPigeonId], references: [id])  // Paloma que capturó
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
+  capturerPigeon Pigeon @relation("Capturer", fields: [capturerPigeonId], references: [id]) // Paloma que capturó
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId, captureDate, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
-  @@index([capturerPigeonId])  // Filtrado por paloma captora
-  @@index([captureDate])       // Filtrado por fecha de captura
-  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
+  @@index([userId, captureDate, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
+  @@index([capturerPigeonId]) // Filtrado por paloma captora
+  @@index([captureDate]) // Filtrado por fecha de captura
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
   @@map("captures")
 }
 
@@ -499,42 +531,42 @@ model Capture {
 // Las ventas de palomas registran la baja automática (bajaType = SALE).
 // ============================================
 model Transaction {
-  id                String    @id @default(cuid())
-  userId            String                                        // FK al usuario propietario (requerido)
-  type              TransactionType                               // Tipo: PURCHASE (compra), SALE (venta)
-  itemType          ItemType                                      // Tipo de ítem: PIGEON (paloma), ARTICLE (artículo)
+  id                 String          @id @default(cuid())
+  userId             String // FK al usuario propietario (requerido)
+  type               TransactionType // Tipo: PURCHASE (compra), SALE (venta)
+  itemType           ItemType // Tipo de ítem: PIGEON (paloma), ARTICLE (artículo)
   // --- Campos específicos para transacciones de palomas ---
-  pigeonId          String?                                       // FK a la paloma existente (venta de paloma registrada)
-  pigeonName        String?                                       // Nombre de la paloma (para compra de nueva paloma)
-  pigeonColor       String?                                       // Color de la paloma (para compra)
-  pigeonSex         Sex?                                          // Sexo de la paloma: MALE, FEMALE, UNDEFINED (para compra)
-  pigeonRole        PigeonRole?                                   // Rol de la paloma (para compra)
-  pigeonBirthDate   DateTime?                                     // Fecha de nacimiento (para compra)
-  pigeonPhoto       String?                                       // Foto de la paloma (para compra, URL blob)
-  pigeonObservations String?                                      // Observaciones de la paloma (para compra)
+  pigeonId           String? // FK a la paloma existente (venta de paloma registrada)
+  pigeonName         String? // Nombre de la paloma (para compra de nueva paloma)
+  pigeonColor        String? // Color de la paloma (para compra)
+  pigeonSex          Sex? // Sexo de la paloma: MALE, FEMALE, UNDEFINED (para compra)
+  pigeonRole         PigeonRole? // Rol de la paloma (para compra)
+  pigeonBirthDate    DateTime? // Fecha de nacimiento (para compra)
+  pigeonPhoto        String? // Foto de la paloma (para compra, URL blob)
+  pigeonObservations String? // Observaciones de la paloma (para compra)
   // --- Campos específicos para transacciones de artículos ---
-  articleName       String?                                       // Nombre del artículo comprado/vendido
-  articleCategory   String?                                       // Categoría del artículo (de lista configurable)
-  articleDescription String?                                      // Descripción detallada del artículo
+  articleName        String? // Nombre del artículo comprado/vendido
+  articleCategory    String? // Categoría del artículo (de lista configurable)
+  articleDescription String? // Descripción detallada del artículo
   // --- Campos comunes ---
-  value             Decimal  @default(0) @db.Decimal(10, 2)        // Valor monetario de la transacción
-  contact           String?                                       // Contacto del vendedor/comprador
-  observations      String?                                       // Observaciones adicionales generales
-  createdAt         DateTime  @default(now())                     // Fecha de creación del registro
-  updatedAt         DateTime  @updatedAt                         // Fecha de última actualización
-  deletedAt       DateTime?                                     // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
+  value              Decimal         @default(0) @db.Decimal(10, 2) // Valor monetario de la transacción
+  contact            String? // Contacto del vendedor/comprador
+  observations       String? // Observaciones adicionales generales
+  createdAt          DateTime        @default(now()) // Fecha de creación del registro
+  updatedAt          DateTime        @updatedAt // Fecha de última actualización
+  deletedAt          DateTime? // Soft delete (sync offline): tumba para el pull delta — nunca hard delete en entidades sincronizadas
 
   // Relaciones
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)         // Propietario del palomar
-  pigeon            Pigeon?   @relation("PigeonTransaction", fields: [pigeonId], references: [id])     // Paloma relacionada (si aplica)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
+  pigeon Pigeon? @relation("PigeonTransaction", fields: [pigeonId], references: [id]) // Paloma relacionada (si aplica)
 
   // Índices para optimizar consultas frecuentes
-  @@index([userId, createdAt, id])  // Fase 3 (PG-22): listado/cursor — subsume a (userId)
-  @@index([type])          // Filtrado por tipo (compra/venta)
-  @@index([userId, type, value(sort: Desc)])  // Fase 3 (PG-22): mayor venta/compra top-1
-  @@index([itemType])      // Filtrado por tipo de ítem (paloma/artículo)
-  @@index([createdAt])     // Ordenamiento por fecha
-  @@index([userId, updatedAt])  // Sync offline: pull delta por usuario
+  @@index([userId, createdAt, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
+  @@index([type]) // Filtrado por tipo (compra/venta)
+  @@index([userId, type, value(sort: Desc)]) // Fase 3 (PG-22): mayor venta/compra top-1
+  @@index([itemType]) // Filtrado por tipo de ítem (paloma/artículo)
+  @@index([createdAt]) // Ordenamiento por fecha
+  @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
   @@map("transactions")
 }
 
@@ -549,32 +581,32 @@ model Transaction {
 // El campo scheduledAt permite programar envíos futuros.
 // ============================================
 model Notification {
-  id            String    @id @default(cuid())
-  userId        String                                        // FK al usuario destinatario (requerido)
-  type          NotificationType                              // Tipo de notificación
-  title         String                                        // Título breve de la notificación
-  body          String                                        // Cuerpo del mensaje de la notificación
-  actionUrl     String?                                       // Deep link a módulo/paloma relevante (ej: /pigeon/abc123)
-  relatedId     String?                                       // ID del recurso relacionado (paloma, reproducción, tratamiento, etc.)
-  scheduledAt   DateTime?                                     // Fecha programada para envío (null = inmediata)
-  sentAt        DateTime?                                     // Fecha/hora real de envío (null si no enviada aún)
-  status        NotificationStatus @default(PENDING)          // Estado: PENDING, SENT, FAILED, CANCELLED
-  createdAt     DateTime  @default(now())                     // Fecha de creación del registro
+  id          String             @id @default(cuid())
+  userId      String // FK al usuario destinatario (requerido)
+  type        NotificationType // Tipo de notificación
+  title       String // Título breve de la notificación
+  body        String // Cuerpo del mensaje de la notificación
+  actionUrl   String? // Deep link a módulo/paloma relevante (ej: /pigeon/abc123)
+  relatedId   String? // ID del recurso relacionado (paloma, reproducción, tratamiento, etc.)
+  scheduledAt DateTime? // Fecha programada para envío (null = inmediata)
+  sentAt      DateTime? // Fecha/hora real de envío (null si no enviada aún)
+  status      NotificationStatus @default(PENDING) // Estado: PENDING, SENT, FAILED, CANCELLED
+  createdAt   DateTime           @default(now()) // Fecha de creación del registro
 
   // Relaciones
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Usuario destinatario
-
-  // Índices para optimizar consultas frecuentes
-  @@index([userId])        // Búsqueda por usuario
-  @@index([status])        // Filtrado por estado (para job de envío)
-  @@index([scheduledAt])   // Filtrado por fecha programada (para job de envío)
-  @@map("notifications")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade) // Usuario destinatario
   // Tipos válidos para 'type':
   // BREEDING_EGG, BREEDING_HATCH, BREEDING_BAND, BREEDING_COLOR,
   // BREEDING_SEX, BREEDING_COMPLETE, TREATMENT_START, TREATMENT_DAILY,
   // TREATMENT_END, TREATMENT_MISSED, GENERAL
   // Estados válidos para 'status':
   // PENDING, SENT, FAILED, CANCELLED
+
+  // Índices para optimizar consultas frecuentes
+  @@index([userId]) // Búsqueda por usuario
+  @@index([status]) // Filtrado por estado (para job de envío)
+  @@index([scheduledAt]) // Filtrado por fecha programada (para job de envío)
+  @@map("notifications")
 }
 
 // ============================================
@@ -587,23 +619,23 @@ model Notification {
 // ============================================
 model License {
   id                String      @id @default(cuid())
-  userId            String?                                   // FK al usuario (null si no vinculada aún)
-  licenseKey        String      @unique                        // Clave de licencia única de 16 caracteres
-  type              LicenseType @default(GIFT)                 // Tipo: STARS, MANUAL, GIFT
-  deviceFingerprint String?                                   // Huella digital del dispositivo (hash SHA-256)
-  notes             String?                                    // Trazabilidad del último cargo: stars_charge:<id> / qvapay_charge:<uuid>. La IDEMPOTENCIA vive en QvaPayCharge (P1-9): notes puede ser sobreescrito por un pago posterior sin romper nada
-  isActive          Boolean     @default(true)                 // ¿La licencia está activa?
-  expiresAt         DateTime                                   // Fecha de expiración de la licencia (nacimiento + 365 días)
-  activatedAt       DateTime    @default(now())                // Fecha en que se activó la licencia
-  createdAt         DateTime    @default(now())                // Fecha de creación del registro
-  updatedAt         DateTime    @updatedAt                     // Fecha de última actualización
+  userId            String? // FK al usuario (null si no vinculada aún)
+  licenseKey        String      @unique // Clave de licencia única de 16 caracteres
+  type              LicenseType @default(GIFT) // Tipo: STARS, MANUAL, GIFT
+  deviceFingerprint String? // Huella digital del dispositivo (hash SHA-256)
+  notes             String? // Trazabilidad del último cargo: stars_charge:<id> / qvapay_charge:<uuid>. La IDEMPOTENCIA vive en QvaPayCharge (P1-9): notes puede ser sobreescrito por un pago posterior sin romper nada
+  isActive          Boolean     @default(true) // ¿La licencia está activa?
+  expiresAt         DateTime // Fecha de expiración de la licencia (nacimiento + 365 días)
+  activatedAt       DateTime    @default(now()) // Fecha en que se activó la licencia
+  createdAt         DateTime    @default(now()) // Fecha de creación del registro
+  updatedAt         DateTime    @updatedAt // Fecha de última actualización
 
   // Relación opcional: la licencia puede existir sin estar vinculada a un usuario
-  user              User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   // Índices para optimizar consultas frecuentes
-  @@index([licenseKey])    // Búsqueda por clave (validación)
-  @@index([isActive])      // Filtrado por estado activo
+  @@index([licenseKey]) // Búsqueda por clave (validación)
+  @@index([isActive]) // Filtrado por estado activo
   @@map("licenses")
 }
 
@@ -637,15 +669,15 @@ model License {
 // ============================================
 model LicenseRequest {
   id                String        @id @default(cuid())
-  userId            String                                        // FK al usuario que solicita
-  type              LicenseType   @default(MANUAL)                // Tipo de solicitud: STARS, MANUAL
-  status            LicenseStatus @default(PENDING)               // Estado: PENDING, APPROVED, REJECTED
-  notes             String?                                       // Notas (ej: comprobante de pago)
-  requestCode       String?       @unique                         // Código corto para comandos del bot (LQ-XXXXX)
-  contactTelegramId String?                                       // Chat de Telegram de contacto (aunque la identidad sea QvaPay/email)
-  priceCup          Int?                                          // Equivalencia CUP fijada al solicitar (política plan QvaPay)
-  proofFileId       String?                                       // file_id de la captura de pago enviada al bot
-  proofReceivedAt   DateTime?                                     // Momento de recepción de la captura
+  userId            String // FK al usuario que solicita
+  type              LicenseType   @default(MANUAL) // Tipo de solicitud: STARS, MANUAL
+  status            LicenseStatus @default(PENDING) // Estado: PENDING, APPROVED, REJECTED
+  notes             String? // Notas (ej: comprobante de pago)
+  requestCode       String?       @unique // Código corto para comandos del bot (LQ-XXXXX)
+  contactTelegramId String? // Chat de Telegram de contacto (aunque la identidad sea QvaPay/email)
+  priceCup          Int? // Equivalencia CUP fijada al solicitar (política plan QvaPay)
+  proofFileId       String? // file_id de la captura de pago enviada al bot
+  proofReceivedAt   DateTime? // Momento de recepción de la captura
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -671,24 +703,24 @@ model LicenseRequest {
 // El campo sortOrder permite controlar el orden de visualización.
 // ============================================
 model ConfigurableList {
-  id        String    @id @default(cuid())
-  userId    String                                       // FK al usuario propietario (requerido)
-  listType  ConfigurableListType                              // Tipo de lista
-  value     String                                       // Valor del item (texto libre)
-  sortOrder Int       @default(0)                        // Orden de visualización (0 primero, ascendente)
-  createdAt DateTime  @default(now())                    // Fecha de creación del registro
-  updatedAt DateTime  @updatedAt                        // Fecha de última actualización
+  id        String               @id @default(cuid())
+  userId    String // FK al usuario propietario (requerido)
+  listType  ConfigurableListType // Tipo de lista
+  value     String // Valor del item (texto libre)
+  sortOrder Int                  @default(0) // Orden de visualización (0 primero, ascendente)
+  createdAt DateTime             @default(now()) // Fecha de creación del registro
+  updatedAt DateTime             @updatedAt // Fecha de última actualización
 
   // Relaciones
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario
-
-  @@unique([userId, listType, value])  // Sin duplicados: un valor único por usuario y tipo de lista
-  @@index([userId])                    // Búsqueda por usuario
-  @@index([listType])                  // Filtrado por tipo de lista
-  @@map("configurable_lists")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario
   // Tipos válidos para 'listType':
   // PIGEON_COLORS, PIGEON_BREEDS, CUSTOM_ROLES, WEATHER_CONDITIONS,
   // ARTICLE_CATEGORIES, DISEASES, MEDICATIONS
+
+  @@unique([userId, listType, value]) // Sin duplicados: un valor único por usuario y tipo de lista
+  @@index([userId]) // Búsqueda por usuario
+  @@index([listType]) // Filtrado por tipo de lista
+  @@map("configurable_lists")
 }
 
 // ============================================
@@ -708,28 +740,28 @@ model ConfigurableList {
 // para reconstruir el estado previo/posterior a cada evento.
 // ============================================
 model PigeonProfileHistory {
-  id          String    @id @default(cuid())
-  pigeonId    String                                       // FK a la paloma (requerido)
-  module      HistoryModule                                 // Módulo de origen del evento
-  action      HistoryAction                                 // Tipo de acción realizada
-  summary     String                                       // Resumen legible del evento para mostrar al usuario
-  metadata    String?                                      // Datos adicionales en JSON (estado anterior/nuevo, detalles)
-  relatedId   String?                                      // ID del registro relacionado en el módulo de origen
-  createdAt   DateTime  @default(now())                    // Fecha del evento (inmutable en la práctica)
+  id        String        @id @default(cuid())
+  pigeonId  String // FK a la paloma (requerido)
+  module    HistoryModule // Módulo de origen del evento
+  action    HistoryAction // Tipo de acción realizada
+  summary   String // Resumen legible del evento para mostrar al usuario
+  metadata  String? // Datos adicionales en JSON (estado anterior/nuevo, detalles)
+  relatedId String? // ID del registro relacionado en el módulo de origen
+  createdAt DateTime      @default(now()) // Fecha del evento (inmutable en la práctica)
 
   // Relación con cascada al eliminar la paloma (aunque normalmente no se eliminan palomas activas)
-  pigeon      Pigeon    @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
-
-  // Índices para optimizar consultas frecuentes
-  @@index([pigeonId])    // Búsqueda por paloma (historial completo)
-  @@index([module])      // Filtrado por módulo
-  @@index([createdAt])   // Ordenamiento cronológico
-  @@map("pigeon_profile_history")
+  pigeon Pigeon @relation(fields: [pigeonId], references: [id], onDelete: Cascade)
   // Módulos válidos para 'module':
   // GENERAL, BREEDING, TREATMENT, CAPTURE, BAJA, REACTIVATION, PURCHASE, SALE
   // Acciones válidas para 'action':
   // CREATED, UPDATED, DELETED, BAJA_DEATH, BAJA_LOSS, BAJA_SALE,
   // RECOVERED, BORN
+
+  // Índices para optimizar consultas frecuentes
+  @@index([pigeonId]) // Búsqueda por paloma (historial completo)
+  @@index([module]) // Filtrado por módulo
+  @@index([createdAt]) // Ordenamiento cronológico
+  @@map("pigeon_profile_history")
 }
 
 // ============================================
@@ -741,29 +773,29 @@ model PigeonProfileHistory {
 // Solo existe un registro por usuario/año/mes (@@unique).
 // ============================================
 model MonthlyStatistics {
-  id                String    @id @default(cuid())
-  userId            String                                        // FK al usuario propietario (requerido)
-  year              Int                                           // Año del estadístico (ej: 2025)
-  month             Int                                           // Mes del estadístico (1-12)
-  totalPigeons      Int       @default(0)                         // Total de palomas al final del mes
-  activePigeons     Int       @default(0)                         // Palomas activas al final del mes
-  inactivePigeons   Int       @default(0)                         // Palomas dadas de baja al final del mes
-  totalCaptures     Int       @default(0)                         // Capturas realizadas en el mes
-  totalBreeding     Int       @default(0)                         // Reproducciones iniciadas en el mes
-  completedBreeding Int       @default(0)                         // Reproducciones completadas en el mes
-  totalTreatments   Int       @default(0)                         // Tratamientos iniciados en el mes
-  totalIncome       Decimal  @default(0) @db.Decimal(10, 2)    // Ingresos totales del mes (ventas)
-  totalExpenses     Decimal  @default(0) @db.Decimal(10, 2)    // Gastos totales del mes (compras)
-  createdAt         DateTime  @default(now())                     // Fecha de creación del registro
-  updatedAt         DateTime  @updatedAt                         // Fecha de última actualización
+  id                String   @id @default(cuid())
+  userId            String // FK al usuario propietario (requerido)
+  year              Int // Año del estadístico (ej: 2025)
+  month             Int // Mes del estadístico (1-12)
+  totalPigeons      Int      @default(0) // Total de palomas al final del mes
+  activePigeons     Int      @default(0) // Palomas activas al final del mes
+  inactivePigeons   Int      @default(0) // Palomas dadas de baja al final del mes
+  totalCaptures     Int      @default(0) // Capturas realizadas en el mes
+  totalBreeding     Int      @default(0) // Reproducciones iniciadas en el mes
+  completedBreeding Int      @default(0) // Reproducciones completadas en el mes
+  totalTreatments   Int      @default(0) // Tratamientos iniciados en el mes
+  totalIncome       Decimal  @default(0) @db.Decimal(10, 2) // Ingresos totales del mes (ventas)
+  totalExpenses     Decimal  @default(0) @db.Decimal(10, 2) // Gastos totales del mes (compras)
+  createdAt         DateTime @default(now()) // Fecha de creación del registro
+  updatedAt         DateTime @updatedAt // Fecha de última actualización
 
   // Relaciones
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)  // Propietario del palomar
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade) // Propietario del palomar
 
-  @@unique([userId, year, month])  // Solo un registro por usuario/mes/año
-  @@index([userId])                // Búsqueda por usuario
-  @@index([year])                  // Filtrado por año
-  @@index([month])                 // Filtrado por mes
+  @@unique([userId, year, month]) // Solo un registro por usuario/mes/año
+  @@index([userId]) // Búsqueda por usuario
+  @@index([year]) // Filtrado por año
+  @@index([month]) // Filtrado por mes
   @@map("monthly_statistics")
 }
 
@@ -791,21 +823,21 @@ enum CompetitionStatus {
 
 model Competition {
   id          String            @id @default(cuid())
-  createdById String                                      // FK al admin que la creó
-  name        String                                      // Nombre de la competición
-  type        CompetitionType                              // Tipo: velocidad, distancia, etc.
-  status      CompetitionStatus @default(SCHEDULED)        // Estado de la competición
-  date        DateTime                                    // Fecha de la competición
-  location    String?                                     // Lugar de la competición
-  distance    Float?                                      // Distancia en km (si aplica)
-  weather     String?                                     // Condiciones climáticas
-  notes       String?                                     // Observaciones
-  imageUrl    String?                                     // Imagen promocional de la competición
+  createdById String // FK al admin que la creó
+  name        String // Nombre de la competición
+  type        CompetitionType // Tipo: velocidad, distancia, etc.
+  status      CompetitionStatus @default(SCHEDULED) // Estado de la competición
+  date        DateTime // Fecha de la competición
+  location    String? // Lugar de la competición
+  distance    Float? // Distancia en km (si aplica)
+  weather     String? // Condiciones climáticas
+  notes       String? // Observaciones
+  imageUrl    String? // Imagen promocional de la competición
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  createdBy   User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  results     CompetitionResult[]
+  createdBy User                @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  results   CompetitionResult[]
 
   @@index([status])
   @@index([date])
@@ -816,22 +848,22 @@ model Competition {
 // El pigeonId puede ser null si la paloma no está registrada
 // en la app (participante externo con nombre manual)
 model CompetitionResult {
-  id            String      @id @default(cuid())
+  id            String   @id @default(cuid())
   competitionId String
-  pigeonId      String?                                      // FK opcional: paloma registrada en la app
-  pigeonName    String                                       // Nombre de la paloma (manual o del registro)
-  pigeonOwner   String?                                      // Nombre del criador dueño de la paloma
-  ownerId       String?                                      // FK al usuario dueño (si está registrado)
-  position      Int?                                         // Posición final (1º, 2º, etc.)
-  time          String?                                      // Tiempo de llegada (HH:mm:ss)
-  speed         Float?                                       // Velocidad en m/min
-  points        Int         @default(0)                      // Puntos otorgados por esta posición
-  notes         String?                                      // Observaciones del resultado
-  createdAt     DateTime    @default(now())
+  pigeonId      String? // FK opcional: paloma registrada en la app
+  pigeonName    String // Nombre de la paloma (manual o del registro)
+  pigeonOwner   String? // Nombre del criador dueño de la paloma
+  ownerId       String? // FK al usuario dueño (si está registrado)
+  position      Int? // Posición final (1º, 2º, etc.)
+  time          String? // Tiempo de llegada (HH:mm:ss)
+  speed         Float? // Velocidad en m/min
+  points        Int      @default(0) // Puntos otorgados por esta posición
+  notes         String? // Observaciones del resultado
+  createdAt     DateTime @default(now())
 
-  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-  pigeon        Pigeon?     @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
-  owner         User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  pigeon      Pigeon?     @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  owner       User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 
   @@index([competitionId])
   @@index([ownerId])
@@ -848,17 +880,17 @@ model CompetitionResult {
 // Los puntos se canjean por licencia al vencer (500 pts = 1 año)
 // ============================================
 model UserPoints {
-  id              String   @id @default(cuid())
-  userId          String   @unique                            // Un registro por usuario
-  totalPoints     Int      @default(0)                        // Puntos totales acumulados
-  pointsFromComps Int      @default(0)                        // Puntos por competiciones
-  pointsFromRanks Int      @default(0)                        // Puntos por rankings de capturas
-  pointsRedeemed  Int      @default(0)                        // Puntos ya canjeados por licencia
-  lastAwardDate   DateTime?                                   // Última fecha de premiación
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id              String    @id @default(cuid())
+  userId          String    @unique // Un registro por usuario
+  totalPoints     Int       @default(0) // Puntos totales acumulados
+  pointsFromComps Int       @default(0) // Puntos por competiciones
+  pointsFromRanks Int       @default(0) // Puntos por rankings de capturas
+  pointsRedeemed  Int       @default(0) // Puntos ya canjeados por licencia
+  lastAwardDate   DateTime? // Última fecha de premiación
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_points")
 }
@@ -867,12 +899,12 @@ model UserPoints {
 model PointTransaction {
   id          String   @id @default(cuid())
   userId      String
-  amount      Int                                        // Puntos otorgados (positivo) o canjeados (negativo)
-  reason      String                                     // Motivo: 'competition_1st', 'ranking_monthly_1st', 'license_redeem'
-  description String?                                    // Descripción legible
+  amount      Int // Puntos otorgados (positivo) o canjeados (negativo)
+  reason      String // Motivo: 'competition_1st', 'ranking_monthly_1st', 'license_redeem'
+  description String? // Descripción legible
   createdAt   DateTime @default(now())
 
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([createdAt])
@@ -898,24 +930,24 @@ enum ListingStatus {
 
 model MarketListing {
   id          String        @id @default(cuid())
-  sellerId    String                                        // FK al vendedor
-  type        ListingType                                   // PIGEON o ARTICLE
-  title       String                                        // Título de la publicación
-  description String?                                       // Descripción detallada
-  price       Decimal       @default(0) @db.Decimal(10, 2)  // Precio en la moneda local
-  currency    String        @default("USD")                  // Moneda (USD, EUR, CUP, etc.)
-  pigeonId    String?                                       // FK a la paloma (si es tipo PIGEON y está registrada)
-  imageUrl    String?                                       // Foto del artículo/paloma
-  contactInfo String?                                       // Info de contacto (Telegram, teléfono)
-  status      ListingStatus @default(ACTIVE)                 // Estado de la publicación
-  views       Int           @default(0)                      // Contador de vistas
-  soldToId    String?                                       // FK al comprador (si se vendió)
+  sellerId    String // FK al vendedor
+  type        ListingType // PIGEON o ARTICLE
+  title       String // Título de la publicación
+  description String? // Descripción detallada
+  price       Decimal       @default(0) @db.Decimal(10, 2) // Precio en la moneda local
+  currency    String        @default("USD") // Moneda (USD, EUR, CUP, etc.)
+  pigeonId    String? // FK a la paloma (si es tipo PIGEON y está registrada)
+  imageUrl    String? // Foto del artículo/paloma
+  contactInfo String? // Info de contacto (Telegram, teléfono)
+  status      ListingStatus @default(ACTIVE) // Estado de la publicación
+  views       Int           @default(0) // Contador de vistas
+  soldToId    String? // FK al comprador (si se vendió)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  seller      User          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  pigeon      Pigeon?       @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
-  soldTo      User?         @relation("MarketPurchase", fields: [soldToId], references: [id], onDelete: SetNull)
+  seller User    @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  pigeon Pigeon? @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  soldTo User?   @relation("MarketPurchase", fields: [soldToId], references: [id], onDelete: SetNull)
 
   @@index([sellerId])
   @@index([status])
@@ -932,16 +964,16 @@ model MarketListing {
 // ============================================
 model EmailAccount {
   id           String   @id @default(cuid())
-  userId       String   @unique                              // FK al usuario (1:1)
-  email        String   @unique                              // Email único
-  passwordHash String?                                       // Hash bcrypt (null si la cuenta es solo-Google)
-  provider     String   @default("email")                    // "email" o "google"
-  googleId     String?  @unique                              // ID de Google OAuth (si provider=google) — "sub" del ID token
-  verified     Boolean  @default(false)                      // Email verificado
+  userId       String   @unique // FK al usuario (1:1)
+  email        String   @unique // Email único
+  passwordHash String? // Hash bcrypt (null si la cuenta es solo-Google)
+  provider     String   @default("email") // "email" o "google"
+  googleId     String?  @unique // ID de Google OAuth (si provider=google) — "sub" del ID token
+  verified     Boolean  @default(false) // Email verificado
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([email])
   @@index([provider])
@@ -969,14 +1001,14 @@ model EmailAccount {
 // ============================================
 model TelegramLinkCode {
   id         String    @id @default(cuid())
-  code       String    @unique                             // 6 caracteres A-Z2-9 (sin ambiguos)
-  userId     String?                                       // Usuario que confirmó el canje (auditoría/emisión del JWT)
-  telegramId String?                                       // Telegram ID que confirmó (trazabilidad del bot)
+  code       String    @unique // 6 caracteres A-Z2-9 (sin ambiguos)
+  userId     String? // Usuario que confirmó el canje (auditoría/emisión del JWT)
+  telegramId String? // Telegram ID que confirmó (trazabilidad del bot)
   createdAt  DateTime  @default(now())
-  expiresAt  DateTime                                      // +10 minutos
-  consumedAt DateTime?                                     // Canje atómico anti-replay (null = disponible)
+  expiresAt  DateTime // +10 minutos
+  consumedAt DateTime? // Canje atómico anti-replay (null = disponible)
 
-  @@index([expiresAt])   // Limpieza de códigos caducados
+  @@index([expiresAt]) // Limpieza de códigos caducados
   @@map("telegram_link_codes")
 }
 
@@ -993,8 +1025,8 @@ model TelegramLinkCode {
 // historial de cobros (contabilidad, §8.4 del plan).
 model QvaPayCharge {
   id              String   @id @default(cuid())
-  transactionUuid String   @unique                            // Idempotencia: un cargo = una sola extensión. QvaPay guarda el transaction_uuid; Telegram Stars guarda "stars:<charge_id>" (P1-9) — mismo unique, dos espacios de nombres
-  userId          String                                       // Quién pagó (auditoría/contabilidad)
+  transactionUuid String   @unique // Idempotencia: un cargo = una sola extensión. QvaPay guarda el transaction_uuid; Telegram Stars guarda "stars:<charge_id>" (P1-9) — mismo unique, dos espacios de nombres
+  userId          String // Quién pagó (auditoría/contabilidad)
   // v4.23.0 (plan QvaPay §7-F9, contabilidad): importe y moneda
   // registrados AL MOMENTO del cobro — el webhook ya valida el importe
   // esperado contra pricing.ts, aquí queda congelado para el cierre
@@ -1002,7 +1034,7 @@ model QvaPayCharge {
   // Nullable: los cobros anteriores a v4.23.0 se reconstruyen en el
   // export mensual con el precio vigente de entonces.
   importe         Decimal? @db.Decimal(10, 2)
-  moneda          String?                                      // 'QUSD' | 'STARS' (manual queda en LicenseRequest.priceCup)
+  moneda          String? // 'QUSD' | 'STARS' (manual queda en LicenseRequest.priceCup)
   createdAt       DateTime @default(now())
 
   @@map("qvapay_charges")
@@ -1018,7 +1050,7 @@ model QvaPayCharge {
 // conteo es global. Limpieza oportunista: filas > 1h se borran.
 model RateLimitHit {
   id        String   @id @default(cuid())
-  key       String                                         // p. ej. "auth-setup:1.2.3.4"
+  key       String // p. ej. "auth-setup:1.2.3.4"
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
@@ -1050,7 +1082,7 @@ model SyncOpLog {
   userId     String
   entity     String
   action     String
-  result     String   // applied | replayed | conflict | error
+  result     String // applied | replayed | conflict | error
   createdAt  DateTime @default(now())
 
   @@index([userId, createdAt])
@@ -1071,17 +1103,17 @@ model SyncOpLog {
 //   - un challenge vivo por (userId, purpose)
 // ============================================
 model StepUpChallenge {
-  id          String    @id @default(cuid())
-  userId      String                                        // Usuario que pidió el código
-  purpose     String                                        // 'EXPORT' | 'RESET'
-  codeHash    String                                        // SHA-256 hex del código
-  attempts    Int       @default(0)                         // Intentos fallidos de verificación
-  createdAt   DateTime  @default(now())
-  expiresAt   DateTime                                      // Caducidad (10 min)
-  consumedAt  DateTime?                                     // Consumo (un solo uso)
+  id         String    @id @default(cuid())
+  userId     String // Usuario que pidió el código
+  purpose    String // 'EXPORT' | 'RESET'
+  codeHash   String // SHA-256 hex del código
+  attempts   Int       @default(0) // Intentos fallidos de verificación
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime // Caducidad (10 min)
+  consumedAt DateTime? // Consumo (un solo uso)
 
-  @@unique([userId, purpose])   // Un challenge vivo por usuario y propósito
-  @@index([expiresAt])          // Limpieza de expirados
+  @@unique([userId, purpose]) // Un challenge vivo por usuario y propósito
+  @@index([expiresAt]) // Limpieza de expirados
   @@map("step_up_challenges")
 }
 
@@ -1110,23 +1142,23 @@ model StepUpChallenge {
 // /api/auth/revoke-tokens además revoca todas las filas del usuario.
 // ============================================
 model Session {
-  id               String    @id                                // hash SHA-256 del token opaco (nunca el token)
-  userId           String                                       // Dueño de la sesión
-  user             User      @relation(fields: [userId], references: [id])
-  familyId         String                                       // Grupo de rotación (login → familia nueva)
-  kind             String                                       // 'cookie' | 'native'
-  platform         String                                       // 'web' | 'qvapay' | 'android' | 'telegram'
-  deviceLabel      String?                                      // Etiqueta visible para "sesiones activas" (futuro)
-  createdAt        DateTime  @default(now())
-  lastUsedAt       DateTime  @default(now())                     // Último uso real (renueva el TTL deslizante)
-  expiresAt        DateTime                                      // Deslizante (now + 7 d en cada uso)
-  absoluteExpiresAt DateTime                                     // Tope duro (createdAt + 30 d)
-  revokedAt        DateTime?                                     // Revocada (logout / revoke-tokens / replay de familia)
-  replacedById     String?                                      // (fila RETIRADA) id del token que la reemplazó — replay = presentar una fila con este campo
-  retiredAt        DateTime?                                     // Momento de la rotación (fila antigua)
+  id                String    @id // hash SHA-256 del token opaco (nunca el token)
+  userId            String // Dueño de la sesión
+  user              User      @relation(fields: [userId], references: [id])
+  familyId          String // Grupo de rotación (login → familia nueva)
+  kind              String // 'cookie' | 'native'
+  platform          String // 'web' | 'qvapay' | 'android' | 'telegram'
+  deviceLabel       String? // Etiqueta visible para "sesiones activas" (futuro)
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime  @default(now()) // Último uso real (renueva el TTL deslizante)
+  expiresAt         DateTime // Deslizante (now + 7 d en cada uso)
+  absoluteExpiresAt DateTime // Tope duro (createdAt + 30 d)
+  revokedAt         DateTime? // Revocada (logout / revoke-tokens / replay de familia)
+  replacedById      String? // (fila RETIRADA) id del token que la reemplazó — replay = presentar una fila con este campo
+  retiredAt         DateTime? // Momento de la rotación (fila antigua)
 
-  @@index([userId])           // revokeAllForUser (logout global / revoke-tokens)
-  @@index([familyId])         // revocación por familia (detección de robo)
+  @@index([userId]) // revokeAllForUser (logout global / revoke-tokens)
+  @@index([familyId]) // revocación por familia (detección de robo)
   @@index([absoluteExpiresAt]) // limpieza de expiradas
   @@map("sessions")
 }
@@ -1147,16 +1179,16 @@ model Session {
 // ============================================
 model SessionLinkCode {
   id                String    @id @default(cuid())
-  userId            String                                       // Usuario con sesión web válida que lo emitió
-  creatingSessionId String?                                      // Fila Session emisora (auditoría; null si venía de JWT legacy)
-  codeHash          String    @unique                            // SHA-256 hex del código (nunca el código en claro)
-  nonceHash         String                                       // SHA-256 hex del nonce generado por el shell (eco)
+  userId            String // Usuario con sesión web válida que lo emitió
+  creatingSessionId String? // Fila Session emisora (auditoría; null si venía de JWT legacy)
+  codeHash          String    @unique // SHA-256 hex del código (nunca el código en claro)
+  nonceHash         String // SHA-256 hex del nonce generado por el shell (eco)
   createdAt         DateTime  @default(now())
-  expiresAt         DateTime                                      // Caducidad (60 s)
-  consumedAt        DateTime?                                     // Consumo (un solo uso; se consume también con nonce erróneo — fail-closed)
+  expiresAt         DateTime // Caducidad (60 s)
+  consumedAt        DateTime? // Consumo (un solo uso; se consume también con nonce erróneo — fail-closed)
 
-  @@index([userId])           // Telemetría/auditoría por usuario
-  @@index([expiresAt])        // Limpieza de expirados
+  @@index([userId]) // Telemetría/auditoría por usuario
+  @@index([expiresAt]) // Limpieza de expirados
   @@map("session_link_codes")
 }
 
@@ -1178,9 +1210,9 @@ model SessionLinkCode {
 model RankingAwardClaim {
   id        String   @id @default(cuid())
   periodKey String   @unique // ranking_month_2026-11 | ranking_year_2026
-  awardedBy String             // userId del administrador que reclamó el período
+  awardedBy String // userId del administrador que reclamó el período
   awardedAt DateTime @default(now())
-  summary   String?            // JSON de auditoría: premiados, capturas y puntos
+  summary   String? // JSON de auditoría: premiados, capturas y puntos
 
   @@map("ranking_award_claims")
 }
@@ -1219,8 +1251,8 @@ model LegacyJwtRedeem {
 // vocabulario único y para futuros roles (Fase H, plan de clubes).
 // ============================================
 enum LoftRole {
-  OWNER      // El dueño del palomar: acceso total (implícito, no se guarda como fila)
-  CAREGIVER  // Cuidador invitado: lee el palomar y registra capturas (ver loft-team.ts)
+  OWNER // El dueño del palomar: acceso total (implícito, no se guarda como fila)
+  CAREGIVER // Cuidador invitado: lee el palomar y registra capturas (ver loft-team.ts)
 }
 
 // Estado de una membresía. INVITED cubre el instante entre el canje
@@ -1229,9 +1261,9 @@ enum LoftRole {
 // canje del código crea la fila directamente en ACTIVE y REVOKED es
 // el estado final tras la revocación del dueño).
 enum LoftMemberStatus {
-  INVITED  // Invitación aceptada pendiente (reserva para bloques futuros)
-  ACTIVE   // Cuidador activo: puede leer el palomar y registrar capturas
-  REVOKED  // Revocado por el dueño: sin acceso (se conserva por auditoría)
+  INVITED // Invitación aceptada pendiente (reserva para bloques futuros)
+  ACTIVE // Cuidador activo: puede leer el palomar y registrar capturas
+  REVOKED // Revocado por el dueño: sin acceso (se conserva por auditoría)
 }
 
 // Membresía de un cuidador en el palomar de un dueño. La regla de
@@ -1241,20 +1273,20 @@ enum LoftMemberStatus {
 // los datos siempre pertenecen al dueño (privacy by default).
 model LoftMember {
   id        String           @id @default(cuid())
-  loftId    String                                     // UserId del DUEÑO (el palomar donde se colabora)
-  memberId  String                                     // UserId del CUIDADOR (el invitado)
-  role      LoftRole        @default(CAREGIVER)       // Rol del invitado (hoy siempre CAREGIVER)
-  status    LoftMemberStatus @default(ACTIVE)          // ACTIVE al canjear el código; REVOKED al revocar
-  joinedAt  DateTime        @default(now())          // Momento del canje del código de invitación
-  revokedAt DateTime?                                 // Auditoría: cuándo el dueño revocó el acceso
+  loftId    String // UserId del DUEÑO (el palomar donde se colabora)
+  memberId  String // UserId del CUIDADOR (el invitado)
+  role      LoftRole         @default(CAREGIVER) // Rol del invitado (hoy siempre CAREGIVER)
+  status    LoftMemberStatus @default(ACTIVE) // ACTIVE al canjear el código; REVOKED al revocar
+  joinedAt  DateTime         @default(now()) // Momento del canje del código de invitación
+  revokedAt DateTime? // Auditoría: cuándo el dueño revocó el acceso
 
   // Relaciones explícitas (dos caras de User: dueño y cuidador)
-  loft      User @relation("LoftOwner", fields: [loftId], references: [id], onDelete: Cascade)
-  member    User @relation("LoftCaregiver", fields: [memberId], references: [id], onDelete: Cascade)
+  loft   User @relation("LoftOwner", fields: [loftId], references: [id], onDelete: Cascade)
+  member User @relation("LoftCaregiver", fields: [memberId], references: [id], onDelete: Cascade)
 
   @@unique([loftId, memberId]) // Un cuidador no puede estar dos veces en el mismo palomar
-  @@index([memberId])          // Búsqueda de colaboraciones del cuidador (contexto activo)
-  @@index([status])             // Filtrado de activos/revocados
+  @@index([memberId]) // Búsqueda de colaboraciones del cuidador (contexto activo)
+  @@index([status]) // Filtrado de activos/revocados
   @@map("loft_members")
 }
 
@@ -1269,15 +1301,73 @@ model LoftMember {
 // borrado de una cuenta no debe frenar el alta de invitaciones.
 // ============================================
 model LoftInviteCode {
-  id          String    @id @default(cuid())
-  loftId      String                                   // UserId del dueño que generó el código
-  codeHash    String    @unique                        // SHA-256 hex del código (nunca el código en claro)
-  createdAt   DateTime  @default(now())              // Emisión
-  expiresAt   DateTime                                  // Caducidad (7 días — ventana de convivencia con el cuidador)
-  consumedAt  DateTime?                                 // Consumo (un solo uso; fail-closed ante reuso)
-  consumedBy  String?                                   // UserId del cuidador que lo canjeó (auditoría)
+  id         String    @id @default(cuid())
+  loftId     String // UserId del dueño que generó el código
+  codeHash   String    @unique // SHA-256 hex del código (nunca el código en claro)
+  createdAt  DateTime  @default(now()) // Emisión
+  expiresAt  DateTime // Caducidad (7 días — ventana de convivencia con el cuidador)
+  consumedAt DateTime? // Consumo (un solo uso; fail-closed ante reuso)
+  consumedBy String? // UserId del cuidador que lo canjeó (auditoría)
 
-  @@index([loftId])       // Telemetría/limpieza por dueño
-  @@index([expiresAt])    // Limpieza de expirados (patrón session_link_codes)
+  @@index([loftId]) // Telemetría/limpieza por dueño
+  @@index([expiresAt]) // Limpieza de expirados (patrón session_link_codes)
   @@map("loft_invite_codes")
+}
+
+// ============================================
+// V5 FASE B — LINAJE DE CRÍA (P1 Genética, plan V5 §5)
+// ============================================
+// Un linaje es la "línea de cría" que el colombófilo mantiene y
+// refina (p. ej. «Van Dijk», «Janssen», «línea campeón 2019»). Los
+// ejemplares lo referencian por nombre (Pigeon.lineageName) y esta
+// tabla es el catálogo del usuario: fundación, año de origen y una
+// nota libre. Sin FK desde Pigeon (referencia suave, ver campo):
+// la creación de un linaje no puede bloquear la edición de una
+// paloma v4, y renombrar/eliminar un linaje se resuelve con la
+// misma normalización de nombre que usa el planificador.
+// ============================================
+model Lineage {
+  id          String   @id @default(cuid())
+  userId      String // Dueño del catálogo de linajes (FK a users)
+  name        String // Nombre del linaje (único por usuario, normalizado)
+  origin      String? // Origen/fundación del linaje (texto libre)
+  foundedYear Int? // Año de fundación (informativo)
+  notes       String? // Notas del criador sobre la línea
+  createdAt   DateTime @default(now()) // Creación
+  updatedAt   DateTime @updatedAt // Última edición
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name]) // El nombre del linaje es único por usuario
+  @@index([userId, createdAt, id]) // Listado paginado (patrón PG-22)
+  @@map("lineages")
+}
+
+// ============================================
+// V5 FASE B — CACHE DE PARENTESCO/COI POR PAREJA (P1 Genética, plan V5 §5)
+// ============================================
+// El planificador evalúa parejas (macho × hembra) y devuelve el COI
+// esperado de su descendencia. Recalcularlo cada vez es caro (hasta
+// 5 generaciones a cada lado); esta cache persiste el resultado por
+// par no ordenado + sello temporal del linaje: si cualquiera de los
+// dos ejemplares cambia padre/madre desde entonces, la entrada se
+// considera vencida y se recalcula. La clave (aId, bId) se guarda
+// ORDENADA lexicográficamente para que macho×hembra y hembra×macho
+// compartan fila.
+// ============================================
+model PigeonKinshipCache {
+  id           String   @id @default(cuid())
+  userId       String // Dueño de ambos ejemplares (FK a users)
+  aId          String // Primer id del par (lexicográficamente menor)
+  bId          String // Segundo id del par (lexicográficamente mayor)
+  coi          Float // COI esperado de la descendencia de la pareja (0–1)
+  aAncestorsAt DateTime // Sello del árbol de aId al calcular (updatedAt del ejemplar)
+  bAncestorsAt DateTime // Sello del árbol de bId al calcular
+  computedAt   DateTime @default(now()) // Momento del cálculo (LRU/auditoría)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, aId, bId]) // Una fila por pareja y usuario
+  @@index([userId, computedAt]) // Limpieza/evicción por antiguos
+  @@map("pigeon_kinship_cache")
 }

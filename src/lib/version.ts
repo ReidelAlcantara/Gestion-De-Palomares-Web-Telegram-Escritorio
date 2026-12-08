@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.27.0';
+export const APP_VERSION = '4.28.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.28.0',
+    date: '2026-12-08',
+    title: 'Fase B de la V5 «Genética»: tu palomar habla de números — COI de cada paloma, planificador de cruces que recomienda con explicación y pedigrí de 5 generaciones',
+    changes: [
+      '🧬 COI (coeficiente de consanguinidad) de cada ejemplar: calculado con el algoritmo tabular sobre 5 generaciones de tu genealogía, visible en el perfil (tarjeta «Genética» con los ancestros que lo causan) y en el PDF exportado — se recalcula solo cada madrugada por el trabajo programado, sin coste en tus lecturas',
+      '💑 Planificador de Cruces (Reproducción → botón ADN): eliges la paloma ancla y la app evalúa TODAS las parejas posibles contra los elegibles libres, las ordena de MENOS a MÁS consanguinidad y explica cada recomendación (qué ancestros comparten, cuánto COI tendría la camada, aviso de mismo linaje) — informa, nunca bloquea: la decisión sigue siendo tuya',
+      '🌳 Pedigrí de 5 generaciones: el árbol del perfil pasa de 3 a 5 (31 posiciones — bisabuelos y tatarabuelos como sección plegable «Profundidad de línea» que no rompe el diseño en el móvil) y el PDF certificado imprime gen 4-5 + sección «Genética · COI»',
+      '🧪 El formulario de cría ahora muestra el COI esperado de la camada junto al aviso de parentesco de siempre — el número exacto antes de registrar el cruce, no solo «son primos»',
+      '🏷️ Linaje de cría y fenotipo en cada ejemplar: linaje (p. ej. «Van Dijk», «línea campeón 2019»), color de ojo y patrón de plumaje — editables en el perfil, sincronizan offline como el resto y el planificador los usa para preferir parejas de linajes distintos',
+      '⚙️ Técnica: esquema extendido por adición reversible (linajes, cache de COI por pareja y fenotipo en palomas — migración validada primero en rama efímera de Neon, producción intacta), 5 pruebas unitarias nuevas de genética y suite completa en 1.150 (antes 1.119)',
+    ],
+  },
   {
     version: '4.27.0',
     date: '2026-12-07',

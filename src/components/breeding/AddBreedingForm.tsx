@@ -20,6 +20,7 @@ import {
   Activity,
   Loader2,
   ShieldAlert,
+  Dna,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -168,6 +169,17 @@ export function AddBreedingForm() {
       commonAncestors: { id: string; name: string; viaA: string; viaB: string }[];
     };
   } | null>(null);
+  // V5 Fase B (P1): COI esperado de la camada de esta pareja — mismo
+  // debounce que el parentesco (comparte el trigger de pareja), guarda
+  // la pareja que lo produjo y la vista lo deriva (nunca el aviso
+  // de una pareja anterior). Online: cálculo de servidor sobre el
+  // pedigrí de 5 generaciones; sin red se omite silenciosamente.
+  const [pairCoi, setPairCoi] = useState<{
+    a: string;
+    b: string;
+    expectedCoi: number;
+    commonAncestors: { id: string; name: string }[];
+  } | null>(null);
 
   useEffect(() => {
     if (!maleId || !femaleId) return;
@@ -183,6 +195,24 @@ export function AddBreedingForm() {
       } catch {
         // sin red: sin aviso (el cruce offline se valida contra el espejo)
       }
+      // V5 Fase B (P1): COI de la camada — la misma llamada de pareja
+      // dispara ambas consultas (mismo debounce, misma cancelación)
+      try {
+        const coiRes = await apiFetch(
+          `/api/genetics/pair?a=${encodeURIComponent(maleId)}&b=${encodeURIComponent(femaleId)}`
+        );
+        if (coiRes.ok && !cancelled) {
+          const json = await coiRes.json();
+          setPairCoi({
+            a: maleId,
+            b: femaleId,
+            expectedCoi: json.expectedCoi ?? 0,
+            commonAncestors: json.commonAncestors ?? [],
+          });
+        }
+      } catch {
+        // sin red: sin número (el aviso de parentesco basta offline)
+      }
     }, 400); // debounce: evita ráfagas mientras el usuario cambia la pareja
     return () => {
       cancelled = true;
@@ -190,12 +220,17 @@ export function AddBreedingForm() {
     };
   }, [maleId, femaleId]);
 
+  // Derivación: el COI mostrado corresponde SIEMPRE a la pareja actual
+  const currentPairCoi =
+    pairCoi && pairCoi.a === maleId && pairCoi.b === femaleId ? pairCoi : null;
+
   // Derivación: el parenteso mostrado corresponde SIEMPRE a la pareja
   // actual (cambiar el macho/hembra no muestra el aviso viejo)
   const currentKinship =
     kinship && kinship.a === maleId && kinship.b === femaleId && kinship.result.related
       ? kinship.result
       : null;
+
 
   // ============================================
   // Acción de Guardado
@@ -349,7 +384,9 @@ export function AddBreedingForm() {
                    </div>
                 </div>
 
-                {/* v4.4.0: aviso de consanguinidad — informa, no bloquea */}
+                {/* v4.4.0: aviso de consanguinidad — informa, no bloquea.
+                    V5 Fase B: además del parentesco, el COI esperado de
+                    la camada (dato cuantificado sobre 5 generaciones). */}
                 {currentKinship && (
                   <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 space-y-2">
                     <p className="text-[10px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-2">
@@ -376,6 +413,40 @@ export function AddBreedingForm() {
                       Puedes registrar el cruce igual: el aviso te permite decidir con la
                       genealogía a la vista. La consanguinidad controlada es práctica común
                       en colombicultura.
+                    </p>
+                  </div>
+                )}
+
+                {/* V5 Fase B (P1): COI esperado de la camada — número
+                    cuantificado junto al aviso de parentesco. Online
+                    (cálculo de servidor); silencioso sin red. */}
+                {currentPairCoi && currentPairCoi.a === maleId && currentPairCoi.b === femaleId && (
+                  <div className="rounded-2xl bg-pink-500/10 border border-pink-500/25 p-4 space-y-2">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-pink-500 flex items-center gap-2">
+                      <Dna className="size-3.5" /> COI esperado de la camada
+                    </p>
+                    <div className="flex items-baseline gap-2">
+                      <span className={`text-xl font-black leading-none ${
+                        currentPairCoi.expectedCoi >= 0.125
+                          ? 'text-red-500'
+                          : currentPairCoi.expectedCoi >= 0.0625
+                          ? 'text-amber-500'
+                          : 'text-green-500'
+                      }`}>
+                        {(currentPairCoi.expectedCoi * 100).toFixed(2)}%
+                      </span>
+                      <span className="text-[9px] font-bold uppercase text-muted-foreground">
+                        sobre el pedigrí de 5 generaciones
+                      </span>
+                    </div>
+                    {currentPairCoi.expectedCoi > 0 && currentPairCoi.commonAncestors.length === 0 && (
+                      <p className="text-[10px] text-muted-foreground leading-snug">
+                        Parentesco por ascendiente directo (uno es ancestro del otro).
+                      </p>
+                    )}
+                    <p className="text-[9px] text-muted-foreground/70 leading-relaxed">
+                      Orientación: &lt; 6.25 % abierto · 6.25–12.5 % línea de cría · &gt; 12.5 % alto.
+                      El planificador de cruces ordena todas las parejas por este número.
                     </p>
                   </div>
                 )}

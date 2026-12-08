@@ -29,6 +29,7 @@ export type Screen =
   | 'reproduccion'
   | 'reproduccion-add'
   | 'reproduccion-detail'
+  | 'reproduccion-plan'
   | 'tratamientos'
   | 'tratamientos-add'
   | 'tratamientos-detail'
@@ -65,6 +66,7 @@ export const VALID_SCREENS: readonly Screen[] = [
   'mi-palomar-profile',
   'reproduccion',
   'reproduccion-add',
+  'reproduccion-plan',
   'reproduccion-detail',
   'tratamientos',
   'tratamientos-add',

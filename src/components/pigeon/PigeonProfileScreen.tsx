@@ -31,6 +31,7 @@ import {
   Activity,
   Zap,
   Share2,
+  Dna,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -162,9 +163,15 @@ export function PigeonProfileScreen() {
   const [treatments, setTreatments] = useState<any[]>([]);
   const [captures, setCaptures] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  // v4.4.0: árbol de 3 generaciones (no bloquea el perfil: si falla,
-  // la tarjeta clásica de linaje sigue funcionando)
+  // v4.4.0: árbol genealógico (5 generaciones desde V5 Fase B; no
+  // bloquea el perfil: si falla, la tarjeta clásica de linaje sigue)
   const [pedigree, setPedigree] = useState<PedigreeTreeDto | null>(null);
+  // V5 Fase B (P1): COI del ejemplar y sus ancestros comunes — la
+  // tarjeta «Genética» del perfil (solo si hay cálculo: coi !== null)
+  const [coiData, setCoiData] = useState<{
+    coi: number;
+    commonAncestors: { id: string; name: string; viaFather: number; viaMother: number }[];
+  } | null>(null);
 
   // Formulario
   const [isEditing, setIsEditing] = useState(false);
@@ -179,6 +186,10 @@ export function PigeonProfileScreen() {
   // v4.3.17: genealogía editable — madre/padre vinculables desde el perfil
   const [editMotherId, setEditMotherId] = useState('');
   const [editFatherId, setEditFatherId] = useState('');
+  // V5 Fase B (P1): fenotipo y linaje del ejemplar (texto libre ≤ 120)
+  const [editEyeColor, setEditEyeColor] = useState('');
+  const [editFeatherPattern, setEditFeatherPattern] = useState('');
+  const [editLineageName, setEditLineageName] = useState('');
   const [existingPigeons, setExistingPigeons] = useState<ExistingPigeon[]>([]);
   const [showMotherDropdown, setShowMotherDropdown] = useState(false);
   const [showFatherDropdown, setShowFatherDropdown] = useState(false);
@@ -230,6 +241,10 @@ export function PigeonProfileScreen() {
         // v4.3.17: padres actuales (fallback al objeto incluido del GET)
         setEditMotherId(data.motherId || data.mother?.id || '');
         setEditFatherId(data.fatherId || data.father?.id || '');
+        // V5 Fase B (P1): fenotipo y linaje (nulos en palomas v4)
+        setEditEyeColor(data.eyeColor || '');
+        setEditFeatherPattern(data.featherPattern || '');
+        setEditLineageName(data.lineageName || '');
         setEditPhotoUrl(data.photo);
         setPreviewPhotoUrl(data.photo);
       }
@@ -249,13 +264,28 @@ export function PigeonProfileScreen() {
         const capturesData = await cRes.json();
         setCaptures(capturesData);
       }
-      // v4.4.0: pedigree de 3 generaciones — FUERA del bloque crítico
-      // (si falla, el perfil carga igual con la tarjeta de linaje)
+      // v4.4.0: pedigree — FUERA del bloque crítico (si falla, el
+      // perfil carga igual con la tarjeta de linaje).
+      // V5 Fase B: la misma respuesta trae 5 generaciones (campos
+      // nuevos opcionales) y el COI se pide aparte.
       setPedigree(null);
+      setCoiData(null);
       try {
         const pedRes = await apiFetch(`/api/pigeons/${selectedPigeonId}/pedigree`);
         if (pedRes.ok) setPedigree(await pedRes.json());
       } catch { /* pedigree opcional */ }
+      // V5 Fase B (P1): COI del ejemplar + ancestros que lo causan.
+      // Online por diseño (cálculo de servidor); offline la tarjeta
+      // no aparece — el perfil v4 sigue intacto.
+      try {
+        const coiRes = await apiFetch(`/api/genetics/coi/${selectedPigeonId}`);
+        if (coiRes.ok) {
+          const coiJson = await coiRes.json();
+          if (coiJson.coi !== null && coiJson.coi !== undefined) {
+            setCoiData(coiJson);
+          }
+        }
+      } catch { /* COI opcional */ }
     } catch { toast.error('Error al cargar datos'); }
     finally { setIsLoading(false); }
   }, [selectedPigeonId]);
@@ -352,6 +382,11 @@ export function PigeonProfileScreen() {
           // propio-padre y padre≠madre)
           motherId: editMotherId || null,
           fatherId: editFatherId || null,
+          // V5 Fase B (P1): fenotipo + linaje del ejemplar (referencia
+          // suave por nombre — el catálogo de linajes va aparte)
+          eyeColor: editEyeColor.trim() || null,
+          featherPattern: editFeatherPattern.trim() || null,
+          lineageName: editLineageName.trim() || null,
         },
       });
       if (result.ok) {
@@ -629,9 +664,57 @@ export function PigeonProfileScreen() {
                          <p className="text-xs text-foreground/80 leading-relaxed italic">{pigeon.observations}</p>
                       </div>
                     )}
-                    {/* v4.4.0: pedigree visual de 3 generaciones (con
-                        navegación a cada ancestro). Fallback: la
-                        tarjeta clásica de linaje si el endpoint no
+                    {/* V5 Fase B (P1): tarjeta de genética — COI del
+                        ejemplar con sus ancestros comunes. Solo si hay
+                        cálculo (con linaje registrado). */}
+                    {coiData && (
+                      <div className="glass-card p-5 rounded-2xl space-y-3">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                          <Dna className="size-3 text-pink-500" /> Genética · Consanguinidad
+                        </p>
+                        <div className="flex items-baseline gap-2">
+                          <span
+                            className={`text-2xl font-black leading-none ${
+                              coiData.coi >= 0.125
+                                ? 'text-red-500'
+                                : coiData.coi >= 0.0625
+                                ? 'text-amber-500'
+                                : 'text-green-500'
+                            }`}
+                          >
+                            {(coiData.coi * 100).toFixed(2)}%
+                          </span>
+                          <span className="text-[9px] font-bold uppercase text-muted-foreground">
+                            COI · coeficiente de consanguinidad (5 gen.)
+                          </span>
+                        </div>
+                        {coiData.commonAncestors.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/70">
+                              Ancestros compartidos por ambas vías
+                            </p>
+                            {coiData.commonAncestors.slice(0, 4).map((anc) => (
+                              <div
+                                key={anc.id}
+                                className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-[10px] font-bold flex justify-between items-center"
+                              >
+                                <span className="truncate">{anc.name}</span>
+                                <span className="text-muted-foreground shrink-0 ml-2">
+                                  gen {anc.viaFather}/{anc.viaMother}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-[9px] leading-relaxed text-muted-foreground italic">
+                          COI &lt; 6.25 %: abierto · 6.25–12.5 %: línea de cría · &gt; 12.5 %: alto —
+                          decisión del criador.
+                        </p>
+                      </div>
+                    )}
+                    {/* v4.4.0: pedigree visual (5 generaciones desde V5
+                        Fase B, con navegación a cada ancestro). Fallback:
+                        la tarjeta clásica de linaje si el endpoint no
                         está disponible aún (BD pre-migración) */}
                     {pedigree ? (
                       <PedigreeTree tree={pedigree} />
@@ -819,6 +902,47 @@ export function PigeonProfileScreen() {
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Observaciones</Label>
                              <Textarea className="rounded-2xl glass-card border-none min-h-[100px]" value={editObservations} onChange={e => setEditObservations(e.target.value)} />
                           </div>
+                          {/* V5 Fase B (P1): fenotipo + linaje — rasgos del
+                              programa de cría. Texto libre (≤ 120): el
+                              criador colombófilo usa vocablos propios y el
+                              catálogo no debe congelarlos (mismo criterio
+                              del plan V5 §5 para fenotipo). */}
+                          <div className="grid grid-cols-1 gap-4">
+                             <div className="space-y-1.5">
+                                <Label className="text-[9px] font-black uppercase tracking-widest ml-1 flex items-center gap-1.5">
+                                   <Dna className="size-2.5 text-pink-500" /> Linaje de cría
+                                </Label>
+                                <Input
+                                  className="h-12 rounded-2xl glass-card border-none"
+                                  value={editLineageName}
+                                  maxLength={120}
+                                  placeholder="p. ej. Van Dijk, línea campeón 2019…"
+                                  onChange={(e) => setEditLineageName(e.target.value)}
+                                />
+                             </div>
+                             <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Color de ojo</Label>
+                                   <Input
+                                     className="h-12 rounded-2xl glass-card border-none"
+                                     value={editEyeColor}
+                                     maxLength={120}
+                                     placeholder="p. ej. naranja intenso"
+                                     onChange={(e) => setEditEyeColor(e.target.value)}
+                                   />
+                                </div>
+                                <div className="space-y-1.5">
+                                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Patrón de plumaje</Label>
+                                   <Input
+                                     className="h-12 rounded-2xl glass-card border-none"
+                                     value={editFeatherPattern}
+                                     maxLength={120}
+                                     placeholder="p. ej. barrado fino"
+                                     onChange={(e) => setEditFeatherPattern(e.target.value)}
+                                   />
+                                </div>
+                             </div>
+                          </div>
                        </div>
 
                        <div className="flex gap-3 pt-4">
@@ -980,11 +1104,12 @@ export function PigeonProfileScreen() {
       />
 
       {/* v4.3.18: hoja de exportación PDF + compartir (WhatsApp/Telegram)
-          v4.4.0: con el pedigree (abuelos en el PDF) y el enlace público */}
+          v4.4.0: con el pedigree (abuelos en el PDF) y el enlace público
+          V5 Fase B: con el pedigrí de 5 generaciones y el COI */}
       <ProfileShareSheet
           open={showShareSheet}
           onOpenChange={setShowShareSheet}
-          pigeon={{ ...pigeon, pedigree }}
+          pigeon={{ ...pigeon, pedigree, coi: coiData ? { coi: coiData.coi } : undefined }}
           lists={{ breedings, treatments, captures }}
       />
 

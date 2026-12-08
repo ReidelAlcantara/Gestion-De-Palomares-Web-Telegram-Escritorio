@@ -139,6 +139,20 @@ export const DICTIONARY_ES: Record<string, string> = {
   'team.switchedOwn': 'De vuelta en tu palomar',
   'team.caregiverOf': 'Palomares donde colaboras',
 
+  // --- Genética (V5 Fase B, P1 — planificador de cruces y COI) ---
+  'genetics.plannerTitle': 'Planificador de Cruces',
+  'genetics.plannerSubtitle': 'Parejas ordenadas por COI esperado de la camada',
+  'genetics.plannerAnchorLabel': 'Ejemplar ancla del cruce',
+  'genetics.plannerAnchorPlaceholder': 'Escribe o elige la paloma a cruzar…',
+  'genetics.plannerRun': 'Evaluar parejas posibles',
+  'genetics.plannerDisclaimer': 'Orientación informativa: la app calcula y explica el COI, pero la decisión de cruzar siempre es tuya (la consanguinidad controlada es práctica común en colombicultura).',
+  'genetics.plannerResultsFor': 'Parejas para',
+  'genetics.plannerSearch': 'Filtrar por nombre…',
+  'genetics.plannerEmpty': 'Sin parejas posibles ahora: no hay elegibles del sexo opuesto (libres de cría en curso).',
+  'genetics.plannerIntro': 'Elige un ejemplar ancla y verás todas sus parejas posibles ordenadas de MENOS a MÁS consanguinidad, cada una con su COI esperado y la explicación de los ancestros compartidos.',
+  'genetics.plannerOffline': 'El planificador necesita conexión: el cálculo corre en el servidor sobre el pedigrí completo. Sin red puedes seguir registrando cruces con normalidad.',
+  'genetics.plannerError': 'No se pudo calcular el plan de cruces',
+
   // --- Idioma (P8-2) ---
   'lang.es': 'Español',
   'lang.en': 'English',
@@ -238,6 +252,20 @@ export const DICTIONARY_EN: Record<string, string> = {
   'team.backToMine': 'Back to my loft',
   'team.switchedOwn': 'Back in your own loft',
   'team.caregiverOf': 'Lofts where you collaborate',
+
+  // --- Genetics (V5 Phase B, P1 — cross planner and COI) ---
+  'genetics.plannerTitle': 'Cross Planner',
+  'genetics.plannerSubtitle': 'Pairs ranked by expected clutch COI',
+  'genetics.plannerAnchorLabel': 'Anchor bird for the cross',
+  'genetics.plannerAnchorPlaceholder': 'Type or pick the bird to mate…',
+  'genetics.plannerRun': 'Evaluate possible pairs',
+  'genetics.plannerDisclaimer': 'Guidance only: the app computes and explains the COI, but the crossing decision is always yours (controlled inbreeding is common practice in pigeon fancying).',
+  'genetics.plannerResultsFor': 'Pairs for',
+  'genetics.plannerSearch': 'Filter by name…',
+  'genetics.plannerEmpty': 'No possible pairs right now: no eligible birds of the opposite sex (free from an active breeding).',
+  'genetics.plannerIntro': 'Pick an anchor bird and you will see all its possible pairs ranked from LEAST to MOST inbreeding, each with its expected COI and the explanation of shared ancestors.',
+  'genetics.plannerOffline': 'The planner needs a connection: the calculation runs on the server over the full pedigree. Offline you can still register breedings as usual.',
+  'genetics.plannerError': 'Could not compute the cross plan',
 
   // --- Idioma (P8-2) ---
   'lang.es': 'Español',

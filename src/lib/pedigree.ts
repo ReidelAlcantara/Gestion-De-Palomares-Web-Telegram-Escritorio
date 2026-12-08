@@ -1,22 +1,27 @@
 // ============================================
-// PEDIGREE (server-only) - PalomaGest v4.4.0
+// PEDIGREE (server-only) - PalomaGest v4.4.0 · V5 Fase B (5 generaciones)
 // ============================================
-// Árbol de 3 generaciones (ejemplar → padres → abuelos) y cálculo de
-// parentesco entre dos ejemplares. Sirve a:
+// Árbol de ANCESTROS del ejemplar y cálculo de parentesco entre dos
+// ejemplares. Sirve a:
 //   - GET /api/pigeons/[id]/pedigree  (árbol visual del perfil + PDF)
 //   - GET /api/pigeons/kinship        (aviso de consanguinidad al
 //                                      elegir pareja en AddBreedingForm)
 //
+// V5 Fase B (plan V5 §4: «pedigrí 5 gen.»): el árbol pasa de 3 a 5
+// generaciones (31 posiciones: 2 padres + 4 abuelos + 8 bisabuelos
+// + 16 tatarabuelos). La RESPUESTA de la API añade `generations: 5`
+// y el nodo `deep` (gen 4-5) como EXTENSIÓN aditiva: los clientes
+// v4 siguen leyendo father/mother/abuelos sin romperse (compatibilidad
+// primero, principio §2.1 del plan V5).
+//
 // Diseño:
-//   - Tres rondas de findMany por ids (paloma → padres → abuelos):
-//     1+2+3 consultas cortas con índice userId, no un grafo recursivo.
+//   - Carga por niveles con `id IN (...)` + filtro userId (mismas
+//     rondas cortas con índice que v4.4.0, ahora 1+2+4+8+16).
 //   - Filtro SIEMPRE por userId (los vínculos se validan propios desde
 //     v4.2.0, pero filas pre-validación podrían apuntar afuera: no
 //     filtrar filtraría nombres de palomas ajenas).
 //   - Tumbas (deletedAt) excluidas: dejaron de existir en el palomar.
 //     Las bajas (INACTIVE) SÍ cuentan: siguen siendo genealogía.
-//   - El parentesco mira hasta 3 generaciones: más allá, el criador
-//     rara vez lo tiene registrado y el aviso pierde accionabilidad.
 // ============================================
 import { db } from '@/lib/db';
 
@@ -30,6 +35,15 @@ export interface PedigreeNode {
   ringNumber: string | null;
 }
 
+/** Un nodo de las generaciones 4-5 (bis/tatarabuelos), compacto. */
+export interface DeepPedigreeNode {
+  id: string;
+  name: string;
+  ringNumber: string | null;
+  /** Posición en el árbol: índice 1-16 dentro de su generación. */
+  slot: number;
+}
+
 export interface PedigreeTree {
   pigeon: PedigreeNode;
   father: PedigreeNode | null;
@@ -38,6 +52,12 @@ export interface PedigreeTree {
   paternalGrandmother: PedigreeNode | null;
   maternalGrandfather: PedigreeNode | null;
   maternalGrandmother: PedigreeNode | null;
+  /** V5 Fase B: 1 = 3 generaciones (v4), 5 = pedigrí completo. */
+  generations?: number;
+  /** V5 Fase B: gen 4 (bisabuelos, 8 posiciones; null = hueco). */
+  greatGrandparents?: (DeepPedigreeNode | null)[];
+  /** V5 Fase B: gen 5 (tatarabuelos, 16 posiciones; null = hueco). */
+  greatGreatGrandparents?: (DeepPedigreeNode | null)[];
 }
 
 const PEDIGREE_SELECT = {
@@ -47,6 +67,15 @@ const PEDIGREE_SELECT = {
   breed: true,
   sex: true,
   role: true,
+  ringNumber: true,
+  fatherId: true,
+  motherId: true,
+} as const;
+
+/** Selector compacto para generaciones profundas (menos bytes). */
+const DEEP_SELECT = {
+  id: true,
+  name: true,
   ringNumber: true,
   fatherId: true,
   motherId: true,
@@ -64,6 +93,14 @@ type PedigreeRow = {
   motherId: string | null;
 };
 
+type DeepRow = {
+  id: string;
+  name: string;
+  ringNumber: string | null;
+  fatherId: string | null;
+  motherId: string | null;
+};
+
 function toNode(row: PedigreeRow): PedigreeNode {
   return {
     id: row.id,
@@ -74,6 +111,10 @@ function toNode(row: PedigreeRow): PedigreeNode {
     role: row.role,
     ringNumber: row.ringNumber,
   };
+}
+
+function toDeepNode(row: DeepRow, slot: number): DeepPedigreeNode {
+  return { id: row.id, name: row.name, ringNumber: row.ringNumber, slot };
 }
 
 /** Carga por ids con filtro de usuario; ignora lo que no exista. */
@@ -87,7 +128,24 @@ async function loadByIds(ids: string[], userId: string): Promise<Map<string, Ped
   return new Map(rows.map((r) => [r.id, r as PedigreeRow]));
 }
 
-/** Árbol de 3 generaciones del ejemplar (o null si no existe/es ajeno). */
+/** Carga compacta para generaciones profundas (4-5). */
+async function loadDeepByIds(ids: string[], userId: string): Promise<Map<string, DeepRow>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db.pigeon.findMany({
+    where: { id: { in: unique }, userId, deletedAt: null },
+    select: DEEP_SELECT,
+  });
+  return new Map(rows.map((r) => [r.id, r as DeepRow]));
+}
+
+/**
+ * Árbol de 5 generaciones del ejemplar (o null si no existe/es ajeno).
+ * V5 Fase B: gen 1-3 con el CONTRATO v4.4.0 intacto (nombres de campo
+ * idénticos — los clientes viejos no se rompen) y gen 4-5 como campos
+ * NUEVOS opcionales (`greatGrandparents`/`greatGreatGrandparents`,
+ * arrays de 8/16 con huecos null).
+ */
 export async function getPedigree(
   pigeonId: string,
   userId: string
@@ -111,6 +169,47 @@ export async function getPedigree(
   ].filter(Boolean) as string[];
   const grandsMap = await loadByIds(grandIds, userId);
 
+  // Gen 4 (V5 Fase B): los ocho bisabuelos — padres de los abuelos
+  const grandRows = grandIds
+    .map((id) => grandsMap.get(id))
+    .filter((g): g is PedigreeRow => Boolean(g));
+  const greatIds = grandRows.flatMap((g) =>
+    [g.fatherId, g.motherId].filter(Boolean) as string[]
+  );
+  const greatsMap = await loadDeepByIds(greatIds, userId);
+
+  // Slot 1-8 en orden de lectura (abuelo paterno-paterno primero):
+  // los huecos (null) conservan la posición del árbol visual
+  const greatGrandparents: (DeepPedigreeNode | null)[] = [];
+  for (const g of grandRows) {
+    greatGrandparents.push(g.fatherId && greatsMap.has(g.fatherId)
+      ? toDeepNode(greatsMap.get(g.fatherId)!, greatGrandparents.length + 1)
+      : null);
+    greatGrandparents.push(g.motherId && greatsMap.has(g.motherId)
+      ? toDeepNode(greatsMap.get(g.motherId)!, greatGrandparents.length + 1)
+      : null);
+  }
+  // rellenar hasta 8 si faltan abuelos (posiciones huecas explícitas)
+  while (greatGrandparents.length < 8) greatGrandparents.push(null);
+
+  // Gen 5 (V5 Fase B): los dieciséis tatarabuelos — padres de los bis
+  const greatRows = [...greatsMap.values()];
+  const greatGreatIds = greatRows.flatMap((g) =>
+    [g.fatherId, g.motherId].filter(Boolean) as string[]
+  );
+  const greatGreatsMap = await loadDeepByIds(greatGreatIds, userId);
+
+  const greatGreatGrandparents: (DeepPedigreeNode | null)[] = [];
+  for (const g of greatRows) {
+    greatGreatGrandparents.push(g.fatherId && greatGreatsMap.has(g.fatherId)
+      ? toDeepNode(greatGreatsMap.get(g.fatherId)!, greatGreatGrandparents.length + 1)
+      : null);
+    greatGreatGrandparents.push(g.motherId && greatGreatsMap.has(g.motherId)
+      ? toDeepNode(greatGreatsMap.get(g.motherId)!, greatGreatGrandparents.length + 1)
+      : null);
+  }
+  while (greatGreatGrandparents.length < 16) greatGreatGrandparents.push(null);
+
   return {
     pigeon: toNode(pigeonRow),
     father: father ? toNode(father) : null,
@@ -127,6 +226,10 @@ export async function getPedigree(
     maternalGrandmother: mother?.motherId && grandsMap.has(mother.motherId)
       ? toNode(grandsMap.get(mother.motherId)!)
       : null,
+    // V5 Fase B: extensión aditiva (ver cabecera del archivo)
+    generations: 5,
+    greatGrandparents,
+    greatGreatGrandparents,
   };
 }
 
