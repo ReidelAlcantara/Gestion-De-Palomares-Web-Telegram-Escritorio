@@ -52,6 +52,9 @@ import { fetchAllPages } from '@/lib/list-pages';
 import { isOnline } from '@/lib/platform';
 import { useI18n } from '@/lib/i18n-store';
 import { haptic } from '@/lib/haptics';
+// v4.32.1: URL absoluta de la ficha pública — en la APK el origin
+// interno de Capacitor jamás gana (la ficha vive en el dominio web).
+import { publicPigeonUrl } from '@/lib/pigeon-export';
 
 // ============================================
 // Tipos del contrato de /api/auctions y /api/auctions/[id]
@@ -817,7 +820,7 @@ export function SubastasSection() {
                       {detail.pigeon.color}
                       {detail.pigeon.shareToken && (
                         <a
-                          href={`/p/${detail.pigeon.shareToken}`}
+                          href={publicPigeonUrl(detail.pigeon.shareToken)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="ml-1 text-primary font-black uppercase text-[9px] tracking-widest"

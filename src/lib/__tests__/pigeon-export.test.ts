@@ -7,10 +7,12 @@
 // - Omisión de secciones opcionales (anilla, padres, observaciones)
 // - Estado de baja para ejemplares inactivos
 // ============================================
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   buildPigeonShareText,
   generatePigeonPdf,
+  publicPigeonUrl,
+  publicLoftUrl,
   type PigeonExportData,
   type ProfileExportLists,
 } from '@/lib/pigeon-export';
@@ -190,4 +192,44 @@ describe('generatePigeonPdf', () => {
     // sin anilla ni nombre ASCII: cae al nombre sanitizado
     expect(fileName).toMatch(/^Ficha_/);
   }, 30_000);
+});
+
+
+// ============================================
+// TESTS: URLs públicas compartibles (v4.32.1 — fix APK)
+// Regresión del pipeline de la Fase F: en la APK el WebView corre sobre
+// el origin INTERNO de Capacitor (https://localhost, sin puerto) — el
+// enlace compartido debe apuntar al dominio web donde vive la página
+// pública, jamás al origin interno (quien lo recibe no puede abrirlo).
+// ============================================
+describe('publicPigeonUrl / publicLoftUrl (base pública de enlaces)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('en web: el origen propio de la página (ficha /p/ y perfil /loft/)', () => {
+    // jsdom corre sobre un origen real (no el interno de Capacitor):
+    // el enlace usa ESE origen — mismo comportamiento web de siempre.
+    const origin = window.location.origin;
+    expect(publicPigeonUrl('tok-1')).toBe(`${origin}/p/tok-1`);
+    expect(publicLoftUrl('mi-palomar')).toBe(`${origin}/loft/mi-palomar`);
+  });
+
+  it('APK: origin interno de Capacitor (https://localhost) JAMÁS gana — cae al dominio web', () => {
+    vi.stubGlobal('window', { location: { origin: 'https://localhost' } });
+    const pigeonUrl = publicPigeonUrl('tok-1');
+    const loftUrl = publicLoftUrl('mi-palomar');
+    // Apuntan a la ruta pública correcta…
+    expect(pigeonUrl.endsWith('/p/tok-1')).toBe(true);
+    expect(loftUrl.endsWith('/loft/mi-palomar')).toBe(true);
+    // …pero NO al origin interno del WebView (el destinatario no lo abre).
+    expect(pigeonUrl.startsWith('https://localhost')).toBe(false);
+    expect(loftUrl.startsWith('https://localhost')).toBe(false);
+  });
+
+  it('sin window (SSR): dominio por defecto de la plataforma', () => {
+    vi.stubGlobal('window', undefined);
+    expect(publicPigeonUrl('tok-1')).toBe('https://gestiondepalomares.cu/p/tok-1');
+    expect(publicLoftUrl('mi-palomar')).toBe('https://gestiondepalomares.cu/loft/mi-palomar');
+  });
 });

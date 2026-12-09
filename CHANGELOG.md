@@ -4,6 +4,42 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.32.1] — 2026-12-12: Corrección del pipeline APK de la Fase F + enlaces compartibles siempre al dominio web
+
+#### Contexto
+Tras el merge de la Fase F (v4.32.0), el pipeline de la APK falló en «Compilar bundle web
+estático (mobile:build)»: `Error occurred prerendering page "/loft/[slug]"` — la nueva
+página pública del perfil del palomar es un server component con `dynamic =
+"force-dynamic"` y consulta directa a BD, y el export estático móvil (`output: 'export'`)
+la rechaza. Es el MISMO caso de la ficha pública `/p/[token]` (excluida del build móvil
+desde v4.8.1). Parche SemVer puro: exclusión del build móvil + URLs compartibles
+correctas desde la APK.
+
+#### Cambios
+- **Exclusión del build móvil (scripts/build-mobile.mjs)**: `/loft` entra en
+  `MOBILE_EXCLUDED` con la misma justación documentada de `/p/[token]` — la página
+  pública vive en el dominio web y en la APK no se navega hacia ella (el enlace se
+  comparte como URL absoluta al navegador del sistema).
+- **URLs compartibles correctas desde la APK (src/lib/pigeon-export.ts)**: en el WebView
+  de Capacitor el origen es el INTERNO (`https://localhost`, sin puerto) y los enlaces
+  públicos construidos con `window.location.origin` apuntaban a ese origen — quien
+  recibía el enlace compartido no podía abrirlo (la página pública vive en el dominio
+  web). `publicPigeonUrl` y el nuevo `publicLoftUrl` (P6-1, tarjeta para presumir)
+  prefieren `NEXT_PUBLIC_APP_URL` (horneada al build — el pipeline APK la fija a
+  gestiondepalomares.cu) cuando el origen es el interno de Capacitor; en web el
+  comportamiento es el de siempre (el origen propio). Aplica también a la preexistente
+  ficha `/p/[token]` compartida desde la APK.
+- **Consumidores de la Fase F alineados**: la sección del perfil público usa
+  `publicLoftUrl` y el enlace «Ver ficha» del detalle de subasta usa `publicPigeonUrl`
+  (URL absoluta, no relativa).
+
+#### Pruebas
+- `pigeon-export.test.ts` +3: web usa su propio origen; la APK (origin interno de
+  Capacitor) JAMÁS apunta a `https://localhost` (caen al dominio horneado); SSR cae al
+  dominio de la plataforma. Suite **1.386 verde**. tsc OK · ESLint OK.
+
+---
+
 ## [4.32.0] — 2026-12-12: Fase F de la V5 «Comunidad» — subastas temporales con anti-sniping, reputación de compradores y vendedores, perfil público del palomar, «se busca» comunitario e insignias por hitos
 
 #### Contexto

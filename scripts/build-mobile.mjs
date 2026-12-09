@@ -38,6 +38,14 @@ const MOBILE_EXCLUDED = [
   // generan como URLs absolutas al dominio web y se abren en el
   // navegador del sistema (src/lib/pigeon-export.ts).
   { dir: path.join(root, 'src', 'app', 'p'), label: 'página pública /p/[token] (server component con BD)' },
+  // v4.32.1 (fix del pipeline APK de la Fase F): la página pública del
+  // palomar /loft/[slug] (P6-1) es el MISMO caso — server component
+  // con `dynamic = 'force-dynamic'` y consulta directa a BD, y el
+  // export estático la rechaza ("Page with dynamic = 'force-dynamic'
+  // couldn't be exported"). Mismo remedio que /p: fuera del bundle
+  // APK (el enlace del perfil público se comparte como URL absoluta al
+  // dominio web — publicLoftUrl de src/lib/pigeon-export.ts).
+  { dir: path.join(root, 'src', 'app', 'loft'), label: 'página pública /loft/[slug] (server component con BD)' },
 ];
 
 // Activar modo móvil (next.config.ts lee esta variable)
