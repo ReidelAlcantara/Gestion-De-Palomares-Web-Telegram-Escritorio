@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.30.1';
+export const APP_VERSION = '4.31.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.31.0',
+    date: '2026-12-12',
+    title: 'Fase E de la V5 «Liga digital y clubes»: el club completo dentro de la app — funda el tuyo, invita con código, monta torneos con puntuación configurable y sigue la TABLA DE POSICIONES EN VIVO',
+    changes: [
+      '🏛️ Clubes digitales (Competiciones → pestaña Clubes): cualquier usuario funda su club con slug público (la dirección de su página pública), reglamento y localidad — la membresía del organizador se crea en la misma transacción (un club sin organizador no puede existir). Los miembros entran por CÓDIGO DE INVITACIÓN de 8 caracteres (hash SHA-256 persistido, un solo uso, 7 días de vida, tope de 10 códigos activos — el mismo diseño anti-replay del Equipo del Palomar)',
+      '🏆 Torneos de temporada (P4-2): el organizador monta el torneo con PUNTUACIÓN CONFIGURABLE por posición (hasta 10 categorías de 1 a 999 puntos; por defecto 1º=10 · 2º=6 · 3º=4), abre jornadas con fecha y punto de suelta (solo el NOMBRE — privacidad por defecto), las cierra y carga los resultados desde la app',
+      '📊 TABLA DE POSICIONES EN VIVO (P4-4): la app recalcula la tabla con cada carga de resultados — puntos acumulados, medallero de victorias, desempates deportivos (puntos → victorias → mejor posición → alfabético) y detalle de cada jornada. La MISMA tabla sirve la página pública del club (/club/<slug>) para compartir fuera de la app',
+      '🛡️ La compuerta de la Fase C EN USO (regla nueva absoluta): la INSCRIPCIÓN de un ejemplar al torneo queda BLOQUEADA durante su período de retirada — la app muestra la ventana exacta, el medicamento y la fecha de liberación (avisar, registrar y bloquear: lo que todo organizador exige). Liberación exacta al vencer la ventana',
+      '📋 Auditoría de resultados (P4-3): cada carga/corrección de resultados de una jornada queda registrada (quién, cuándo, resumen legible) — append puro, nunca se edita ni borra: la confianza del club es parte del contrato',
+      '👥 Roles que manda el plan: SOLO el organizador emite invitaciones, monta torneos, cierra jornadas y carga resultados; el miembro se inscribe y consulta. El organizador revoca/reactiva membresías (sin ventana de gracia — la revocación corta en la siguiente petición)',
+      '⚙️ Técnica: migración puramente aditiva y reversible validada con la cadena completa sobre PostgreSQL real (deriva CERO, smoke funcional con cascadas y uniques, reversibilidad); motor de torneos PURO compartido cliente-servidor (scoring/standings/estado); cuota «Free básico / Club completo» (1 club para Free); 18 pruebas nuevas (motor de puntuación con casos de desempate, compuerta de retirada en inscripción, contrato de límites) — suite 1.317 verde',
+    ],
+  },
   {
     version: '4.30.1',
     date: '2026-12-11',

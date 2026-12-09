@@ -235,6 +235,15 @@ model User {
   rounds    Round[] // Jornadas de captura del usuario (P3-2)
   trainings Training[] // Entrenamientos registrados (P3-5)
 
+  // V5 Fase E (plan V5 §6.4 P4, Liga digital): clubs fundados por el
+  // usuario, membresías en clubs (propios y ajenos) y resultados/
+  // inscripciones de torneos donde compite como miembro.
+  clubsOwned     Club[]             @relation("ClubOwner") // Clubs que fundó (es organizador)
+  clubMemberships ClubMembership[]  @relation("ClubMemberUser") // Membresías en clubs (propias y ajenas)
+  tournamentResults TournamentResult[] @relation("TournamentResultMember") // Resultados de sus ejemplares en torneos
+  tournamentAudits  TournamentResultAudit[] @relation("TournamentAuditActor") // Cambios de resultados que cargó como organizador
+  tournamentEnrollments ClubEnrollment[] @relation("TournamentEnrollmentMember") // Inscripciones a torneos
+
   @@map("users")
 }
 
@@ -293,6 +302,8 @@ model Pigeon {
   seasonEnrollments    SeasonEnrollment[] // Temporadas donde está anotado
   trainingPigeons      TrainingPigeon[] // Entrenamientos donde participó
   captures              Capture[]              @relation("Capturer") // Capturas realizadas por esta paloma
+  tournamentResults     TournamentResult[]      @relation("TournamentResultPigeon") // Resultados en torneos de club (Fase E)
+  clubEnrollments      ClubEnrollment[]       @relation("TournamentEnrollmentPigeon") // Inscripciones a torneos de club (Fase E)
   profileHistory        PigeonProfileHistory[] // Historial permanente del perfil (NUNCA se elimina)
   transactions          Transaction[]          @relation("PigeonTransaction") // Transacciones donde esta paloma fue vendida/comprada
   competitionResults    CompetitionResult[] // Resultados en competiciones
@@ -1682,4 +1693,262 @@ model TrainingPigeon {
   @@index([trainingId]) // Participantes de un entrenamiento
   @@index([pigeonId]) // Entrenamientos de un ejemplar
   @@map("training_pigeons")
+}
+
+// ============================================
+// V5 FASE E — CLUB DIGITAL (P4-1, plan V5 §6.4 P4)
+// ============================================
+// El club es la unidad social del deporte: cualquier usuario puede
+// crear el suyo con slug público (URL de la página pública del club),
+// logotipo y reglamento. Roles: ORGANIZER (el fundador, carga
+// resultados y monta torneos) y MEMBER (participa en torneos). Las
+// membresías se adquieren por código de invitación (mismo patrón
+// anti-replay de LoftInviteCode). Plan Club: FREE_TIER de 1 club
+// («Free básico / Club completo»), el resto requiere licencia.
+// ============================================
+enum ClubRole {
+  ORGANIZER // Fundador del club: monta torneos y carga resultados (P4-3)
+  MEMBER // Miembro invitado: se inscribe en torneos y consulta la tabla
+}
+
+enum ClubMembershipStatus {
+  ACTIVE // Miembro activo (canjeó el código de invitación)
+  REVOKED // El organizador revocó la membresía (auditoría)
+}
+
+model Club {
+  id            String   @id @default(cuid())
+  ownerId       String // FK al usuario fundador (organizador por definición)
+  name          String // Nombre visible del club (requerido)
+  slug          String   @unique // Slug público: URL de la página pública del club (kebab-case)
+  logo          String? // URL del logotipo (Vercel Blob, opcional)
+  rules         String? // Reglamento del club (texto, opcional)
+  location      String? // Localidad/país del club (texto libre, opcional)
+  deletedAt     DateTime? // Soft delete: el club se archiva, no se borra en duro
+  createdAt     DateTime @default(now()) // Creación
+  updatedAt     DateTime @updatedAt // Última edición
+
+  // Relaciones
+  owner       User             @relation("ClubOwner", fields: [ownerId], references: [id], onDelete: Cascade) // Fundador
+  memberships ClubMembership[]  @relation("ClubMembers") // Membresías del club (organizador + miembros)
+  invites     ClubInviteCode[]  @relation("ClubInvites") // Códigos de invitación emitidos
+  tournaments Tournament[]      @relation("ClubTournaments") // Torneos del club
+
+  @@index([ownerId]) // Clubs del usuario fundador
+  @@index([deletedAt]) // Filtrado de clubs activos
+  @@map("clubs")
+}
+
+// ============================================
+// V5 FASE E — MEMBRESÍA DE CLUB (P4-1)
+// ============================================
+// Vincula un usuario con un club y su rol. El fundador NO pasa por
+// aquí (es ORGANIZER implícito como OWNER en LoftMember): la primera
+// membresía se crea al fundar el club, con role=ORGANIZER y
+// status=ACTIVE. @@unique evita duplicar membresías.
+// ============================================
+model ClubMembership {
+  id         String               @id @default(cuid())
+  clubId     String // FK al club
+  userId     String // FK al usuario miembro
+  role       ClubRole             @default(MEMBER) // Rol en el club
+  status     ClubMembershipStatus @default(ACTIVE) // ACTIVE al canjear; REVOKED al revocar
+  joinedAt   DateTime             @default(now()) // Momento del canje del código
+  revokedAt  DateTime? // Auditoría: cuándo el organizador revocó
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  club    Club @relation("ClubMembers", fields: [clubId], references: [id], onDelete: Cascade)
+  user    User @relation("ClubMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, userId]) // Una membresía por usuario y club
+  @@index([userId, status]) // Clubs activos del usuario (selector)
+  @@index([clubId, status]) // Miembros activos del club
+  @@map("club_memberships")
+}
+
+// ============================================
+// V5 FASE E — CÓDIGO DE INVITACIÓN DE CLUB (P4-1)
+// ============================================
+// Un organizador emite códigos de un solo uso para invitar miembros.
+// MISMO diseño anti-replay de LoftInviteCode: se persiste SOLO el
+// hash SHA-256, el canje lo reclama updateMany(condicionado a
+// consumedAt IS NULL) y la caducidad es de 7 días.
+// ============================================
+model ClubInviteCode {
+  id         String    @id @default(cuid())
+  clubId     String // FK al club que emitió el código
+  codeHash   String    @unique // SHA-256 hex del código (nunca en claro)
+  createdAt  DateTime  @default(now()) // Emisión
+  expiresAt  DateTime // Caducidad (7 días)
+  consumedAt DateTime? // Consumo (un solo uso; fail-closed ante reuso)
+  consumedBy String? // UserId del miembro que lo canjeó (auditoría)
+
+  club Club @relation("ClubInvites", fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@index([clubId]) // Telemetría/limpieza por club
+  @@index([expiresAt]) // Limpieza de expirados
+  @@map("club_invite_codes")
+}
+
+// ============================================
+// V5 FASE E — TORNEO DE TEMPORADA (P4-2, plan V5 §6.4)
+// ============================================
+// El torneo vive DENTRO de un club: jornadas, categorías y
+// puntuación configurable. La puntuación se define por posición
+// (1º=X pts, 2º=Y…) — array JSON del esquema { position, points },
+// con saneamiento (máx 10 categorías de puntaje, 1-999 pts). El
+// estado del torneo deriva de sus jornadas (en código, no en BD).
+// ============================================
+enum TournamentStatus {
+  SCHEDULED // Creado, aún sin jornadas cerradas
+  IN_PROGRESS // Alguna jornada cerrada con resultados
+  COMPLETED // Todas las jornadas cerradas
+  CANCELLED // Cancelado por el organizador
+}
+
+model Tournament {
+  id          String           @id @default(cuid())
+  clubId      String // FK al club organizador
+  name        String // Nombre del torneo (requerido)
+  description String? // Descripción/categorías (texto libre)
+  status      TournamentStatus @default(SCHEDULED) // Estado del torneo
+  scoring     Json // Puntuación configurable: [{ position, points }] ordenada por posición
+  startDate   DateTime? // Fecha de inicio (informativa)
+  endDate     DateTime? // Fecha de fin (informativa)
+  deletedAt   DateTime? // Soft delete (el organizador archiva el torneo)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // Relaciones
+  club        Club               @relation("ClubTournaments", fields: [clubId], references: [id], onDelete: Cascade)
+  rounds      TournamentRound[]  @relation("TournamentRounds")
+  enrollments ClubEnrollment[]  @relation("TournamentEnrollments")
+
+  @@index([clubId, status]) // Torneos activos del club
+  @@index([clubId, deletedAt, createdAt]) // Listado del club
+  @@map("tournaments")
+}
+
+// ============================================
+// V5 FASE E — JORNADA DE TORNEO (P4-2)
+// ============================================
+// Cada jornada del torneo con su fecha y (opcional) punto de suelta
+// SOLO el nombre (privacidad por defecto — lección del plan §5.3).
+// Al cerrar la jornada el organizador puede cargar los resultados.
+// ============================================
+model TournamentRound {
+  id            String   @id @default(cuid())
+  tournamentId String // FK al torneo
+  number        Int // Nº de jornada (1, 2, 3…)
+  date          DateTime // Fecha de la jornada
+  releasePoint  String? // Nombre del punto de suelta (SIN coordenadas)
+  status        String   @default("OPEN") // OPEN | CLOSED (lista cerrada en código)
+  notes         String? // Notas de la jornada
+  deletedAt     DateTime? // Soft delete
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tournament Tournament           @relation("TournamentRounds", fields: [tournamentId], references: [id], onDelete: Cascade)
+  results    TournamentResult[]    @relation("TournamentResults")
+  audits     TournamentResultAudit[] @relation("TournamentAudits")
+
+  @@index([tournamentId, number]) // Jornadas del torneo por número
+  @@index([tournamentId, status]) // Jornadas abiertas/cerradas
+  @@map("tournament_rounds")
+}
+
+// ============================================
+// V5 FASE E — RESULTADO DE TORNEO (P4-3, plan V5 §6.4)
+// ============================================
+// Posición de un ejemplar en una jornada cerrada de torneo, cargada
+// SOLO por el organizador. Cada cambio de resultados deja AUDITORÍA
+// (TournamentResultAudit): el historial de correcciones es parte del
+// contrato de confianza del club (plan §6.4 P4-3: «auditoría de
+// cambios de resultados»). Los puntos se calculan del scoring del
+// torneo (categoría: position → points), NO se confían del input.
+// ============================================
+model TournamentResult {
+  id           String   @id @default(cuid())
+  roundId      String // FK a la jornada
+  pigeonId     String? // FK opcional: paloma del miembro (si compite con paloma registrada)
+  pigeonName   String // Nombre del ejemplar (manual o del registro)
+  memberId     String // FK al usuario miembro dueño del ejemplar (auditoría)
+  position     Int // Posición en la jornada (1, 2, 3…)
+  notes        String? // Observaciones del resultado
+  deletedAt    DateTime? // Soft delete (corrección = nueva fila + tumba de la vieja)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  round   TournamentRound @relation("TournamentResults", fields: [roundId], references: [id], onDelete: Cascade)
+  pigeon  Pigeon?         @relation("TournamentResultPigeon", fields: [pigeonId], references: [id], onDelete: SetNull)
+  member  User            @relation("TournamentResultMember", fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([roundId, memberId, position]) // Un miembro no ocupa la misma posición dos veces en una jornada
+  @@index([roundId, position]) // Tabla de la jornada
+  @@index([memberId]) // Historial del miembro
+  @@map("tournament_results")
+}
+
+// ============================================
+// V5 FASE E — AUDITORÍA DE CAMBIOS DE RESULTADOS (P4-3)
+// ============================================
+// Cada carga/corrección de resultados de una jornada queda registrada
+// (quién, cuándo, qué posiciones) — parte del contrato de confianza
+// del club. Solo append: NUNCA se edita ni borra (mismo espíritu de
+// PigeonProfileHistory).
+// ============================================
+model TournamentResultAudit {
+  id         String   @id @default(cuid())
+  roundId    String // FK a la jornada auditada
+  actorId    String // FK al organizador que cargó/corrigió
+  summary    String // Resumen legible del cambio (p. ej. «3 resultados: 1º Ana, 2º Luis…»)
+  createdAt  DateTime @default(now()) // Momento del cambio
+
+  round TournamentRound @relation("TournamentAudits", fields: [roundId], references: [id], onDelete: Cascade)
+  actor User            @relation("TournamentAuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([roundId, createdAt]) // Historial de la jornada
+  @@map("tournament_result_audits")
+}
+
+// ============================================
+// V5 FASE E — INSCRIPCIÓN A TORNEO (P4-6, plan V5 §6.4)
+// ============================================
+// El miembro inscribe sus ejemplares a un torneo (consentimiento
+// explícito: «los datos de un miembro se comparten con el club
+// ÚNICAMENTE al inscribirse»). LA RETIRADA (P2-2) BLOQUEA la
+// inscripción de un ejemplar durante su ventana: la compuerta vive
+// AQUÍ (regla nueva absoluta del plan §6.4). El pago de la
+// inscripción (QvaPay/estrellas/manual) reutiliza el flujo de licencia
+// y se registra en PaymentLink/QvaPayCharge — el estado de pago es
+// informativo para el organizador.
+// ============================================
+enum EnrollmentStatus {
+  PENDING // Inscripción creada, pendiente de pago/validación del organizador
+  APPROVED // Inscripción aprobada por el organizador (puede competir)
+  REJECTED // Rechazada por el organizador (con motivo)
+}
+
+model ClubEnrollment {
+  id          String   @id @default(cuid())
+  tournamentId String // FK al torneo
+  memberId    String // FK al usuario miembro que se inscribe
+  pigeonId    String // FK a la paloma inscrita (consentimiento explícito)
+  status      EnrollmentStatus @default(PENDING) // Estado de la inscripción
+  paid        Boolean  @default(false) // Informativo: reutiliza el flujo de pago de licencia
+  note        String? // Nota del miembro (p. ej. categoría solicitada)
+  rejectReason String? // Motivo del rechazo (auditoría)
+  deletedAt   DateTime? // Soft delete (retirada de la inscripción)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tournament Tournament @relation("TournamentEnrollments", fields: [tournamentId], references: [id], onDelete: Cascade)
+  member     User       @relation("TournamentEnrollmentMember", fields: [memberId], references: [id], onDelete: Cascade)
+  pigeon     Pigeon     @relation("TournamentEnrollmentPigeon", fields: [pigeonId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, pigeonId]) // Un ejemplar solo una inscripción por torneo
+  @@index([tournamentId, status]) // Inscritos del torneo por estado
+  @@index([memberId]) // Inscripciones del miembro
+  @@map("club_enrollments")
 }

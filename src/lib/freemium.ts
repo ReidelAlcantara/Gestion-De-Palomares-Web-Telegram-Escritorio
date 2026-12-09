@@ -55,7 +55,12 @@ export type FreeTierEntity =
   // acotado), registra 2 entrenamientos y el resto sin límite.
   | 'season'
   | 'round'
-  | 'training';
+  | 'training'
+  // V5 Fase E (plan V5 §6.4 P4-1): liga digital «Free básico / Club
+  // completo» — Free funda 1 club (organiza su comunidad local); la
+  // licencia Pro/Club, ilimitados. Miembros invitados NO gastan cuota
+  // (el club cuenta para quien lo funda).
+  | 'club';
 
 export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   pigeon: 8,
@@ -68,6 +73,7 @@ export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   season: 2,
   round: 4,
   training: 2,
+  club: 1,
 };
 
 /** Etiqueta legible de cada entidad (mensajes de la API y la UI). */
@@ -82,6 +88,7 @@ export const FREE_TIER_LABELS: Record<FreeTierEntity, string> = {
   season: 'temporadas',
   round: 'jornadas abiertas',
   training: 'entrenamientos',
+  club: 'clubes fundados',
 };
 
 // ============================================
@@ -150,6 +157,10 @@ export async function countFreeTierEntity(
     case 'training':
       // V5 Fase D (P3-5): entrenamientos NO eliminados.
       return client.training.count({ where: { userId, deletedAt: null } });
+    case 'club':
+      // V5 Fase E (P4-1): clubs fundados NO archivados (ownerId = quien
+      // funda). La membresía de invitado no consume cuota de nadie.
+      return client.club.count({ where: { ownerId: userId, deletedAt: null } });
   }
 }
 
