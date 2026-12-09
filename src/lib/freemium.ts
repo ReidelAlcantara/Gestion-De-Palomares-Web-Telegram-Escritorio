@@ -60,7 +60,11 @@ export type FreeTierEntity =
   // completo» — Free funda 1 club (organiza su comunidad local); la
   // licencia Pro/Club, ilimitados. Miembros invitados NO gastan cuota
   // (el club cuenta para quien lo funda).
-  | 'club';
+  | 'club'
+  // V5 Fase F (plan V5 §6.6 P6-5): «se busca» comunitaria — Free
+  // mantiene 2 alertas ACTIVAS (al encontrar/cancelar la paloma se
+  // libera el cupo); Pro ilimitado.
+  | 'lostAlert';
 
 export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   pigeon: 8,
@@ -74,6 +78,7 @@ export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   round: 4,
   training: 2,
   club: 1,
+  lostAlert: 2,
 };
 
 /** Etiqueta legible de cada entidad (mensajes de la API y la UI). */
@@ -89,12 +94,23 @@ export const FREE_TIER_LABELS: Record<FreeTierEntity, string> = {
   round: 'jornadas abiertas',
   training: 'entrenamientos',
   club: 'clubes fundados',
+  lostAlert: 'alertas «se busca» activas',
 };
 
 // ============================================
 // Funciones exclusivas del plan Pro
 // ============================================
-export type ProFeature = 'estadisticas' | 'export' | 'import' | 'stock';
+export type ProFeature =
+  | 'estadisticas'
+  | 'export'
+  | 'import'
+  | 'stock'
+  // V5 Fase F (plan V5 §6.6): funciones Pro del pilar comunidad —
+  // publicar subastas (P6-2, «Todos — publicar: Pro»), destacar
+  // anuncios del mercado (P6-4) y el perfil público del palomar (P6-1).
+  | 'auction'
+  | 'featured'
+  | 'publicProfile';
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   estadisticas: 'Estadísticas avanzadas',
@@ -103,6 +119,13 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   // V5 Fase C (plan V5 §6.2 P2-3): el botiquín con vencimientos y
   // consumo derivado es la función Pro del pilar salud.
   stock: 'Stock de medicamentos (botiquín)',
+  // V5 Fase F (plan V5 §6.6 P6-2): publicar subastas es Pro (pujar es
+  // de todos — la plaza necesita vendedores de confianza).
+  auction: 'Publicar subastas',
+  // V5 Fase F (P6-4): anuncio destacado por tiempo limitado en el mercado.
+  featured: 'Destacar anuncios del mercado',
+  // V5 Fase F (P6-1): la página pública del palomar (/loft/[slug]).
+  publicProfile: 'Perfil público del palomar',
 };
 
 // ============================================
@@ -161,6 +184,13 @@ export async function countFreeTierEntity(
       // V5 Fase E (P4-1): clubs fundados NO archivados (ownerId = quien
       // funda). La membresía de invitado no consume cuota de nadie.
       return client.club.count({ where: { ownerId: userId, deletedAt: null } });
+    case 'lostAlert':
+      // V5 Fase F (P6-5): cuenta solo las alertas ACTIVAS — marcar la
+      // paloma como encontrada (o retirar la alerta) libera el cupo
+      // del Free; el historial resuelto queda visible.
+      return client.lostAlert.count({
+        where: { userId, status: 'ACTIVE' },
+      });
   }
 }
 

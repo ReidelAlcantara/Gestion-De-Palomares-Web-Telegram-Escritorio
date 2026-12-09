@@ -28,6 +28,9 @@ import {
   Loader2,
   Camera,
   ChevronDown,
+  Users,
+  Sparkles,
+  Star,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,6 +52,11 @@ import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
 import { optimizedImageUrl } from '@/lib/image-url';
 import { StaleDataBanner } from '@/components/shared/StaleDataBanner';
 import { SafeImage } from '@/components/ui/SafeImage';
+// V5 Fase F (P6): pestaña Comunidad del módulo — subastas, «se busca»
+// y perfil público con insignias (secciones con su propio estado).
+import { SubastasSection } from '@/components/community/SubastasSection';
+import { SeBuscaSection } from '@/components/community/SeBuscaSection';
+import { PerfilPublicoSection } from '@/components/community/PerfilPublicoSection';
 
 // ============================================
 // Tipos
@@ -100,6 +108,8 @@ export function CompraVentaScreen() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [userPigeons, setUserPigeons] = useState<any[]>([]);
+  // V5 Fase F (P6-4): tira de anuncios destacados vigentes (máx 6).
+  const [featuredListings, setFeaturedListings] = useState<any[]>([]);
 
   // Subir imagen del mercado
   const handleMarketImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -239,12 +249,43 @@ export function CompraVentaScreen() {
     } catch { /* silent */ }
   };
 
+  // V5 Fase F (P6-4): tira de destacados del mercado (sin caché — el
+  // destacado CADUCA por tiempo y no vale un banner viejo).
+  const loadFeaturedStrip = async () => {
+    try {
+      const res = await apiFetch('/api/market/featured');
+      if (res.ok) {
+        setFeaturedListings(await res.json());
+      }
+    } catch { /* silent: la tira es opcional */ }
+  };
+
+  // V5 Fase F (P6-4): destacar un anuncio propio (Pro) por 7 días.
+  const handleFeatureListing = async (listingId: string) => {
+    try {
+      const res = await apiFetch(`/api/market/${listingId}/feature`, { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        toast.success('Anuncio destacado por 7 días');
+        loadMarket();
+        loadFeaturedStrip();
+      } else if (res.status === 402) {
+        toast.error(data?.error ?? 'Destacar anuncios es una función del plan Pro');
+      } else {
+        toast.error(data?.error ?? 'No se pudo destacar el anuncio');
+      }
+    } catch { toast.error('No se pudo destacar el anuncio'); }
+  };
+
   useEffect(() => {
     if (mainTab === 'market') {
       // Microtask: difiere el setMarketLoading(true) síncrono fuera del effect
       queueMicrotask(() => {
         void loadMarket();
         void loadUserPigeons();
+        // V5 Fase F (P6-4): tira «Destacados» — anuncios con destacado
+        // vigente encabezan el mercado (máx 6, caducan solos).
+        void loadFeaturedStrip();
       });
     }
   }, [mainTab]);
@@ -379,15 +420,20 @@ export function CompraVentaScreen() {
          </div>
       </div>
 
-      {/* Tabs Principales: Transacciones vs Mercado */}
+      {/* Tabs Principales: Transacciones vs Mercado vs Comunidad (V5 Fase F) */}
       <div className="px-5 sm:px-8 lg:px-12">
         <Tabs value={mainTab} onValueChange={(v) => { haptic.tick(); setMainTab(v); }} className="space-y-4">
-          <TabsList className="grid w-full grid-cols-2 h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
+          <TabsList className="grid w-full grid-cols-3 h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm">
             <TabsTrigger value="transactions" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
               Mis Transacciones
             </TabsTrigger>
             <TabsTrigger value="market" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-amber-500 data-[state=active]:shadow-sm flex items-center gap-1.5 justify-center">
               <Store className="size-3" /> Mercado
+            </TabsTrigger>
+            {/* V5 Fase F (P6, plan V5 §6.6): pestaña Comunidad —
+                subastas, «se busca» y perfil público con insignias. */}
+            <TabsTrigger value="comunidad" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-background data-[state=active]:text-fuchsia-500 data-[state=active]:shadow-sm flex items-center gap-1.5 justify-center">
+              <Users className="size-3" /> Comunidad
             </TabsTrigger>
           </TabsList>
 
@@ -628,6 +674,48 @@ export function CompraVentaScreen() {
             </AnimatePresence>
 
             {/* Listado del mercado */}
+            {/* V5 Fase F (P6-4): tira «Destacados» — anuncios con destacado
+                vigente encabezan el mercado (horizontal, máx 6). */}
+            {!marketLoading && featuredListings.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5">
+                  <Sparkles className="size-3.5" /> Destacados
+                </p>
+                <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x">
+                  {featuredListings.map((listing) => (
+                    <div
+                      key={listing.id}
+                      className="snap-start shrink-0 w-44 glass-card-premium p-3 holo-border relative overflow-hidden"
+                    >
+                      <Badge className="absolute top-2 right-2 z-10 bg-amber-500/20 text-amber-500 border border-amber-500/30 text-[7px] font-black uppercase h-4 px-1.5">
+                        ★
+                      </Badge>
+                      {listing.imageUrl || listing.pigeon?.photo ? (
+                        <div className="w-full h-20 rounded-lg overflow-hidden mb-2 bg-muted/30">
+                          <img
+                            src={optimizedImageUrl(listing.imageUrl || listing.pigeon?.photo, 300) ?? undefined}
+                            alt={listing.title}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-full h-20 rounded-lg mb-2 flex items-center justify-center bg-amber-500/5">
+                          {listing.type === 'PIGEON' ? <Bird className="size-8 text-primary/30" strokeWidth={1} /> : <Package className="size-8 text-amber-500/30" strokeWidth={1} />}
+                        </div>
+                      )}
+                      <p className="text-xs font-black truncate uppercase">{listing.title}</p>
+                      <p className="text-[9px] text-muted-foreground truncate">
+                        {listing.seller?.loftName || listing.seller?.username || 'Anónimo'}
+                      </p>
+                      <p className="text-sm font-black text-amber-500 mt-1">
+                        {listing.currency === 'USD' ? '$' : ''}{listing.price}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {marketLoading ? (
               <div className="flex justify-center py-20"><Loader2 className="size-8 text-amber-500 animate-spin" /></div>
             ) : marketListings.length === 0 ? (
@@ -678,12 +766,29 @@ export function CompraVentaScreen() {
                           <p className="text-[10px] font-bold text-muted-foreground truncate">
                             por {listing.seller?.loftName || listing.seller?.username || 'Anónimo'}
                           </p>
+                          {/* V5 Fase F (P6-3): reputación del vendedor
+                              «visible en el anuncio» — ⭐ promedio (n) como
+                              vendedor de subastas verificadas. */}
+                          {listing.sellerReputation?.seller?.count > 0 && (
+                            <p className="text-[9px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-0.5">
+                              <Star className="size-2.5 fill-amber-400 text-amber-500" />
+                              {listing.sellerReputation.seller.avg.toFixed(1)} ({listing.sellerReputation.seller.count})
+                            </p>
+                          )}
                         </div>
-                        <Badge className={`border-none text-[8px] font-black uppercase h-4 px-1.5 ${
-                          listing.type === 'PIGEON' ? 'bg-primary/10 text-primary' : 'bg-amber-500/10 text-amber-500'
-                        }`}>
-                          {listing.type === 'PIGEON' ? '🐦' : '📦'}
-                        </Badge>
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge className={`border-none text-[8px] font-black uppercase h-4 px-1.5 ${
+                            listing.type === 'PIGEON' ? 'bg-primary/10 text-primary' : 'bg-amber-500/10 text-amber-500'
+                          }`}>
+                            {listing.type === 'PIGEON' ? '🐦' : '📦'}
+                          </Badge>
+                          {/* P6-4: chip de destacado vigente en la tarjeta */}
+                          {listing.featuredUntil && new Date(listing.featuredUntil) > new Date() && (
+                            <Badge className="bg-amber-500/20 text-amber-500 border border-amber-500/30 text-[7px] font-black uppercase h-4 px-1.5">
+                              ★ destacado
+                            </Badge>
+                          )}
+                        </div>
                       </div>
 
                       {listing.description && (
@@ -714,6 +819,16 @@ export function CompraVentaScreen() {
                           >
                             Cancelar
                           </Button>
+                          {/* V5 Fase F (P6-4): destacar por 7 días (Pro) — solo
+                              si aún no está vigente el destacado. */}
+                          {!(listing.featuredUntil && new Date(listing.featuredUntil) > new Date()) && (
+                            <Button
+                              onClick={() => handleFeatureListing(listing.id)}
+                              className="flex-1 h-8 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 text-[9px] font-black uppercase tracking-widest rounded-lg"
+                            >
+                              ★ Destacar
+                            </Button>
+                          )}
                         </div>
                       )}
 
@@ -746,6 +861,29 @@ export function CompraVentaScreen() {
                 </Button>
               </div>
             )}
+          </TabsContent>
+
+          {/* TAB: COMUNIDAD (V5 Fase F, P6) — subastas + «se busca» +
+              perfil público e insignias. Sub-pestañas con carga propia
+              (las secciones viven en el servidor — función ONLINE
+              declarada). */}
+          <TabsContent value="comunidad" className="space-y-4">
+            <Tabs defaultValue="subastas">
+              <TabsList className="w-full h-10 bg-muted/30 p-1 rounded-xl">
+                <TabsTrigger value="subastas" className="flex-1 rounded-lg text-[9px] font-black uppercase">Subastas</TabsTrigger>
+                <TabsTrigger value="sebusca" className="flex-1 rounded-lg text-[9px] font-black uppercase">Se busca</TabsTrigger>
+                <TabsTrigger value="perfil" className="flex-1 rounded-lg text-[9px] font-black uppercase">Perfil e insignias</TabsTrigger>
+              </TabsList>
+              <TabsContent value="subastas" className="mt-4">
+                <SubastasSection />
+              </TabsContent>
+              <TabsContent value="sebusca" className="mt-4">
+                <SeBuscaSection />
+              </TabsContent>
+              <TabsContent value="perfil" className="mt-4">
+                <PerfilPublicoSection />
+              </TabsContent>
+            </Tabs>
           </TabsContent>
         </Tabs>
       </div>

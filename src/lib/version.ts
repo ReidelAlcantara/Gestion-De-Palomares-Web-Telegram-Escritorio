@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.31.0';
+export const APP_VERSION = '4.32.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,22 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.32.0',
+    date: '2026-12-12',
+    title: 'Fase F de la V5 «Comunidad»: el mercado se vuelve una plaza de verdad — SUBASTAS con anti-sniping, reputación de compradores y vendedores, perfil público del palomar, «se busca» comunitario e insignias por hitos',
+    changes: [
+      '🔨 SUBASTAS TEMPORALES (Compra-Venta → Comunidad): subasta con precio inicial y cierre temporal (1 h a 30 días); la primera puja vale desde inicial + incremento (5% con piso de 1) y cada puja en los últimos 2 minutos EXTIENDE el cierre otros 2 minutos — nadie dispara en la campana (anti-sniping del plan, contado y visible por subasta). Publicar es función Pro; PUJAR es de todos',
+      '🏆 Ganador notificado por BOT: al vencer el cierre, el tick de 15 min cierra la subasta, fija la puja ganadora (mayor monto; empate → la más antigua, determinista) y materializa el aviso «Subasta ganada» idempotente — mismo pipeline del bot del calendario sanitario, sin infraestructura nueva',
+      '⭐ REPUTACIÓN (P6-3): tras confirmar el pago (SETTLED), el ganador valora al vendedor y el vendedor al ganador (1-5 + comentario) — UNA valoración por subasta y calificador, el papel se deriva en el servidor, jamás del input. El promedio como vendedor se ve EN el anuncio del mercado y en cada subasta; la subasta ganada y no pagada deja CONSTANCIA (impago marcado por el vendedor, append puro) y cuenta en la reputación del comprador',
+      '🏛️ PERFIL PÚBLICO DEL PALOMAR (P6-1, Pro): página opt-in /loft/[slug] con portada, ejemplares destacados (máx 6, propios), estadísticas de temporada (mismo motor de velocidad de la Fase D) e insignias — con previsualización de enlace para WhatsApp/Telegram. Editar y retirar es siempre del dueño (opt-out inmediato: la página muere al instante)',
+      '🏅 INSIGNIAS por hitos reales (P6-7): 5 categorías (Palomar · Capturas · Pedigrí · Salud · Competición) × 4 niveles bronce-diamante, desbloqueadas por USO REAL de la app (10/50/100/250 palomas, 5/20/50/100 camadas…). Evaluación con un botón, vitrina con progreso al próximo hito y aviso por bot al desbloquear — hitos acumulativos: el bronce ganado nunca se pierde',
+      '🔍 «SE BUSCA» comunitario (P6-5): alerta de paloma perdida por ZONA como texto (el punto de captura JAMÁS se publica — regla del plan), anillo/color, foto y última vez vista; visible en la tira comunitaria para todos. Free mantiene 2 activas (encontrar o retirar libera el cupo); el ciclo feliz («¡Apareció!») queda en el historial',
+      '🌟 Anuncios DESTACADOS del mercado (P6-4, Pro): el mercado migra por adición de estado — destacar tu anuncio lo encabeza en la tira «Destacados» por 7 días (máx 2 vigentes por usuario) y CADUCA solo, sin cron de limpieza. El feed principal y su paginación quedan intactos',
+      '🃏 Tarjetas para presumir (P6-6): el enlace del perfil público se comparte a WhatsApp/Telegram con la marca V5 (portada + destacados + temporada); la ficha del ejemplar (/p/[token]) ya existía — ahora la palomar también presume',
+      '🛡️ Compatibilidad y reglas intactas: migración 100% aditiva y reversible (7 tablas + 2 columnas + 2 enums de notificación; deriva CERO contra el schema por construcción — generada con prisma migrate diff); el candado de puja es advisory POR SUBASTA (dos pujas simultáneas se serializan); la reputación se calcula en LOTE (sin N+1); insignias idempotentes por unique userId+badgeId con notificación dedupe. Suite 1.383 verde (+66 pruebas: motor de subastas con anti-snipe y ganador determinista, catálogo/insignias, tick de cierre idempotente, compuertas Pro/cuota de las rutas)',
+    ],
+  },
   {
     version: '4.31.0',
     date: '2026-12-12',

@@ -14,6 +14,7 @@ import { db } from '@/lib/db';
 import { extractUserId } from '@/lib/auth';
 import { requireFreeTierQuota, acquireUserQuotaLock, reserveFreeTierQuotaInTx } from '@/lib/freemium';
 import { parseListPagination } from '@/lib/pagination';
+import { getReputationBatch } from '@/lib/auctions-db';
 
 // Página por defecto del mercado: ~2-3 pantallas de tarjetas
 const MARKET_DEFAULT_LIMIT = 60;
@@ -55,12 +56,21 @@ export async function GET(request: NextRequest) {
       skip: pagination.skip,
     });
 
+    // V5 Fase F (P6-3): reputación del vendedor «visible en el anuncio»
+    // — resumen en LOTE para la página (sin N+1): una consulta de
+    // valoraciones + una de constancias de impago ganadas.
+    const reputation = await getReputationBatch(
+      listings.map((l) => l.sellerId)
+    );
+
     const result = listings.map(l => ({
       ...l,
       price: parseFloat(l.price.toString()),
       createdAt: l.createdAt.toISOString(),
       updatedAt: l.updatedAt.toISOString(),
+      featuredUntil: l.featuredUntil?.toISOString() ?? null, // P6-4: tira de destacados
       isOwner: l.sellerId === userId,
+      sellerReputation: reputation[l.sellerId] ?? null, // P6-3
     }));
 
     return NextResponse.json(result);

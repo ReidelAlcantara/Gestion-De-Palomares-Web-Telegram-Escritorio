@@ -4,6 +4,90 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.32.0] — 2026-12-12: Fase F de la V5 «Comunidad» — subastas temporales con anti-sniping, reputación de compradores y vendedores, perfil público del palomar, «se busca» comunitario e insignias por hitos
+
+#### Contexto
+Sexto bloque de la transformación V5: pilar P6 «Comunidad y mercado 2.0» (plan maestro
+`docs/plan-v5.md` §6.6). El mercado común era un tablón de anuncios; la V5 lo convierte
+en una plaza: subastas con cierre temporal, reputación verificada tras la venta, perfil
+público para presumir linaje y temporada, la alerta comunitaria «se busca» y las insignias
+bronce-diamante que gamifican el uso real. Criterios de aceptación del plan: ciclo completo
+de subasta con dos usuarios, insignia otorgada al alcanzar el hito programado y perfil
+público — cubiertos por la suite (+66 pruebas). La migración es aditiva y reversible
+(7 tablas nuevas + 2 columnas de market_listings + 2 valores de enum de notificación),
+generada con `prisma migrate diff` (deriva CERO contra el esquema por construcción) y
+validada con la cadena completa de 28 migraciones sobre PostgreSQL real.
+
+#### Cambios
+- **Subastas temporales (P6-2, Compra-Venta → pestaña «Comunidad»)**: subasta con precio
+  inicial y cierre temporal (1 h a 30 días); la puja válida exige referencia + incremento
+  mínimo (5% del inicial con piso de 1 — derivado del INICIAL, no de la puja vigente, para
+  que las subas sigan accionables). ANTI-SNIPING del plan: puja en los últimos 2 minutos
+  extiende el cierre 2 minutos más (solo se EXTIENDE, jamás se adelanta; contador visible
+  por subasta). Candado advisory POR SUBASTA dentro de la transacción de puja: dos pujas
+  simultáneas se serializan y la segunda re-valora contra la primera. Publicar es función
+  Pro («Todos — publicar: Pro» del plan); PUJAR es de todos.
+- **Ganador notificado por bot (P6-2)**: el tick de 15 min del workflow
+  `notifications-cron.yml` cierra las subastas vencidas (updateMany con candado de estado
+  OPEN — replays seguros), fija la puja ganadora (mayor monto; empate → la más antigua,
+  determinista) y materializa la Notification AUCTION_WON idempotente por relatedId
+  `auction:{id}:won` — MISMO pipeline del bot del calendario sanitario, sin infraestructura
+  adicional.
+- **Reputación (P6-3)**: tras SETTLED (pago confirmado por el vendedor), el ganador valora
+  al vendedor y el vendedor al ganador (1-5 estrellas + comentario ≤ 280). UNA valoración
+  por (subasta, calificador) — unique en BD + 409 explícito; el papel del calificado se
+  DERIVA en el servidor del participante que eres, nunca del input. El resumen (promedio
+  por papel + subastas ganadas sin pagar) se ve EN el anuncio del mercado (en LOTE, sin
+  N+1) y en el detalle de cada subasta. Regla del plan: la subasta ganada y no pagada
+  deja CONSTANCIA (unpaidMarkedAt, append puro — no se puede desmarcar) y afecta la
+  reputación del comprador.
+- **Perfil público del palomar (P6-1, Pro)**: página opt-in `/loft/[slug]` con portada,
+  bio, ejemplares destacados (máx 6, PROPIOS — verificado en servidor), estadísticas de
+  temporada (última temporada o jornadas sueltas, mismo motor de velocidad de la Fase D:
+  jornadas, capturas y top-3 seductores en m/min) e insignias ganadas. No-indexable por
+  buscadores (mismo criterio de la ficha pública): es para compartir manualmente.
+  generateMetadata con og:image para la previsualización en WhatsApp/Telegram. Editar y
+  retirar (opt-out) es SIEMPRE del dueño; la página muere al instante del DELETE.
+- **Insignias por hitos reales (P6-7)**: catálogo versionado (BADGES_VERSION=1) de 5
+  categorías (Palomar · Capturas · Pedigrí · Salud · Competición) × 4 niveles
+  bronce-diamante sobre umbrales pensados para el Free del plan (10/50/100/250 palomas,
+  10/50/150/400 capturas, 5/20/50/100 camadas, 5/25/75/150 tratamientos, 10/50/150/400
+  puntos). La siembra es upsert idempotente; la evaluación cuenta las métricas REALES,
+  inserta solo lo nuevo (unique userId+badgeId — la carrera la resuelve el constraint) y
+  materializa una Notification BADGE_EARNED por insignia (dedupe `badge:{code}:{userId}`).
+  Vitrina con progreso al próximo hito; hitos acumulativos (el bronce ganado no se pierde).
+- **«Se busca» comunitario (P6-5)**: alerta de paloma perdida por zona COMO TEXTO (regla
+  del plan: el punto de captura jamás se publica — se comparten foto, fecha y zona),
+  anillo o color (identificable), última vez vista y notas. Tira comunitaria visible para
+  todos los autenticados; el autor cierra el ciclo («¡Apareció!» FOUND / retirada
+  CANCELLED — append de estado, el historial no se borra). Cuota «Free básico / Pro
+  completo»: 2 alertas ACTIVAS para Free (encontrar o retirar libera el cupo).
+- **Anuncios destacados (P6-4, Pro)**: «el mercado migra por adición de estado» —
+  featuredAt/featuredUntil en market_listings; el anuncio destacado encabeza la tira
+  «Destacados» del mercado (máx 6, orderBy por vigencia) durante 7 días (máx 2 vigentes
+  por usuario) y CADUCA solo, sin cron de limpieza. El feed principal y su paginación
+  (límite por defecto) quedan intactos — el destacado no reordena la historia.
+- **Tarjetas para presumir (P6-6)**: el perfil público se comparte por WhatsApp/Telegram
+  con texto de marca (el enlace previsualiza portada/bio); la ficha del ejemplar
+  (/p/[token]) ya existía — la del palomar completa el trio del plan.
+- **Internacionalización**: pestaña «Comunidad» completa en ES/EN (140 claves nuevas con
+  paridad — el test de diccionarios simétricos la verifica).
+
+#### Técnica
+- Migración `20261212120000_v5_fase_f_comunidad`: 7 tablas (auctions, auction_bids,
+  ratings, public_loft_profiles, badges, user_badges, lost_alerts) + featuredAt/
+  featuredUntil en market_listings + enum NotificationType con AUCTION_WON y BADGE_EARNED
+  (ALTER TYPE ADD VALUE — PG 12+ lo permite en transacción; Neon es PG 15+). Generada
+  con `prisma migrate diff` (deriva CERO por construcción) + cabecera explicativa.
+- Suite: 1.383 verde (1317 + 66 nuevas): motor de subastas (incremento, anti-snipe con
+  ventana exacta y no-decremento, ganador determinista, estado efectivo, reputación),
+  catálogo/insignias (fronteras exactas n-1/n, acumulativos), tick de cierre idempotente
+  (dedupe relatedId, robustez por subasta), evaluación idempotente, compuertas Pro/cuota
+  de las rutas (402 con code y feature), saneo de slug y validaciones puras.
+- Mantenimiento del contrato roto por la adición de reputación al GET del mercado: la
+  prueba de paginación mockea las dos consultas nuevas (reputación en lote).
+
+---
 ## [4.31.0] — 2026-12-12: Fase E de la V5 «Liga digital y clubes» — clubes digitales con torneos de temporada, tabla de posiciones en vivo y la compuerta de retirada activa en las inscripciones
 
 #### Contexto

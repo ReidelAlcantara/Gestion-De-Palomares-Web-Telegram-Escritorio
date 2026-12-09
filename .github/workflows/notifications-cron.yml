@@ -81,6 +81,31 @@ jobs:
             "$APP_URL/api/health/protocols/materialize" || \
             echo "WARN: tick del calendario sanitario falló (se reintenta en 15 min)"
 
+      # V5 Fase F (P6-2): antes de procesar la cola, cerrar las subastas
+      # vencidas y materializar el aviso AUCTION_WON al ganador — así el
+      # «ganador notificado por bot» del plan entra por el MISMO pipeline
+      # cada 15 min (idempotente por relatedId auction:{id}:won).
+      - name: Cerrar subastas vencidas
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "ERROR: APP_URL no configurado en GitHub Secrets"
+            exit 1
+          fi
+          AUTH_HEADER=""
+          if [ -n "$CRON_SECRET" ]; then
+            AUTH_HEADER="Authorization: Bearer $CRON_SECRET"
+          fi
+          echo "Llamando $APP_URL/api/auctions/settle-due..."
+          # Best-effort: mismo criterio del tick sanitario — el paso de
+          # notificaciones igual corre y el cierre se reintenta en 15 min.
+          curl -s --max-time 30 \
+            -H "$AUTH_HEADER" \
+            "$APP_URL/api/auctions/settle-due" || \
+            echo "WARN: tick de cierre de subastas falló (se reintenta en 15 min)"
+
       - name: Call notifications endpoint
         id: call
         env:
