@@ -1,5 +1,7 @@
 // ============================================
 // API: /api/clubs/[slug]/public — Página pública del club (P4-4)
+// (ruta física: /api/clubs/[id]/public — Next exige el MISMO nombre de
+// slug al mismo nivel; el segmento lleva el SLUG del club, no su id)
 // ============================================
 // GET - Página PÚBLICA del club (sin autenticación): identidad del club,
 //        miembros activos (solo nombre público del usuario) y los torneos
@@ -15,10 +17,10 @@ import { buildStandings, sanitizeScoring } from '@/lib/tournaments';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: Promise<{ slug: string }> },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { slug } = await params;
+    const { id: slug } = await params; // segmento [id] con el SLUG público
 
     const club = await db.club.findFirst({
       where: { slug, deletedAt: null },
