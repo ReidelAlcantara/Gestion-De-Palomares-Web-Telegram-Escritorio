@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.29.0';
+export const APP_VERSION = '4.30.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.30.0',
+    date: '2026-12-10',
+    title: 'Fase D de la V5 «Capturas pro»: tus sueltas se organizan solas — temporadas con jornadas, ranking de VELOCIDAD en m/min y el clima que correlaciona con tus capturas',
+    changes: [
+      '🗓️ Temporadas y Jornadas (Capturas → pestaña Temporadas): crea tu temporada, abre jornadas con punto de suelta (solo el NOMBRE, jamás coordenadas — privacidad por defecto), distancia y hora de suelta — el ciclo completo temporada → jornada → captura → cierre funciona SIN conexión (criterio de la fase) y sincroniza al reconectar',
+      '⚡ Ranking de Velocidad: cada captura dentro de una jornada con distancia y horas computa su velocidad en METROS POR MINUTO (la convención colombófila) — la app rankea tus seductores por promedio y mejor marca, en la temporada y en cada jornada, OFFLINE con la misma fórmula del servidor',
+      '🌤️ Correlación clima en Estadísticas: cada condición climática muestra ahora sus capturas y la VELOCIDAD promedio de las capturas con jornada + viento por dirección y temperatura por captura — la respuesta a «¿con qué clima rinde mi palomar?» está en tus datos, no en la intuición',
+      '⚔️ Rivalidades OPT-IN en cada captura: marca el rival presente (texto libre) — tus enfrentamientos quedan en TU cuenta (privados por defecto) y las Estadísticas los agrupan',
+      '🏋️ Entrenamientos (pestaña nueva): el diario de tus tiradas de preparación con el grupo de ejemplares que participó, distancia y duración — offline-first como el resto',
+      '🛡️ Compatibilidad total v4: las capturas existentes caen en la «temporada por omisión» SIN reescribir una sola fila, borrar una jornada deja sus capturas intactas (sueltas) y ninguna validación vieja se relaja — la suite creció a 1.295 (antes 1.220)',
+      '⚙️ Técnica: esquema extendido por adición reversible (temporadas, anotaciones, jornadas, entrenamientos + pivote, y jornada/rival/viento/temperatura en capturas — migración validada con la cadena completa sobre PostgreSQL real con deriva CERO contra el esquema); motor puro de velocidad compartido cliente-servidor; cuotas «Free básico / Pro completo» (2 temporadas, 4 jornadas ABIERTAS, 2 entrenamientos — cerrar la jornada libera su cupo)',
+    ],
+  },
   {
     version: '4.29.0',
     date: '2026-12-09',

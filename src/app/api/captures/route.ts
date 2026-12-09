@@ -19,6 +19,9 @@ import { parseListPagination, listCursorCondition, buildNextListCursor, DEFAULT_
 // v4 (cero regresión para las cuentas de producción).
 import { resolveLoftAccess, canCreateCapture } from "@/lib/loft-team";
 import { sendGeneralNotification } from "@/lib/notifications";
+// V5 Fase D (P3): validación de la jornada (roundId) y del clima pro —
+// la dirección del viento contra la lista cerrada del motor de velocidad.
+import { isValidWindDirection } from "@/lib/speed";
 
 // ============================================
 // GET /api/captures - Listar todas las capturas
@@ -159,6 +162,10 @@ export async function GET(request: NextRequest) {
 //   - captureTime: hora de la captura (HH:mm)
 //   - weatherConditions: condiciones climáticas
 //   - observations: observaciones
+//   V5 Fase D (P3) — campos NUEVOS aditivos (todos opcionales):
+//   - roundId: jornada en la que se registró (FK del usuario)
+//   - rival: rival presente en la captura (opt-in, texto)
+//   - windDirection: N|NE|E|SE|S|SO|O|NO — windSpeedKmh / temperatureC
 //
 // Lógica:
 //   1. Crear registro Capture
@@ -275,6 +282,62 @@ export async function POST(request: NextRequest) {
     // Parsear la fecha de captura
     const captureDateParsed = new Date(captureDate);
 
+    // ============================================
+    // V5 Fase D (P3): campos aditivos de jornada/rival/clima pro.
+    // Validación ANTES de la transacción (fail-fast, mismo orden de
+    // la validación clásica): jornada del usuario, dirección del
+    // viento de la lista cerrada y hora HH:mm (el motor de velocidad
+    // es el validador compartido con el camino offline).
+    // ============================================
+    let roundId: string | null = null;
+    if (body.roundId !== undefined && body.roundId !== null && String(body.roundId) !== "") {
+      const round = await db.round.findFirst({
+        where: { id: String(body.roundId), userId: access.userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!round) {
+        return NextResponse.json(
+          { error: "La jornada indicada no existe o no es tuya" },
+          { status: 404 },
+        );
+      }
+      roundId = round.id;
+    }
+    const rival =
+      typeof body.rival === "string" && body.rival.trim()
+        ? body.rival.trim().slice(0, 80)
+        : null;
+    const windDirection =
+      body.windDirection !== undefined && body.windDirection !== null && String(body.windDirection) !== ""
+        ? String(body.windDirection)
+        : null;
+    if (windDirection !== null && !isValidWindDirection(windDirection)) {
+      return NextResponse.json(
+        { error: "La dirección del viento debe ser N, NE, E, SE, S, SO, O o NO" },
+        { status: 400 },
+      );
+    }
+    const windSpeedKmh =
+      body.windSpeedKmh !== undefined && body.windSpeedKmh !== null
+        ? Math.round(Number(body.windSpeedKmh))
+        : null;
+    if (windSpeedKmh !== null && (!Number.isFinite(windSpeedKmh) || windSpeedKmh < 0 || windSpeedKmh > 200)) {
+      return NextResponse.json(
+        { error: "La velocidad del viento debe estar entre 0 y 200 km/h" },
+        { status: 400 },
+      );
+    }
+    const temperatureC =
+      body.temperatureC !== undefined && body.temperatureC !== null
+        ? Math.round(Number(body.temperatureC))
+        : null;
+    if (temperatureC !== null && (!Number.isFinite(temperatureC) || temperatureC < -50 || temperatureC > 60)) {
+      return NextResponse.json(
+        { error: "La temperatura debe estar entre -50 y 60 °C" },
+        { status: 400 },
+      );
+    }
+
     // v4.25.0 (N-04): captura + paloma capturada + DOS historiales en
     // UNA transacción con el candado de cuota del usuario y la reserva
     // DENTRO. Antes los 4 writes corrían sueltos: un fallo a mitad
@@ -305,6 +368,12 @@ export async function POST(request: NextRequest) {
           captureTime: body.captureTime || null,
           weatherConditions: body.weatherConditions || null,
           observations: body.observations?.trim() || null,
+          // V5 Fase D (P3): jornada + rival + clima pro (aditivos)
+          roundId,
+          rival,
+          windDirection,
+          windSpeedKmh,
+          temperatureC,
         },
       });
 

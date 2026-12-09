@@ -37,6 +37,11 @@ vi.mock('@/lib/db', () => {
     capture: { count: (...a: unknown[]) => countMock(...a) },
     transaction: { count: (...a: unknown[]) => countMock(...a) },
     marketListing: { count: (...a: unknown[]) => countMock(...a) },
+    // V5 Fase D (P3): el sync push cuenta las entidades de Capturas pro
+    // bajo el candado de cuota — el mock las provee (0 = sin consumo)
+    season: { count: async () => 0 },
+    round: { count: async () => 0 },
+    training: { count: async () => 0 },
     // sync/push: pre-chequeo de idempotencia (I-4) antes del loop
     syncOpLog: syncOpLogMocks,
     $executeRaw: rawNoop,
@@ -213,9 +218,12 @@ describe('requireFreeTierQuota', () => {
     expect(countMock).not.toHaveBeenCalled();
   });
 
-  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario)', () => {
+  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario + 2/4/2 Capturas pro)', () => {
     // V5 Fase C (P2-1): healthProtocol 1 — calendario sanitario «Free
     // básico / Pro completo» (un plan preventivo ACTIVO para Free).
+    // V5 Fase D (P3): temporadas 2, jornadas ABIERTAS 4 (cerrar libera
+    // el cupo) y entrenamientos 2 — capturas pro «Free básico / Pro
+    // completo» con el ciclo completo usable en Free.
     expect(FREE_TIER_LIMITS).toEqual({
       pigeon: 8,
       breeding: 2,
@@ -224,6 +232,9 @@ describe('requireFreeTierQuota', () => {
       transaction: 2,
       marketListing: 2,
       healthProtocol: 1,
+      season: 2,
+      round: 4,
+      training: 2,
     });
   });
 });

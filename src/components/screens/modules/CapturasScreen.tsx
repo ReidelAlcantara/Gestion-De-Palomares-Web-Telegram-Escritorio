@@ -7,13 +7,18 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Plus, Search, Trophy, TrendingUp, Calendar, Zap, LayoutGrid, Activity } from 'lucide-react';
+import { Target, Plus, Search, Trophy, TrendingUp, Calendar, Zap, LayoutGrid, Activity, Dumbbell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
 import { CaptureGroupCard } from '@/components/capture/CaptureGroupCard';
+// V5 Fase D (P3): pestañas de Capturas pro — temporadas/jornadas con
+// ranking de velocidad offline y registro de entrenamientos
+import { TemporadasPanel } from '@/components/capture/TemporadasPanel';
+import { EntrenamientosPanel } from '@/components/capture/EntrenamientosPanel';
 import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import type { SyncRow } from '@/lib/sync/types';
@@ -283,54 +288,127 @@ export function CapturasScreen() {
          </div>
       </div>
 
-      {/* Herramientas */}
-      <div className="px-5 space-y-4">
-        <div className="relative group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-cyan-500 transition-colors" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por captor o paloma..."
-            className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
-          />
-        </div>
-      </div>
+      {/* V5 Fase D (P3): pestañas del módulo — Capturas (la de siempre) +
+          Temporadas y Entrenamientos (nuevas, modo dueño). El cuidador
+          invitado ve SOLO la lista de capturas del dueño (permiso P8-1
+          de registro; las temporadas son gestión del dueño). */}
+      {!activeLoft ? (
+        <Tabs defaultValue="captures" className="px-5">
+          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm grid grid-cols-3 gap-1">
+            <TabsTrigger value="captures" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
+              Capturas
+            </TabsTrigger>
+            <TabsTrigger value="temporadas" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
+              <Calendar className="size-3 mr-1" />
+              Temporadas
+            </TabsTrigger>
+            <TabsTrigger value="entrenamientos" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
+              <Dumbbell className="size-3 mr-1" />
+              Entrena.
+            </TabsTrigger>
+          </TabsList>
 
-      {/* Listado Leaderboard */}
-      <div className="px-5 mt-6">
-        <div className="flex items-center gap-2 mb-4 opacity-50">
-           <LayoutGrid className="size-3 text-cyan-500" />
-           <h2 className="text-[10px] font-black uppercase tracking-widest">Ranking de Captores</h2>
-        </div>
+          {/* Pestaña clásica: búsqueda + leaderboard de captores */}
+          <TabsContent value="captures" className="mt-4">
+            {/* Herramientas */}
+            <div className="space-y-4">
+              <div className="relative group">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-cyan-500 transition-colors" />
+                <Input
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Buscar por captor o paloma..."
+                  className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
+                />
+              </div>
+            </div>
 
-        <AnimatePresence mode="wait">
-          {loading ? (
-            <div className="space-y-3">
-              {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full rounded-2xl" />)}
+            {/* Listado Leaderboard */}
+            <div className="mt-6">
+              <AnimatePresence mode="wait">
+                {loading ? (
+                  <div className="space-y-3">
+                    {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full rounded-2xl" />)}
+                  </div>
+                ) : groups.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                    <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
+                      <Target className="size-10 text-muted-foreground/30" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-black text-foreground uppercase">Sin Capturas</h3>
+                      <p className="text-xs text-muted-foreground max-w-[200px]">Comienza a registrar las conquistas de tus palomos.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
+                    {groups.map((group, i) => (
+                      <CaptureGroupCard
+                        key={group.pigeonId}
+                        {...group}
+                        onClick={() => handleGroupClick(group.pigeonId)}
+                      />
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          ) : groups.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-              <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
-                <Target className="size-10 text-muted-foreground/30" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-black text-foreground uppercase">Sin Capturas</h3>
-                <p className="text-xs text-muted-foreground max-w-[200px]">Comienza a registrar las conquistas de tus palomos.</p>
-              </div>
-            </div>
-          ) : (
-            <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
-              {groups.map((group, i) => (
-                 <CaptureGroupCard
-                    key={group.pigeonId}
-                    {...group}
-                    onClick={() => handleGroupClick(group.pigeonId)}
-                 />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+          </TabsContent>
+
+          {/* P3-1/P3-2/P3-4: temporadas → jornadas → ranking de velocidad
+              (ciclo offline completo, criterio de salida de la fase) */}
+          <TabsContent value="temporadas" className="mt-4">
+            <TemporadasPanel />
+          </TabsContent>
+
+          {/* P3-5: registro de entrenamientos con el grupo del tirón */}
+          <TabsContent value="entrenamientos" className="mt-4">
+            <EntrenamientosPanel />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        // MODO CUIDADOR (V5 Fase A): solo la lista de capturas del dueño
+        <div className="px-5 space-y-4">
+          <div className="relative group">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-muted-foreground group-focus-within:text-cyan-500 transition-colors" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar por captor o paloma..."
+              className="pl-11 h-12 rounded-2xl glass-card border-none text-sm font-medium"
+            />
+          </div>
+          <div className="mt-2">
+            <AnimatePresence mode="wait">
+              {loading ? (
+                <div className="space-y-3">
+                  {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full rounded-2xl" />)}
+                </div>
+              ) : groups.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                  <div className="size-20 rounded-3xl bg-muted/30 flex items-center justify-center">
+                    <Target className="size-10 text-muted-foreground/30" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-black text-foreground uppercase">Sin Capturas</h3>
+                    <p className="text-xs text-muted-foreground max-w-[200px]">Comienza a registrar las conquistas de tus palomos.</p>
+                  </div>
+                </div>
+              ) : (
+                <motion.div variants={containerVariants} initial="hidden" animate="show" className="responsive-grid">
+                  {groups.map((group, i) => (
+                    <CaptureGroupCard
+                      key={group.pigeonId}
+                      {...group}
+                      onClick={() => handleGroupClick(group.pigeonId)}
+                    />
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
 
       {/* FAB Smart */}
       <AnimatePresence>

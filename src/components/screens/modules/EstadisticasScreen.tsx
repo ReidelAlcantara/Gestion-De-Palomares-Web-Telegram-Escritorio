@@ -28,6 +28,7 @@ import {
   ArrowDownRight,
   Calendar,
   Layers,
+  CloudSun,
 } from 'lucide-react';
 import {
   PieChart,
@@ -135,6 +136,12 @@ interface StatisticsData {
     topCaptors: { name: string; count: number }[];
     byWeather: Record<string, number>;
     byCapturedSex: Record<string, number>;
+    // V5 Fase D (P3-4): correlación clima + rivalidades + velocidad
+    weatherPerformance?: Record<string, { count: number; avgVelocity: number | null }>;
+    windDirectionPerformance?: Record<string, { count: number; avgVelocity: number | null }>;
+    rivalries?: Array<{ name: string; count: number }>;
+    bestVelocity?: number | null;
+    bestVelocityCaptorName?: string | null;
   };
   financialStats: {
     totalIncome: number;
@@ -551,6 +558,69 @@ export function EstadisticasScreen() {
               </div>
             </div>
           </DashboardSection>
+
+          {/* V5 Fase D (P3-4): correlación clima — cada condición con su
+              número de capturas y la velocidad promedio de las capturas
+              con jornada (criterio de salida de la fase) */}
+          {data.captureStats.weatherPerformance && Object.keys(data.captureStats.weatherPerformance).length > 0 && (
+            <DashboardSection title="Correlación Clima" icon={CloudSun} gradientClass="bg-gradient-to-tr from-cyan-500 to-teal-500">
+              <div className="space-y-2">
+                {Object.entries(data.captureStats.weatherPerformance)
+                  .sort((a, b) => b[1].count - a[1].count)
+                  .map(([weather, perf]) => (
+                    <div key={weather} className="flex items-center justify-between gap-3 rounded-xl bg-muted/20 px-4 py-2.5">
+                      <span className="text-xs font-bold text-foreground/80">{weather}</span>
+                      <div className="flex items-center gap-3 text-[10px]">
+                        <span className="text-muted-foreground">{perf.count} capt.</span>
+                        <span className="font-black text-cyan-400">
+                          {perf.avgVelocity !== null && perf.avgVelocity !== undefined ? `${perf.avgVelocity} m/min` : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+              {data.captureStats.bestVelocity != null && (
+                <>
+                  <Separator />
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-cyan-500/5 border border-cyan-500/10 px-4 py-3">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Mejor velocidad</p>
+                      <p className="text-xs font-bold text-foreground">{data.captureStats.bestVelocityCaptorName ?? '—'}</p>
+                    </div>
+                    <span className="text-lg font-black text-cyan-400">{data.captureStats.bestVelocity} <span className="text-[10px]">m/min</span></span>
+                  </div>
+                </>
+              )}
+              {data.captureStats.windDirectionPerformance && Object.keys(data.captureStats.windDirectionPerformance).length > 0 && (
+                <>
+                  <Separator />
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Viento por dirección</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Object.entries(data.captureStats.windDirectionPerformance).map(([dir, perf]) => (
+                      <div key={dir} className="flex items-center justify-between rounded-xl bg-muted/20 px-3 py-2 text-[10px]">
+                        <span className="font-black text-foreground/70">{dir}</span>
+                        <span className="text-muted-foreground">{perf.count} · {perf.avgVelocity ?? '—'} m/min</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+              {data.captureStats.rivalries && data.captureStats.rivalries.length > 0 && (
+                <>
+                  <Separator />
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Rivalidades (privadas)</p>
+                  <div className="space-y-1.5">
+                    {data.captureStats.rivalries.map((rival) => (
+                      <div key={rival.name} className="flex items-center justify-between rounded-xl bg-muted/20 px-4 py-2 text-[10px]">
+                        <span className="font-bold text-foreground/70">vs {rival.name}</span>
+                        <span className="text-muted-foreground">{rival.count} capturas</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </DashboardSection>
+          )}
 
           {/* Reproducción */}
           <DashboardSection title="Reproducción" icon={Heart} gradientClass="bg-gradient-to-tr from-pink-500 to-rose-500">

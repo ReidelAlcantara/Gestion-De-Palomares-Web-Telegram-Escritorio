@@ -41,6 +41,11 @@ vi.mock('@/lib/db', () => {
     capture: { count: (...a: unknown[]) => countMock(...a) },
     transaction: { count: (...a: unknown[]) => countMock(...a) },
     marketListing: { count: (...a: unknown[]) => countMock(...a) },
+    // V5 Fase D (P3): cuota de Capturas pro en el push — el barrido de
+    // 402 cuenta las entidades nuevas (mock en 0 = sin consumo)
+    season: { count: async () => 0 },
+    round: { count: async () => 0 },
+    training: { count: async () => 0 },
     syncOpLog: {
       findMany: vi.fn(async () => []),
       createMany: vi.fn(async () => ({ count: 0 })),

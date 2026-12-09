@@ -48,7 +48,14 @@ export type FreeTierEntity =
   // V5 Fase C (plan V5 §6.2 P2-1): calendario sanitario «Free básico /
   // Pro completo» — Free administra 1 plan preventivo ACTIVO; Pro es
   // ilimitado (varios ciclos por temporada).
-  | 'healthProtocol';
+  | 'healthProtocol'
+  // V5 Fase D (plan V5 §6.3 P3): capturas pro «Free básico / Pro
+  // completo» — Free arma 2 temporadas y 4 jornadas abiertas (el
+  // ciclo de temporada/jornada/captura completo funciona en Free,
+  // acotado), registra 2 entrenamientos y el resto sin límite.
+  | 'season'
+  | 'round'
+  | 'training';
 
 export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   pigeon: 8,
@@ -58,6 +65,9 @@ export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   transaction: 2,
   marketListing: 2,
   healthProtocol: 1,
+  season: 2,
+  round: 4,
+  training: 2,
 };
 
 /** Etiqueta legible de cada entidad (mensajes de la API y la UI). */
@@ -69,6 +79,9 @@ export const FREE_TIER_LABELS: Record<FreeTierEntity, string> = {
   transaction: 'transacciones de compra-venta',
   marketListing: 'publicaciones del mercado',
   healthProtocol: 'planes preventivos activos del calendario sanitario',
+  season: 'temporadas',
+  round: 'jornadas abiertas',
+  training: 'entrenamientos',
 };
 
 // ============================================
@@ -124,6 +137,19 @@ export async function countFreeTierEntity(
       return client.healthProtocol.count({
         where: { userId, active: true },
       });
+    case 'season':
+      // V5 Fase D (P3-1): cuenta las temporadas NO eliminadas —
+      // cerrar la temporada es solo informativo (fechas), el soft
+      // delete libera el cupo del Free.
+      return client.season.count({ where: { userId, deletedAt: null } });
+    case 'round':
+      // V5 Fase D (P3-2): cuenta solo las jornadas ABIERTAS — cerrar
+      // la jornada libera el cupo del Free (puede alternar jornadas
+      // dentro de su cupo; el historial cerrado queda visible).
+      return client.round.count({ where: { userId, deletedAt: null, status: 'OPEN' } });
+    case 'training':
+      // V5 Fase D (P3-5): entrenamientos NO eliminados.
+      return client.training.count({ where: { userId, deletedAt: null } });
   }
 }
 
