@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.32.0';
+export const APP_VERSION = '4.32.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.32.1',
+    date: '2026-12-12',
+    title: 'Corrección: la APK de la Fase F no compilaba (la nueva página pública del palomar no era exportable al bundle estático) + enlaces compartibles siempre al dominio web',
+    changes: [
+      '🐛 CAUSA RAÍZ (pipeline APK en rojo tras el merge de la Fase F): el build móvil usa `next export` estático y la nueva página pública del perfil del palomar `/loft/[slug]` es un server component con `force-dynamic` y consulta directa a BD — el export la rechazaba y el pipeline moría antes de firmar la APK. Mismo caso exacto de la ficha pública `/p/[token]` desde v4.8.1: ahora `/loft` entra en la lista de exclusiones del build estático móvil (`scripts/build-mobile.mjs`) — la página vive en el dominio web y el enlace se comparte como URL absoluta',
+      '🔗 FIX de los enlaces compartibles desde la APK: en el WebView de Capacitor el origen es el INTERNO (https://localhost) y los enlaces públicos construidos con window.location.origin apuntaban a ese origen — quien recibía el enlace no podía abrirlo. `publicPigeonUrl` (fichas) y el nuevo `publicLoftUrl` (perfil público P6-1) prefieren el dominio horneado al build cuando el origen es el interno de Capacitor; en web el comportamiento es el de siempre (el origen propio)',
+      '🧪 Pruebas de regresión (3): web usa su propio origen, la APK jamás apunta al origen interno y SSR cae al dominio de la plataforma — suite 1.386 verde',
+      '🛡️ Alcance mínimo: exclusión del build móvil + helper de URLs públicas + sus consumidores de la Fase F (sección de perfil y enlace de ficha en la subasta); cero cambios de esquema, cero migraciones, cero rutas nuevas — parche SemVer puro',
+    ],
+  },
   {
     version: '4.32.0',
     date: '2026-12-12',

@@ -152,13 +152,34 @@ export function buildPigeonShareText(
   return lines.join('\n');
 }
 
+/**
+ * Base pública de los enlaces compartibles (fichas /p/ y perfiles /loft/):
+ * en web es el propio origen; en la APK el WebView corre sobre el origen
+ * INTERNO de Capacitor (https://localhost) — compartir ese origen rompería
+ * el enlace para quien lo reciba (la página pública vive en el dominio
+ * web), así que se prefiere NEXT_PUBLIC_APP_URL (horneada al build: el
+ * pipeline APK la fija a gestiondepalomares.cu). v4.32.1: antes el
+ * origin interno de la APK ganaba SIEMPRE en el cliente y los enlaces
+ * compartidos desde la APK apuntaban a https://localhost.
+ */
+function publicAppBase(): string {
+  const internalWebView =
+    typeof window !== 'undefined' &&
+    (window.location.origin === 'https://localhost' || window.location.origin === 'http://localhost');
+  if (typeof window !== 'undefined' && !internalWebView) {
+    return window.location.origin;
+  }
+  return process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
+}
+
 /** URL pública del token del ejemplar (para copiar, QR y mensajes). */
 export function publicPigeonUrl(token: string): string {
-  const base =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_APP_URL || 'https://gestiondepalomares.cu';
-  return `${base.replace(/\/$/, '')}/p/${token}`;
+  return `${publicAppBase().replace(/\/$/, '')}/p/${token}`;
+}
+
+/** URL pública del perfil del palomar (P6-1, tarjeta para presumir P6-6). */
+export function publicLoftUrl(slug: string): string {
+  return `${publicAppBase().replace(/\/$/, '')}/loft/${slug}`;
 }
 
 export function openWhatsAppShare(text: string) {

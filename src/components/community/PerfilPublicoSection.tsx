@@ -49,6 +49,7 @@ import {
   copyShareText,
   openWhatsAppShare,
   openTelegramShare,
+  publicLoftUrl,
 } from '@/lib/pigeon-export';
 
 // ============================================
@@ -241,14 +242,11 @@ export function PerfilPublicoSection() {
 
   // ============================================
   // Tarjeta para presumir (P6-6): enlace público /loft/[slug]
+  // v4.32.1: publicLoftUrl — en la APK el origin interno de Capacitor
+  // (https://localhost) jamás gana: el enlace compartido apunta al
+  // dominio web donde vive la página pública.
   // ============================================
-  const publicUrl = profile
-    ? `${
-        typeof window !== 'undefined'
-          ? window.location.origin
-          : 'https://gestiondepalomares.cu'
-      }/loft/${profile.slug}`
-    : '';
+  const publicUrl = profile ? publicLoftUrl(profile.slug) : '';
   const shareText = profile
     ? t('community.profile.shareText', { name: profile.displayName, url: publicUrl })
     : '';
