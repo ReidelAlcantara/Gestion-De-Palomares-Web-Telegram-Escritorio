@@ -80,6 +80,14 @@ enum NotificationType {
   // materializa por el tick de 15 min y viaja por el MISMO pipeline del
   // bot (scheduledAt + PENDING → /api/notifications/process-pending).
   HEALTH_PROTOCOL
+  // V5 Fase F (plan V5 §6.6 P6-2): la subasta cerró con puja ganadora —
+  // el ganador recibe el aviso por bot (materialización idempotente
+  // por el tick de cierre de subastas, relatedId `auction:{id}:won`).
+  AUCTION_WON
+  // V5 Fase F (plan V5 §6.6 P6-7): insignia desbloqueada al alcanzar
+  // un hito real de uso (materializada por la evaluación, una por
+  // (usuario, insignia) — relatedId `badge:{code}`).
+  BADGE_EARNED
   GENERAL
 }
 
@@ -244,6 +252,19 @@ model User {
   tournamentAudits  TournamentResultAudit[] @relation("TournamentAuditActor") // Cambios de resultados que cargó como organizador
   tournamentEnrollments ClubEnrollment[] @relation("TournamentEnrollmentMember") // Inscripciones a torneos
 
+  // V5 Fase F (plan V5 §6.6 P6, Comunidad y mercado 2.0): subastas
+  // publicadas (como vendedor) y ganadas (como comprador), pujas
+  // realizadas, valoraciones dadas/recibidas, perfil público opt-in,
+  // insignias desbloqueadas y alertas «se busca» publicadas.
+  auctionsSold   Auction[]    @relation("AuctionSeller") // Subastas que publicó (vendedor)
+  auctionsWon    Auction[]    @relation("AuctionWinner") // Subastas que ganó (comprador)
+  auctionBids    Bid[]        @relation("BidBidder") // Pujas realizadas en subastas ajenas
+  ratingsGiven   Rating[]     @relation("RatingRater") // Valoraciones que dejó a otros
+  ratingsReceived Rating[]    @relation("RatingRated") // Valoraciones que recibió (como vendedor o comprador)
+  publicLoftProfile PublicLoftProfile? // Perfil público del palomar (opt-in, P6-1)
+  userBadges     UserBadge[]  // Insignias desbloqueadas (P6-7)
+  lostAlerts     LostAlert[]  // Alertas «se busca» publicadas (P6-5)
+
   @@map("users")
 }
 
@@ -308,6 +329,10 @@ model Pigeon {
   transactions          Transaction[]          @relation("PigeonTransaction") // Transacciones donde esta paloma fue vendida/comprada
   competitionResults    CompetitionResult[] // Resultados en competiciones
   marketListings        MarketListing[] // Publicaciones en el mercado
+  // V5 Fase F (plan V5 §6.6 P6): subastas donde este ejemplar se
+  // ofertó y alertas «se busca» donde se reference (P6-2/P6-5).
+  auctions              Auction[] // Subastas donde se ofertó este ejemplar (P6-2)
+  lostAlerts            LostAlert[] // Alertas «se busca» de este ejemplar (P6-5)
   photos                PigeonPhoto[] // Galería de fotos (v4.4.0)
 
   // v4.4.0 (mejora 1): token del ENLACE PÚBLICO de la ficha. NULL =
@@ -1009,6 +1034,12 @@ model MarketListing {
   status      ListingStatus @default(ACTIVE) // Estado de la publicación
   views       Int           @default(0) // Contador de vistas
   soldToId    String? // FK al comprador (si se vendió)
+  // V5 Fase F (plan V5 §6.6 P6-4, «Mercado migra por adición de estado»):
+  // anuncio DESTACADO por tiempo limitado — featuredUntil vigente = el
+  // anuncio encabeza la tira «Destacados» del mercado (función Pro).
+  // Null/ pasado = anuncio normal; la posición destacada CADUCA sola.
+  featuredAt    DateTime? // Momento en que se destacó (última vez)
+  featuredUntil DateTime? // Vigencia del destacado (7 días por defecto)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -1020,6 +1051,7 @@ model MarketListing {
   @@index([status])
   @@index([type])
   @@index([createdAt])
+  @@index([status, featuredUntil]) // Tira de destacados vigentes (P6-4)
   @@map("market_listings")
 }
 
@@ -1951,4 +1983,228 @@ model ClubEnrollment {
   @@index([tournamentId, status]) // Inscritos del torneo por estado
   @@index([memberId]) // Inscripciones del miembro
   @@map("club_enrollments")
+}
+
+// ============================================
+// V5 FASE F — COMUNIDAD Y MERCADO 2.0 (P6, plan V5 §6.6)
+// ============================================
+// Que el mercado sea una plaza de verdad: subastas con cierre
+// temporal y anti-sniping (P6-2), reputación de compradores y
+// vendedores tras venta verificada (P6-3), perfil público del
+// palomar opt-in (P6-1), insignias por hitos reales de uso (P6-7)
+// y la alerta comunitaria «se busca» (P6-5). Reglas del plan:
+//   · Subasta ganada pero no pagada deja CONSTANCIA y afecta
+//     reputación (unpaidMarkedAt + conteo en el resumen público).
+//   · El punto de captura jamás se publica: las alertas llevan
+//     zona como TEXTO libre, foto y fecha — nunca coordenadas.
+// ============================================
+
+/// Estado del ciclo de la subasta (P6-2): OPEN (publicada y
+/// admitiendo pujas) → CLOSED (venció el cierre; con puja ganadora
+/// o vacía) → SETTLED (pago confirmado: reputación desbloqueada).
+/// CANCELLED: el vendedor la retira mientras estaba abierta.
+enum AuctionStatus {
+  OPEN
+  CLOSED
+  SETTLED
+  CANCELLED
+}
+
+/// Papel del usuario CALIFICADO en la valoración (P6-3): el ganador
+/// califica al vendedor (SELLER); el vendedor califica al ganador (BUYER).
+enum RatingRole {
+  SELLER
+  BUYER
+}
+
+/// Nivel de la insignia (P6-7): bronce-diamante por hitos crecientes.
+enum BadgeTier {
+  BRONZE
+  SILVER
+  GOLD
+  DIAMOND
+}
+
+/// Categoría de la insignia (P6-7): los cinco pilares de uso real.
+enum BadgeCategory {
+  PALOMAR
+  CAPTURAS
+  PEDIGRI
+  SALUD
+  COMPETICION
+}
+
+/// Estado del ciclo del «se busca» (P6-5): ACTIVE (publicada y
+/// visible en la tira comunitaria), FOUND (la paloma apareció) y
+/// CANCELLED (retirada por el autor).
+enum LostAlertStatus {
+  ACTIVE
+  FOUND
+  CANCELLED
+}
+
+// Subasta temporal (P6-2): precio inicial, cierre programado, pujas
+// con extensión anti-sniping de 2 minutos y ganador notificado por bot.
+model Auction {
+  id          String        @id @default(cuid())
+  sellerId    String // FK al vendedor (quien publica)
+  pigeonId    String? // FK al ejemplar ofertado (opcional: puede ser artículo)
+  title       String // Título de la subasta
+  description String? // Descripción detallada
+  imageUrl    String? // Foto del ejemplar/artículo
+  startPrice  Decimal       @db.Decimal(10, 2) // Precio inicial (primera puja válida ≥ inicial + incremento)
+  currency    String        @default("USD") // Moneda (misma convención del mercado)
+  closesAt    DateTime // Cierre temporal (el plan: «cierre temporal»)
+  extendedTimes Int         @default(0) // Extensiones anti-snipe aplicadas (transparencia)
+  status      AuctionStatus @default(OPEN)
+  winnerId    String? // FK al ganador (set al cerrar con pujas)
+  winningBidId String? @unique // FK a la puja ganadora (set al cerrar)
+  notifiedAt  DateTime? // Sello del aviso al ganador (idempotencia del tick)
+  unpaidMarkedAt DateTime? // CONSTANCIA: ganador no pagó (regla del plan §6.6)
+  settledAt   DateTime? // Pago confirmado por el vendedor
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  seller     User  @relation("AuctionSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  winner     User? @relation("AuctionWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  pigeon     Pigeon? @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+  bids       Bid[] // Historial de pujas
+  winningBid Bid?  @relation("WinningBid", fields: [winningBidId], references: [id], onDelete: SetNull)
+  ratings    Rating[] // Valoraciones cruzadas tras SETTLED (máx 2: ganador↔vendedor)
+
+  @@index([status, closesAt]) // Tick de cierre: OPEN vencidas (P6-2)
+  @@index([sellerId]) // Mis subastas
+  @@index([createdAt]) // Feed público
+  @@index([winnerId]) // Subastas ganadas (reputación/constancias)
+  @@map("auctions")
+}
+
+// Puja de subasta (P6-2): puja única por usuario-monto; el motor puro
+// (auctions.ts) valida el incremento mínimo y aplica el anti-sniping.
+model Bid {
+  id        String   @id @default(cuid())
+  auctionId String // FK a la subasta
+  bidderId  String // FK al usuario que puja
+  amount    Decimal  @db.Decimal(10, 2) // Monto de la puja
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionWinnerOf Auction? @relation("WinningBid") // Subasta donde esta puja resultó ganadora (1:1)
+  bidder  User    @relation("BidBidder", fields: [bidderId], references: [id], onDelete: Cascade)
+
+  @@index([auctionId, createdAt]) // Historial de la subasta
+  @@index([auctionId, amount]) // Puja ganadora = máximo (orden por monto)
+  @@index([bidderId]) // Pujas del usuario
+  @@map("auction_bids")
+}
+
+// Valoración de reputación (P6-3): SOLO tras venta verificada (la
+// subasta llegó a SETTLED); única por (subasta, calificador) — el
+// papel del calificado se DERIVA de quién eres en esa subasta.
+model Rating {
+  id           String     @id @default(cuid())
+  auctionId    String // FK a la subasta verificada
+  raterId      String // FK al usuario que califica
+  ratedUserId  String // FK al usuario calificado
+  role         RatingRole // Papel del CALIFICADO (SELLER/BUYER)
+  score        Int // 1-5 estrellas
+  comment      String? // Comentario público (máx 280)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  auction   Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  rater     User    @relation("RatingRater", fields: [raterId], references: [id], onDelete: Cascade)
+  ratedUser User    @relation("RatingRated", fields: [ratedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([auctionId, raterId]) // UNA valoración por subasta y calificador
+  @@index([ratedUserId, role]) // Resumen de reputación por papel
+  @@map("ratings")
+}
+
+// Perfil público del palomar (P6-1, opt-in): página /loft/[slug] con
+// portada, ejemplares destacados y estadísticas de temporada.
+model PublicLoftProfile {
+  id          String  @id @default(cuid())
+  userId      String  @unique // FK al dueño del palomar (1:1, opt-in)
+  slug        String  @unique // Dirección pública saneada (la página vive en /loft/[slug])
+  displayName String // Nombre público del palomar
+  bio         String? // Presentación del colombófilo
+  coverUrl    String? // Foto de portada
+  featuredPigeons Json? // Ids de ejemplares destacados (máx 6, resueltos en la página pública)
+  showSeasonStats Boolean @default(true) // Estadísticas de temporada visibles (opt-in granular)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId]) // Lookup propio
+  @@map("public_loft_profiles")
+}
+
+// Insignia del catálogo (P6-7): medallas bronce-diamante por categorías,
+// desbloqueadas por hitos REALES de uso. El catálogo vive versionado en
+// src/lib/badges.ts (BADGES_VERSION) y se siembra aquí idempotente por
+// upsert (el mismo espíritu del vademécum de la Fase C).
+model Badge {
+  id         String        @id @default(cuid())
+  code       String        @unique // Código estable ('palomar-10') — lo referencia UserBadge y relatedId
+  category   BadgeCategory
+  tier       BadgeTier
+  nameEs     String // Nombre (ES)
+  nameEn     String // Nombre (EN)
+  descEs     String // Descripción del hito (ES)
+  descEn     String // Descripción del hito (EN)
+  threshold  Int // Valor del hito (nº de palomas/capturas/…)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  userBadges UserBadge[] // Usuarios que la desbloquearon
+
+  @@unique([category, tier]) // Una insignia por (categoría, nivel)
+  @@index([category]) // Navegación por categoría
+  @@map("badges")
+}
+
+// Insignia desbloqueada por el usuario (P6-7): el vínculo se crea SOLO
+// por la evaluación de hitos (idempotente por unique userId+badgeId).
+model UserBadge {
+  id        String    @id @default(cuid())
+  userId    String // FK al usuario
+  badgeId   String // FK a la insignia del catálogo
+  earnedAt  DateTime @default(now()) // Momento del desbloqueo
+  seenAt    DateTime? // Cuando el usuario la vio (aviso «¡nueva insignia!»)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId]) // Nunca duplicada (idempotencia de la evaluación)
+  @@index([userId, earnedAt]) // Vitrina del usuario
+  @@map("user_badges")
+}
+
+// Alerta «se busca» (P6-5): paloma perdida publicada por ZONA (texto
+// libre — el punto de captura JAMÁS se publica), visible en la tira
+// comunitaria del módulo Compra-Venta hasta que aparece (FOUND).
+model LostAlert {
+  id          String           @id @default(cuid())
+  userId      String // FK al autor (dueño de la paloma)
+  pigeonId    String? // FK al ejemplar registrado (opcional)
+  ringNumber  String? // Anillo si no está registrada
+  zone        String // Zona donde se perdió (TEXTO — nunca coordenadas)
+  color       String? // Color/plumaje para reconocerla
+  photoUrl    String? // Foto para compartirla
+  lastSeenAt  DateTime? // Última vez vista
+  notes       String? // Notas del autor
+  status      LostAlertStatus @default(ACTIVE)
+  resolvedAt  DateTime? // Momento en que apareció (FOUND)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pigeon Pigeon? @relation(fields: [pigeonId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt]) // Tira comunitaria: activas primero
+  @@index([userId, status]) // Mis alertas por estado
+  @@map("lost_alerts")
 }

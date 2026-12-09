@@ -10,8 +10,17 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const findManyMock = vi.hoisted(() => vi.fn());
+const ratingFindManyMock = vi.hoisted(() => vi.fn());
+const auctionGroupByMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/db', () => ({
-  db: { marketListing: { findMany: (...a: unknown[]) => findManyMock(...a) } },
+  db: {
+    marketListing: { findMany: (...a: unknown[]) => findManyMock(...a) },
+    // V5 Fase F (P6-3): el GET incluye la reputación del vendedor en
+    // LOTE (getReputationBatch) — se mockean sus dos consultas para el
+    // contrato de paginación (la reputación tiene suite propia).
+    rating: { findMany: (...a: unknown[]) => ratingFindManyMock(...a) },
+    auction: { groupBy: (...a: unknown[]) => auctionGroupByMock(...a) },
+  },
 }));
 
 const authMock = vi.hoisted(() => ({ extractUserId: vi.fn() }));
@@ -45,6 +54,9 @@ function req(url: string): NextRequest {
 beforeEach(() => {
   authMock.extractUserId.mockResolvedValue('user-1');
   findManyMock.mockResolvedValue([listing('a')]);
+  // V5 Fase F (P6-3): reputación vacía por defecto (contrato de paginación).
+  ratingFindManyMock.mockResolvedValue([]);
+  auctionGroupByMock.mockResolvedValue([]);
 });
 
 describe('GET /api/market — paginación (sprint 2)', () => {
