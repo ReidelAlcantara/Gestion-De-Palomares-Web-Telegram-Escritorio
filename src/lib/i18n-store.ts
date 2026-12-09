@@ -107,7 +107,7 @@ export function rehydrateLocale(): void {
 /**
  * Hook de consumo para componentes: devuelve el idioma activo y una
  * función t(locale-actual, clave, params) que se reevalúa cuando el
-// idioma cambia (React re-renderiza porque la selección `locale` del
+ * idioma cambia (React re-renderiza porque la selección `locale` del
  * store cambia). Mantener t como valor derivado del estado — y no una
  * importación estática — es lo que hace que el selector de idioma
  * actualice la UI en caliente sin recargar nada.
@@ -115,7 +115,27 @@ export function rehydrateLocale(): void {
 export function useI18n() {
   const locale = useLocaleStore((s) => s.locale);
   const setLocale = useLocaleStore((s) => s.setLocale);
-  const t = (key: string, params?: Record<string, string>) =>
-    interpolate(translate(locale, key), params);
   return { locale, setLocale, t };
 }
+
+/**
+ * Traductor ESTABLE de identidad: una única función module-level que
+ * resuelve el locale desde el store DE ZUSTAND EN CADA INVOCACIÓN (no
+ * capturado en el closure del render). El bug (v4.29.0, reporte del
+ * dueño): la t original se recreaba como closure nuevo en cada render,
+ * y los componentes con useCallback/useEffect dependientes de [t]
+ * (ProtocolsSection, StockSection) re-disparaban su efecto de carga en
+ * CADA render → bucle infinito de fetch → loading eterno y botón
+ * «Nuevo plan / Nuevo lote» deshabilitado para siempre (las pestañas
+ * «Prevención» y «Stock» quedaban cargando indefinidamente).
+ *
+ * La traducción sigue siendo reactiva: el componente re-renderiza
+ * cuando `locale` cambia (selector del store) y la siguiente
+ * invocación de t() resuelve el diccionario del idioma nuevo. La
+ * identidad constante es lo que rompe el bucle de efectos.
+ *
+ * Se exporta para pruebas puras sin montar el hook (mismo espíritu que
+ * resolveMedicalDisclaimer).
+ */
+export const t = (key: string, params?: Record<string, string>): string =>
+  interpolate(translate(useLocaleStore.getState().locale, key), params);

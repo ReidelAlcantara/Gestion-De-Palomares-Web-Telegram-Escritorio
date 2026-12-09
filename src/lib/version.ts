@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.30.0';
+export const APP_VERSION = '4.30.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.30.1',
+    date: '2026-12-11',
+    title: 'Corrección: las pestañas «Prevención» y «Stock» del módulo Tratamientos quedaban cargando indefinidamente (y el botón «Nuevo» nunca se habilitaba)',
+    changes: [
+      '🐛 CAUSA RAÍZ: la función de traducción t() del sistema de idiomas se recreaba como una función nueva en cada render de React. Las secciones de Prevención (calendario sanitario) y Stock (botiquín) dependían de ella para decidir cuándo recargar la lista — como la referencia cambiaba SIEMPRE, la app re-pedía el listado en un bucle infinito y el indicador de carga nunca terminaba (el botón «Nuevo plan / Nuevo lote» estaba deshabilitado mientras cargaba: por eso no se podía crear nada)',
+      '✅ SOLUCIÓN: t() pasa a ser una única función de identidad constante que consulta el idioma activo del store en cada invocación — la traducción sigue reaccionando al cambio de idioma en caliente, pero la identidad estable rompe el bucle de carga. Las pestañas cargan al primer intento, el botón «Nuevo» queda habilitado y el listado se pide UNA sola vez por visita',
+      '🧪 Prueba de regresión dedicada (4 casos): monta las secciones reales, verifica que salen del estado de carga, que el fetch no se repite y que la identidad de t() es estable entre renders sin perder la reactividad del idioma — suite completa: 1.299 pruebas + 4 nuevas',
+      '🛡️ Alcance mínimo: corrección de un solo archivo del store de idiomas + prueba de regresión; cero cambios de esquema de datos, cero migraciones, cero funciones nuevas — parche SemVer puro',
+    ],
+  },
   {
     version: '4.30.0',
     date: '2026-12-10',

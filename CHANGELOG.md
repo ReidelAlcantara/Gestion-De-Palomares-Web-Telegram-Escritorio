@@ -4,6 +4,44 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.30.1] — 2026-12-11: Corrección — pestañas «Prevención» y «Stock» cargando indefinidamente
+
+#### Contexto
+Reporte del dueño (verificado): al abrir las pestañas **Prevención** (calendario sanitario)
+y **Stock** (botiquín) del módulo Tratamientos, la sección quedaba cargando para siempre
+y el botón «Nuevo plan / Nuevo lote» nunca se habilitaba (está deshabilitado mientras
+carga), así que no se podía crear ni plan ni stock. Aislado en el mismo release de la
+Fase D — la causa estaba en el store de i18n de la Fase A, latente desde v4.27.0 y
+visiblemente detonada por las secciones online de la Fase C.
+
+#### Causa raíz
+`useI18n()` devolvía una función `t` **recreada como closure nuevo en cada render** de
+React. `ProtocolsSection` y `StockSection` declaran su loader con
+`useCallback(deps: [t])` y un efecto de montaje dependiente del loader: cada render
+producía una `t` nueva → loader nuevo → efecto re-disparado → fetch → `setState` →
+re-render → `t` nueva… **bucle infinito de fetch** con `loading=true` eterno. El
+componente sonda lo confirmó: decenas de peticiones por segundo al mismo endpoint.
+
+#### Corrección
+`t` pasa a ser una **única función module-level de identidad constante** que resuelve el
+locale desde el store de Zustand `EN CADA INVOCACIÓN` (no capturada en el closure del
+render): la traducción sigue siendo reactiva al cambio de idioma en caliente (la
+invocación posterior lee el locale nuevo), pero la identidad estable rompe el bucle de
+efectos. Inmuniza a TODOS los consumidores del patrón `useCallback([t])` — incluido
+`CrossPlannerScreen` (re-fetch molesto pero no bloqueante). Cero cambios de esquema,
+cero migraciones: parche SemVer puro de un solo archivo del store.
+
+#### Pruebas
+- Regresión dedicada `health-tabs-infinite-loop.test.tsx` (4 casos): monta las secciones
+  reales con `apiFetch` mockeado y afirma que (1) salen del estado de carga (estado
+  vacío honesto visible), (2) el fetch del listado se pide EXACTAMENTE una vez por
+  montaje, (3) `t` mantiene identidad estable entre renders y (4) `t` traduce con el
+  locale actual del store (reactiva). Verificado empíricamente contra el código del bug:
+  los 4 casos fallan sin el fix y pasan con él.
+- Suite completa: **1.303 pruebas en 116 archivos, verde** (1.299 previas + 4 nuevas).
+
+---
+
 ## [4.30.0] — 2026-12-10: Fase D de la V5 «Capturas pro» — temporadas con jornadas, ranking de velocidad en m/min y correlación clima
 
 #### Contexto
