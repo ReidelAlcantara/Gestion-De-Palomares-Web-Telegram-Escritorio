@@ -218,12 +218,14 @@ describe('requireFreeTierQuota', () => {
     expect(countMock).not.toHaveBeenCalled();
   });
 
-  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario + 2/4/2 Capturas pro)', () => {
+  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario + 2/4/2 Capturas pro + 1 club)', () => {
     // V5 Fase C (P2-1): healthProtocol 1 — calendario sanitario «Free
     // básico / Pro completo» (un plan preventivo ACTIVO para Free).
     // V5 Fase D (P3): temporadas 2, jornadas ABIERTAS 4 (cerrar libera
     // el cupo) y entrenamientos 2 — capturas pro «Free básico / Pro
     // completo» con el ciclo completo usable en Free.
+    // V5 Fase E (P4-1): club 1 — liga digital «Free básico / Club
+    // completo» (fundar su club para organizar la comunidad local).
     expect(FREE_TIER_LIMITS).toEqual({
       pigeon: 8,
       breeding: 2,
@@ -235,6 +237,7 @@ describe('requireFreeTierQuota', () => {
       season: 2,
       round: 4,
       training: 2,
+      club: 1,
     });
   });
 });

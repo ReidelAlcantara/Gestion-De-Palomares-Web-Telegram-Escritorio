@@ -4,6 +4,68 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.31.0] — 2026-12-12: Fase E de la V5 «Liga digital y clubes» — clubes digitales con torneos de temporada, tabla de posiciones en vivo y la compuerta de retirada activa en las inscripciones
+
+#### Contexto
+Quinto bloque de la transformación V5: pilar P4 «Liga digital y clubes» (plan maestro
+`docs/plan-v5.md` §6.4). El módulo de Competiciones era global y administrado por el
+admin; la V5 lo abre a organizadores: cualquier usuario funda su club, invita por código
+y monta torneos con puntuación configurable y tabla pública. Criterios de aceptación del
+plan: crear club, invitar por código, montar torneo de dos jornadas con dos miembros,
+cargar resultados y ver la tabla — cubiertos por la suite (18 pruebas nuevas). La migración
+es aditiva y reversible (7 tablas nuevas, cero columnas en modelos v4), validada con la
+cadena completa de 27 migraciones sobre PostgreSQL real (deriva CERO contra el esquema).
+
+#### Cambios
+- **Clubes digitales (P4-1, Competiciones → pestaña «Clubes»)**: fundar con slug público
+  (URL de la página pública del club, saneado en servidor), reglamento y localidad — la
+  membresía ORGANIZER del fundador se crea en la MISMA transacción. Miembros por código
+  de invitación de 8 caracteres (hash SHA-256 persistido, un solo uso, 7 días, tope de 10
+  activos — diseño anti-replay del Equipo del Palomar). Cuota «Free básico / Club
+  completo»: 1 club fundado para Free.
+- **Torneos de temporada (P4-2)**: puntuación configurable por posición (hasta 10
+  categorías de 1-999 puntos, saneada por el motor; default 1º=10 · 2º=6 · 3º=4),
+  jornadas con fecha y punto de suelta SOLO el nombre (privacidad por defecto). El
+  organizador abre jornadas, las cierra y carga resultados (recarga total con tumba de
+  las filas previas, puntos SIEMPRE calculados del scoring — nunca del input).
+- **Tabla de posiciones en vivo (P4-4)**: agregación de todas las jornadas cerradas con
+  desempates deportivos (puntos → victorias → mejor posición → alfabético), medallero
+  y detalle por jornada. La misma tabla sirve la página pública `/api/clubs/[slug]/public`
+  (club, miembros y torneos con standings).
+- **Inscripción con compuerta de retirada (P4-6 ← P2-2, regla nueva absoluta)**: el
+  miembro inscribe sus ejemplares (consentimiento explícito del plan: los datos se
+  comparten con el club SOLO al inscribirse); un ejemplar con ventana de retirada ACTIVA
+  a la fecha del torneo queda BLOQUEADO con aviso explicativo (medicamento, enfermedad y
+  fecha exacta de liberación) — la pieza que exige todo organizador de torneos, montada
+  en la Fase C y EN USO aquí. Estado PENDING → APPROVED/REJECTED por el organizador
+  (rechazo con motivo, auditoría).
+- **Auditoría de resultados (P4-3)**: cada carga deja `TournamentResultAudit` (quién,
+  cuándo, resumen legible) — append puro, nunca se edita ni borra.
+- **Roles y membresías**: solo el organizador emite invitaciones, monta torneos, cierra
+  jornadas y carga resultados; revocación/reactivación de membresías sin ventana de
+  gracia (la revocación corta en la siguiente petición — mismo contrato de la Fase A).
+
+#### Técnica
+- Entidades: `clubs`, `club_memberships`, `club_invite_codes`, `tournaments`,
+  `tournament_rounds`, `tournament_results`, `tournament_result_audits`,
+  `club_enrollments` + enums `ClubRole/ClubMembershipStatus/TournamentStatus/
+  EnrollmentStatus`. Índice unique `(roundId, memberId, position)` — un miembro no
+  ocupa la misma posición dos veces en una jornada; unique `(tournamentId, pigeonId)`
+  en inscripciones.
+- Motor puro `src/lib/tournaments.ts` (scoring/standings/estado) compartido
+  cliente-servidor; `src/lib/clubs.ts` (códigos anti-replay, roles, slug).
+- Rutas: `/api/clubs` (GET/POST), `/api/clubs/invites`, `/api/clubs/join`,
+  `/api/clubs/[slug]/public`, `/api/clubs/[id]/members` (GET/PATCH),
+  `/api/clubs/[id]/tournaments` (GET/POST), `/api/tournaments/[id]/rounds` (POST/PATCH),
+  `/api/tournaments/[id]/results` (GET/POST), `/api/tournaments/[id]/standings`,
+  `/api/tournaments/[id]/enrollments` (GET/POST/PATCH).
+- i18n ES/EN de la pestaña (59 claves × 2 idiomas, paridad verificada).
+- Suite: **1.317 pruebas en 118 archivos, verde** (1.299 + 18 nuevas: motor de
+  puntuación con desempates, compuerta de retirada en inscripción con liberación
+  exacta, contrato de límites Free actualizado).
+
+---
+
 ## [4.30.1] — 2026-12-11: Corrección — pestañas «Prevención» y «Stock» cargando indefinidamente
 
 #### Contexto

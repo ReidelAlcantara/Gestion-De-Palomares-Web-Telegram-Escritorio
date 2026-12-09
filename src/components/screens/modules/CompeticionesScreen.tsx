@@ -18,6 +18,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useAppStore } from '@/store/app-store';
+// V5 Fase E (P4-1): pestaña «Clubes» — liga digital del módulo
+import { ClubsSection } from '@/components/competition/ClubsSection';
 import { apiFetch } from '@/lib/api';
 import { fetchAllPages } from '@/lib/list-pages';
 import { readGlobalCache, writeGlobalCache } from '@/lib/sync/global-cache';
@@ -296,10 +298,11 @@ export function CompeticionesScreen() {
       {/* Tabs */}
       <div className="px-5 sm:px-8 lg:px-12 relative z-10">
         <Tabs value={activeTab} onValueChange={(v) => { haptic.tick(); setActiveTab(v); }}>
-          <TabsList className="grid w-full grid-cols-3 mb-4">
+          <TabsList className="grid w-full grid-cols-4 mb-4">
             <TabsTrigger value="competitions" className="text-[9px] font-black uppercase tracking-wider">Competiciones</TabsTrigger>
             <TabsTrigger value="rankings" className="text-[9px] font-black uppercase tracking-wider">Rankings</TabsTrigger>
             <TabsTrigger value="points" className="text-[9px] font-black uppercase tracking-wider">Mis Puntos</TabsTrigger>
+            <TabsTrigger value="clubs" className="text-[9px] font-black uppercase tracking-wider">Clubes</TabsTrigger>
           </TabsList>
 
           {/* TAB: COMPETICIONES */}
@@ -748,6 +751,11 @@ export function CompeticionesScreen() {
                 )}
               </div>
             )}
+          </TabsContent>
+
+          {/* TAB: CLUBES (V5 Fase E — liga digital y clubes, P4) */}
+          <TabsContent value="clubs">
+            <ClubsSection />
           </TabsContent>
         </Tabs>
       </div>
