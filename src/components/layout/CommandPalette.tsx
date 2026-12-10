@@ -25,6 +25,7 @@ import {
   Plus,
   CornerDownLeft,
   X,
+  Bot,
 } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { apiFetch } from '@/lib/api';
@@ -141,6 +142,8 @@ export function CommandPalette() {
     { id: 'nav-capturas', label: 'Capturas', description: 'Registro de capturas', icon: Target, category: 'Navegación', action: () => navigate('capturas'), keywords: ['caceria', 'captura'] },
     { id: 'nav-compra-venta', label: 'Compra y Venta', description: 'Finanzas del palomar', icon: DollarSign, category: 'Navegación', action: () => navigate('compra-venta'), keywords: ['finanzas', 'transaccion', 'dinero', 'compra', 'venta'] },
     { id: 'nav-estadisticas', label: 'Estadísticas', description: 'Análisis y gráficos', icon: BarChart3, category: 'Navegación', action: () => navigate('estadisticas'), keywords: ['graficos', 'analisis', 'datos', 'reportes'] },
+    // V5 Fase G (P5): el copiloto IA en la paleta de comandos
+    { id: 'nav-copiloto', label: 'Copiloto IA', description: 'Pregunta a tu palomar', icon: Bot, category: 'Navegación', action: () => navigate('copiloto'), keywords: ['copiloto', 'ia', 'asistente', 'chat', 'inteligencia'] },
     // Acciones
     { id: 'add-pigeon', label: 'Registrar Paloma', description: 'Agregar nueva ave', icon: Plus, category: 'Acciones', action: () => { setSelectedPigeonId(null); navigate('mi-palomar-add'); }, keywords: ['nueva', 'agregar', 'crear', 'paloma'] },
     { id: 'add-breeding', label: 'Nueva Cría', description: 'Registrar reproducción', icon: Plus, category: 'Acciones', action: () => navigate('reproduccion-add'), keywords: ['cruce', 'reproduccion', 'crear'] },

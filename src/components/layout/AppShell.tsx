@@ -79,6 +79,8 @@ const CompeticionesScreen = dynamic(() => import('@/components/screens/modules/C
 const CompraVentaScreen = dynamic(() => import('@/components/screens/modules/CompraVentaScreen').then(m => m.CompraVentaScreen), { loading: LazyScreenFallback });
 const AddTransactionForm = dynamic(() => import('@/components/transaction/AddTransactionForm').then(m => m.AddTransactionForm), { loading: LazyScreenFallback });
 const EstadisticasScreen = dynamic(() => import('@/components/screens/modules/EstadisticasScreen').then(m => m.EstadisticasScreen), { loading: LazyScreenFallback });
+// V5 Fase G (P5): pantalla del copiloto IA — chat + hallazgos + herramientas
+const CopilotoScreen = dynamic(() => import('@/components/screens/modules/CopilotoScreen').then(m => m.CopilotoScreen), { loading: LazyScreenFallback });
 const ConfiguracionScreen = dynamic(() => import('@/components/screens/modules/ConfiguracionScreen').then(m => m.ConfiguracionScreen), { loading: LazyScreenFallback });
 const LicenciaScreen = dynamic(() => import('@/components/screens/modules/LicenciaScreen').then(m => m.LicenciaScreen), { loading: LazyScreenFallback });
 const AdminScreen = dynamic(() => import('@/components/screens/modules/AdminScreen').then(m => m.AdminScreen), { loading: LazyScreenFallback });
@@ -179,6 +181,7 @@ const screenComponents: Record<Screen, React.ComponentType> = {
   'compra-venta': CompraVentaScreen,
   'compra-venta-add': AddTransactionForm,
   estadisticas: EstadisticasScreen,
+  copiloto: CopilotoScreen,
   configuracion: ConfiguracionScreen,
   licencia: LicenciaScreen,
   admin: AdminScreen,

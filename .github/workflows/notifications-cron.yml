@@ -106,6 +106,31 @@ jobs:
             "$APP_URL/api/auctions/settle-due" || \
             echo "WARN: tick de cierre de subastas falló (se reintenta en 15 min)"
 
+      # V5 Fase G (P5-2): materializar el informe semanal del copiloto
+      # — refresca la cache copilot_insights cuando cambia la semana
+      # ISO y crea la Notification COPILOT_INSIGHTS idempotente (una
+      # por usuario y semana). El lunes 09:00 UTC la entrega el MISMO
+      # pipeline de notificaciones de abajo.
+      - name: Materializar informe semanal del copiloto
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "ERROR: APP_URL no configurado en GitHub Secrets"
+            exit 1
+          fi
+          AUTH_HEADER=""
+          if [ -n "$CRON_SECRET" ]; then
+            AUTH_HEADER="Authorization: Bearer $CRON_SECRET"
+          fi
+          echo "Llamando $APP_URL/api/copilot/insights/materialize..."
+          # Best-effort: idempotente por semana ISO — reintenta en 15 min.
+          curl -s --max-time 30 \
+            -H "$AUTH_HEADER" \
+            "$APP_URL/api/copilot/insights/materialize" || \
+            echo "WARN: tick del copiloto falló (se reintenta en 15 min)"
+
       - name: Call notifications endpoint
         id: call
         env:

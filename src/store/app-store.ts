@@ -41,6 +41,7 @@ export type Screen =
   | 'compra-venta'
   | 'compra-venta-add'
   | 'estadisticas'
+  | 'copiloto'
   | 'configuracion'
   | 'licencia'
   | 'admin';
@@ -79,6 +80,7 @@ export const VALID_SCREENS: readonly Screen[] = [
   'compra-venta',
   'compra-venta-add',
   'estadisticas',
+  'copiloto',
   'configuracion',
   'licencia',
   'admin',

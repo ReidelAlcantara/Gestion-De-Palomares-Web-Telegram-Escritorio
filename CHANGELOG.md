@@ -4,6 +4,43 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [4.33.0] — 2026-12-14: Fase G de la V5 «Copiloto IA» — el palomar conversa
+
+#### Contexto
+P5 del plan V5 (§6.5): «que el palomar converse». El copiloto responde preguntas en
+lenguaje natural sobre los datos reales de la cuenta — en la app y en el bot de
+Telegram —, produce hallazgos semanales accionables, valora la foto del ejemplar de
+forma educativa, explica los cruces con COI y proyecta la temporada con intervalos.
+Privacidad estricta (§7.4): consultas mínimas, nada de PII, la pregunta nunca se
+persiste y el análisis de foto corre local (sharp) sin persistir nada.
+
+#### Cambios
+- **Copiloto IA (P5-1)**: pantalla «Copiloto» (Dashboard → Copiloto o paleta de
+  comandos; bot de Telegram con texto libre no-comando). Motor determinista en español
+  (detección de intención por vocabulario del nicho) sobre agregaciones reales en
+  PostgreSQL — respuestas trazables y <4 s. Plan Pro con límite diario de 30 consultas
+  (app y bot comparten contador, reinicio medianoche UTC). Rutas `/api/copilot/{chat,
+  photo,crossing,forecast,insights}` con validación de input y 401/402/429 explícitos.
+- **Hallazgos semanales (P5-2)**: informe por bot (lunes 09:00 UTC) con tres señales:
+  tendencia de capturas (semana vs anterior), alerta de consanguinidad (COI real de
+  parejas activas, umbral «línea» 6,25 %) y retiradas próximas + botiquín por vencer.
+  Cache `copilot_insights` por semana ISO (una vez por palomar) + Notification
+  `COPILOT_INSIGHTS` idempotente (`relatedId copilot-insights:{user}:{isoWeek}`) —
+  tick de 15 min en notifications-cron.yml (mismo pipeline del bot).
+- **Análisis de foto (P5-3)**: nitidez (varianza del Laplaciano), exposición,
+  encuadre y resolución + observación fenotípica de la paleta (educativa, nunca
+  diagnóstico). sharp en memoria: ni la imagen ni sus métricas se persisten.
+- **Cruce explicado (P5-4)**: top-3 de parejas elegibles para un ejemplar (motor
+  `planCrossings` de la Fase B) con COI y explicación legible por pareja.
+- **Pronóstico de temporada (P5-5)**: proyección de Poisson del ritmo diario real con
+  intervalos 68 %/95 %, etiquetado explícito de estimación — nunca promesa.
+- **Privacidad documentada**: `docs/COPILOTO-PRIVACIDAD.md` (qué sale y qué no).
+- **Migración aditiva**: tablas `copilot_queries` y `copilot_insights` + valor del enum
+  `NotificationType`; reversible (DROP restaura el esquema 4.32).
+- **i18n ES/EN**: 48 claves nuevas del módulo (paridad completa).
+
+---
+
 ## [4.32.1] — 2026-12-12: Corrección del pipeline APK de la Fase F + enlaces compartibles siempre al dominio web
 
 #### Contexto

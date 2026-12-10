@@ -44,6 +44,7 @@ import {
   AlertTriangle,
   Coins,
   RefreshCw,
+  Bot,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAppStore, type Screen } from '@/store/app-store';
@@ -646,6 +647,13 @@ export function DashboardScreen() {
                   icon={Pill}
                   onClick={() => navigate('tratamientos-add')}
                   gradient="from-orange-600 to-amber-600"
+                />
+                {/* V5 Fase G (P5): acceso al copiloto IA desde el dashboard */}
+                <QuickActionButton
+                  label={t('copilot.title')}
+                  icon={Bot}
+                  onClick={() => navigate('copiloto')}
+                  gradient="from-violet-600 to-fuchsia-600"
                 />
               </div>
             </section>

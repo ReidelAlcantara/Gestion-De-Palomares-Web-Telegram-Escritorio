@@ -560,6 +560,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // ============================================
+    // 4.6 V5 Fase G (P5-1): COPILOTO EN EL BOT — texto libre que no es
+    // comando ni admin va al asistente. El plan exige «disponible en el
+    // bot de Telegram y dentro de la app»: misma cuota diaria y misma
+    // auditoría sin PII (source BOT), respuestas idénticas al chat de
+    // la app (motor determinista compartido).
+    // ============================================
+    if (
+      update.message?.text &&
+      !update.message.text.startsWith('/') &&
+      update.message.from.id.toString() !== ADMIN_TELEGRAM_ID
+    ) {
+      await handleCopilotInBot(update.message.from.id.toString(), update.message.text);
+      return NextResponse.json({ ok: true });
+    }
+
     // 5. Manejar Comandos de Administrador
     if (update.message?.text && update.message.from.id.toString() === ADMIN_TELEGRAM_ID) {
       const text = update.message.text;
@@ -673,6 +689,80 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('[TELEGRAM WEBHOOK] Error:', error);
     return NextResponse.json({ error: 'Webhook Error' }, { status: 500 });
+  }
+}
+
+// ============================================
+// V5 Fase G (P5-1): COPILOTO EN EL BOT — maneja el texto libre del
+// usuario: detecta la intención, responde con los datos reales de su
+// cuenta y registra la consulta con source BOT (misma cuota diaria
+// que la app — 30/día, plan §7.3). SIN PII: la pregunta nunca se
+// persiste (auditoría copilot_queries con intención + latencia).
+// ============================================
+async function handleCopilotInBot(telegramId: string, question: string) {
+  try {
+    // Identidad del usuario por su telegramId firmado por Telegram
+    const user = await db.user.findUnique({ where: { telegramId } });
+    if (!user) {
+      await sendTelegramMessage(
+        telegramId,
+        '🤖 El copiloto necesita una cuenta: entra a la mini-app y regístrate primero.'
+      );
+      return;
+    }
+
+    // Función Pro (plan §7.3) — misma puerta que la app
+    const { userHasActivePremium } = await import('@/lib/license-guard');
+    if (!(await userHasActivePremium(user.id))) {
+      await sendTelegramMessage(
+        telegramId,
+        '✨ *El copiloto es una función del plan Pro.*\n\n' +
+        'Actívalo (1 USD/año) y podré responder sobre tu palomar, tu cría, ' +
+        'la salud y las finanzas — aquí mismo en el bot.'
+      );
+      return;
+    }
+
+    // Cuota diaria compartida (APP + BOT cuentan igual)
+    const { checkCopilotQuota, recordCopilotQuery } = await import('@/lib/copilot-quota');
+    const quota = await checkCopilotQuota(user.id);
+    if (!quota.allowed) {
+      await sendTelegramMessage(
+        telegramId,
+        `⏳ Has agotado las consultas de hoy (${quota.used}). El límite se reinicia a medianoche (UTC).`
+      );
+      return;
+    }
+
+    // Motor determinista compartido con la app
+    const { detectIntent, validateQuestion } = await import('@/lib/copilot-engine');
+    const validation = validateQuestion(question);
+    if (!validation.ok) {
+      await sendTelegramMessage(telegramId, `🤖 ${validation.message}`);
+      return;
+    }
+
+    const startedAt = Date.now();
+    const intent = detectIntent(question);
+    const { answerForIntent } = await import('@/lib/copilot-aggregate');
+    const answer = await answerForIntent(intent, user.id, user.loftName);
+    const latencyMs = Date.now() - startedAt;
+
+    await recordCopilotQuery(user.id, intent, {
+      source: 'BOT',
+      recordsUsed: answer.recordsUsed,
+      latencyMs,
+    });
+
+    // Respuesta del bot (Markdown legacy — se escapan los datos)
+    const safeAnswer = answer.text.split('\n').map(escapeTelegramMarkdown).join('\n');
+    await sendTelegramMessage(telegramId, safeAnswer);
+  } catch (error) {
+    console.error('[TELEGRAM WEBHOOK] Copiloto falló:', error);
+    await sendTelegramMessage(
+      telegramId,
+      '🤖 El copiloto no pudo responder ahora — reintenta en unos minutos.'
+    );
   }
 }
 

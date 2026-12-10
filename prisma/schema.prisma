@@ -88,6 +88,13 @@ enum NotificationType {
   // un hito real de uso (materializada por la evaluación, una por
   // (usuario, insignia) — relatedId `badge:{code}`).
   BADGE_EARNED
+  // V5 Fase G (plan V5 §6.5 P5-2): informe semanal de hallazgos del
+  // copiloto — tres señales accionables (tendencia de capturas,
+  // alerta de consanguinidad, retiradas próximas) entregado por el
+  // bot. Materialización idempotente por semana ISO (relatedId
+  // `copilot-insights:{userId}:{isoWeek}`), generada UNA VEZ por
+  // palomar y no por usuario conectado.
+  COPILOT_INSIGHTS
   GENERAL
 }
 
@@ -264,6 +271,15 @@ model User {
   publicLoftProfile PublicLoftProfile? // Perfil público del palomar (opt-in, P6-1)
   userBadges     UserBadge[]  // Insignias desbloqueadas (P6-7)
   lostAlerts     LostAlert[]  // Alertas «se busca» publicadas (P6-5)
+
+  // V5 Fase G (plan V5 §6.5 P5, Copiloto IA): consultas hechas al
+  // asistente (auditoría con retención corta y SIN PII — solo el
+  // nombre de la intención detectada y el conteo de datos usados)
+  // y la cache de hallazgos semanales del informe del bot (una fila
+  // por usuario y semana ISO: se genera una vez por palomar, no
+  // por usuario conectado).
+  copilotQueries  CopilotQuery[] // Registro de consultas del asistente (P5-1)
+  copilotInsight  CopilotInsight? // Hallazgos semanales cacheados (P5-2)
 
   @@map("users")
 }
@@ -2207,4 +2223,79 @@ model LostAlert {
   @@index([status, createdAt]) // Tira comunitaria: activas primero
   @@index([userId, status]) // Mis alertas por estado
   @@map("lost_alerts")
+}
+
+// ============================================
+// V5 FASE G — COPILOTO IA (P5, plan V5 §6.5)
+// ============================================
+// «Que el palomar converse»: asistente en español disponible en el
+// bot de Telegram y dentro de la app que responde preguntas en
+// lenguaje natural sobre los datos reales de la cuenta (P5-1),
+// produce hallazgos semanales accionables (P5-2), valora la foto
+// del ejemplar de forma educativa (P5-3) y explica los cruces con
+// COI/linaje (P5-4, integrado al planificador de la Fase B) y el
+// pronóstico de temporada con intervalos (P5-5).
+//
+// PRIVACIDAD (plan §7.4): el registro de consultas NO guarda PII —
+// solo la intención detectada, el conteo de registros usados para
+// responder y el tiempo de respuesta (retención corta: purgeJob en
+// código con días configurables). El punto de captura y el rival
+// JAMÁS salen del palomar del usuario.
+// ============================================
+
+/// Estado del análisis de foto (P5-3): la valoración es educativa
+/// (calidad de la foto para la ficha + observaciones fenotípicas
+/// generadas en servidor) y NO se persiste nada de la imagen.
+enum CopilotPhotoStatus {
+  DONE
+  FAILED
+}
+
+/// Intención detectada por el motor (lista cerrada; se persiste el
+/// CÓDIGO, nunca la pregunta del usuario — auditoría sin PII).
+enum CopilotIntent {
+  PALOMAR_SUMMARY
+  BREEDING_STATUS
+  HEALTH_STATUS
+  CAPTURE_PERFORMANCE
+  FINANCES
+  PHOTO
+  UNKNOWN
+}
+
+model CopilotQuery {
+  id          String        @id @default(cuid())
+  userId      String // FK al usuario que consultó (requerido)
+  intent      CopilotIntent // Intención detectada (código cerrado)
+  source      String        @default("APP") // Canal: APP | BOT
+  recordsUsed Int           @default(0) // Nº de registros agregados para responder
+  latencyMs   Int           @default(0) // Tiempo de respuesta (aceptación <4 s)
+  status      String        @default("DONE") // DONE | FAILED
+  // Texto de ERROR técnico (nunca la pregunta): para depurar fallos
+  // del agregador sin guardar contenido del usuario.
+  error       String? // Mensaje técnico si FAILED
+  createdAt   DateTime      @default(now()) // Creación (retención corta)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt]) // Límite diario por usuario + purge
+  @@index([createdAt]) // Purga de retención corta (retention days)
+  @@map("copilot_queries")
+}
+
+model CopilotInsight {
+  id            String   @id @default(cuid())
+  userId        String   @unique // FK al usuario (una fila por usuario)
+  isoWeek       String // Semana ISO «YYYY-Www» (p. ej. 2026-W50)
+  // Señales del informe semanal (texto plano, sin Markdown del bot):
+  capturesTrend String // Tendencia de capturas (P5-2 señal 1)
+  inbreedingAlert String // Alerta de consanguinidad (señal 2)
+  withdrawalAlert  String // Retiradas próximas (señal 3)
+  generatedAt   DateTime @default(now()) // Momento de la generación
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isoWeek]) // Consulta del informe vigente por semana
+  @@map("copilot_insights")
 }
