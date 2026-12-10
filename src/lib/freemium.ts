@@ -110,7 +110,10 @@ export type ProFeature =
   // anuncios del mercado (P6-4) y el perfil público del palomar (P6-1).
   | 'auction'
   | 'featured'
-  | 'publicProfile';
+  | 'publicProfile'
+  // V5 Fase G (plan V5 §6.5): el copiloto IA es función del plan Pro
+  // con límite diario razonable (plan §7.3).
+  | 'copilot';
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   estadisticas: 'Estadísticas avanzadas',
@@ -126,6 +129,9 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   featured: 'Destacar anuncios del mercado',
   // V5 Fase F (P6-1): la página pública del palomar (/loft/[slug]).
   publicProfile: 'Perfil público del palomar',
+  // V5 Fase G (P5): el asistente conversacional sobre los datos reales
+  // del palomar, con límite diario de consultas.
+  copilot: 'Copiloto IA del palomar',
 };
 
 // ============================================

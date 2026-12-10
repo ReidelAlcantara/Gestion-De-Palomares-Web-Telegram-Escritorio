@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.32.1';
+export const APP_VERSION = '4.33.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '4.33.0',
+    date: '2026-12-14',
+    title: 'Fase G de la V5 «Copiloto IA»: tu palomar ahora conversa — pregunta en lenguaje natural (app o bot), recibe el informe semanal con tres señales accionables, análisis educativo de foto, cruce explicado y pronóstico de temporada con intervalos',
+    changes: [
+      '🤖 Copiloto IA (Dashboard → Copiloto o paleta de comandos; también en el bot de Telegram con texto libre — cualquier mensaje que no sea comando): preguntas en lenguaje natural sobre los datos REALES de la cuenta («¿cómo va mi palomar?», «¿qué reproducciones tengo activas?», «¿cómo van las capturas?», «¿cuánto he gastado este año?»). Motor determinista en español con detección de intención por vocabulario del nicho — respuestas <4 s siempre trazables a agregaciones reales (nada inventado), plan Pro con límite diario de 30 consultas (app y bot comparten contador, reinicio a medianoche UTC). Auditoría SIN PII: la pregunta nunca se persiste — solo intención, canal, nº de registros usados y latencia (ver docs/COPILOTO-PRIVACIDAD.md)',
+      '📊 Hallazgos semanales (P5-2): informe por bot cada semana (lunes 09:00 UTC) con las tres señales accionables del plan — tendencia de capturas (semana vs semana anterior), alerta de consanguinidad (COI real de las parejas activas con el umbral de «línea» 6.25 %) y retiradas próximas + lotes de botiquín por vencer. Generado UNA VEZ por palomar y semana ISO (cache idempotente — tick de 15 min del cron de notificaciones, mismo pipeline del bot)',
+      '📷 Análisis de foto (P5-3): valoración EDUCATIVA de la foto del ejemplar — nitidez (varianza del Laplaciano), exposición, encuadre del sujeto y resolución, con consejos accionables para la ficha y observación fenotípica de la paleta (etiquetada como observación, nunca diagnóstico). Procesa sharp EN el servidor: la imagen no se persiste ni sale del request',
+      '🧬 Cruce explicado (P5-4): recomendación de pareja con justificación integrada al planificador de la Fase B — para un ejemplar, la top-3 de parejas elegibles ordenadas de MENOS a MÁS consanguinidad con su COI y explicación legible (la elección sigue siendo del criador)',
+      '📅 Pronóstico de temporada (P5-5): proyección de Poisson del ritmo observado (media diaria real) con intervalos 68 %/95 % y etiquetado explícito de ESTIMACIÓN — nunca promesa de resultados',
+      'Migración aditiva de 2 tablas (copilot_queries, copilot_insights) + 1 enum de notificación (COPILOT_INSIGHTS), reversible y validada sobre PostgreSQL real con la cadena completa de migraciones: deriva CERO contra el esquema y reversibilidad verificada',
+    ],
+  },
   {
     version: '4.32.1',
     date: '2026-12-12',
