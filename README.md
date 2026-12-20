@@ -9,7 +9,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
-[![Licencia](https://img.shields.io/badge/Licencia-Privada-red?style=flat-square)](LICENSE)
+[![Licencia](https://img.shields.io/badge/Licencia-PolyForm--NC_1.0.0-blue?style=flat-square)](LICENSE)
 
 **Web/PWA**: [gestiondepalomares.cu](https://gestiondepalomares.cu) · **APK Android**: auto-actualizable · **Mini-app QvaPay**: publicada y operativa · **Mini-app Telegram + bot**: operativos
 
@@ -286,5 +286,8 @@ tests/                    # e2e (Playwright)
 
 ## ⚖️ Licencia
 
-**Privada** — © Reidel Alcantara Castellano. Todos los derechos reservados. El uso, copia o
-distribución del código requiere autorización expresa del autor.
+Código fuente bajo **PolyForm Noncommercial 1.0.0** (ver [`LICENSE`](LICENSE)): uso, estudio,
+modificación y redistribución permitidos **solo con fines no comerciales**, siempre conservando
+este aviso. **Todo uso comercial requiere licencia expresa y por escrito del autor** — escribir
+a Reidel Alcantara Castellano. © 2026 Reidel Alcantara Castellano. Todos los derechos
+comerciales reservados.

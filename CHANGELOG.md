@@ -56,6 +56,12 @@ ahora además chip/RFID, pistas GPS, API v1 y exportación a hoja de cálculo.
   escapes RFC 4180, rutas de tokens/tracks con BD mockeada y las tres rutas
   nuevas sumadas al barrido freemium) → **1.477 pruebas en verde**.
 - **i18n ES/EN**: 41 claves nuevas (telemetría, tokens, CSV) con paridad.
+- **Licencia PolyForm Noncommercial 1.0.0**: el código fuente pasa de «privado,
+  todos los derechos reservados» a código visible con licencia restrictiva —
+  uso, estudio, modificación y redistribución SOLO no comerciales; todo uso
+  comercial requiere licencia expresa del autor (decisión del dueño de abrir
+  el repositorio al público para completar el lanzamiento; el aviso
+  `Required Notice` del autor queda en el archivo `LICENSE`).
 
 #### Sello
 5.0.0 cierra las ocho fases del plan V5 (A→H) en 14 días de trabajo por
