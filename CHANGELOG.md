@@ -72,6 +72,13 @@ ahora además chip/RFID, pistas GPS, API v1 y exportación a hoja de cálculo.
   de session.ts; un KDF lento solo añadiría latencia a cada petición de la
   API v1) y fixture sintético del test de prefijo eximido por valor en
   `.gitleaks.toml` (patrón secuencial 0123456789…, jamás un secret real).
+  Hallazgo correlato: las anotaciones inline `//codeql[]`/`//lgtm[]` NO
+  funcionan en la cadena CodeQL 2.27.7 (verificado empíricamente con
+  archivo de control de 4 posiciones — el SARIF llega siempre sin campo
+  `suppressions`); la compuerta de severidad del workflow pasa a honrar
+  una lista de supresiones documentada con justificación (equivalente
+  SAST del `.gitleaks.toml` del repo), arrancando con la de los tokens
+  API.
 
 #### Sello
 5.0.0 cierra las ocho fases del plan V5 (A→H) en 14 días de trabajo por
