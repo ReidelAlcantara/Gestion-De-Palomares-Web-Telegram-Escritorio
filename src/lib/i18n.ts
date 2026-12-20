@@ -472,6 +472,58 @@ export const DICTIONARY_ES: Record<string, string> = {
   'community.badges.catSalud': 'Salud',
   'community.badges.catCompeticion': 'Competición',
 
+  // ============================================
+  // V5 Fase H (plan V5 §5 P7): telemetría, API v1 y CSV — claves de
+  // la pestaña Telemetría (Capturas), el panel de tokens de la
+  // Configuración y los botones de exportación a hoja de cálculo.
+  // ============================================
+  // — Telemetría (Capturas) —
+  'telemetry.title': 'Telemetría',
+  'telemetry.subtitle': 'Pistas GPS de tus sueltas (GPX/KML)',
+  'telemetry.newTrack': 'Importar pista',
+  'telemetry.name': 'Nombre de la pista',
+  'telemetry.file': 'Archivo',
+  'telemetry.filePlaceholder': 'Selecciona el GPX/KML de tu reloj',
+  'telemetry.import': 'Importar',
+  'telemetry.importing': 'Importando…',
+  'telemetry.imported': 'Pista importada',
+  'telemetry.empty': 'Sin pistas todavía — importa el GPX de tu reloj y resume la suelta',
+  'telemetry.onlineOnly': 'La importación de pistas necesita conexión (función online declarada)',
+  'telemetry.points': '{n} puntos',
+  'telemetry.download': 'Descargar original',
+  'telemetry.delete': 'Eliminar',
+  'telemetry.deleteConfirm': '¿Eliminar la pista «{name}»? No afecta a tus capturas.',
+  'telemetry.deleted': 'Pista eliminada',
+  'telemetry.freeHint': 'Plan Free: 2 pistas — borrar libera el cupo',
+  'telemetry.invalidFile': 'El archivo no trae una pista válida',
+
+  // — Tokens de API (Configuración → Sistema) —
+  'tokens.title': 'API e integraciones',
+  'tokens.subtitle': 'Tokens de acceso para la API v1 (plan Pro)',
+  'tokens.create': 'Nuevo token',
+  'tokens.name': 'Nombre del token',
+  'tokens.namePlaceholder': 'p. ej. «Script del club»',
+  'tokens.createdTitle': 'Token creado — cópialo AHORA',
+  'tokens.createdDesc': 'Este token NO volverá a mostrarse. Cópialo y guárdalo donde guardas tus contraseñas.',
+  'tokens.copy': 'Copiar',
+  'tokens.copied': 'Copiado',
+  'tokens.use': '{n} peticiones',
+  'tokens.neverUsed': 'Sin usar',
+  'tokens.revoked': 'Revocado',
+  'tokens.revoke': 'Revocar',
+  'tokens.revokeConfirm': '¿Revocar «{name}»? Los scripts que lo usen dejarán de entrar al instante.',
+  'tokens.revokedToast': 'Token revocado',
+  'tokens.empty': 'Sin tokens — crea uno para conectar tus scripts con tus datos',
+  'tokens.proGate': 'La API v1 es función del plan Pro',
+  'tokens.maxReached': 'Ya tienes 5 tokens activos — revoca alguno para crear otro',
+  'tokens.docsHint': 'Guía de uso: docs/API-V1.md del repositorio',
+
+  // — Exportación CSV (Configuración → Sistema) —
+  'csv.title': 'Exportar a hoja de cálculo',
+  'csv.pigeons': 'CSV de palomas',
+  'csv.captures': 'CSV de capturas',
+  'csv.hint': 'Descarga tus palomas o capturas en CSV para Excel (separador «;», UTF-8)',
+
 };
 
 // ============================================
@@ -901,6 +953,56 @@ export const DICTIONARY_EN: Record<string, string> = {
   'community.badges.catPedigri': 'Pedigree',
   'community.badges.catSalud': 'Health',
   'community.badges.catCompeticion': 'Competition',
+
+  // ============================================
+  // V5 Fase H (plan V5 §5 P7): telemetry, API v1 and CSV keys.
+  // ============================================
+  // — Telemetry (Captures) —
+  'telemetry.title': 'Telemetry',
+  'telemetry.subtitle': 'GPS tracks from your races (GPX/KML)',
+  'telemetry.newTrack': 'Import track',
+  'telemetry.name': 'Track name',
+  'telemetry.file': 'File',
+  'telemetry.filePlaceholder': 'Pick the GPX/KML from your watch',
+  'telemetry.import': 'Import',
+  'telemetry.importing': 'Importing…',
+  'telemetry.imported': 'Track imported',
+  'telemetry.empty': 'No tracks yet — import your watch GPX and summarize the race',
+  'telemetry.onlineOnly': 'Track imports need a connection (declared online feature)',
+  'telemetry.points': '{n} points',
+  'telemetry.download': 'Download original',
+  'telemetry.delete': 'Delete',
+  'telemetry.deleteConfirm': 'Delete track «{name}»? Your captures are not touched.',
+  'telemetry.deleted': 'Track deleted',
+  'telemetry.freeHint': 'Free plan: 2 tracks — deleting frees the slot',
+  'telemetry.invalidFile': 'The file does not carry a valid track',
+
+  // — API tokens (Settings → System) —
+  'tokens.title': 'API & integrations',
+  'tokens.subtitle': 'Access tokens for API v1 (Pro plan)',
+  'tokens.create': 'New token',
+  'tokens.name': 'Token name',
+  'tokens.namePlaceholder': 'e.g. “Club script”',
+  'tokens.createdTitle': 'Token created — copy it NOW',
+  'tokens.createdDesc': 'This token will NOT be shown again. Copy it and store it with your passwords.',
+  'tokens.copy': 'Copy',
+  'tokens.copied': 'Copied',
+  'tokens.use': '{n} requests',
+  'tokens.neverUsed': 'Never used',
+  'tokens.revoked': 'Revoked',
+  'tokens.revoke': 'Revoke',
+  'tokens.revokeConfirm': 'Revoke “{name}”? Scripts using it stop working instantly.',
+  'tokens.revokedToast': 'Token revoked',
+  'tokens.empty': 'No tokens — create one to connect your scripts with your data',
+  'tokens.proGate': 'API v1 is a Pro plan feature',
+  'tokens.maxReached': 'You already have 5 active tokens — revoke one to create another',
+  'tokens.docsHint': 'Usage guide: docs/API-V1.md in the repository',
+
+  // — CSV export (Settings → System) —
+  'csv.title': 'Export to spreadsheet',
+  'csv.pigeons': 'Pigeons CSV',
+  'csv.captures': 'Captures CSV',
+  'csv.hint': 'Download your pigeons or captures as CSV for Excel (“;” separator, UTF-8)',
 
 };
 

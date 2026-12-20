@@ -275,11 +275,14 @@ function pick(data: Record<string, unknown> | undefined, allowed: string[], date
 const WHITELISTS: Record<Entity, { create: string[]; update: string[]; dates: string[]; required: string[] }> = {
   pigeons: {
     // v4.3.15: ringNumber (No. de anilla, opcional) entra al whitelist
-    create: ['name', 'ringNumber', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'birthBreedingId', 'eyeColor', 'featherPattern', 'lineageName'],
+    create: ['name', 'ringNumber', 'chipCode', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'birthBreedingId', 'eyeColor', 'featherPattern', 'lineageName'],
     // V5 Fase B (P1): fenotipo y linaje del ejemplar — offline-first:
     // la edición de genética sigue funcionando sin red (la validación
     // de longitud la aplica el resolver como el PUT del REST)
-    update: ['name', 'ringNumber', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'status', 'bajaType', 'bajaDate', 'bajaReason', 'eyeColor', 'featherPattern', 'lineageName'],
+    // V5 Fase H (P7-4): chipCode entra a create/update — el chip/RFID
+    // se registra y edita SIN red como el resto del ejemplar (la
+    // validación ≤64 la aplica el resolver como el PATCH del REST)
+    update: ['name', 'ringNumber', 'chipCode', 'color', 'breed', 'sex', 'birthDate', 'role', 'motherId', 'fatherId', 'photo', 'observations', 'status', 'bajaType', 'bajaDate', 'bajaReason', 'eyeColor', 'featherPattern', 'lineageName'],
     dates: ['birthDate', 'bajaDate'],
     required: ['name', 'color', 'sex', 'role'],
   },
@@ -363,6 +366,15 @@ async function applyPigeonOp(tx: Tx, userId: string, op: PushOp): Promise<OpResu
   if (op.action === 'create') {
     for (const req of wl.required) {
       if (!data[req]) return { clientOpId: op.clientOpId, status: 'error', error: `Campo requerido: ${req}` };
+    }
+    // V5 Fase H (P7-4): chip/RFID por el canal offline — misma
+    // validación del POST REST (string ≤ 64 tras trim o null), sin
+    // esto una edición offline podría colar un chip de 10 KB
+    if (data.chipCode !== undefined && data.chipCode !== null) {
+      if (typeof data.chipCode !== 'string' || data.chipCode.trim().length > 64) {
+        return { clientOpId: op.clientOpId, status: 'error', error: 'El chip/RFID debe ser un texto de 64 caracteres o menos' };
+      }
+      data.chipCode = (data.chipCode as string).trim() || null;
     }
     // Pichón vinculado a una reproducción (paridad con register-chick):
     // el vínculo debe apuntar a una reproducción del propio usuario
@@ -465,6 +477,16 @@ async function applyPigeonOp(tx: Tx, userId: string, op: PushOp): Promise<OpResu
       }
       data[field] = v === null ? null : (v as string).trim();
     }
+  }
+  // V5 Fase H (P7-4): chip/RFID por el canal offline — misma
+  // validación del PATCH REST (string ≤ 64 tras trim o null); el NULL
+  // explícito limpia el chip del ejemplar sin red
+  if (data.chipCode !== undefined) {
+    const v = data.chipCode;
+    if (v !== null && (typeof v !== 'string' || v.trim().length > 64)) {
+      return { clientOpId: op.clientOpId, status: 'error', error: 'El chip/RFID debe ser un texto de 64 caracteres o menos' };
+    }
+    data.chipCode = v === null ? null : (v as string).trim() || null;
   }
   const pigeon = await tx.pigeon.update({ where: { id: op.id }, data });
   return { clientOpId: op.clientOpId, status: 'applied', record: pigeon };

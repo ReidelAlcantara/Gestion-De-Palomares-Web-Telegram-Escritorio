@@ -46,6 +46,9 @@ vi.mock('@/lib/db', () => {
     season: { count: async () => 0 },
     round: { count: async () => 0 },
     training: { count: async () => 0 },
+    // V5 Fase H (P7-2): cuota de pistas GPS (Free 2) — el barrido
+    // cuenta gpsTrack.count (mock en countMock = al límite)
+    gpsTrack: { count: (...a: unknown[]) => countMock(...a) },
     syncOpLog: {
       findMany: vi.fn(async () => []),
       createMany: vi.fn(async () => ({ count: 0 })),
@@ -101,6 +104,11 @@ import { POST as syncPushPOST } from '@/app/api/sync/push/route';
 import { POST as exportPOST } from '@/app/api/settings/export/route';
 import { POST as exportChallengePOST } from '@/app/api/settings/export/challenge/route';
 import { GET as statisticsGET } from '@/app/api/statistics/route';
+// V5 Fase H (P7): las tres rutas nuevas del pilar telemetría entran
+// al barrido — pista con cuota Free, tokens y CSV como funciones Pro.
+import { POST as tracksPOST } from '@/app/api/tracks/route';
+import { POST as tokensPOST } from '@/app/api/tokens/route';
+import { GET as exportCsvGET } from '@/app/api/export/csv/route';
 
 // ==== Helpers ====
 type NextInit = ConstructorParameters<typeof NextRequest>[1];
@@ -168,6 +176,12 @@ const QUOTA_CASES: Array<[string, () => Promise<Response>]> = [
     transactionsPOST(jsonReq('/api/transactions', 'POST', { type: 'PURCHASE', itemType: 'ARTICLE', value: 10 }))],
   ['POST /api/market', () =>
     marketPOST(jsonReq('/api/market', 'POST', { type: 'ARTICLE', title: 'Comedero', price: 5 }))],
+  // V5 Fase H (P7-2): pistas GPS con cuota Free (gpsTrack = 2)
+  ['POST /api/tracks', () =>
+    tracksPOST(jsonReq('/api/tracks', 'POST', {
+      name: 'Suelta', format: 'gpx',
+      content: '<?xml version="1.0"?><gpx><trkseg><trkpt lat="10" lon="10"/><trkpt lat="10.01" lon="10.01"/></trkseg></gpx>',
+    }))],
 ];
 
 describe('v4.7.0 (barrido): creates con cuota deniegan con 402 FREE_LIMIT_REACHED antes de datos', () => {
@@ -197,6 +211,10 @@ const PRO_CASES: Array<[string, () => Promise<Response>]> = [
     exportChallengePOST(jsonReq('/api/settings/export/challenge', 'POST', {}))],
   ['GET /api/statistics', () =>
     statisticsGET(req('/api/statistics', { method: 'GET' }))],
+  // V5 Fase H (P7-3): exportación CSV — misma compuerta Pro del
+  // respaldo completo ('export')
+  ['GET /api/export/csv', () =>
+    exportCsvGET(req('/api/export/csv?type=pigeons', { method: 'GET' }))],
 ];
 
 describe('v4.7.0 (barrido): funciones Pro deniegan con 402 PRO_FEATURE_REQUIRED', () => {
@@ -209,6 +227,22 @@ describe('v4.7.0 (barrido): funciones Pro deniegan con 402 PRO_FEATURE_REQUIRED'
       expect(body.code).toBe('PRO_FEATURE_REQUIRED');
     });
   }
+});
+
+// ============================================
+// V5 Fase H (P7-1): la API v1 es función Pro con code PRO_PLAN_REQUIRED
+// (distinto del genérico para que el consumidor programático distinga
+// «plan» de «token inválido» sin parsear español — docs/API-V1.md).
+// ============================================
+describe('v5.f (barrido Fase H): los tokens de la API deniegan con 402 PRO_PLAN_REQUIRED', () => {
+  it('POST /api/tokens', async () => {
+    const res = await tokensPOST(jsonReq('/api/tokens', 'POST', { name: 'Script del club' }));
+
+    expect(res.status).toBe(402);
+    const body = await res.json();
+    expect(body.code).toBe('PRO_PLAN_REQUIRED');
+    expect(body.feature).toBe('api');
+  });
 });
 
 // ============================================

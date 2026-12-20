@@ -281,6 +281,13 @@ model User {
   copilotQueries  CopilotQuery[] // Registro de consultas del asistente (P5-1)
   copilotInsight  CopilotInsight? // Hallazgos semanales cacheados (P5-2)
 
+  // V5 Fase H (plan V5 §5 P7, telemetría e integraciones): tokens de
+  // API personal del usuario (acceso programático a sus datos por la
+  // API v1 con Bearer token — hash SHA-256 persistido, revocables) y
+  // pistas GPS importadas de sus sueltas (GPX/KML comprimidos).
+  apiTokens ApiToken[] // Tokens de API v1 del usuario (P7-1)
+  gpsTracks GpsTrack[] // Pistas GPS importadas (P7-2)
+
   @@map("users")
 }
 
@@ -387,6 +394,15 @@ model Pigeon {
   coiComputedAt DateTime? // Fecha del último cálculo del COI (auditoría)
   coiDepth      Int? // Generaciones usadas en el cálculo (5; informativo)
 
+  // V5 Fase H (plan V5 §5 P7, telemetría): código de chip/RFID del
+  // ejemplar cuando el criador lo tatuó/chipeó. OPCIONAL y SIN unicidad
+  // forzada (los espacios de códigos de chip no son globales ni estables
+  // entre fabricantes; imponer unique inventaría conflictos falsos y
+  // rompería la historia v4 — se valida por longitud y se CONSULTA por
+  // (userId, chipCode) con índice). Sincroniza offline como el resto
+  // de los campos del ejemplar (whitelist del sync push).
+  chipCode String? // Código de chip/RFID del ejemplar (opcional, búsqueda)
+
   // Índices para optimizar consultas frecuentes
   @@index([userId, createdAt, id]) // Fase 3 (PG-22): listado/cursor — subsume a (userId)
   @@index([status]) // Filtrado por estado (activo/inactivo)
@@ -396,6 +412,7 @@ model Pigeon {
   @@index([fatherId]) // Búsqueda de genealogía (padre)
   @@index([userId, updatedAt]) // Sync offline: pull delta por usuario
   @@index([lineageName]) // V5 Fase B: agrupar ejemplares por linaje (P1)
+  @@index([userId, chipCode]) // V5 Fase H: búsqueda de ejemplar por chip/RFID (P7-4)
   @@map("pigeons")
 }
 
@@ -2298,4 +2315,75 @@ model CopilotInsight {
 
   @@index([isoWeek]) // Consulta del informe vigente por semana
   @@map("copilot_insights")
+}
+
+// ============================================
+// MODELO DE TOKEN DE API v1 - V5 Fase H (P7-1)
+// ============================================
+// Token de acceso programático del usuario para la API v1 pública
+// (documentada en docs/API-V1.md). Diseño (mismo patrón anti-replay
+// del Equipo del Palomar y las invitaciones de club):
+//   - el token VIAJA una sola vez en la respuesta de creación y
+//     NUNCA se vuelve a mostrar: en la BD queda su SHA-256 (hash
+//     estándar de session.ts/loft-team.ts — lookup O(1) por unique);
+//   - «prefix» guarda los primeros caracteres para que el usuario
+//     Reconozca el token en la lista sin exponerlo;
+//   - revocación instantánea (revokedAt) — la consulta de autenticación
+//     la exige NULL en cada petición (fail-closed por fila);
+//   - uso medido (usageCount/lastUsedAt) para la vitrina y para
+//     detectar tokens abandonados — SIN registrar a qué endpoints
+//     entró (misma política de no-PII del copiloto).
+// ============================================
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String // FK al usuario dueño del token (requerido)
+  name       String // Etiqueta con la que el usuario lo reconoce
+  tokenHash  String    @unique // SHA-256 del token completo (lookup O(1))
+  prefix     String // Primeros caracteres del token (identificación visual, jamás el token)
+  usageCount Int       @default(0) // Nº de peticiones autenticadas con este token
+  lastUsedAt DateTime? // Última petición autenticada (null = aún sin usar)
+  revokedAt  DateTime? // Revocación: null = activo (la autenticación exige null)
+  createdAt  DateTime  @default(now()) // Creación
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt]) // Listado del panel (orden de creación)
+  @@map("api_tokens")
+}
+
+// ============================================
+// MODELO DE PISTA GPS - V5 Fase H (P7-2)
+// ============================================
+// Pista GPS importada de una suelta/entrenamiento (archivo GPX 1.1 o
+// KML con LineString). El RESUMEN deportivo (puntos, distancia por
+// haversine, duración entre puntos con hora) queda relacional y
+// consultable; el archivo original viaja COMPRIMIDO (gzip+base64) en
+// una sola columna de bytes — decisión documentada en
+// docs/v5-fase-h-telemetria.md: el plan original contemplaba blob
+// externo, y en el despliegue Hobby actual (sin almacenamiento de
+// objetos configurado) la columna comprimida es la adaptación que
+// mantiene la promesa «el XML crudo no ocupa filas relacionales» con
+// límite duro de tamaño (ver src/lib/tracks.ts).
+// Función ONLINE declarada (la importación necesita red; NO entra al
+// espejo del sync offline — principio rector n.º 3 con aviso honesto).
+// ============================================
+model GpsTrack {
+  id               String    @id @default(cuid())
+  userId           String // FK al usuario dueño de la pista (requerido)
+  name             String // Etiqueta de la pista (requerido)
+  sourceFormat     String    @default("gpx") // Formato de origen: gpx | kml
+  pointCount       Int       @default(0) // Puntos de la pista tras sanear
+  distanceM        Float? // Distancia total en metros (haversine acumulada)
+  durationSec      Int? // Segundos entre primer y último punto CON hora
+  startedAt        DateTime? // Hora del primer punto (null si el archivo no traía horas)
+  endedAt          DateTime? // Hora del último punto
+  elevationGainM   Float? // Desnivel positivo acumulado (null sin elevaciones)
+  contentCompressed String // gzip+base64 del archivo ORIGINAL (columna de bytes comprimidos)
+  contentBytes     Int       @default(0) // Tamaño del original en bytes (límite/verificación de redondeo)
+  createdAt        DateTime  @default(now()) // Creación
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt]) // Listado del panel de telemetría
+  @@map("gps_tracks")
 }

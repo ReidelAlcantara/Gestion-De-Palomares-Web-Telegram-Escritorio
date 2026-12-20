@@ -4,6 +4,89 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [5.0.0] — 2026-12-20: LANZAMIENTO V5 — Fase H «Telemetría e integraciones» y cierre
+
+#### Contexto
+Última fase del plan maestro V5 (docs/plan-v5.md): el pilar P7 (telemetría e
+integraciones) y el sello de lanzamiento 5.0.0. El producto pasa de «gestor de
+registros» a «plataforma del deporte»: genética cuantificada, salud con retirada,
+temporadas con velocidad, clubes en vivo, plaza comunitaria y copiloto IA — y
+ahora además chip/RFID, pistas GPS, API v1 y exportación a hoja de cálculo.
+
+#### Cambios
+- **Telemetría GPS (P7-2)**: pestaña «Telemetría» de Capturas — importación de
+  pistas GPX 1.1/KML con resumen deportivo (distancia haversine, duración,
+  desnivel, nº de puntos) calculado por el MOTOR PURO compartido
+  cliente-servidor (src/lib/gpx-core.ts). El archivo original se guarda
+  COMPRIMIDO (gzip+base64) en una sola columna de bytes de `gps_tracks` —
+  adaptación documentada del «GPX comprimidos fuera de la BD relacional» del
+  plan para el despliegue Hobby actual (docs/v5-fase-h-telemetria.md) — y se
+  re-exporta byte a byte por `/api/tracks/[id]/gpx`. Roundtrip
+  parse→serialize probado en CI («GPX verificado»). Límites: 1,5 MB y 20.000
+  puntos por pista; función ONLINE declarada; Free 2 pistas / Pro ilimitado.
+- **API v1 (P7-1)**: tokens de acceso personal (Pro) gestionados en
+  Configuración → Sistema («API e integraciones»): el token viaja UNA vez en
+  la respuesta de creación; la BD guarda su SHA-256 (lookup único), el
+  prefijo visible sirve para reconocerlo y la revocación es inmediata
+  (fail-closed por fila). Endpoints `GET /api/v1/pigeons`,
+  `GET /api/v1/pigeons/[id]` y `GET /api/v1/captures` con Bearer token,
+  401/402/429 explícitos y sobres de respuesta documentados en
+  docs/API-V1.md. Cuota de ritmo por token (120/10 min, persistida) y tope de
+  5 tokens activos. Medición de uso sin PII (política del copiloto).
+- **Exportación CSV (P7-3)**: `GET /api/export/csv?type=pigeons|captures`
+  (Pro, misma compuerta del respaldo) — BOM UTF-8, separador «;» y coma
+  decimal para el Excel del nicho; la velocidad m/min del CSV sale del MISMO
+  motor del ranking de la Fase D (cero deriva).
+- **Chip/RFID (P7-4)**: `Pigeon.chipCode` opcional (índice userId+chipCode,
+  sin unicidad forzada — documentado en el esquema), visible y editable en el
+  alta/perfil, incluido en la búsqueda del palomar, la API v1 y el CSV;
+  entra al whitelist del sync push (funciona OFFLINE, con la misma
+  validación ≤64 del REST en el resolver).
+- **Tour V5**: lámina nueva del Copiloto IA + descripciones actualizadas con
+  los poderes V5 (ADN/COI, retirada/prevención, temporadas/velocidad,
+  clubes/tabla en vivo, subastas/perfil público).
+- **Landing del lanzamiento**: hero y tira técnica con la transformación
+  completa y cifras reales verificadas (155 endpoints, 62 modelos, 4 canales).
+- **Migración aditiva** `20261220120000_v5_fase_h_telemetria`: columna
+  `pigeons.chipCode` + tablas `api_tokens` y `gps_tracks` + índices, generada
+  con `prisma migrate diff` del esquema 4.33 exacto al 5.0 (deriva CERO por
+  construcción); reversible con DROP de lo añadido.
+- **Suite**: +65 pruebas (gpx-core con roundtrip y topes, api-tokens con el
+  contrato del Bearer/hash/revocación, compuerta v1 401/402/429, CSV con
+  escapes RFC 4180, rutas de tokens/tracks con BD mockeada y las tres rutas
+  nuevas sumadas al barrido freemium) → **1.477 pruebas en verde**.
+- **i18n ES/EN**: 41 claves nuevas (telemetría, tokens, CSV) con paridad.
+- **Licencia PolyForm Noncommercial 1.0.0**: el código fuente pasa de «privado,
+  todos los derechos reservados» a código visible con licencia restrictiva —
+  uso, estudio, modificación y redistribución SOLO no comerciales; todo uso
+  comercial requiere licencia expresa del autor (decisión del dueño de abrir
+  el repositorio al público para completar el lanzamiento; el aviso
+  `Required Notice` del autor queda en el archivo `LICENSE`).
+- **Endurecimiento del primer CI completo (repo público)**: el primer run
+  real de los jobs de seguridad (antes muertos por facturación) marcó tres
+  hallazgos, resueltos: parseador KML reescrito con escaneo lineal `indexOf`
+  (hallazgo `js/polynomial-redos` — la regex lazy era cuadrática ante KML
+  hostil; +2 pruebas de regresión de latencia y semántica), hash de tokens
+  API documentado como deliberado de alta entropía con supresión anotada
+  (`js/insufficient-password-hash` — tokens CSPRNG de 160 bits, mismo patrón
+  de session.ts; un KDF lento solo añadiría latencia a cada petición de la
+  API v1) y fixture sintético del test de prefijo eximido por valor en
+  `.gitleaks.toml` (patrón secuencial 0123456789…, jamás un secret real).
+  Hallazgo correlato: las anotaciones inline `//codeql[]`/`//lgtm[]` NO
+  funcionan en la cadena CodeQL 2.27.7 (verificado empíricamente con
+  archivo de control de 4 posiciones — el SARIF llega siempre sin campo
+  `suppressions`); la compuerta de severidad del workflow pasa a honrar
+  una lista de supresiones documentada con justificación (equivalente
+  SAST del `.gitleaks.toml` del repo), arrancando con la de los tokens
+  API.
+
+#### Sello
+5.0.0 cierra las ocho fases del plan V5 (A→H) en 14 días de trabajo por
+bloques: de v4.26.0 (2026-12-06) a 5.0.0 — compatibilidad total con la
+historia v4 (migraciones 100% aditivas y reversibles), suite de 1.477
+pruebas, APK con pipeline automatizado y CI/Vercel en verde.
+
+
 ## [4.33.0] — 2026-12-14: Fase G de la V5 «Copiloto IA» — el palomar conversa
 
 #### Contexto

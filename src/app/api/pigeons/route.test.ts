@@ -112,12 +112,15 @@ describe('GET /api/pigeons — anilla en el listado (v4.3.19, N-02)', () => {
     expect(body[1].ringNumber).toBeNull();
   });
 
-  it('?search busca por nombre O anilla (OR insensible a mayúsculas)', async () => {
+  it('?search busca por nombre O anilla O chip (OR insensible a mayúsculas)', async () => {
     await GET(req('/api/pigeons?search=cu-2026'));
     const call = findManyMock.mock.calls[0][0];
+    // V5 Fase H (P7-4): el chip/RFID entra al OR — escanear el chip
+    // encuentra al ejemplar sin tipear nada más.
     expect(call.where.OR).toEqual([
       { name: { contains: 'cu-2026', mode: 'insensitive' } },
       { ringNumber: { contains: 'cu-2026', mode: 'insensitive' } },
+      { chipCode: { contains: 'cu-2026', mode: 'insensitive' } },
     ]);
     // sin search no hay OR (compatibilidad del espejo offline)
     await GET(req('/api/pigeons'));

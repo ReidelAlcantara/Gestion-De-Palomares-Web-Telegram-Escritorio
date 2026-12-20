@@ -64,7 +64,12 @@ export type FreeTierEntity =
   // V5 Fase F (plan V5 §6.6 P6-5): «se busca» comunitaria — Free
   // mantiene 2 alertas ACTIVAS (al encontrar/cancelar la paloma se
   // libera el cupo); Pro ilimitado.
-  | 'lostAlert';
+  | 'lostAlert'
+  // V5 Fase H (plan V5 §5 P7-2): telemetría «Free básico / Pro
+  // completo» — Free importa 2 pistas GPS (prueba el ciclo de suelta
+  // con su reloj); Pro ilimitado. La pista es función ONLINE (no
+  // gasta espejo offline): el conteo es de filas de GpsTrack.
+  | 'gpsTrack';
 
 export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   pigeon: 8,
@@ -79,6 +84,7 @@ export const FREE_TIER_LIMITS: Record<FreeTierEntity, number> = {
   training: 2,
   club: 1,
   lostAlert: 2,
+  gpsTrack: 2,
 };
 
 /** Etiqueta legible de cada entidad (mensajes de la API y la UI). */
@@ -95,6 +101,7 @@ export const FREE_TIER_LABELS: Record<FreeTierEntity, string> = {
   training: 'entrenamientos',
   club: 'clubes fundados',
   lostAlert: 'alertas «se busca» activas',
+  gpsTrack: 'pistas GPS de telemetría',
 };
 
 // ============================================
@@ -113,7 +120,12 @@ export type ProFeature =
   | 'publicProfile'
   // V5 Fase G (plan V5 §6.5): el copiloto IA es función del plan Pro
   // con límite diario razonable (plan §7.3).
-  | 'copilot';
+  | 'copilot'
+  // V5 Fase H (plan V5 §5 P7-1): la API v1 de integración es función
+  // del plan Pro — el acceso programático (tokens) es la pieza que
+  // un integrador/criador con scripts compra; las pistas GPS y el CSV
+  // siguen las cuotas normales de su pilar.
+  | 'api';
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   estadisticas: 'Estadísticas avanzadas',
@@ -132,6 +144,8 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   // V5 Fase G (P5): el asistente conversacional sobre los datos reales
   // del palomar, con límite diario de consultas.
   copilot: 'Copiloto IA del palomar',
+  // V5 Fase H (P7-1): tokens de la API v1 (acceso programático).
+  api: 'API de integración (tokens)',
 };
 
 // ============================================
@@ -197,6 +211,11 @@ export async function countFreeTierEntity(
       return client.lostAlert.count({
         where: { userId, status: 'ACTIVE' },
       });
+    case 'gpsTrack':
+      // V5 Fase H (P7-2): pistas importadas — borrado duro (no es
+      // entidad sincronizada, no hay tumba): todas las filas cuentan
+      // y borrar la pista libera el cupo del Free.
+      return client.gpsTrack.count({ where: { userId } });
   }
 }
 
@@ -342,12 +361,17 @@ export async function requireProFeature(
 ): Promise<NextResponse | null> {
   if (await userHasActivePremium(userId)) return null;
 
+  // V5 Fase H (P7-1): a la API v1 se le sube el 402 con code — el
+  // consumidor programático necesita distinguir «plan» de «token
+  // malformado» sin parsear español (documentado en docs/API-V1.md).
+  const code = feature === 'api' ? 'PRO_PLAN_REQUIRED' : 'PRO_FEATURE_REQUIRED';
+
   return NextResponse.json(
     {
       error:
         `${PRO_FEATURE_LABELS[feature]} es una función del plan Pro. ` +
         'Activa tu licencia para usarla.',
-      code: 'PRO_FEATURE_REQUIRED',
+      code,
       feature,
     },
     { status: 402 }

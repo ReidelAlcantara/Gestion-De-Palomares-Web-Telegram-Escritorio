@@ -29,6 +29,9 @@ interface PigeonWithAge {
   // v4.3.19 (N-02): anilla en el listado — antes solo el detalle la
   // devolvía, y los selectores/buscadores de lista no podían verla
   ringNumber: string | null;
+  // V5 Fase H (P7-4): chip/RFID del ejemplar en el listado — la
+  // búsqueda de telemetría necesita verlo sin abrir el detalle.
+  chipCode: string | null;
   color: string;
   breed: string | null;
   sex: string;
@@ -123,11 +126,14 @@ export async function GET(request: NextRequest) {
     // Búsqueda por nombre o anilla (case-insensitive, parcial).
     // v4.3.19 (N-02): incluye ringNumber — el changelog de v4.3.15
     // prometía buscar por anilla; ahora el servidor la indexa en OR
+    // V5 Fase H (P7-4): el chip/RFID entra al OR — el criador que
+    // escanea un chip vacío encuentra al ejemplar sin tipear nada
     if (search && search.trim()) {
       const term = search.trim();
       where.OR = [
         { name: { contains: term, mode: "insensitive" } },
         { ringNumber: { contains: term, mode: "insensitive" } },
+        { chipCode: { contains: term, mode: "insensitive" } },
       ];
     }
 
@@ -163,6 +169,7 @@ export async function GET(request: NextRequest) {
       id: p.id,
       name: p.name,
       ringNumber: p.ringNumber, // v4.3.19 (N-02)
+      chipCode: p.chipCode, // V5 Fase H (P7-4)
       color: p.color,
       breed: p.breed,
       sex: p.sex,
@@ -290,6 +297,19 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+    // V5 Fase H (P7-4, telemetría): chip/RFID opcional — contrato del
+    // servidor string ≤ 64 tras trim (mismo estilo del contrato de la
+    // anilla; SIN unicidad forzada, ver el comentario del schema).
+    if (
+      body.chipCode !== undefined &&
+      body.chipCode !== null &&
+      (typeof body.chipCode !== "string" || body.chipCode.trim().length > 64)
+    ) {
+      return NextResponse.json(
+        { error: "El chip/RFID debe ser un texto de 64 caracteres o menos" },
+        { status: 400 },
+      );
+    }
     // v4.3.13 (P1-01, verificación externa 2026-11-24): validar el enum
     // del rol también en el POST — sin esto un valor inválido llegaba al
     // create de Prisma y producía 500.
@@ -366,6 +386,8 @@ export async function POST(request: NextRequest) {
           // v4.3.15: No. de anilla (opcional) — pedido del usuario
           // 25/11/2026; se guarda normalizado (trim) o NULL.
           ringNumber: body.ringNumber?.trim() || null,
+          // V5 Fase H (P7-4): chip/RFID opcional, normalizado (trim) o NULL
+          chipCode: body.chipCode?.trim() || null,
           color: color.trim(),
           breed: body.breed?.trim() || null,
           sex,
@@ -394,6 +416,7 @@ export async function POST(request: NextRequest) {
           metadata: JSON.stringify({
             name: created.name,
             ringNumber: created.ringNumber,
+            chipCode: created.chipCode, // V5 Fase H (P7-4)
             color: created.color,
             sex: created.sex,
             role: created.role,

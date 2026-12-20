@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '4.33.0';
+export const APP_VERSION = '5.0.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '5.0.0',
+    date: '2026-12-20',
+    title: 'LANZAMIENTO 5.0.0 — Fase H «Telemetría e integraciones» + cierre V5: tu palomar estrena chip/RFID, pistas GPS de tus sueltas, API v1 para tus scripts y exportación a Excel — y la app recibe el sello de la transformación completa',
+    changes: [
+      '📡 TELEMETRÍA GPS (P7-2 — Capturas → pestaña Telemetría): importa la pista de tu reloj (GPX 1.1 o KML) y la app resume la suelta — distancia (haversine), duración, desnivel y nº de puntos con el MOTOR PURO compartido cliente-servidor (cero deriva). El archivo ORIGINAL queda comprimido (gzip) en una sola columna de bytes — el XML crudo nunca ocupa filas relacionales — y se re-exporta BYTE A BYTE tal como entró («GPX verificado»: el roundtrip parse→serialize se prueba en el CI). Función online declarada; plan Free importa 2 pistas, Pro ilimitado',
+      '🔌 API v1 PARA INTEGRACIONES (P7-1 — Configuración → Sistema → «API e integraciones»): crea tokens de acceso personal (Pro) y consulta tus palomas y capturas desde tus scripts — GET /api/v1/pigeons (+ficha por id) y /api/v1/captures con Bearer token, paginación explícita y respuesta documentada (docs/API-V1.md). El token se muestra UNA sola vez al crearlo (la BD guarda su SHA-256), se revoca al instante y su uso se mide SIN registrar a qué endpoints entró (misma política no-PII del copiloto); tope de 5 activos y cuota de 120 peticiones/10 min por token',
+      '📊 EXPORTACIÓN CSV PARA EXCEL (P7-3 — Configuración → Sistema): descarga tus palomas (con anilla, chip, linaje y fenotipo) o tus capturas (con clima y velocidad m/min del mismo motor del ranking) en CSV con BOM UTF-8, «;» y coma decimal — se abre limpio en el Excel del nicho. Misma compuerta Pro del respaldo completo',
+      '🏷️ CHIP/RFID EN CADA EJEMPLAR (P7-4): campo opcional en el alta y en el perfil del ejemplar; la búsqueda del palomar también encuentra por chip (escanea y encuentra, sin tipear). Sincroniza OFFLINE como el resto del ejemplar (whitelist del sync) y viaja en la API v1 y el CSV',
+      '🎓 TOUR V5: el tutorial de bienvenida estrena lámina del Copiloto IA y las descripciones cuentan los poderes V5 reales — ADN/COI en Reproducción, retirada y prevención en Salud, temporadas y velocidad en Capturas, clubes y tabla en vivo en Competiciones, subastas y perfil público en Comunidad',
+      '🌐 LANDING DEL LANZAMIENTO: la portada pública presenta la transformación completa — genética cuantificada, salud con retirada, clubes en vivo, plaza de comunidad y copiloto IA — con las cifras reales del producto (155 endpoints, 62 modelos, 4 canales)',
+      '⚙️ Migración aditiva (chipCode en pigeons + tablas api_tokens y gps_tracks) generada con prisma migrate diff contra el esquema 4.33 exacto: deriva CERO por construcción, reversible con DROP; ninguna regla v4 se toca. Suite ampliada: +65 pruebas de telemetría, tokens, API v1, CSV y contrato de cuotas — 1.477 verde',
+    ],
+  },
   {
     version: '4.33.0',
     date: '2026-12-14',

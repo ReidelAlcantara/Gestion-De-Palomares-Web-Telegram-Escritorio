@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Plus, Search, Trophy, TrendingUp, Calendar, Zap, LayoutGrid, Activity, Dumbbell } from 'lucide-react';
+import { Target, Plus, Search, Trophy, TrendingUp, Calendar, Zap, LayoutGrid, Activity, Dumbbell, Route } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,6 +19,7 @@ import { CaptureGroupCard } from '@/components/capture/CaptureGroupCard';
 // ranking de velocidad offline y registro de entrenamientos
 import { TemporadasPanel } from '@/components/capture/TemporadasPanel';
 import { EntrenamientosPanel } from '@/components/capture/EntrenamientosPanel';
+import { TelemetriaPanel } from '@/components/capture/TelemetriaPanel';
 import { fetchAllPages } from '@/lib/list-pages';
 import { getCachedRows, cacheRows } from '@/lib/sync/engine';
 import type { SyncRow } from '@/lib/sync/types';
@@ -292,9 +293,11 @@ export function CapturasScreen() {
           Temporadas y Entrenamientos (nuevas, modo dueño). El cuidador
           invitado ve SOLO la lista de capturas del dueño (permiso P8-1
           de registro; las temporadas son gestión del dueño). */}
+      {/* V5 Fase H (P7-2): pestaña Telemetría — pistas GPS importadas
+          del reloj del criador (función online declarada). */}
       {!activeLoft ? (
         <Tabs defaultValue="captures" className="px-5">
-          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm grid grid-cols-3 gap-1">
+          <TabsList className="w-full h-12 bg-muted/30 p-1.5 rounded-2xl border border-border/10 backdrop-blur-sm grid grid-cols-4 gap-1">
             <TabsTrigger value="captures" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
               Capturas
             </TabsTrigger>
@@ -305,6 +308,10 @@ export function CapturasScreen() {
             <TabsTrigger value="entrenamientos" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
               <Dumbbell className="size-3 mr-1" />
               Entrena.
+            </TabsTrigger>
+            <TabsTrigger value="telemetria" className="rounded-xl text-[10px] font-black uppercase tracking-widest data-[state=active]:bg-cyan-500/15 data-[state=active]:text-cyan-400">
+              <Route className="size-3 mr-1" />
+              Telemetría
             </TabsTrigger>
           </TabsList>
 
@@ -364,6 +371,10 @@ export function CapturasScreen() {
           {/* P3-5: registro de entrenamientos con el grupo del tirón */}
           <TabsContent value="entrenamientos" className="mt-4">
             <EntrenamientosPanel />
+          </TabsContent>
+          {/* V5 Fase H (P7-2): telemetría GPS de las sueltas (GPX/KML) */}
+          <TabsContent value="telemetria" className="mt-4">
+            <TelemetriaPanel />
           </TabsContent>
         </Tabs>
       ) : (

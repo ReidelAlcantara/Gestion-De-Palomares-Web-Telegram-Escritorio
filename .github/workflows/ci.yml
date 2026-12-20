@@ -387,28 +387,50 @@ jobs:
           python3 - <<'PY'
           import glob, json
 
+          # Supresiones documentadas (equivalente SAST del .gitleaks.toml):
+          # regla + archivo + justificación en el propio comentario. Las
+          # anotaciones inline //codeql[] //lgtm[] NO funcionan en la cadena
+          # CodeQL 2.27.7 + pack 2.5.2 (verificado empíricamente con archivo
+          # de control de 4 posiciones — el SARIF llega siempre sin campo
+          # suppressions), así que la compuerta honra ESTA lista visible y
+          # auditable en el historial del workflow.
+          SUPRESIONES = [
+              # Tokens API de alta entropía: 160 bits CSPRNG (randomBytes).
+              # Un KDF lento (scrypt/pbkdf2) solo añadiría latencia a cada
+              # petición de la API v1 sin ganar seguridad: la fuerza bruta
+              # contra el hash de 160 bits aleatorios es imposible. Hash
+              # rápido por lookup único = estándar de la industria (GitHub
+              # PAT, Stripe) y MISMO patrón del repo en session.ts/hashToken.
+              # Justificación completa en el docblock de hashApiToken.
+              # — aprobado por el dueño vía PR #52 (2026-12-20)
+              ("js/insufficient-password-hash", "src/lib/api-tokens.ts"),
+          ]
+
           blocking = []
           for f in glob.glob('sarif/*.sarif'):
               for run in json.load(open(f)).get('runs', []):
                   for r in run.get('results', []):
                       # SARIF: level 'error' o ausente (default error)
                       if r.get('level', 'error') == 'error':
-                          rule = (run.get('tool', {}).get('driver', {})
-                                  .get('rules', []))
-                          msg = r.get('message', {}).get('text', '')[:120]
+                          rule = r.get('ruleId', '?')
                           loc = ''
                           try:
                               loc = r['locations'][0]['physicalLocation'] \
                                   ['artifactLocation']['uri']
                           except Exception:
                               pass
+                          if (rule, loc) in SUPRESIONES:
+                              msg = r.get('message', {}).get('text', '')[:100]
+                              print(f"SUPRIMIDA (documentada): {loc} — {rule}: {msg}")
+                              continue
+                          msg = r.get('message', {}).get('text', '')[:120]
                           blocking.append(f"{loc} — {msg}")
           if blocking:
               print(f"CodeQL: {len(blocking)} alerta(s) de severidad error:")
               for b in blocking:
                   print("  -", b)
               raise SystemExit(1)
-          print("CodeQL: 0 alertas de severidad error")
+          print("CodeQL: 0 alertas de severidad error (tras supresiones documentadas)")
           PY
       - name: Subir SARIF como evidencia
         if: always()
