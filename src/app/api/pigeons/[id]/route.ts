@@ -213,6 +213,21 @@ export async function PUT(
       }
       updateData.ringNumber = body.ringNumber?.trim() || null;
     }
+    // V5 Fase H (P7-4, telemetría): chip/RFID editable — contrato del
+    // servidor string ≤ 64 tras trim (sin unicidad, ver schema). El
+    // NULL explícito limpia el chip; undefined lo deja como está.
+    if (body.chipCode !== undefined) {
+      if (
+        body.chipCode !== null &&
+        (typeof body.chipCode !== 'string' || body.chipCode.trim().length > 64)
+      ) {
+        return NextResponse.json(
+          { error: 'El chip/RFID debe ser un texto de 64 caracteres o menos' },
+          { status: 400 }
+        );
+      }
+      updateData.chipCode = body.chipCode?.trim() || null;
+    }
     if (body.color !== undefined) updateData.color = body.color.trim();
     if (body.breed !== undefined) updateData.breed = body.breed?.trim() || null;
     // v4.3.1 (ciclos genealógicos): una paloma no puede ser su propio

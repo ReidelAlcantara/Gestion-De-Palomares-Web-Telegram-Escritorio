@@ -218,7 +218,7 @@ describe('requireFreeTierQuota', () => {
     expect(countMock).not.toHaveBeenCalled();
   });
 
-  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario + 2/4/2 Capturas pro + 1 club + 2 se busca)', () => {
+  it('los límites del plan Free son los acordados (8/2/2/2/2/2 + 1 plan sanitario + 2/4/2 Capturas pro + 1 club + 2 se busca + 2 pistas GPS)', () => {
     // V5 Fase C (P2-1): healthProtocol 1 — calendario sanitario «Free
     // básico / Pro completo» (un plan preventivo ACTIVO para Free).
     // V5 Fase D (P3): temporadas 2, jornadas ABIERTAS 4 (cerrar libera
@@ -242,6 +242,8 @@ describe('requireFreeTierQuota', () => {
       training: 2,
       club: 1,
       lostAlert: 2,
+      // V5 Fase H (P7-2): telemetría — Free importa 2 pistas GPS.
+      gpsTrack: 2,
     });
   });
 });

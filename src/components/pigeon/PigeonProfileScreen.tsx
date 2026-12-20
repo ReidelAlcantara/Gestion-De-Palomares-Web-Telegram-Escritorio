@@ -95,6 +95,7 @@ export interface PigeonData {
   id: string;
   name: string;
   ringNumber: string | null; // v4.3.15: No. de anilla (opcional)
+  chipCode: string | null; // V5 Fase H (P7-4): chip/RFID del ejemplar (opcional)
   color: string;
   breed: string | null;
   sex: string;
@@ -189,6 +190,7 @@ export function PigeonProfileScreen() {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editRingNumber, setEditRingNumber] = useState(''); // v4.3.15: anilla editable
+  const [editChipCode, setEditChipCode] = useState(''); // V5 Fase H (P7-4): chip/RFID editable
   const [editColor, setEditColor] = useState('');
   const [editBreed, setEditBreed] = useState('');
   const [editSex, setEditSex] = useState('');
@@ -244,6 +246,7 @@ export function PigeonProfileScreen() {
         setPigeon(data);
         setEditName(data.name);
         setEditRingNumber(data.ringNumber || ''); // v4.3.15
+        setEditChipCode(data.chipCode || ''); // V5 Fase H (P7-4)
         setEditColor(data.color);
         setEditBreed(data.breed || '');
         setEditSex(data.sex);
@@ -399,7 +402,7 @@ export function PigeonProfileScreen() {
       const result = await syncMutate('pigeons', 'update', {
         id: pigeon.id,
         data: {
-          name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
+          name: editName.trim(), ringNumber: editRingNumber.trim() || null, chipCode: editChipCode.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
           sex: editSex, role: editRole, observations: editObservations.trim() || null,
           birthDate: editBirthDate || null, photo: editPhotoUrl || null,
           // v4.3.17: genealogía editable (el PUT ya valida propiedad,
@@ -427,7 +430,7 @@ export function PigeonProfileScreen() {
             const sameFather = prev.father && prev.father.id === editFatherId;
             return {
               ...prev,
-              name: editName.trim(), ringNumber: editRingNumber.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
+              name: editName.trim(), ringNumber: editRingNumber.trim() || null, chipCode: editChipCode.trim() || null, color: editColor.trim(), breed: editBreed.trim() || null,
               sex: editSex, role: editRole, observations: editObservations.trim() || null,
               birthDate: editBirthDate || null,
               photo: editPhotoUrl || prev.photo,
@@ -674,6 +677,8 @@ export function PigeonProfileScreen() {
                        <InfoRow label="Identificador" value={pigeon.name} />
                        {/* v4.3.15: anilla visible solo si existe (opcional) */}
                        {pigeon.ringNumber && <InfoRow label="No. de Anilla" value={pigeon.ringNumber} />}
+                       {/* V5 Fase H (P7-4): chip visible solo si existe */}
+                       {pigeon.chipCode && <InfoRow label="Chip / RFID" value={pigeon.chipCode} />}
                        <InfoRow label="Raza" value={pigeon.breed || 'Cruza / Desconocida'} />
                        <InfoRow label="Color Plumaje" value={pigeon.color} />
                        <InfoRow label="Sexo" value={getSexLabel(pigeon.sex)} />
@@ -897,6 +902,11 @@ export function PigeonProfileScreen() {
                           <div className="space-y-1.5">
                              <Label className="text-[9px] font-black uppercase tracking-widest ml-1">No. de Anilla (opcional)</Label>
                              <Input className="h-12 rounded-2xl glass-card border-none font-bold tracking-wide" maxLength={40} value={editRingNumber} onChange={e => setEditRingNumber(e.target.value)} placeholder="Ej: CU-2026-0345" />
+                          </div>
+                          {/* V5 Fase H (P7-4): chip/RFID editable (telemetría) */}
+                          <div className="space-y-1.5">
+                             <Label className="text-[9px] font-black uppercase tracking-widest ml-1">Chip / RFID (opcional)</Label>
+                             <Input className="h-12 rounded-2xl glass-card border-none font-bold tracking-wide" maxLength={64} value={editChipCode} onChange={e => setEditChipCode(e.target.value)} placeholder="Ej: 985100012345678" />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
                              <div className="space-y-1.5">

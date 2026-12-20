@@ -82,6 +82,9 @@ export function AddPigeonForm() {
   // v4.3.15: No. de anilla (opcional, pedido del usuario 25/11/2026) —
   // identificación federada del anillo; se guarda tal cual o NULL.
   const [ringNumber, setRingNumber] = useState('');
+  // V5 Fase H (P7-4): chip/RFID del ejemplar (opcional) — telemetría:
+  // el criador que chipea sus palomas las busca por chip desde hoy.
+  const [chipCode, setChipCode] = useState('');
   const [color, setColor] = useState('');
   const [breed, setBreed] = useState('');
   const [sex, setSex] = useState<string>('MALE');
@@ -209,6 +212,7 @@ export function AddPigeonForm() {
         data: {
           name: name.trim(),
           ringNumber: ringNumber.trim() || null,
+          chipCode: chipCode.trim() || null,
           color: color.trim(),
           breed: breed.trim() || null,
           sex,
@@ -334,6 +338,21 @@ export function AddPigeonForm() {
                       onChange={e => setRingNumber(e.target.value)}
                       placeholder="Ej: CU-2026-0345"
                       maxLength={40}
+                      className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold tracking-wide"
+                   />
+                </div>
+
+                {/* V5 Fase H (P7-4): chip/RFID — OPCIONAL. Identifica al
+                    ejemplar con el lector de chips de la telemetría. */}
+                <div className="space-y-2">
+                   <Label className="text-[9px] font-black uppercase tracking-widest ml-1 opacity-50">
+                      Chip / RFID <span className="normal-case font-bold opacity-60">(opcional)</span>
+                   </Label>
+                   <Input
+                      value={chipCode}
+                      onChange={e => setChipCode(e.target.value)}
+                      placeholder="Ej: 985100012345678"
+                      maxLength={64}
                       className="h-14 rounded-2xl bg-background/50 border-white/5 px-5 font-bold tracking-wide"
                    />
                 </div>

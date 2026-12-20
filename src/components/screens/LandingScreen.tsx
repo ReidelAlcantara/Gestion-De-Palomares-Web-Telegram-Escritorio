@@ -48,6 +48,9 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  // V5 Fase H (lanzamiento 5.0.0): iconos de las joyas de la V5
+  Dna,
+  Bot,
 } from 'lucide-react';
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
@@ -219,15 +222,38 @@ const MODULES = [
 // ============================================
 const STATS = [
   { value: '9', label: 'Módulos Completos', icon: Sparkles },
-  { value: '81', label: 'Endpoints API REST', icon: Globe },
-  { value: '25', label: 'Modelos de Base de Datos', icon: ShieldCheck },
+  { value: '155', label: 'Endpoints API REST', icon: Globe },
+  { value: '62', label: 'Modelos de Base de Datos', icon: ShieldCheck },
   { value: '4', label: 'Canales (Web+TG+QvaPay+APK)', icon: Smartphone },
 ];
 
 // ============================================
 // Características técnicas destacadas
+// V5 Fase H (lanzamiento 5.0.0): las cuatro joyas de la V5 abren la
+// tira — genética cuantificada, copiloto IA, liga digital y plaza
+// comunitaria — y detrás las clásicas de siempre.
 // ============================================
 const TECH_FEATURES = [
+  {
+    icon: Dna,
+    title: 'Genética Cuantificada',
+    description: 'COI de consanguinidad por algoritmo tabular de 5 generaciones, planificador de cruces que recomienda con explicación y pedigrí exportable. La genética del palomar en números, no en intuición.',
+  },
+  {
+    icon: Bot,
+    title: 'Copiloto IA en Español',
+    description: 'Pregunta a tu palomar en lenguaje natural — app o bot de Telegram — y recibe respuestas con tus datos reales, más un informe semanal con tres señales accionables.',
+  },
+  {
+    icon: Trophy,
+    title: 'Liga Digital y Clubes',
+    description: 'Funda tu club, invita por código, monta torneos con puntuación configurable y sigue la tabla de posiciones EN VIVO — con la compuerta de retirada sanitaria activa.',
+  },
+  {
+    icon: Store,
+    title: 'Plaza de Comunidad',
+    description: 'Subastas temporales con anti-sniping, reputación entre criadores, «se busca» comunitario, insignias por hitos y el perfil público de tu palomar para presumir.',
+  },
   {
     icon: Trophy,
     title: 'Competiciones Globales',
@@ -605,17 +631,16 @@ export function LandingScreen() {
             <span className="text-neon-cyan">como nunca</span>
           </motion.h1>
 
-          {/* Subtítulo */}
+          {/* Subtítulo — V5 (Fase H): la promesa de la plataforma del deporte */}
           <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.5 }}
             className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto mb-10 leading-relaxed"
           >
-            La plataforma todo-en-uno para criadores de palomas mensajeras y deportivas.
-            Registra palomas, gestiona reproducciones con genealogía completa, controla tratamientos médicos,
-            analiza estadísticas avanzadas y recibe notificaciones inteligentes. Desde la web, la mini app de
-            Telegram o la mini app de QvaPay.
+            La plataforma del deporte colombofilo: genética cuantificada (COI y planificador de cruces), salud con
+            período de retirada, temporadas con ranking de velocidad, clubes con tabla en vivo, plaza de subastas
+            y un copiloto IA que responde con tus datos reales. Offline real, en español, con pagos locales.
           </motion.p>
 
           {/* CTAs */}

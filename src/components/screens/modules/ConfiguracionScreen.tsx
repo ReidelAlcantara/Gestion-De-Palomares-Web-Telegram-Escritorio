@@ -86,6 +86,10 @@ import { SyncDeadLetterSection } from '@/components/sync/SyncDeadLetterSection';
 import { useI18n } from '@/lib/i18n-store';
 import { LOCALES } from '@/lib/i18n';
 import { LoftTeamSection } from '@/components/settings/LoftTeamSection';
+// V5 Fase H (P7-1/P7-3): tokens de la API v1 y exportación CSV —
+// secciones del tab Sistema con sus claves bilingües del diccionario.
+import { ApiTokensSection } from '@/components/settings/ApiTokensSection';
+import { CsvExportSection } from '@/components/settings/CsvExportSection';
 import { apiFetch } from '@/lib/api';
 import { prepareImageForUpload } from '@/lib/image-resize';
 // Guía de la app (2026-11-22): manual completo embebido — se carga
@@ -1074,6 +1078,14 @@ export function ConfiguracionScreen() {
                      cuidadores por código de un solo uso; el cuidador
                      registra capturas online en el palomar del dueño. */}
                  <LoftTeamSection />
+
+                 {/* V5 Fase H (P7-1): tokens de la API v1 — crea, copia
+                     (una sola vez) y revoca credenciales programáticas. */}
+                 <ApiTokensSection />
+
+                 {/* V5 Fase H (P7-3): exportación a hoja de cálculo
+                     (CSV de palomas/capturas para el Excel del nicho). */}
+                 <CsvExportSection />
 
                  {/* Tutorial de la App (v4.26.0): replay del tour de
                      bienvenida que se muestra tras la presentación la

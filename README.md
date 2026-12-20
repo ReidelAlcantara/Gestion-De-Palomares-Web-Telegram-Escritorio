@@ -29,15 +29,18 @@ Construida como **SPA de una sola ruta** con navegación por estado (Zustand) y 
 bidireccional** (Dexie + outbox idempotente), funciona idéntica en web/PWA, APK Android
 (Capacitor) y como contenedor embebido (mini-apps).
 
-> 🚀 **Ruta estratégica actual (dic-2026)**: **transformación V5** sobre la base ultrasólida
-> v4.26 — de gestor de registros a **plataforma del deporte en español** en ocho pilares
-> (genética cuantificada, salud preventiva, temporadas y rivalidades, clubes y torneos,
-> copiloto IA, mercado con reputación, telemetría, equipo e i18n ES/EN). Fase A «Cimientos»
-> ya en producción (v4.27.0): interfaz bilingüe ES/EN y Equipo del Palomar (cuidadores
-> invitados). Monetización freemium real: **Free para siempre con límites / Pro 1 USD/año
-> (1 qUSD · 50 ⭐ · 500 CUP)**.
-> Ver el plan completo: [`docs/plan-v5.md`](docs/plan-v5.md) · Historial QvaPay:
-> [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
+> 🚀 **V5 LANZADA (5.0.0, 2026-12-20)**: la transformación completa — las ocho fases
+> A→H de [`docs/plan-v5.md`](docs/plan-v5.md) cerradas sobre la base ultrasólida v4.26:
+> **genética cuantificada** (COI tabular 5 generaciones, planificador de cruces, pedigrí
+> profundo), **salud 2.0** (calendario preventivo por bot, período de retirada con
+> compuerta de competición, botiquín), **capturas pro** (temporadas/jornadas offline,
+> ranking de velocidad m/min, correlación clima), **liga digital** (clubes con tabla en
+> vivo), **copiloto IA en español** (asistente sobre datos reales + informe semanal),
+> **plaza de comunidad** (subastas anti-sniping, reputación, perfil público, insignias),
+> **telemetría e integraciones** (pistas GPX/KML, chip/RFID, API v1 con tokens,
+> exportación CSV) y **equipo + i18n ES/EN**. Monetización freemium real: **Free para
+> siempre con límites / Pro 1 USD/año (1 qUSD · 50 ⭐ · 500 CUP)**.
+> Historial QvaPay: [`docs/plan-qvapay-miniapps.md`](docs/plan-qvapay-miniapps.md).
 
 ### 🔐 Autenticación exclusiva por plataforma (v4.6.0)
 
