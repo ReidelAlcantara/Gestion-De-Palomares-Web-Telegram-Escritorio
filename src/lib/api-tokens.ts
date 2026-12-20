@@ -47,8 +47,8 @@ export const API_TOKEN_VISIBLE_CHARS = 10;
  * entropía (GitHub PAT, Stripe) y el MISMO patrón del repo en
  * session.ts/hashToken.
  */
-export function hashApiToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex'); // codeql[js/insufficient-password-hash]
+export function hashApiToken(token: string): string { // codeql[js/insufficient-password-hash]
+  return createHash('sha256').update(token).digest('hex');
 }
 
 /** Genera un token nuevo: «pgk_» + 40 hex aleatorios (crypto). */
