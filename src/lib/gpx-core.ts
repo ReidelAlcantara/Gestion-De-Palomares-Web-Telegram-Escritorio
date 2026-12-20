@@ -170,10 +170,25 @@ export function parseGpx(xml: string): TrackPoint[] {
  */
 export function parseKml(xml: string): TrackPoint[] {
   const points: TrackPoint[] = [];
-  const blockRe = /<coordinates>([\s\S]*?)<\/coordinates>/gi;
-  let block: RegExpExecArray | null;
-  while ((block = blockRe.exec(xml)) !== null) {
-    const tokens = unescapeXml(block[1]).trim().split(/\s+/);
+  // Escaneo lineal con indexOf — SIN regex: la versión anterior
+  // (/<coordinates>([\s\S]*?)<\/coordinates>/i) es cuadrática en el
+  // peor caso (KML hostil con muchas aperturas sin cierre: el motor
+  // re-escanea el resto del archivo desde cada apertura — hallazgo
+  // js/polynomial-redos del CodeQL del primer CI completo de la 5.0.0)
+  // y un archivo del tope de 1,5 MB no puede pagar ese backtracking.
+  // Semántica IDÉNTICA a la regex: de cada apertura al primer cierre
+  // que le siga, bloque a bloque, en orden de aparición. Se pierde la
+  // tolerancia a mayúsculas del flag /i — el estándar KML es minúsculas
+  // y este parser se declara anclado a los elementos del estándar.
+  const OPEN = '<coordinates>';
+  const CLOSE = '</coordinates>';
+  let cursor = 0;
+  for (;;) {
+    const start = xml.indexOf(OPEN, cursor);
+    if (start === -1) break;
+    const end = xml.indexOf(CLOSE, start + OPEN.length);
+    if (end === -1) break; // cierre ausente: no quedan bloques válidos
+    const tokens = unescapeXml(xml.slice(start + OPEN.length, end)).trim().split(/\s+/);
     for (const token of tokens) {
       const parts = token.split(',');
       if (parts.length < 2) continue;
@@ -184,6 +199,7 @@ export function parseKml(xml: string): TrackPoint[] {
       const p = sanitizePoint(lat, lng, ele, null);
       if (p) points.push(p);
     }
+    cursor = end + CLOSE.length;
   }
   return points;
 }

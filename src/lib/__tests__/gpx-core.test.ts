@@ -117,6 +117,33 @@ describe('gpx-core — parser KML', () => {
     expect(pts).toHaveLength(2);
     expect(pts[1].lat).toBeCloseTo(20);
   });
+
+  it('KML hostil con muchas aperturas sin cierre: termina en tiempo lineal (regresión ReDoS)', () => {
+    // Regresión del hallazgo js/polynomial-redos del CodeQL del primer
+    // CI completo (run 50687243498): la versión con regex lazy
+    // /<coordinates>([\s\S]*?)<\/coordinates>/ re-escaneaba desde cada
+    // apertura sin cierre — cuadrático. El escaneo indexOf debe masticar
+    // 20.000 aperturas huérfanas en milisegundos, sin colgar la petición.
+    const hostile = '<coordinates>'.repeat(20_000);
+    const t0 = Date.now();
+    const pts = parseKml(hostile);
+    const elapsed = Date.now() - t0;
+    expect(pts).toHaveLength(0); // sin cierres no hay bloques válidos
+    expect(elapsed).toBeLessThan(2_000); // guardia de latencia generosa
+  });
+
+  it('bloques tras una apertura huérfana: los válidos posteriores se leen igual', () => {
+    // La apertura sin cierre NO consume el resto del archivo: el cursor
+    // salta al primer cierre que le sigue y el bloque siguiente (el
+    // válido) se parsea normal — misma semántica que la regex original.
+    const pts = parseKml('<coordinates>10,10 <coordinates>20,20</coordinates> <coordinates>30,30</coordinates>');
+    // bloque 1: «10,10 <coordinates>20,20» (hasta el primer cierre):
+    // «10,10» es punto válido; «<coordinates>20,20» no (lng no numérico).
+    // bloque 2: «30,30» → punto válido. Total 2, igual que la regex.
+    expect(pts).toHaveLength(2);
+    expect(pts[0]).toMatchObject({ lat: 10, lng: 10 });
+    expect(pts[1]).toMatchObject({ lat: 30, lng: 30 });
+  });
 });
 
 describe('gpx-core — haversine y resumen', () => {

@@ -34,9 +34,21 @@ export const API_TOKEN_VISIBLE_CHARS = 10;
 // Primitivas puras (testeables sin BD)
 // ============================================
 
-/** Hash SHA-256 en hex — misma primitiva de session.ts (hashToken). */
+/**
+ * Hash SHA-256 en hex — misma primitiva de session.ts (hashToken).
+ *
+ * Justificación del hash RÁPIDO (hallazgo js/insufficient-password-hash
+ * de CodeQL, suprimido con anotación): los KDF lentos (scrypt/pbkdf2)
+ * existen para secretos de BAJA entropía elegidos por humanos; este
+ * token son 160 bits de CSPRNG (randomBytes) — la fuerza bruta contra
+ * su hash es criptográficamente imposible y el costo del KDF solo
+ * añadiría latencia a cada petición de la API v1. Hash rápido por
+ * lookup único es el estándar de la industria para tokens de alta
+ * entropía (GitHub PAT, Stripe) y el MISMO patrón del repo en
+ * session.ts/hashToken.
+ */
 export function hashApiToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+  return createHash('sha256').update(token).digest('hex'); // codeql[js/insufficient-password-hash]
 }
 
 /** Genera un token nuevo: «pgk_» + 40 hex aleatorios (crypto). */

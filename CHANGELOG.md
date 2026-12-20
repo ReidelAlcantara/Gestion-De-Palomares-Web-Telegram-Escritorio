@@ -62,6 +62,16 @@ ahora además chip/RFID, pistas GPS, API v1 y exportación a hoja de cálculo.
   comercial requiere licencia expresa del autor (decisión del dueño de abrir
   el repositorio al público para completar el lanzamiento; el aviso
   `Required Notice` del autor queda en el archivo `LICENSE`).
+- **Endurecimiento del primer CI completo (repo público)**: el primer run
+  real de los jobs de seguridad (antes muertos por facturación) marcó tres
+  hallazgos, resueltos: parseador KML reescrito con escaneo lineal `indexOf`
+  (hallazgo `js/polynomial-redos` — la regex lazy era cuadrática ante KML
+  hostil; +2 pruebas de regresión de latencia y semántica), hash de tokens
+  API documentado como deliberado de alta entropía con supresión anotada
+  (`js/insufficient-password-hash` — tokens CSPRNG de 160 bits, mismo patrón
+  de session.ts; un KDF lento solo añadiría latencia a cada petición de la
+  API v1) y fixture sintético del test de prefijo eximido por valor en
+  `.gitleaks.toml` (patrón secuencial 0123456789…, jamás un secret real).
 
 #### Sello
 5.0.0 cierra las ocho fases del plan V5 (A→H) en 14 días de trabajo por
