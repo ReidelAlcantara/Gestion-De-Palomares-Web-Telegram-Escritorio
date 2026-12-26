@@ -185,7 +185,7 @@ jobs:
 
       - name: Subir evidencia de fallos
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-flujos
           path: test-results/
@@ -241,7 +241,7 @@ jobs:
 
       - name: Subir evidencia de fallos
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-fallo
           path: test-results/
@@ -367,7 +367,7 @@ jobs:
           PY
       - name: Subir reporte OSV como evidencia
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: osv-report
           path: osv-report.json
@@ -464,7 +464,7 @@ jobs:
           PY
       - name: Subir SARIF como evidencia
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: codeql-sarif
           path: sarif/
