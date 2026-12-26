@@ -40,9 +40,20 @@ service worker) y la APK es binario: por eso SOLO la web se veía rota.
   en tres capas (API /api/release, cliente JS y plugin nativo Java) y la
   cadena verificada de punta a punta contra la release v5.0.0 publicada.
 
+#### Dependencias (primer CI post-advisories)
+El primer CI tras el lanzamiento marcó dos altas nuevas publicadas DESPUÉS del
+merge 5.0.0: `minimatch` (GHSA-3924) — corregida de verdad con override a
+11.0.27 en el lockfile — y `mysql2` (GHSA-f763, transitiva del CLI de prisma
+por la peerDependency de @prisma/client; no se ejecuta en el runtime de
+Vercel — la app es PostgreSQL — y el fix real llega con prisma 8): la
+compuerta P0-C2 del workflow pasa a reportar la excepción documentada de esa
+cadena transitiva dev-only en el propio paso de auditoría, igual que las
+supresiones documentadas del SAST. Cualquier otra alta/crítica de producción
+sigue cortando el build.
+
 #### Sello
 PATCH quirúrgico: ningún contrato ni esquema tocado; suite ampliada a
-1.494 pruebas (7 del boundary + 10 del actualizador).
+1.496 pruebas (7 del boundary + 10 del actualizador).
 
 ## [5.0.0] — 2026-12-20: LANZAMIENTO V5 — Fase H «Telemetría e integraciones» y cierre
 

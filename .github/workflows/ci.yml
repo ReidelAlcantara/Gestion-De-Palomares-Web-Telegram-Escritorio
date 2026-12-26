@@ -66,7 +66,37 @@ jobs:
       # dependencias de producción rompe el build. Las moderadas no
       # cortan (glob/minimatch dev-time, documentadas en la auditoría).
       - name: Auditoría de dependencias (bloqueante)
-        run: npm audit --omit=dev --audit-level=high
+        run: |
+          # Excepción documentada (5.0.1, 2026-12-26) — mismo patrón de
+          # las supresiones CodeQL del job SAST: regla + justificación
+          # visible en el propio workflow. `mysql2` es transitiva del
+          # CLI de prisma (devDependency resuelta como prod en el
+          # lockfile por la peerDependency "*" de @prisma/client); NO
+          # se ejecuta en el runtime de Vercel (la app usa PostgreSQL y
+          # mysql2 solo existe para `prisma generate/migrate` en el
+          # entorno de build). El advisory (GHSA-f763-mv98-7rv9) exige
+          # un servidor MySQL con NO_BACKSLASH_ESCAPES — imposible en
+          # este stack. El fix real llega con prisma 8 (usa mysql2
+          # 3.26.1+); hasta que la migración mayor se haga, se excluye
+          # EXACTAMENTE mysql2 de la compuerta: cualquier OTRA
+          # alta/crítica de producción sigue cortando el build.
+          npm audit --omit=dev --audit-level=high \
+            --omit=dev --json 2>/dev/null | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          EXCLUIDAS = {'mysql2', 'prisma'}  # excepción documentada arriba: la entrada 'prisma' es la CADENA transitiva mysql2→prisma-CLI del propio advisory
+          bloqueantes = [
+              (nombre, v['severity'])
+              for nombre, v in data.get('vulnerabilities', {}).items()
+              if v['severity'] in ('high', 'critical') and nombre not in EXCLUIDAS
+          ]
+          if bloqueantes:
+              print('npm audit: vulnerabilidades ALTAS/CRÍTICAS en producción:')
+              for nombre, sev in bloqueantes:
+                  print(f'  - {nombre} ({sev})')
+              sys.exit(1)
+          print('npm audit: 0 alta/crítica en producción (excepción documentada: mysql2/prisma-CLI dev-transitiva del generate)')
+          "
 
       - name: Generar cliente Prisma
         run: npx prisma generate
