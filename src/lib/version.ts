@@ -11,7 +11,7 @@
 // de actualización si hay una versión más nueva.
 // ============================================
 
-export const APP_VERSION = '5.0.0';
+export const APP_VERSION = '5.0.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -21,6 +21,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '5.0.1',
+    date: '2026-12-26',
+    title: 'Corrección de la web tras el lanzamiento: la pestaña abierta durante el deploy ya no queda en «error de aplicación» — auto-recuperación al detectar chunks renombrados',
+    changes: [
+      '🔁 AUTO-RECUPERACIÓN DE LA WEB (fix del reporte del dueño): al publicar una versión nueva, la pestaña del navegador abierta con la versión vieja pedía chunks que ya no existen (404) y quedaba en bucle de «error de aplicación» con parpadeo del splash al arrancar y al entrar a cada módulo. El ScreenErrorBoundary ahora detecta el chunk renombrado y recarga la pestaña UNA sola vez de forma automática (guard por pestaña: si el documento nuevo también fallara, no rebota y vuelve a ofrecer el botón manual «Recargar la app»). La PWA (bundle precacheado) y la APK no pasaban por ese bucle — el fix blinda específicamente a la pestaña web abierta durante un deploy.',
+      '🧪 Actualizador in-app de la APK bajo pruebas: suite nueva del orquestador (permiso → descarga → instalación), la compuerta de integridad (sin SHA-256 verificado no hay actualización — PG-15), la comparación semántica de versiones y la verificación estática de las invariantes de seguridad del plugin nativo Java (digest obligatorio, allowlist de hosts, instalación confinada al directorio privado de la app, solo HTTPS).',
+    ],
+  },
   {
     version: '5.0.0',
     date: '2026-12-20',

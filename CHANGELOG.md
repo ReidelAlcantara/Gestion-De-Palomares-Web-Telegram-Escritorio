@@ -4,6 +4,46 @@ Historial completo de versiones de PalomaGest, gestión integral de palomares.
 
 ---
 
+## [5.0.1] — 2026-12-26: Fix web — auto-recuperación de pestañas abiertas durante un deploy + suite de pruebas del actualizador de la APK
+
+#### Contexto
+Reporte del dueño tras el lanzamiento 5.0.0: «la aplicación web no se muestra
+correctamente — no sale la barra lateral y pestañea al arrancar y al iniciar
+cada módulo; solo error de aplicación web, mientras la PWA y la APK se ven
+bien». Diagnóstico con evidencia: la pestaña del navegador abierta con el
+documento 4.33 pedía chunks renombrados por el deploy 5.0.0 que responden 404
+(verificado en producción) → ChunkLoadError en cada pantalla no visitada →
+boundary de pantalla + splash repetido (el «pestañea») y el shell sin montar
+(sin rail lateral). La PWA no pasa por ahí (bundle completo precacheado en el
+service worker) y la APK es binario: por eso SOLO la web se veía rota.
+
+#### Cambios
+- **ScreenErrorBoundary — auto-recuperación**: al capturar un chunk error
+  (patrón «Failed to fetch dynamically imported module» / «Loading chunk
+  failed»), recarga la pestaña UNA sola vez de forma automática con guard
+  por `sessionStorage` (marca por pestaña: si el documento nuevo también
+  fallara — deploy a medias — no rebota en bucle de recargas y vuelve a la
+  UI manual con «Recargar la app»). Tras la recarga el documento nuevo trae
+  sus chunks propios y el ciclo se corta. +7 pruebas de regresión (patrones
+  del renombrado, guard anti-bucle, storage bloqueado/ausente, recarga
+  exactamente una vez, pestaña ya recargada no rebota).
+- **Suite del actualizador in-app (auditoría pedida por el dueño)**: 10
+  pruebas del módulo `apk-updater` — comparación semántica de versiones,
+  compuerta de integridad PG-15 (sin SHA-256 verificado NO se ofrece ni se
+  descarga la actualización), orquestación permiso→descarga→instalación con
+  el plugin nativo mockeado (digest normalizado a hex minúsculas, corte
+  limpio si Android niega «Instalar apps desconocidas») y verificación
+  estática de las invariantes de seguridad del `ApkUpdaterPlugin.java`
+  (digest obligatorio, allowlist de hosts de GitHub + dominio propio,
+  instalación confinada al directorio privado, solo HTTPS). El veredicto
+  de la auditoría: la implementación actual ES correcta — digest exigido
+  en tres capas (API /api/release, cliente JS y plugin nativo Java) y la
+  cadena verificada de punta a punta contra la release v5.0.0 publicada.
+
+#### Sello
+PATCH quirúrgico: ningún contrato ni esquema tocado; suite ampliada a
+1.494 pruebas (7 del boundary + 10 del actualizador).
+
 ## [5.0.0] — 2026-12-20: LANZAMIENTO V5 — Fase H «Telemetría e integraciones» y cierre
 
 #### Contexto

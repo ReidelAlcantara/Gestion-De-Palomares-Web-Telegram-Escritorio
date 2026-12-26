@@ -29,7 +29,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw, Home, RefreshCw } from 'lucide-react';
 import type { Screen } from '@/store/app-store';
 
-interface ScreenErrorBoundaryProps {
+export interface ScreenErrorBoundaryProps {
   children: ReactNode;
   /** Pantalla que se está renderizando (para el reporte). */
   screen: Screen;
@@ -61,6 +61,48 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
+// ============================================
+// Guard de la auto-recarga por chunk 5.0.1: la marca vive en
+// sessionStorage (muere con la pestaña) y se pone ANTES de recargar;
+// si el documento nuevo también tira un chunk error (deploy a medias,
+// CDN intermitente) la marca evita el rebote de recargas en bucle y el
+// boundary vuelve a su UI manual con botón «Recargar la app».
+// Exportadas para las pruebas de regresión (puras respecto del storage
+// que reciben por parámetro).
+// ============================================
+const CHUNK_AUTO_RELOAD_KEY = 'palomagest-chunk-auto-reloaded';
+
+/** ¿Puede auto-recargar en esta pestaña? (aún sin marca en el storage) */
+export function canAutoReloadForChunk(storage: Pick<Storage, 'getItem'> = safeSessionStorage()): boolean {
+  try {
+    return storage.getItem(CHUNK_AUTO_RELOAD_KEY) === null;
+  } catch {
+    // Storage bloqueado: no hay guard posible → permitir UNA recarga
+    // (sin guard, peor es el bucle de «error de aplicación»).
+    return true;
+  }
+}
+
+/** Marca la pestaña como ya auto-recargada (guard para el futuro). */
+export function markChunkAutoReload(storage: Pick<Storage, 'setItem'> = safeSessionStorage()): void {
+  try {
+    storage.setItem(CHUNK_AUTO_RELOAD_KEY, new Date().toISOString());
+  } catch {
+    /* storage bloqueado: la recarga ya disparó sin guard */
+  }
+}
+
+/** sessionStorage con tolerancia a entornos sin él (SSR/tests). */
+function safeSessionStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+  if (typeof window === 'undefined' || !window.sessionStorage) {
+    return {
+      getItem: () => null,
+      setItem: () => undefined,
+    } as Pick<Storage, 'getItem' | 'setItem'>;
+  }
+  return window.sessionStorage;
+}
+
 export class ScreenErrorBoundary extends Component<
   ScreenErrorBoundaryProps,
   ScreenErrorBoundaryState
@@ -85,6 +127,27 @@ export class ScreenErrorBoundary extends Component<
       error,
       info.componentStack
     );
+
+    // ============================================
+    // AUTO-RECUPERACIÓN 5.0.1 (fix del reporte del dueño, 2026-12-26):
+    // tras un deploy, la pestaña web abierta con el documento VIEJO pide
+    // chunks renombrados que ya no existen (404) → ChunkLoadError al
+    // arrancar y al entrar a cada módulo → «error de aplicación» y
+    // parpadeo de splash hasta recargar a mano. La UI del boundary pedía
+    // un clic («Recargar la app») y el ciclo repetía por cada pantalla
+    // nueva. Aquí se recarga UNA sola vez de forma automática (guard por
+    // sessionStorage para no rebentar si el documento nuevo también
+    // falla) — tras la recarga el documento NUEVO trae sus chunks
+    // propios y el ciclo se corta. La PWA no pasa por aquí (su bundle
+    // está precacheado) y la APK es binario: solo la pestaña web abierta
+    // durante el deploy se beneficia.
+    // ============================================
+    if (isChunkLoadError(error) && canAutoReloadForChunk()) {
+      markChunkAutoReload();
+      setTimeout(() => window.location.reload(), 300);
+      return;
+    }
+
     // Sentry si está configurado (mismo patrón de carga perezosa
     // que src/instrumentation-client.ts — sin DSN es un no-op)
     import('@sentry/nextjs')
