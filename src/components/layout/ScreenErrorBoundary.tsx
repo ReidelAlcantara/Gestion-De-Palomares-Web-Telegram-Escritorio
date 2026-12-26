@@ -30,7 +30,10 @@ import { AlertTriangle, RotateCcw, Home, RefreshCw } from 'lucide-react';
 import type { Screen } from '@/store/app-store';
 
 export interface ScreenErrorBoundaryProps {
-  children: ReactNode;
+  /** Contenido protegido por el boundary (opcional para montajes de
+   * prueba con createElement de 3 argumentos: el boundary de error no
+   * necesita hijos para reportar/recargar). */
+  children?: ReactNode;
   /** Pantalla que se está renderizando (para el reporte). */
   screen: Screen;
   /** Navegar al dashboard ("Volver al inicio"). */

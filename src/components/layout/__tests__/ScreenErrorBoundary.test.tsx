@@ -104,11 +104,14 @@ describe('boundary: componentDidCatch dispara la recarga UNA vez', () => {
     // act() deja que React procese el error y corra componentDidCatch
     act(() => {
       root.render(
-        React.createElement(ScreenErrorBoundary, {
-          screen: 'mi-palomar' as ScreenErrorBoundaryProps['screen'],
-          onNavigateDashboard: () => {},
-          children: React.createElement(Boom),
-        })
+        React.createElement(
+          ScreenErrorBoundary,
+          {
+            screen: 'mi-palomar' as ScreenErrorBoundaryProps['screen'],
+            onNavigateDashboard: () => {},
+          },
+          React.createElement(Boom)
+        )
       );
     });
 
@@ -146,11 +149,14 @@ describe('boundary: componentDidCatch dispara la recarga UNA vez', () => {
     const root = createRoot(container);
     act(() => {
       root.render(
-        React.createElement(ScreenErrorBoundary, {
-          screen: 'capturas' as ScreenErrorBoundaryProps['screen'],
-          onNavigateDashboard: () => {},
-          children: React.createElement(Boom),
-        })
+        React.createElement(
+          ScreenErrorBoundary,
+          {
+            screen: 'capturas' as ScreenErrorBoundaryProps['screen'],
+            onNavigateDashboard: () => {},
+          },
+          React.createElement(Boom)
+        )
       );
     });
     await new Promise((r) => setTimeout(r, 450));
